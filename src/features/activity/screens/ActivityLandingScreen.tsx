@@ -29,11 +29,16 @@ import {
 } from "@/features/match/api/match.types";
 import { openAuditionRoom } from "@/features/match/enter-audition-room";
 import { requireLogin } from "@/shared/navigation/require-login";
+import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showToast } from "@/shared/ui/app-toast";
 
 const BG_COLOR = "#0C0C2E";
 const LOADING_COLOR = "#4D8BFF";
 const EXISTING_DISPATCH_HINT = "已有派单";
+/** 与后端 BussinessException info 精确一致（禁止包含匹配） */
+const REAL_NAME_REQUIRED_MESSAGE = "未进行实名认证";
+const THREE_ELEMENT_REQUIRED_MESSAGE = "未完成三要素认证";
+const FACE_VERIFY_REQUIRED_MESSAGE = "未完成人脸认证";
 const OSS_BASE = "https://djoss.panzhi.com/dj-oss-upload/moblie";
 const ACTIVITY_SECKILL_ASSETS = {
   bg: `${OSS_BASE}/bg_activity_seckill.webp`,
@@ -152,6 +157,39 @@ export default function ActivityLandingScreen({ activityCode }: { activityCode: 
         return;
       }
       const message = error instanceof Error ? error.message : "参与活动失败，请重试";
+      // 纯未实名：交给 api-client 全局拦截跳实名页，避免与 toast 叠提示。
+      if (message === REAL_NAME_REQUIRED_MESSAGE) {
+        return;
+      }
+      // 三要素缺口：确认后进实名页，成功后由实名页 continueToFace 续人脸。
+      if (message === THREE_ELEMENT_REQUIRED_MESSAGE) {
+        const goVerify = await useAppConfirm.getState().confirm({
+          title: "需实人认证",
+          message: "参与活动前请先完成实人认证",
+          cancelText: "取消",
+          confirmText: "去认证",
+        });
+        if (goVerify) {
+          router.push({
+            pathname: "/real-name-verification",
+            params: { continueToFace: "1" },
+          });
+        }
+        return;
+      }
+      // 仅缺人脸：确认后直接进人脸认证页。
+      if (message === FACE_VERIFY_REQUIRED_MESSAGE) {
+        const goVerify = await useAppConfirm.getState().confirm({
+          title: "需实人认证",
+          message: "参与活动前请先完成实人认证",
+          cancelText: "取消",
+          confirmText: "去认证",
+        });
+        if (goVerify) {
+          router.push("/face-verification");
+        }
+        return;
+      }
       // 已有未过期派单：查 active → ensure 进试音房；进房失败再回退匹配中页。
       if (message.includes(EXISTING_DISPATCH_HINT)) {
         try {

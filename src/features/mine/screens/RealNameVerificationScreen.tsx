@@ -1,6 +1,6 @@
 import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -34,8 +34,15 @@ const csArrowIcon = require("../../../../assets/svgs/real-name-arrow-right.svg")
 
 type Phase = "loading" | "form" | "success" | "failure";
 
+function shouldContinueToFace(value: string | string[] | undefined): boolean {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return raw === "1";
+}
+
 export function RealNameVerificationScreen() {
   const insets = useSafeAreaInsets();
+  const { continueToFace } = useLocalSearchParams<{ continueToFace?: string }>();
+  const continueFace = shouldContinueToFace(continueToFace);
   const token = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
   // 进入时以后端实时数据为准刷新一次，避免本地缓存 isRealName 与服务端实名数据不一致
@@ -81,6 +88,14 @@ export function RealNameVerificationScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 三要素续人脸：实名成功后直接 replace 人脸页，避免多一次返回点击。
+  useEffect(() => {
+    if (phase !== "success" || !continueFace) {
+      return;
+    }
+    router.replace("/face-verification");
+  }, [phase, continueFace]);
+
   const canSubmit = canSubmitRealName(name, idCard) && !submitting;
 
   const goBack = () => {
@@ -104,6 +119,10 @@ export function RealNameVerificationScreen() {
         idCard: normalizeIdCard(idCard),
         phone: user?.phone,
       });
+      if (continueFace) {
+        router.replace("/face-verification");
+        return;
+      }
       setPhase("success");
     } catch (error) {
       setFailureMessage(realNameFailureMessage(error));
