@@ -3,7 +3,7 @@ import { NativeModule, requireOptionalNativeModule } from 'expo';
 import { AliFaceVerifyOptions, AliFaceVerifyResult } from './AliFaceVerify.Types';
 
 declare class AliFaceVerifyModule extends NativeModule<Record<string, never>> {
-  /** 初始化 SDK，必须在用户同意隐私政策后调用；幂等，失败返回 false 可重试 */
+  /** 完成 SDK 初始化，必须在用户同意隐私政策后调用；官方约定不判断返回值，仅异常时 resolve false */
   install(): Promise<boolean>;
   /** 获取设备指纹字符串，给服务端调 InitFaceVerify 换 certifyId */
   getMetaInfo(): Promise<string>;

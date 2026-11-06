@@ -1,5 +1,6 @@
 package expo.modules.pz.alifaceverify
 
+import android.util.Log
 import com.alipay.face.api.ZIMCallback
 import com.alipay.face.api.ZIMFacade
 import com.alipay.face.api.ZIMFacadeBuilder
@@ -20,6 +21,7 @@ import kotlinx.coroutines.withContext
  */
 class AliFaceVerifyModule : Module() {
   companion object {
+    private const val TAG = "AliFaceVerify"
     // SDK 2.3.54 将该 key 做成实例字段而非 static，无法 ZIMFacade.XXX 静态引用，故内联字面量。
     private const val EXT_PARAMS_KEY_LANGUAGE = "ext_params_key_languageFromApp"
   }
@@ -35,16 +37,23 @@ class AliFaceVerifyModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("AliFaceVerify")
 
-    // 初始化 SDK。须在用户同意隐私政策后由 JS 显式调用；幂等，失败只 resolve(false) 可重试。
+    // 初始化 SDK。官方文档约定直接调用、不处理返回值（内部走 DTFacade.init，返回码无成败语义）；
+    // 仅当异常时 resolve(false)。返回码仅记日志供排查。
     AsyncFunction("install") { promise: Promise ->
       val context = appContext.reactContext?.applicationContext
       if (context == null) {
+        Log.e(TAG, "install 失败：React context 不可用")
         promise.resolve(false)
         return@AsyncFunction
       }
       val ok = try {
-        ZIMFacade.install(context) == IDTResponseCode.ZIM_INIT_RESPONSE_SUCCESS
-      } catch (error: Exception) {
+        val code = ZIMFacade.install(context)
+        if (code != IDTResponseCode.ZIM_INIT_RESPONSE_SUCCESS) {
+          Log.w(TAG, "install 返回码 code=$code（文档未约定返回码语义，仅记录）")
+        }
+        true
+      } catch (error: Throwable) {
+        Log.e(TAG, "install 异常", error)
         false
       }
       installed = ok
@@ -61,7 +70,12 @@ class AliFaceVerifyModule : Module() {
       val context = appContext.reactContext?.applicationContext
         ?: throw CodedException("ERR_MISSING_CONTEXT", "React context 不可用", null)
       withContext(Dispatchers.IO) {
-        ZIMFacade.getMetaInfos(context)
+        try {
+          ZIMFacade.getMetaInfos(context)
+        } catch (error: Throwable) {
+          Log.e(TAG, "getMetaInfos 异常", error)
+          throw error
+        }
       }
     }
 
@@ -95,7 +109,8 @@ class AliFaceVerifyModule : Module() {
             false
           },
         )
-      } catch (error: Exception) {
+      } catch (error: Throwable) {
+        Log.e(TAG, "verifyFace 拉起异常", error)
         pendingVerify = null
         promise.resolve(failure("ERROR", "人脸认证拉起失败，请重试"))
       }
