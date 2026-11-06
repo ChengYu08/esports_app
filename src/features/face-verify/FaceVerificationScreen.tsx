@@ -1,6 +1,7 @@
 import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
-import { router } from "expo-router";
+import { Stack, router } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -189,6 +190,8 @@ export function FaceVerificationScreen() {
 
   return (
     <View style={styles.screen}>
+      <StatusBar style="dark" />
+      <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader
         title="人脸认证"
         onBack={goBack}
@@ -217,7 +220,7 @@ export function FaceVerificationScreen() {
             accessibilityRole="button"
             accessibilityLabel="查询结果"
             onPress={manualCheck}
-            style={styles.primaryButton}
+            style={[styles.primaryButton, styles.pendingPrimaryButton]}
           >
             <Text style={styles.primaryButtonText}>查询结果</Text>
           </Pressable>
@@ -329,6 +332,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.brand,
+  },
+  pendingPrimaryButton: {
     marginTop: 32,
   },
   primaryButtonText: {
