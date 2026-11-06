@@ -70,13 +70,13 @@ export type AuthRequestOptions = {
 
 export type AuthRequester = <T>(path: string, options?: AuthRequestOptions) => Promise<ClientApiResponse<T>>;
 
-function unwrap<T>(response: ClientApiResponse<T>): T {
+export function unwrap<T>(response: ClientApiResponse<T>): T {
   if (!response.success || response.code !== 'SUCCESS') throw new Error(response.info || '请求失败');
   return response.data;
 }
 
 // 数据类端点：后端成功包络可能省略 data，缺失时不能把 undefined 当业务数据返回。
-function requireData<T>(response: ClientApiResponse<T>): T {
+export function requireData<T>(response: ClientApiResponse<T>): T {
   const data = unwrap(response);
   if (data === undefined || data === null) throw new Error('响应数据缺失，请稍后重试');
   return data;

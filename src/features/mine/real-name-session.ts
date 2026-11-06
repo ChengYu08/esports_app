@@ -4,6 +4,17 @@ import { clientAuthApi } from "@/features/auth/client-auth.api";
 import { toAuthUser } from "@/features/auth/client-auth-flow";
 import { saveAuthSession } from "@/features/auth/session-persistence";
 
+/** 认证成功后刷新用户信息并写回登录态（fetchCurrentUser → saveAuthSession → setSession） */
+export async function refreshAuthSession(token: string, phone?: string) {
+  const profile = await clientAuthApi.fetchCurrentUser(token);
+  const session = {
+    accessToken: token,
+    user: toAuthUser(profile, phone),
+  };
+  await saveAuthSession(session);
+  useAuthStore.getState().setSession(session);
+}
+
 export async function submitRealNameVerification(params: {
   token: string;
   name: string;
@@ -14,11 +25,5 @@ export async function submitRealNameVerification(params: {
     name: params.name,
     num: params.idCard,
   });
-  const profile = await clientAuthApi.fetchCurrentUser(params.token);
-  const session = {
-    accessToken: params.token,
-    user: toAuthUser(profile, params.phone),
-  };
-  await saveAuthSession(session);
-  useAuthStore.getState().setSession(session);
+  await refreshAuthSession(params.token, params.phone);
 }

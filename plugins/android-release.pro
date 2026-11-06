@@ -72,3 +72,25 @@
 -dontwarn com.xiaomi.mipush.sdk.MiPushMessage
 -dontwarn com.xiaomi.mipush.sdk.MiPushCommandMessage
 -dontwarn com.xiaomi.mipush.sdk.PushMessageReceiver
+
+# Aliyun FaceVerify (ZIM) SDK uses reflection and JNI throughout; R8 trimming
+# breaks verify() at runtime while debug builds keep working.
+# https://help.aliyun.com/zh/id-verification/financial-grade-id-verification/integrate-sdk-for-android-into-an-android-application
+-keep class com.alipay.face.api.** { *; }
+-keep class com.dtf.face.** { *; }
+-keep class com.alipay.zoloz.toyger.** { *; }
+-keep class com.alipay.deviceid.** { *; }
+-keep class net.security.device.api.** { *; }
+-keep class face.security.device.api.** { *; }
+-keep class com.alibaba.fastjson.** { *; }
+-keepclassmembers class * {
+    @com.alibaba.fastjson.annotation.JSONField <fields>;
+}
+-keep class com.alipay.face.network.PopNetHelper { *; }
+-keep class com.dtf.face.ui.widget.ToygerWebView { *; }
+-keep class com.dtf.face.camera.ICameraCallback {
+    void onPreviewFrame*(...);
+}
+-dontwarn okio.**
+-dontwarn org.apache.commons.codec.binary.**
+-dontwarn javax.annotation.**
