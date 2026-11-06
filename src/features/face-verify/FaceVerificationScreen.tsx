@@ -20,6 +20,7 @@ import {
   faceResultFailureMessage,
   faceVerifyErrorMessage,
   sdkFailureMessage,
+  shouldGuideRealName,
   type FaceVerifyPhase,
 } from "@/features/face-verify/face-verify-flow";
 import { refreshAuthSession } from "@/features/mine/real-name-session";
@@ -180,6 +181,10 @@ export function FaceVerificationScreen() {
     void startVerification();
   };
 
+  const goRealName = () => {
+    router.push("/real-name-verification");
+  };
+
   const manualCheck = () => {
     void confirmResult(runIdRef.current);
   };
@@ -239,11 +244,13 @@ export function FaceVerificationScreen() {
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="重新认证"
-              onPress={retry}
+              accessibilityLabel={shouldGuideRealName(failureMessage) ? "去实名认证" : "重新认证"}
+              onPress={shouldGuideRealName(failureMessage) ? goRealName : retry}
               style={styles.primaryButton}
             >
-              <Text style={styles.primaryButtonText}>重新认证</Text>
+              <Text style={styles.primaryButtonText}>
+                {shouldGuideRealName(failureMessage) ? "去实名认证" : "重新认证"}
+              </Text>
             </Pressable>
           </View>
         </View>

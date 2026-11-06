@@ -41,3 +41,11 @@ export function faceVerifyErrorMessage(error: unknown): string {
     ? error.message
     : '人脸认证失败，请稍后重试';
 }
+
+/**
+ * 集成文档 §1：start 返回「未进行实名认证 / 未完成三要素认证」说明缺二要素，
+ * 客户端动作是打开姓名+身份证认证；文案必须完全匹配，不能包含匹配。
+ */
+export function shouldGuideRealName(message: string): boolean {
+  return message === '未进行实名认证' || message === '未完成三要素认证';
+}

@@ -4,6 +4,7 @@ import {
   faceResultFailureMessage,
   faceVerifyErrorMessage,
   sdkFailureMessage,
+  shouldGuideRealName,
 } from "./face-verify-flow";
 
 describe("sdkFailureMessage", () => {
@@ -62,5 +63,18 @@ describe("faceVerifyErrorMessage", () => {
   it("非 Error 兜底为通用文案", () => {
     expect(faceVerifyErrorMessage("boom")).toBe("人脸认证失败，请稍后重试");
     expect(faceVerifyErrorMessage(undefined)).toBe("人脸认证失败，请稍后重试");
+  });
+});
+
+describe("shouldGuideRealName", () => {
+  it("缺二要素文案精确匹配", () => {
+    expect(shouldGuideRealName("未进行实名认证")).toBe(true);
+    expect(shouldGuideRealName("未完成三要素认证")).toBe(true);
+  });
+
+  it("包含匹配不通过（文档要求完全匹配）", () => {
+    expect(shouldGuideRealName("未进行实名认证，请先完成实名")).toBe(false);
+    expect(shouldGuideRealName("未完成人脸认证")).toBe(false);
+    expect(shouldGuideRealName("")).toBe(false);
   });
 });
