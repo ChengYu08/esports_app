@@ -68,7 +68,6 @@ export function FaceVerificationScreen() {
         if (result.status === "PASSED") {
           await refreshAuthSession(token, userPhone);
           setPhase("success");
-          showToast("人脸认证成功");
         } else if (result.status === "INIT") {
           // 不自动轮询，提示确认中并保留手动查询入口
           setPhase("pending");
@@ -133,7 +132,6 @@ export function FaceVerificationScreen() {
       if (startResult.status === "PASSED") {
         await refreshAuthSession(token, userPhone);
         setPhase("success");
-        showToast("人脸认证成功");
         return;
       }
       certifyIdRef.current = startResult.certifyId;
