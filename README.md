@@ -84,21 +84,26 @@ EAS 云构建默认 `NODE_ENV=production`，走 `.env.production`；如需 EAS �
 
 ## Drone CI 构建
 
-仓库根目录的 `.drone.yml` 定义了 Android APK 的 CI 构建（pipeline: `android-deployment`），push 到匹配分支或手动（custom 事件）触发。
+仓库根目录的 `.drone.yml` 定义了 Android APK 的 CI 构建。
 
-### 分支规则
+### 触发策略
+
+| 流水线 | 事件 | 分支 | 说明 |
+| --- | --- | --- | --- |
+| `android-deployment` | `push` | 仅 `test`、`test_debug` | 合入测试分支后自动打测试包 |
+| `android-deployment-manual` | `custom` | 排除 `prod` / `*prod*` | Drone UI 手动触发；功能分支 push **不会**自动构建 |
+| `android-prod` | `push` / `custom` | `prod` / `*prod*` | 正式包 |
+
+功能分支（如 `feature-lizhi-face-verify`）需要装机包时：在 Drone 选中该分支 → **New Build / Custom** → 可选填下方参数。
+
+### 分支规则（构建环境）
 
 按分支名自动选择构建环境：
 
 | 分支名                         | 环境 | 说明                          |
 | ------------------------------ | ---- | ----------------------------- |
-| `main`、`prod`                 | 正式 | `.env.production`             |
-| 包含 `main` 或 `prod` 的分支   | 正式 | 如 `prod-fix`、`feature-main` |
-| `test`、`dev`                  | 测试 | `.env.development`            |
-| 包含 `test` 或 `dev` 的分支    | 测试 | 如 `dev-jwt`、`test-pay`      |
-| 其它分支（不匹配以上任意规则） | 测试 | 默认兜底为测试包              |
-
-**触发分支白名单**（trigger）：`main`、`prod`、`*main*`、`*prod*`、`*test*`、`*dev*`。不匹配白名单的分支 push 不会触发构建；需要为其它分支构建时，把分支名改到包含以上任一关键字，或扩展 `.drone.yml` 的 `trigger.branch`。
+| `prod` 或包含 `prod` 的分支    | 正式 | `.env.production`（`android-prod`） |
+| 其它分支（含 `test` / 功能分支） | 测试 | `.env.development`            |
 
 ### 构建流程
 
