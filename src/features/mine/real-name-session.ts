@@ -1,18 +1,23 @@
-import { useAuthStore } from "@esports/auth";
+import { useAuthStore, type AuthUser } from "@esports/auth";
 
 import { clientAuthApi } from "@/features/auth/client-auth.api";
 import { toAuthUser } from "@/features/auth/client-auth-flow";
 import { saveAuthSession } from "@/features/auth/session-persistence";
 
 /** 认证成功后刷新用户信息并写回登录态（fetchCurrentUser → saveAuthSession → setSession） */
-export async function refreshAuthSession(token: string, phone?: string) {
+export async function refreshAuthSession(
+  token: string,
+  phone?: string,
+): Promise<AuthUser> {
   const profile = await clientAuthApi.fetchCurrentUser(token);
+  const user = toAuthUser(profile, phone);
   const session = {
     accessToken: token,
-    user: toAuthUser(profile, phone),
+    user,
   };
   await saveAuthSession(session);
   useAuthStore.getState().setSession(session);
+  return user;
 }
 
 export async function submitRealNameVerification(params: {

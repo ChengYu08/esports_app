@@ -1,17 +1,28 @@
 import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { logger } from "@/core/logging/logger";
 import {
   canSubmitRealName,
   normalizeIdCard,
   realNameFailureMessage,
 } from "@/features/mine/real-name";
 import { useCustomerServiceEntry } from "@/features/mine/hooks/use-customer-service-entry";
-import { submitRealNameVerification } from "@/features/mine/real-name-session";
+import {
+  refreshAuthSession,
+  submitRealNameVerification,
+} from "@/features/mine/real-name-session";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import { colors } from "@/shared/theme/tokens";
 
@@ -21,15 +32,14 @@ const checkIcon = require("../../../../assets/svgs/real-name-check.svg");
 const errorIcon = require("../../../../assets/svgs/real-name-error.svg");
 const csArrowIcon = require("../../../../assets/svgs/real-name-arrow-right.svg");
 
-type Phase = "form" | "success" | "failure";
+type Phase = "loading" | "form" | "success" | "failure";
 
 export function RealNameVerificationScreen() {
   const insets = useSafeAreaInsets();
   const token = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
-  const [phase, setPhase] = useState<Phase>(
-    user?.isRealName === 1 ? "success" : "form",
-  );
+  // 进入时以后端实时数据为准刷新一次，避免本地缓存 isRealName 与服务端实名数据不一致
+  const [phase, setPhase] = useState<Phase>("loading");
   const [name, setName] = useState("");
   const [idCard, setIdCard] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -38,6 +48,38 @@ export function RealNameVerificationScreen() {
     entering: enteringCustomerService,
     openCustomerService,
   } = useCustomerServiceEntry();
+
+  useEffect(() => {
+    let active = true;
+    const resolveInitialPhase = async () => {
+      const localPhase: Phase = user?.isRealName === 1 ? "success" : "form";
+      try {
+        const latest = token
+          ? await refreshAuthSession(token, user?.phone)
+          : undefined;
+        if (active) {
+          setPhase(
+            (latest ? latest.isRealName : user?.isRealName) === 1
+              ? "success"
+              : "form",
+          );
+        }
+      } catch (error) {
+        logger.warn("real_name.refresh_failed", {
+          message: error instanceof Error ? error.message : String(error),
+        });
+        // 刷新失败回退本地缓存判定，避免页面卡死在加载态
+        if (active) {
+          setPhase(localPhase);
+        }
+      }
+    };
+    void resolveInitialPhase();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const canSubmit = canSubmitRealName(name, idCard) && !submitting;
 
@@ -80,7 +122,11 @@ export function RealNameVerificationScreen() {
         titleStyle={styles.title}
         style={{ paddingTop: insets.top, height: insets.top + 44 }}
       />
-      {phase === "form" ? (
+      {phase === "loading" ? (
+        <View style={styles.loadingBody}>
+          <ActivityIndicator size="large" color={colors.brand} />
+        </View>
+      ) : phase === "form" ? (
         <View style={styles.formBody}>
           <View style={styles.noticeBar}>
             <Image source={warningIcon} style={styles.noticeIcon} />
@@ -212,6 +258,11 @@ export function RealNameVerificationScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#FFF" },
+  loadingBody: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   title: {
     color: "#0A0A0A",
     fontSize: 16,
