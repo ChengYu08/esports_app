@@ -29,10 +29,8 @@
 -dontwarn com.google.firebase.messaging.RemoteMessage
 -dontwarn com.heytap.msp.push.HeytapPushManager
 -dontwarn com.heytap.msp.push.callback.ICallBackResultService
--dontwarn com.hihonor.push.sdk.HonorPushCallback
--dontwarn com.hihonor.push.sdk.HonorPushClient
--dontwarn com.hihonor.push.sdk.HonorMessageService
--dontwarn com.hihonor.push.sdk.HonorPushDataMsg
+# 荣耀通道已集成；保留 SDK 及回调，缺失依赖时应让构建失败。
+-keep class com.hihonor.push.** { *; }
 -dontwarn com.huawei.agconnect.config.AGConnectServicesConfig
 -dontwarn com.huawei.hms.aaid.HmsInstanceId
 -dontwarn com.huawei.hms.common.ApiException

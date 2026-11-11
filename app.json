@@ -59,6 +59,7 @@
       "./plugins/withPzOneClickLibs",
       "./plugins/withVoiceRoomBackground",
       "./plugins/withRongCloudPush",
+      "./plugins/withHonorPush",
       "./plugins/withRongCloudAndroidInit",
       "./plugins/withRongCloudAndroidPushClick",
       "./plugins/withRongCloudIosPush",

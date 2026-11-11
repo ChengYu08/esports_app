@@ -1,5 +1,7 @@
 # 融云离线推送集成方案
 
+> 荣耀最新实现见 [荣耀推送接入说明](./honor-push.md)：配置源 `config/push/honor/mcs-services.json` 由 Git 管理，prebuild 自动复制并应用荣耀 Gradle 插件。下文关于荣耀配置文件不入库的旧说明以此为准。
+
 > 状态：iOS ✅ 已完成客户端集成（待配置 APNs 证书）/ Android 代码就绪（待配置厂商凭证）
 > 范围：Android（小米/华为/OPPO/vivo/荣耀）+ iOS（APNs）
 > SDK 基线：`@rongcloud/react-native-im-wrapper@5.34.0`（Android IMLib 5.34.2 / iOS IMLib 5.34.0）
