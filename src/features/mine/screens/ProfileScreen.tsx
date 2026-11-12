@@ -234,7 +234,9 @@ export default function ProfileScreen() {
   const reviewItems = reviewQuery.data?.items;
   const refetchReviews = reviewQuery.refetch;
   const localProfile = useMemo(() => toLocalProfile(user), [user]);
-  const profile = detail ?? localProfile;
+  const profile = useMemo(() => isMine && detail
+    ? { ...detail, clubId: localProfile.clubId, clubName: localProfile.clubName, logoUrl: localProfile.logoUrl }
+    : detail ?? localProfile, [detail, isMine, localProfile]);
   const measureCover = useCallback((height: number) => {
     setCoverHeight((prev) => (Math.abs(height - prev) > 1 ? height : prev));
   }, []);
