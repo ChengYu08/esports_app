@@ -46,8 +46,48 @@ function goMatchingFromActive(active: QuickMatchRequestDetail) {
   });
 }
 
+/** 弹「需实人认证」确认；确认后执行跳转。 */
+async function confirmGoRealPersonVerify(onConfirm: () => void): Promise<void> {
+  const goVerify = await useAppConfirm.getState().confirm({
+    title: REAL_PERSON_VERIFY_TITLE,
+    message: REAL_PERSON_VERIFY_MESSAGE,
+    cancelText: CANCEL_TEXT,
+    confirmText: GO_VERIFY_TEXT,
+  });
+  if (goVerify) {
+    onConfirm();
+  }
+}
+
 /**
- * 秒杀活动参与：防重 → 登录 → 实名 → 发布派单 → 进试音房（含已有派单冲突恢复）。
+ * 处理活动参与的三要素/人脸缺口（纯未实名交给 promptSelfRealNameIfNeeded）。
+ * @returns true 已处理（调用方勿再 Toast）
+ */
+async function handleActivityRealPersonVerifyGap(message: string): Promise<boolean> {
+  // 三要素缺口：确认后进实名页，成功后由实名页 continueToFace 续人脸。
+  if (message === THREE_ELEMENT_REQUIRED_MESSAGE) {
+    await confirmGoRealPersonVerify(() => {
+      router.push({
+        pathname: "/real-name-verification",
+        params: { continueToFace: "1" },
+      });
+    });
+    return true;
+  }
+  // 仅缺人脸：确认后直接进人脸认证页。
+  if (message === FACE_VERIFY_REQUIRED_MESSAGE) {
+    await confirmGoRealPersonVerify(() => {
+      // typedRoutes 生成滞后时 /face-verification 可能尚未入库，运行时路由文件已存在
+      router.push("/face-verification" as Href);
+    });
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 秒杀活动参与：防重 → 登录 → 实名门禁 → 发布派单 → 进试音房
+ * （含未实名确认、三要素/人脸分流、已有派单冲突恢复）。
  */
 export function useSeckillJoin(
   detail: ActivityDetail,
@@ -86,34 +126,7 @@ export function useSeckillJoin(
       if (await promptSelfRealNameIfNeeded(message)) {
         return;
       }
-      // 三要素缺口：确认后进实名页，成功后由实名页 continueToFace 续人脸。
-      if (message === THREE_ELEMENT_REQUIRED_MESSAGE) {
-        const goVerify = await useAppConfirm.getState().confirm({
-          title: REAL_PERSON_VERIFY_TITLE,
-          message: REAL_PERSON_VERIFY_MESSAGE,
-          cancelText: CANCEL_TEXT,
-          confirmText: GO_VERIFY_TEXT,
-        });
-        if (goVerify) {
-          router.push({
-            pathname: "/real-name-verification",
-            params: { continueToFace: "1" },
-          });
-        }
-        return;
-      }
-      // 仅缺人脸：确认后直接进人脸认证页。
-      if (message === FACE_VERIFY_REQUIRED_MESSAGE) {
-        const goVerify = await useAppConfirm.getState().confirm({
-          title: REAL_PERSON_VERIFY_TITLE,
-          message: REAL_PERSON_VERIFY_MESSAGE,
-          cancelText: CANCEL_TEXT,
-          confirmText: GO_VERIFY_TEXT,
-        });
-        if (goVerify) {
-          // typedRoutes 生成滞后时 /face-verification 可能尚未入库，运行时路由文件已存在
-          router.push("/face-verification" as Href);
-        }
+      if (await handleActivityRealPersonVerifyGap(message)) {
         return;
       }
       // 已有未过期派单：查 active → ensure 进试音房；进房失败再回退匹配中页。
