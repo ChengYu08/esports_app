@@ -613,6 +613,16 @@ async function connectRongCloudOnce(accessToken: string, attemptEpoch: number) {
       }
       stage = 'engine-init';
       const { env } = getRuntimeConfig();
+      // RN 包的类型声明暂未包含 enableHonorPush，Android 实现已支持该字段。
+      const pushOptions = {
+        idMI: env.miPushAppId || undefined,
+        appKeyMI: env.miPushAppKey || undefined,
+        appKeyOPPO: env.oppoPushAppKey || undefined,
+        appSecretOPPO: env.oppoPushAppSecret || undefined,
+        enableHWPush: true,
+        enableVIVOPush: true,
+        enableHonorPush: true,
+      };
       engine = sdk.RCIMIWEngine.create(env.rongCloudAppKey, {
         enablePush: true,
         // 气泡最宽 160pt，3 倍屏要 480px；默认缩略图只有 240px，放大到气泡会发虚。
@@ -621,14 +631,7 @@ async function connectRongCloudOnce(accessToken: string, attemptEpoch: number) {
           thumbnailMaxSize: 480,
           thumbnailQuality: 90,
         },
-        pushOptions: {
-          idMI: env.miPushAppId || undefined,
-          appKeyMI: env.miPushAppKey || undefined,
-          appKeyOPPO: env.oppoPushAppKey || undefined,
-          appSecretOPPO: env.oppoPushAppSecret || undefined,
-          enableHWPush: true,
-          enableVIVOPush: true,
-        },
+        pushOptions,
       });
       // Server notifications use this envelope; ORDER_NOTIFY is its name field.
       await engine.registerNativeCustomMessage(
