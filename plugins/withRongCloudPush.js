@@ -9,6 +9,8 @@ const {
 
 const TAG = 'with-rongcloud-push';
 const RONG_PUSH_VERSION = '5.34.2';
+const MI_PUSH_APP_ID = process.env.EXPO_PUBLIC_MI_PUSH_APP_ID ?? '';
+const MI_PUSH_APP_KEY = process.env.EXPO_PUBLIC_MI_PUSH_APP_KEY ?? '';
 
 const VENDOR_REPOS = [
   '        // RongCloud Push 2.0 vendor repositories',
@@ -19,8 +21,8 @@ const VENDOR_REPOS = [
 // 已移除 meizu:5.34.2：其 AAR manifest 是 READ_PHONE_STATE 的唯一来源，
 // 且魅族凭证长期为空、厂商通道实际未生效；Flyme 设备回落 RongPush 兜底通道。
 const VENDOR_PROPS = [
-  ['MI_PUSH_APPID', process.env.MI_PUSH_APPID ?? ''],
-  ['MI_PUSH_APPKEY', process.env.MI_PUSH_APPKEY ?? ''],
+  ['MI_PUSH_APPID', MI_PUSH_APP_ID],
+  ['MI_PUSH_APPKEY', MI_PUSH_APP_KEY],
   ['OPPO_APPKEY', process.env.OPPO_APPKEY ?? ''],
   ['OPPO_APPSECRET', process.env.OPPO_APPSECRET ?? ''],
   ['VIVO_APPID', process.env.VIVO_APPID ?? ''],
@@ -82,6 +84,11 @@ function withRongCloudPush(config) {
 
   // 2. Add vendor push credentials to gradle.properties
   config = withGradleProperties(config, (mod) => {
+    if (!MI_PUSH_APP_ID || !MI_PUSH_APP_KEY) {
+      console.warn(
+        `[${TAG}] 缺少 EXPO_PUBLIC_MI_PUSH_APP_ID 或 EXPO_PUBLIC_MI_PUSH_APP_KEY，小米推送暂不可用。请检查当前环境配置。`,
+      );
+    }
     const properties = mod.modResults;
     VENDOR_PROPS.forEach(([key, value]) => {
       const existing = properties.find((item) => item.type === 'property' && item.key === key);
