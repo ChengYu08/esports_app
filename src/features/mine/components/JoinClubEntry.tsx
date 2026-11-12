@@ -22,9 +22,7 @@ export function JoinClubEntry() {
     return null;
   }
   const label =
-    query.data?.status === "APPROVED"
-      ? "申请已通过"
-      : query.data?.status === "PENDING"
+    query.data?.status === "PENDING"
         ? "申请待审核"
         : query.data?.status === "REJECTED"
           ? "申请被拒绝"
@@ -34,9 +32,9 @@ export function JoinClubEntry() {
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={() => router.push("/join-club")}
-      style={styles.button}
+      style={[styles.button, query.data?.status === "PENDING" && styles.pendingButton, query.data?.status === "REJECTED" && styles.rejectedButton]}
     >
-      <Text style={styles.text}>{label}</Text>
+      <Text style={[styles.text, query.data?.status === "PENDING" && styles.pendingText, query.data?.status === "REJECTED" && styles.rejectedText]}>{label}</Text>
     </Pressable>
   );
 }
@@ -48,9 +46,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#E9E9EB",
+    borderColor: "#FE1F4C",
     borderRadius: 8,
     backgroundColor: "#FFFFFF",
   },
-  text: { color: "#0D0D0F", fontSize: 14, fontWeight: "500", lineHeight: 22 },
+  text: { color: "#FE1F4C", fontSize: 14, fontWeight: "500", lineHeight: 22 },
+  pendingButton: { backgroundColor: "#FFF7E6", borderColor: "#FFE0A3" },
+  pendingText: { color: "#B86E00" },
+  rejectedButton: { backgroundColor: "#FFF1F3", borderColor: "#FFC5D0" },
+  rejectedText: { color: "#D92048" },
 });
