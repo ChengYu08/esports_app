@@ -9,6 +9,9 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
+  Pressable,
+  ScrollView,
+  Text,
   RefreshControl,
   StyleSheet,
   View,
@@ -24,12 +27,11 @@ import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { buildAfterSalePayload } from "../after-sale-card";
 import { OrderAfterSaleSheet } from "../components/OrderAfterSaleSheet";
 import { OrderMultiCompanionSheet } from "../components/OrderMultiCompanionSheet";
+import { ExamOrderPanel } from "../components/ExamOrderPanel";
 import { OrderCard } from "../components/OrderCard";
 import { OrderCompleteConfirmSheet } from "../components/OrderCompleteConfirmSheet";
 import { OrderFreeConfirmFlow } from "../components/OrderFreeConfirmFlow";
-import { OrderHeader } from "../components/OrderHeader";
 import { OrderReviewSheet } from "../components/OrderReviewSheet";
-import { OrderScopeTabs } from "../components/OrderScopeTabs";
 import { OrderTabs } from "../components/OrderTabs";
 import {
   computeFreeStarAmount,
@@ -83,10 +85,13 @@ export default function OrderScreen() {
     }
     return icons;
   }, [games.data]);
+  const gameIconsById = useMemo(() => new Map((games.data ?? []).filter((game) => game.iconUrl).map((game) => [String(game.id), game.iconUrl!])), [games.data]);
   const insets = useSafeAreaInsets();
   const offline = useIsOffline();
-  const { scope: requestedScope } = useLocalSearchParams<{ scope?: string }>();
+  const { scope: requestedScope, examRole: requestedExamRole } = useLocalSearchParams<{ scope?: string; examRole?: string }>();
   const isCompanion = useAuthStore((state) => state.isCompanion);
+  const isExaminer = useAuthStore((state) => state.user?.positions?.some((position) => position.code === "EXAMINER") ?? false);
+  const [examRole, setExamRole] = useState<"EXAMINEE" | "EXAMINER" | null>(null);
   const { openCustomerService } = useCustomerServiceEntry();
   const [selectedScope, setSelectedScope] = useState<
     "dispatch" | "accept" | "place"
@@ -101,7 +106,12 @@ export default function OrderScreen() {
         setFilter("all");
         router.setParams({ scope: undefined });
       }
-    }, [requestedScope, isCompanion]),
+      // 消息通知「去查看」等入口带 examRole 进来：直达对应考核订单 tab
+      if (requestedExamRole === "EXAMINER" || requestedExamRole === "EXAMINEE") {
+        setExamRole(requestedExamRole);
+        router.setParams({ examRole: undefined });
+      }
+    }, [requestedScope, requestedExamRole, isCompanion]),
   );
   const scope = isCompanion ? selectedScope : "place";
   const visibleFilter =
@@ -554,18 +564,18 @@ export default function OrderScreen() {
     <View style={styles.screen}>
       <StatusBar style="dark" />
       <View style={[styles.stickyHeader, { paddingTop: insets.top }]}>
-        {isCompanion ? null : <OrderHeader />}
-        {isCompanion ? (
-          <OrderScopeTabs
-            value={scope}
-            onChange={(nextScope) => {
-              setSelectedScope(nextScope);
-              setFilter(nextScope === "dispatch" ? "grabbing" : "all");
-            }}
-          />
-        ) : null}
-        <OrderTabs scope={scope} onChange={setFilter} value={visibleFilter} />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, backgroundColor: "white" }} contentContainerStyle={{ alignItems: "center", paddingHorizontal: 16, gap: 24, height: 50 }}>
+          {isCompanion ? ([{ key: "dispatch", title: "派单中心" }, { key: "accept", title: "我的接单" }] as const).map((tab) => {
+            const selected = !examRole && scope === tab.key;
+            return <Pressable key={tab.key} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => { setExamRole(null); setSelectedScope(tab.key); setFilter(tab.key === "dispatch" ? "grabbing" : "all"); }} style={{ height: 34, justifyContent: "center", alignItems: "center" }}><Text style={{ color: selected ? "#0D0D0F" : "#656566", fontSize: selected ? 16 : 14, lineHeight: 22, fontWeight: selected ? "600" : "400" }}>{tab.title}</Text>{selected ? <View style={{ position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" }} /> : null}</Pressable>;
+          }) : null}
+          {isExaminer ? <Pressable accessibilityRole="tab" accessibilityState={{ selected: examRole === "EXAMINER" }} onPress={() => setExamRole("EXAMINER")} style={{ height: 34, justifyContent: "center", alignItems: "center" }}><Text style={{ color: examRole === "EXAMINER" ? "#0D0D0F" : "#656566", fontWeight: examRole === "EXAMINER" ? "600" : "400", fontSize: examRole === "EXAMINER" ? 16 : 14, lineHeight: 22 }}>考官订单</Text>{examRole === "EXAMINER" ? <View style={{ position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" }} /> : null}</Pressable> : null}
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: !examRole && scope === "place" }} onPress={() => { setExamRole(null); setSelectedScope("place"); setFilter("all"); }} style={{ height: 34, justifyContent: "center", alignItems: "center" }}><Text style={{ color: !examRole && scope === "place" ? "#0D0D0F" : "#656566", fontWeight: !examRole && scope === "place" ? "600" : "400", fontSize: !examRole && scope === "place" ? 16 : 14, lineHeight: 22 }}>我的订单</Text>{!examRole && scope === "place" ? <View style={{ position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" }} /> : null}</Pressable>
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: examRole === "EXAMINEE" }} onPress={() => setExamRole("EXAMINEE")} style={{ height: 34, justifyContent: "center", alignItems: "center" }}><Text style={{ color: examRole === "EXAMINEE" ? "#0D0D0F" : "#656566", fontWeight: examRole === "EXAMINEE" ? "600" : "400", fontSize: examRole === "EXAMINEE" ? 16 : 14, lineHeight: 22 }}>考生订单</Text>{examRole === "EXAMINEE" ? <View style={{ position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" }} /> : null}</Pressable>
+        </ScrollView>
+        {!examRole ? <OrderTabs scope={scope} onChange={setFilter} value={visibleFilter} /> : null}
       </View>
+      {examRole ? <ExamOrderPanel key={examRole} role={examRole} active={focused} gameIconsById={gameIconsById} gameIconsByName={gameIconsByName} /> : <>
       <FlatList
         contentContainerStyle={[
           styles.content,
@@ -602,6 +612,7 @@ export default function OrderScreen() {
         }
         showsVerticalScrollIndicator={false}
       />
+      </>}
       <AppPrompt
         visible={Boolean(rejectTarget)}
         title="拒绝订单"

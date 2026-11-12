@@ -5,15 +5,12 @@ import {
   ChevronRight20Regular,
   Dismiss24Regular,
 } from "@fluentui/react-native-icons";
-import { Image, type ImageSource } from "expo-image";
-import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
-import * as MediaLibrary from "expo-media-library";
-import { router, useFocusEffect } from "expo-router";
+import { Image } from "expo-image";
+import { router, useFocusEffect, type Href } from "expo-router";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -23,11 +20,11 @@ import {
 import { showToast } from "@/shared/ui/app-toast";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { logger } from "@/core/logging/logger";
 import { clientAuthApi } from "@/features/auth/client-auth.api";
 import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
 import { resolveMineMenuKeys, type MineMenuKey } from "@/features/mine/mine-menu";
 import { calculateAge } from "@/features/mine/profile-utils";
+import { useSaveQrCode } from "@/features/mine/hooks/use-save-qr-code";
 import { useCustomerServiceEntry } from "@/features/mine/hooks/use-customer-service-entry";
 import { useUserFollowCount } from "@/features/mine/hooks/use-user-follow";
 import {
@@ -48,7 +45,6 @@ const settingsIcon = require("../../../../assets/svgs/mine-settings.svg");
 const clubFlag = require("../../../../assets/svgs/mine-club-flag.svg");
 const maleIcon = require("../../../../assets/svgs/gender-male.svg");
 const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
-const companionEntryQrCode = require("../../../../assets/coms/qrcode-pws.webp");
 const clubEntryQrCode = require("../../../../assets/coms/qrcode-jlb.webp");
 const menuRoomIcon = require("../../../../assets/svgs/mine-menu-room.svg");
 const menuCompanionIcon = require("../../../../assets/svgs/mine-menu-companion.svg");
@@ -75,7 +71,6 @@ export default function MineScreen() {
   const { data: followCount, refetch: refetchFollowCount } = useUserFollowCount(
     user?.id,
   );
-  const [qrCodeVisible, setQrCodeVisible] = useState(false);
   const [clubQrCodeVisible, setClubQrCodeVisible] = useState(false);
   const [clubAdminModalVisible, setClubAdminModalVisible] = useState(false);
   const [openingVoiceRoom, setOpeningVoiceRoom] = useState(false);
@@ -224,7 +219,7 @@ export default function MineScreen() {
           key,
           title: "成为陪玩",
           icon: menuIcon(menuCompanionIcon),
-          onPress: () => setQrCodeVisible(true),
+          onPress: () => router.push("/become-playmate" as Href),
         };
       case "PLAYMATE_MANAGE":
         return {
@@ -407,10 +402,6 @@ export default function MineScreen() {
           ))}
         </View>
       </ScrollView>
-      <CompanionQrModal
-        visible={qrCodeVisible}
-        onClose={() => setQrCodeVisible(false)}
-      />
       <ClubQrModal
         visible={clubQrCodeVisible}
         onClose={() => setClubQrCodeVisible(false)}
@@ -421,42 +412,6 @@ export default function MineScreen() {
       />
     </View>
   );
-}
-
-/** 保存二维码原图到系统相册：直接从图片资源取像素，不截屏，避免弹层内截图失败或糊图 */
-function useSaveQrCode(source: ImageSource) {
-  const [saving, setSaving] = useState(false);
-
-  const save = async () => {
-    if (saving) {
-      return;
-    }
-    setSaving(true);
-    try {
-      // Android 10 起写入相册不需要存储权限，只有 iOS 和更老系统要申请
-      if (Platform.OS !== "android" || Number(Platform.Version) < 30) {
-        const permission = await MediaLibrary.requestPermissionsAsync(true);
-        if (!permission.granted) {
-          showToast("请在系统设置中允许盼之电竞访问相册");
-          return;
-        }
-      }
-      const image = await Image.loadAsync(source);
-      const rendered = await ImageManipulator.manipulate(image).renderAsync();
-      const { uri } = await rendered.saveAsync({ format: SaveFormat.PNG });
-      await MediaLibrary.Asset.create(uri);
-      showToast("已保存到相册");
-    } catch (error) {
-      logger.warn("save qrcode failed", {
-        reason: error instanceof Error ? error.message : String(error),
-      });
-      showToast("保存失败，请稍后重试");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return { saving, save };
 }
 
 function ClubQrModal({
@@ -493,70 +448,6 @@ function ClubQrModal({
                 accessibilityLabel="俱乐部入驻二维码"
                 contentFit="contain"
                 source={clubEntryQrCode}
-                style={styles.qrEntryCode}
-              />
-            </View>
-          </View>
-          <View style={styles.qrEntryActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="保存二维码"
-              accessibilityState={{ disabled: saving, busy: saving }}
-              disabled={saving}
-              onPress={save}
-              style={({ pressed }) => [
-                styles.qrSaveButton,
-                pressed && styles.buttonPressed,
-                saving && styles.qrSaveButtonDisabled,
-              ]}
-            >
-              {saving ? (
-                <ActivityIndicator color="#FE1F4C" size="small" />
-              ) : (
-                <Text style={styles.qrSaveText}>保存二维码</Text>
-              )}
-            </Pressable>
-          </View>
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
-function CompanionQrModal({
-  visible,
-  onClose,
-}: {
-  visible: boolean;
-  onClose: () => void;
-}) {
-  const { saving, save } = useSaveQrCode(companionEntryQrCode);
-
-  return (
-    <Modal
-      animationType="fade"
-      transparent
-      visible={visible}
-      onRequestClose={onClose}
-    >
-      <View style={styles.qrModalBackdrop}>
-        <Pressable
-          accessibilityLabel="关闭成为陪玩师弹窗"
-          onPress={onClose}
-          style={StyleSheet.absoluteFill}
-        />
-        {/* 设计稿 571-59485：295 宽白卡，标题+说明+120 二维码+单个保存按钮，无关闭叉号 */}
-        <View accessibilityViewIsModal style={styles.qrEntryCard}>
-          <View style={styles.qrEntryContent}>
-            <Text style={styles.qrEntryTitle}>成为陪玩师</Text>
-            <Text style={styles.qrEntryBody}>
-              加入盼之电竞自营俱乐部，赚取丰厚报酬
-            </Text>
-            <View style={styles.qrEntryImageWrap}>
-              <Image
-                accessibilityLabel="成为陪玩师二维码"
-                contentFit="contain"
-                source={companionEntryQrCode}
                 style={styles.qrEntryCode}
               />
             </View>

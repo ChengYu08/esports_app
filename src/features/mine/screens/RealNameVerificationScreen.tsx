@@ -1,6 +1,6 @@
 import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -25,6 +25,7 @@ type Phase = "form" | "success" | "failure";
 
 export function RealNameVerificationScreen() {
   const insets = useSafeAreaInsets();
+  const { returnAfterSuccess } = useLocalSearchParams<{ returnAfterSuccess?: string }>();
   const token = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
   const [phase, setPhase] = useState<Phase>(
@@ -62,7 +63,11 @@ export function RealNameVerificationScreen() {
         idCard: normalizeIdCard(idCard),
         phone: user?.phone,
       });
-      setPhase("success");
+      if (returnAfterSuccess === "1" && router.canGoBack()) {
+        router.back();
+      } else {
+        setPhase("success");
+      }
     } catch (error) {
       setFailureMessage(realNameFailureMessage(error));
       setPhase("failure");

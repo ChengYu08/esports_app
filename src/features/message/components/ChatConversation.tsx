@@ -43,9 +43,11 @@ import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { enterRoomFromInvite } from "@/features/voice-room/enter-room-from-invite";
 import { CsInviteCard } from "./CsInviteCard";
+import { ExamNotifyCard } from "./ExamNotifyCard";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { OrderNotifyCard } from "./OrderNotifyCard";
 import { openChatImagePreviewSession } from "../chat-image-preview-session";
+import { parseExamNotifyCard } from "../exam-notify-card";
 import { touchCustomerServiceSession } from "../customer-service.api";
 import { resolveConversationAvatar } from "../message-avatar";
 import type { ManagedMessage } from "../message-state";
@@ -352,6 +354,12 @@ export function ChatConversation({
       router.push({ pathname: "/order/[id]", params: { id: orderId } });
     });
   }, [navigateWithSheetDismiss]);
+  // 考核通知「去查看」：跳订单页并直接选中考生订单 tab（考核结果通知发给考生）
+  const openExamOrders = useCallback(() => {
+    navigateWithSheetDismiss(() => {
+      router.push({ pathname: "/order", params: { examRole: "EXAMINEE" } });
+    });
+  }, [navigateWithSheetDismiss]);
   const openImagePreview = useCallback(
     async (message: ManagedMessage) => {
       try {
@@ -462,6 +470,7 @@ export function ChatConversation({
           onOpenProfile={canViewProfile ? openProfile : undefined}
           onOpenMyProfile={openMyProfile}
           onOpenOrder={isOrderAssistant ? openOrderDetail : undefined}
+          onOpenExamOrders={isSystemConversation ? openExamOrders : undefined}
           onPreviewImage={openImagePreview}
         />
       ),
@@ -471,9 +480,11 @@ export function ChatConversation({
       conversationAvatar,
       handleRetryMessage,
       isOrderAssistant,
+      isSystemConversation,
       myAvatar,
       myNickname,
       navigateWithSheetDismiss,
+      openExamOrders,
       openImagePreview,
       openMyProfile,
       openOrderDetail,
@@ -1236,6 +1247,7 @@ const ChatBubble = memo(function ChatBubble({
   onOpenProfile,
   onOpenMyProfile,
   onOpenOrder,
+  onOpenExamOrders,
   onPreviewImage,
 }: {
   item: ManagedMessage;
@@ -1248,6 +1260,7 @@ const ChatBubble = memo(function ChatBubble({
   onOpenProfile?: () => void;
   onOpenMyProfile?: () => void;
   onOpenOrder?: (orderId: string) => void;
+  onOpenExamOrders?: () => void;
   onPreviewImage: (message: ManagedMessage) => void;
 }) {
   const { width: windowWidth } = useWindowDimensions();
@@ -1296,6 +1309,8 @@ const ChatBubble = memo(function ChatBubble({
   // GIF 不走融云缩略图（静态 JPEG 会丢动画）：本地原文件按魔数识别，远端 URL 是
   // OSS 上的原图（发送时保留真实扩展名），直接用 imageUrl，图片库按气泡尺寸解码播放
   const isGifMessage = item.kind === "image" && isGifMessageImage(item.imageUrl);
+  // 技能考核平台通知：按标题识别，命中后渲染设计稿卡片（未通过附「去查看」按钮）
+  const examNotify = item.kind === "markdown" ? parseExamNotifyCard(item.text) : null;
   // 缩略图宽度不足以铺满气泡的物理像素时会被放大发虚，这种消息继续用原图（解码尺寸由图片库按气泡缩小）
   const isThumbnailSharpEnough = item.kind === "image"
     && !isGifMessage
@@ -1351,7 +1366,7 @@ const ChatBubble = memo(function ChatBubble({
       style={[
         styles.bubbleRow,
         item.isMine && styles.mineRow,
-        (item.kind === "orderNotify" || item.kind === "csInvite") &&
+        (item.kind === "orderNotify" || item.kind === "csInvite" || examNotify) &&
           !item.isMine &&
           styles.orderNotifyMessageRow,
       ]}
@@ -1380,6 +1395,7 @@ const ChatBubble = memo(function ChatBubble({
           item.kind === "roomInvite" && styles.roomInviteBubble,
           (item.kind === "orderNotify" || item.kind === "csInvite") &&
             styles.orderNotifyBubble,
+          examNotify && styles.examNotifyBubble,
           item.kind === "csInvite" && {
             maxWidth: Math.round(windowWidth * 0.68),
           },
@@ -1476,6 +1492,8 @@ const ChatBubble = memo(function ChatBubble({
           <OrderNotifyCard item={item} onOpenOrder={onOpenOrder} />
         ) : item.kind === "csInvite" ? (
           <CsInviteCard item={item} />
+        ) : item.kind === "markdown" && examNotify ? (
+          <ExamNotifyCard notify={examNotify} onView={onOpenExamOrders} />
         ) : item.kind === "markdown" ? (
           <MarkdownMessage content={item.text} />
         ) : (
@@ -1931,6 +1949,14 @@ const styles = StyleSheet.create({
   },
   afterSaleCardValue: { flex: 1, color: "#555", fontSize: 11, lineHeight: 16 },
   orderNotifyBubble: {
+    flex: 1,
+    minWidth: 0,
+    maxWidth: "100%",
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+  },
+  // 考核通知卡片：与订单卡片一样占满行宽，内边距由卡片组件自带（设计稿 padding 12）
+  examNotifyBubble: {
     flex: 1,
     minWidth: 0,
     maxWidth: "100%",
