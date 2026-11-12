@@ -5,6 +5,8 @@ import { toManagedMessage } from "./rongcloud-im";
 
 vi.mock("@/core/logging/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock("@/core/config/env", () => ({ env: { apiBaseUrl: "https://example.com" } }));
+// 隔离 rongcloud-im → image-compat → expo-file-system/react-native 的原生依赖链
+vi.mock("@/shared/media-picker/image-compat", () => ({ isGifImage: vi.fn(() => false) }));
 
 describe("mapRongMessage", () => {
   it("maps a RongCloud image message to a renderable chat image", () => {
@@ -18,6 +20,40 @@ describe("mapRongMessage", () => {
       id: "image-1",
       kind: "image",
       imageUrl: "https://cdn.example.com/chat/image-1.jpg",
+      time: "10:30",
+      isMine: true,
+    });
+  });
+
+  it("接收的图片消息优先使用远端 URL（localPath 是发送方设备上的路径）", () => {
+    expect(mapRongMessage({
+      messageType: 4,
+      messageUId: "image-received-1",
+      local: "file:///data/user/0/cn.panzhi.esports/cache/Manipulator/sender.jpg",
+      remote: "https://cdn.example.com/chat/image-received-1.jpg",
+      sentTime: new Date("2026-11-06T10:30:00").getTime(),
+      direction: 1,
+    }, { image: 4, send: 0 })).toEqual({
+      id: "image-received-1",
+      kind: "image",
+      imageUrl: "https://cdn.example.com/chat/image-received-1.jpg",
+      time: "10:30",
+      isMine: false,
+    });
+  });
+
+  it("自己发出的图片消息仍优先使用本地路径", () => {
+    expect(mapRongMessage({
+      messageType: 4,
+      messageUId: "image-sent-1",
+      local: "file:///data/user/0/cn.panzhi.esports/cache/Manipulator/mine.jpg",
+      remote: "https://cdn.example.com/chat/image-sent-1.jpg",
+      sentTime: new Date("2026-11-06T10:30:00").getTime(),
+      direction: 0,
+    }, { image: 4, send: 0 })).toEqual({
+      id: "image-sent-1",
+      kind: "image",
+      imageUrl: "file:///data/user/0/cn.panzhi.esports/cache/Manipulator/mine.jpg",
       time: "10:30",
       isMine: true,
     });

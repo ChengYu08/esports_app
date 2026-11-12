@@ -1,6 +1,6 @@
 import { useAuthStore } from "@esports/auth";
 import { Person24Regular } from "@fluentui/react-native-icons";
-import { useLocalSearchParams, router } from "expo-router";
+import { useLocalSearchParams, router, useIsFocused } from "expo-router";
 import { memo, useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -24,6 +24,7 @@ import {
 import { requireLogin } from "@/shared/navigation/require-login";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { EmptyState, ErrorState } from "@/shared/ui/AsyncStates";
+import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 
 const fallbackAvatar = require("../../../../assets/images/avatar_default.webp");
@@ -147,6 +148,7 @@ export default function ProfileRelationScreen() {
   const requestedType =
     typeof route.type === "string" ? route.type : route.type?.[0];
   const type: UserFollowType = requestedType === "fans" ? "fans" : "following";
+  const focused = useIsFocused();
   const query = useUserFollowPage(userId, type);
   const followMutation = useToggleUserFollow();
   const [followedBackIds, setFollowedBackIds] = useState<Set<string>>(
@@ -303,7 +305,9 @@ export default function ProfileRelationScreen() {
         }}
         onEndReachedThreshold={0.35}
         onRefresh={() => void refetchRelations()}
-        refreshing={query.isRefetching && !query.isFetchingNextPage}
+        // focused 防御：下拉刷新进行中跳转他人主页时，离屏期间不让
+        // RefreshControl 维持 refreshing（iOS 离屏置 true 会卡在顶部）
+        refreshing={focused && query.isRefetching && !query.isFetchingNextPage}
         ListEmptyComponent={
           query.isLoading ? (
             <ActivityIndicator style={styles.emptyLoading} color="#FE1F4C" />
@@ -320,18 +324,15 @@ export default function ProfileRelationScreen() {
           )
         }
         ListFooterComponent={
-          query.isFetchingNextPage ? (
-            <ActivityIndicator style={styles.footer} color="#FE1F4C" />
-          ) : query.isFetchNextPageError ? (
-            <Pressable
-              onPress={() => void fetchNextRelations()}
-              style={styles.footer}
-            >
-              <Text style={styles.retryText}>加载失败，点击重试</Text>
-            </Pressable>
-          ) : items.length > 0 && !query.hasNextPage ? (
-            <Text style={styles.footerText}>没有更多了</Text>
-          ) : null
+          items.length === 0 ? null : (
+            <PaginationFooter
+              loading={query.isFetchingNextPage}
+              hasMore={query.hasNextPage}
+              pageCount={query.data?.pages.length}
+              failed={query.isFetchNextPageError}
+              onRetry={fetchNextRelations}
+            />
+          )
         }
         showsVerticalScrollIndicator={false}
       />
@@ -437,12 +438,4 @@ const styles = StyleSheet.create({
   actionTextDone: { color: "#999999" },
   emptyState: { flex: 1 },
   emptyLoading: { flex: 1, alignSelf: "center" },
-  retryText: { color: "#FE1F4C", fontSize: 13 },
-  footer: { alignItems: "center", paddingVertical: 20 },
-  footerText: {
-    paddingVertical: 20,
-    color: "#BBBBBB",
-    fontSize: 12,
-    textAlign: "center",
-  },
 });

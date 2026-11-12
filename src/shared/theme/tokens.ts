@@ -5,6 +5,8 @@ export const colors = {
   textStrong: "#1a1a1a",
   textMuted: "#999",
   textSecondary: "#666",
+  // 设计稿 Gray-08-text 3，用于列表分页等弱提示文案
+  textTertiary: "#979799",
   surface: "#fff",
   border: "#e7e7e7",
   skeleton: "#eeeeee",
@@ -24,4 +26,9 @@ export const radius = {
   md: 8,
   lg: 12,
   pill: 15,
+} as const;
+
+// 悬浮 tabbar 内容高度（不含底部安全区）；页面计算垂直居中区域时需扣除
+export const layout = {
+  tabBarHeight: 58,
 } as const;

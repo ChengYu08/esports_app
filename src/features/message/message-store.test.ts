@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createMessageStore, type MessageAdapter } from './message-store';
+import { clientAuthApi } from '@/features/auth/client-auth.api';
 import type { ManagedMessage, MessageConversation, MessageHistoryPage } from './message-state';
 import { useInAppNotification } from './notification-hub';
 
@@ -73,6 +74,33 @@ describe('message store', () => {
     });
     await store.getState().reset();
     expect(store.getState().conversations).toEqual([]);
+  });
+
+  it('preserves messages and history while the same conversation is nested-opened twice', async () => {
+    let receiveMessage: Parameters<MessageAdapter['subscribeMessages']>[0] | undefined;
+    const adapter = makeAdapter({
+      subscribeMessages: (listener) => { receiveMessage = listener; return () => undefined; },
+    });
+    const store = createMessageStore(adapter);
+    await store.getState().initialize('token');
+    // 嵌套打开同一会话（主页→聊天→主页→聊天），每层各持一项引用计数
+    await store.getState().openConversation({ id: '42', title: 'Peer' });
+    await store.getState().openConversation({ id: '42', title: 'Peer' });
+    receiveMessage?.('42', { ...sentMessage, isMine: false }, conversation);
+    expect(store.getState().messagesByPeerId['42']).toHaveLength(1);
+    // 历史只拉一次，第二次 open 不重复请求
+    expect(adapter.getMessages).toHaveBeenCalledTimes(1);
+
+    // 关掉一层（外层页面），消息与历史都还在
+    store.getState().closeConversation('42');
+    expect(store.getState().messagesByPeerId['42']).toHaveLength(1);
+    expect(store.getState().historyByPeerId['42']).toBeDefined();
+
+    // 关掉最后一层才清空
+    store.getState().closeConversation('42');
+    expect(store.getState().messagesByPeerId['42']).toBeUndefined();
+    expect(store.getState().historyByPeerId['42']).toBeUndefined();
+    await store.getState().reset();
   });
 
   it('keeps IM ready and receives live messages when history synchronization fails', async () => {
@@ -154,6 +182,31 @@ describe('message store', () => {
     expect(store.getState().conversations).toEqual([]);
     await store.getState().retryIfEmpty('token');
     expect(store.getState().conversations).toEqual([expect.objectContaining({ id: '42' })]);
+  });
+
+  it('resolveImagePreview returns the preview uri without re-pointing the chat bubble at the local original', async () => {
+    // 场景：预览大图时下载原图到本地，但气泡仍展示远端缩略源；
+    // 覆写气泡 URL 会让返回聊天后多张原图同时重新解码，造成列表滚动卡顿
+    let receiveMessage: Parameters<MessageAdapter['subscribeMessages']>[0] | undefined;
+    const imageMessage: ManagedMessage = {
+      id: 'img-1', kind: 'image', imageUrl: 'https://ronghub.com/original.jpg',
+      time: '10:01', isMine: false, status: 'sent', sentAt: 11,
+    };
+    const adapter = makeAdapter({
+      getConversations: vi.fn(async () => [conversation]),
+      subscribeMessages: (listener) => { receiveMessage = listener; return () => undefined; },
+      downloadImage: vi.fn(async () => 'file:///cache/original.jpg'),
+    });
+    const store = createMessageStore(adapter);
+    await store.getState().initialize('token');
+    await store.getState().openConversation({ id: '42', title: 'Peer' });
+    receiveMessage?.('42', imageMessage, conversation);
+    const previewUri = await store.getState().resolveImagePreview(imageMessage);
+    expect(previewUri).toBe('file:///cache/original.jpg');
+    expect(store.getState().messagesByPeerId['42']?.[0]).toMatchObject({
+      imageUrl: 'https://ronghub.com/original.jpg',
+    });
+    await store.getState().reset();
   });
 
   it('does not re-read when the list already has conversations', async () => {
@@ -495,6 +548,46 @@ describe('message store', () => {
     await store.getState().reset();
   });
 
+  it('does not surface a terminal signal while initialization is still running', async () => {
+    // reload 后连接前的状态轮询可能广播上一个会话残留的 terminal 状态，
+    // 初始化未完成时不落错误态，最终状态由 initialize 自己的结果决定
+    let statusListener: ((signal: 'connected' | 'connecting' | 'terminal' | 'timeout') => void) | undefined;
+    let completeSnapshot!: (value: MessageConversation[]) => void;
+    const adapter = makeAdapter({
+      getConversations: vi.fn(() => new Promise<MessageConversation[]>((resolve) => { completeSnapshot = resolve; })),
+      subscribeConnectionStatus: vi.fn((listener) => { statusListener = listener; return () => undefined; }),
+    });
+    const store = createMessageStore(adapter);
+    const initializing = store.getState().initialize('token');
+    await vi.waitFor(() => expect(statusListener).toBeDefined());
+    statusListener?.('terminal');
+    expect(store.getState().connectionState).toBe('connecting');
+    completeSnapshot([]);
+    await initializing;
+    expect(store.getState().connectionState).toBe('ready');
+    await store.getState().reset();
+  });
+
+  it('surfaces a terminal signal after the session is ready with a friendlier copy', async () => {
+    let statusListener: ((signal: 'connected' | 'connecting' | 'terminal' | 'timeout') => void) | undefined;
+    const adapter = makeAdapter({
+      subscribeConnectionStatus: vi.fn((listener) => { statusListener = listener; return () => undefined; }),
+    });
+    const store = createMessageStore(adapter);
+    await store.getState().initialize('token');
+    statusListener?.('terminal');
+    expect(store.getState().connectionState).toBe('error');
+    expect(store.getState().lastError).toBe('消息服务连接中断，请稍后重试');
+    await store.getState().reset();
+  });
+
+  it('shows a friendly connection error when initialization fails', async () => {
+    const store = createMessageStore(makeAdapter({ initialize: vi.fn(async () => false) }));
+    await store.getState().initialize('token');
+    expect(store.getState().connectionState).toBe('error');
+    expect(store.getState().lastError).toBe('消息服务连接中断，请稍后重试');
+  });
+
   it('creates the dispatch assistant conversation with a card preview when an invite arrives', async () => {
     let receiveMessage: Parameters<MessageAdapter['subscribeMessages']>[0] | undefined;
     const store = createMessageStore(makeAdapter({
@@ -570,5 +663,69 @@ describe('message store', () => {
     await store.getState().loadOlder('42');
     expect(adapter.getMessages).toHaveBeenCalledTimes(2);
     expect(store.getState().messagesByPeerId['42'].map((item) => item.id)).toEqual(['old', 'server-1']);
+  });
+
+  it('refreshes online flags and reports success', async () => {
+    const store = createMessageStore(makeAdapter({ getConversations: vi.fn(async () => [conversation]) }));
+    await store.getState().initialize('token');
+    vi.mocked(clientAuthApi.getUserOnlineStatus).mockResolvedValueOnce({ '42': 1 });
+
+    await expect(store.getState().refreshOnlineStatuses('token')).resolves.toBe(true);
+    expect(store.getState().conversations[0].isOnline).toBe(true);
+    await store.getState().reset();
+  });
+
+  it('keeps conversations reference when online flags do not change', async () => {
+    const store = createMessageStore(makeAdapter({ getConversations: vi.fn(async () => [conversation]) }));
+    await store.getState().initialize('token');
+    const before = store.getState().conversations;
+
+    await store.getState().refreshOnlineStatuses('token');
+
+    expect(store.getState().conversations).toBe(before);
+    await store.getState().reset();
+  });
+
+  it('reports failure and keeps the previous snapshot when the request throws', async () => {
+    const store = createMessageStore(makeAdapter({ getConversations: vi.fn(async () => [conversation]) }));
+    await store.getState().initialize('token');
+    vi.mocked(clientAuthApi.getUserOnlineStatus).mockRejectedValueOnce(new Error('network'));
+    const before = store.getState().conversations;
+
+    await expect(store.getState().refreshOnlineStatuses('token')).resolves.toBe(false);
+    expect(store.getState().conversations).toBe(before);
+    await store.getState().reset();
+  });
+
+  it('scopes the refresh to the requested peer only', async () => {
+    const other: MessageConversation = { id: '77', title: 'Other', preview: '', time: '', unreadCount: 0, updatedAt: 1 };
+    const store = createMessageStore(makeAdapter({
+      getConversations: vi.fn(async () => [conversation, other]),
+    }));
+    await store.getState().initialize('token');
+    // initialize 会规范化会话对象，作用域外对比用初始化后的快照
+    const otherSnapshot = store.getState().conversations[1];
+    vi.mocked(clientAuthApi.getUserOnlineStatus).mockResolvedValueOnce({ '42': 1 });
+
+    await expect(store.getState().refreshOnlineStatuses('token', '42')).resolves.toBe(true);
+
+    expect(clientAuthApi.getUserOnlineStatus).toHaveBeenLastCalledWith('token', ['42']);
+    expect(store.getState().conversations[0].isOnline).toBe(true);
+    // 作用域外的会话保持原对象不动
+    expect(store.getState().conversations[1]).toBe(otherSnapshot);
+    await store.getState().reset();
+  });
+
+  it('records the scoped peer status even when the conversation is not in the list', async () => {
+    const store = createMessageStore(makeAdapter({ getConversations: vi.fn(async () => []) }));
+    await store.getState().initialize('token');
+    vi.mocked(clientAuthApi.getUserOnlineStatus).mockResolvedValueOnce({ '42': 1 });
+
+    await expect(store.getState().refreshOnlineStatuses('token', '42')).resolves.toBe(true);
+
+    // 聊天页头部不依赖会话行：对端状态按 id 单独留存
+    expect(store.getState().peerOnlineById['42']).toBe(true);
+    await store.getState().reset();
+    expect(store.getState().peerOnlineById).toEqual({});
   });
 });

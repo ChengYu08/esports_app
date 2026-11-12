@@ -44,6 +44,12 @@ export type HomeBannerSlot = {
   items: Banner[];
 };
 
+/** 首页开屏弹窗：排序后的可展示素材列表与轮播间隔。 */
+export type HomePopupContent = {
+  items: Banner[];
+  intervalMs: number;
+};
+
 export type ClubGameIcon = {
   id: number;
   name: string;
@@ -81,6 +87,7 @@ export type ClubDetailGame = Game & {
 };
 
 export type ClubDetail = {
+  clubCode?: string;
   id: string;
   name: string;
   /** 后台店铺标签，与俱乐部列表图标左上角角标同源；未配置时为空 */
@@ -144,6 +151,6 @@ export type CompanionPage = {
 
 export type PriceListTab = {
   menuTitle: string;
-  imageUrl: string;
+  imageUrls: string[];
   sortNo: number;
 };

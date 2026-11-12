@@ -1,4 +1,3 @@
-import { Image } from "expo-image";
 import { requireOptionalNativeModule } from "expo";
 import { BlurTargetView, BlurView } from "expo-blur";
 import { memo, useRef } from "react";
@@ -6,9 +5,9 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { VoicePlayButton } from "@/shared/audio/VoicePlayButton";
 import { getDDinProStyle } from "@/shared/theme/typography";
+import { CachedImage } from "@/shared/ui/CachedImage";
 
 const blurAvailable = requireOptionalNativeModule("ExpoBlur") != null;
-const AvatarTarget = blurAvailable ? BlurTargetView : View;
 
 const maleIcon = require("../../../assets/svgs/gender-male.svg");
 const femaleIcon = require("../../../assets/svgs/gender-female.svg");
@@ -68,6 +67,8 @@ export const CompanionCard = memo(function CompanionCard({
   onPress,
 }: CompanionCardProps) {
   const blurTargetRef = useRef<View>(null);
+  // 无语音条时不需要为模糊底图采集内容，用普通 View 避免每张卡多建一个原生视图
+  const AvatarTarget = voiceUrl && blurAvailable ? BlurTargetView : View;
   const online = onlineStatus === 1;
   const busy = gameStatus === 1;
   // 第三行文案：模式 / 等级 / 服务 斜杠分割纯文本，接口未配置时兜底个性签名
@@ -83,7 +84,7 @@ export const CompanionCard = memo(function CompanionCard({
     >
       <View style={styles.cardLeft}>
         <AvatarTarget ref={blurTargetRef} style={styles.avatar}>
-          <Image
+          <CachedImage
             source={avatar ? { uri: avatar } : emptyAvatar}
             style={styles.avatar}
             contentFit="cover"
@@ -113,7 +114,7 @@ export const CompanionCard = memo(function CompanionCard({
               {nickname}
             </Text>
             {sex === 1 || sex === 2 ? (
-              <Image
+              <CachedImage
                 source={sex === 1 ? maleIcon : femaleIcon}
                 style={[
                   styles.genderIcon,
@@ -138,7 +139,7 @@ export const CompanionCard = memo(function CompanionCard({
                   busy ? styles.statusBusyBg : styles.statusIdleBg,
                 ]}
               >
-                <Image
+                <CachedImage
                   source={busy ? statusPlayingIcon : statusIdleIcon}
                   style={[
                     styles.statusTagIcon,
@@ -159,7 +160,7 @@ export const CompanionCard = memo(function CompanionCard({
           {gameName ? (
             <View style={styles.gameTag}>
               {gameIconUrl ? (
-                <Image
+                <CachedImage
                   source={{ uri: gameIconUrl }}
                   style={styles.gameTagIcon}
                   contentFit="cover"
@@ -187,7 +188,7 @@ export const CompanionCard = memo(function CompanionCard({
         <View style={styles.priceRow}>
           <View style={styles.priceWrap}>
             <Text style={styles.price}>{price}</Text>
-            <Image source={diamondIcon} style={styles.diamond} />
+            <CachedImage source={diamondIcon} style={styles.diamond} />
           </View>
           <View style={styles.salesWrap}>
             <Text style={styles.salesLabel}>销量</Text>
@@ -203,7 +204,10 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: "row",
     gap: 12,
-    padding: 16,
+    // 设计稿卡片高 132（左侧头像 100 + 上下各 16），底部拆开写以便在保留上方行距的前提下收回多余留白
+    paddingTop: 16,
+    paddingBottom: 13,
+    paddingHorizontal: 16,
   },
   cardPressed: { backgroundColor: "#F7F7F7" },
   cardLeft: { width: 100, height: 100 },
@@ -227,6 +231,8 @@ const styles = StyleSheet.create({
   cardRight: {
     flex: 1,
     justifyContent: "space-between",
+    // 价格行与上方内容的最小间距，只作用于价格行，不影响上方各行行距
+    gap: 5,
   },
   cardContent: { gap: 4 },
   nameRow: {
@@ -318,11 +324,15 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   priceWrap: { flexDirection: "row", alignItems: "flex-end", gap: 4 },
+  // 固定行盒为设计稿 24，避免字体缩放把价格行撑到 26 从而拉高整张卡片
   price: {
     ...getDDinProStyle(600),
     color: "#FE1F4C",
     fontSize: 20,
     lineHeight: 24,
+    height: 24,
+    includeFontPadding: false,
+    textAlignVertical: "center",
   },
   diamond: { width: 15, height: 13, marginBottom: 5 },
   salesWrap: {

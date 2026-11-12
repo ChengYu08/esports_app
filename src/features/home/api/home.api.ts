@@ -1,6 +1,6 @@
 import { apiClient } from '@/core/network/api-client';
-import { HOME_BANNER_SLOT_CODES } from "../home-banner.contract";
-import type { ClubDetail, ClubDetailGame, ClubFilters, ClubGameMode, ClubPage, CompanionFilters, CompanionPage, Game, GameCategory, HomeBannerSlot, PriceListTab } from "./home.types";
+import { APP_HOME_POPUP_SLOT_CODE, HOME_BANNER_SLOT_CODES } from "../home-banner.contract";
+import type { Banner, ClubDetail, ClubDetailGame, ClubFilters, ClubGameMode, ClubPage, CompanionFilters, CompanionPage, Game, GameCategory, HomeBannerSlot, HomePopupContent, PriceListTab } from "./home.types";
 
 export type { Banner, Club, ClubPage, Game, GameKey, HomeTab } from "./home.types";
 
@@ -23,18 +23,52 @@ type ApiBannerSlot = {
   items?: ApiBanner[] | null;
 };
 
-export async function fetchBanners(signal?: AbortSignal): Promise<HomeBannerSlot[]> {
+const DEFAULT_BANNER_INTERVAL_MS = 5000;
+
+function resolveIntervalMs(intervalSec?: number | null): number {
+  if (typeof intervalSec === "number" && Number.isFinite(intervalSec) && intervalSec > 0) {
+    return intervalSec * 1000;
+  }
+  return DEFAULT_BANNER_INTERVAL_MS;
+}
+
+function mapSlotItems(items?: ApiBanner[] | null): Banner[] {
+  return [...(items ?? [])]
+    .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))
+    .flatMap((banner) => {
+      const imageUrl = banner.displayImageUrl?.trim();
+      if (!imageUrl) {
+        return [];
+      }
+      const linkUrl = banner.linkUrl?.trim();
+      return [{
+        id: `${banner.deliveryId}-${banner.materialId}`,
+        imageUrl,
+        title: banner.materialName?.trim() || undefined,
+        contentImageUrl: banner.contentImageUrl?.trim() || undefined,
+        linkUrl: linkUrl || undefined,
+        linkConfig: banner.linkConfig ?? undefined,
+      }];
+    });
+}
+
+async function fetchAdSlots(slotCodes: string[], signal?: AbortSignal): Promise<ApiBannerSlot[]> {
   const response = await apiClient<ApiEnvelope<ApiBannerSlot[] | null>>("/client/v1/ad/slot/list", {
     method: "POST",
-    body: { slotCodes: HOME_BANNER_SLOT_CODES },
+    body: { slotCodes },
     signal,
   });
   if (response.code !== "SUCCESS") {
     throw new Error(response.info || "首页活动加载失败");
   }
+  return response.data ?? [];
+}
+
+export async function fetchBanners(signal?: AbortSignal): Promise<HomeBannerSlot[]> {
+  const data = await fetchAdSlots([...HOME_BANNER_SLOT_CODES], signal);
   // 固定 App 楼层顺序，不依赖接口返回资源位的排列，也不混入 PC 端素材。
   return HOME_BANNER_SLOT_CODES.flatMap((code) => {
-    const slot = response.data?.find((item) => item.slotCode === code);
+    const slot = data.find((item) => item.slotCode === code);
     if (!slot) {
       return [];
     }
@@ -42,33 +76,33 @@ export async function fetchBanners(signal?: AbortSignal): Promise<HomeBannerSlot
       code,
       name: slot.slotName || "首页活动",
       displayMode: slot.displayMode,
-      intervalMs: typeof slot.intervalSec === "number" && Number.isFinite(slot.intervalSec) && slot.intervalSec > 0
-        ? slot.intervalSec * 1000
-        : 5000,
-      items: [...(slot.items ?? [])]
-        .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))
-        .flatMap((banner) => {
-          const imageUrl = banner.displayImageUrl?.trim();
-          if (!imageUrl) {
-            return [];
-          }
-          return [{
-            id: `${banner.deliveryId}-${banner.materialId}`,
-            imageUrl,
-            title: banner.materialName?.trim() || undefined,
-            contentImageUrl: banner.contentImageUrl?.trim() || undefined,
-            linkUrl: banner.linkUrl?.trim() || undefined,
-            linkConfig: banner.linkConfig ?? undefined,
-          }];
-        }),
+      intervalMs: resolveIntervalMs(slot.intervalSec),
+      items: mapSlotItems(slot.items),
     }];
   });
+}
+
+/** 拉取首页开屏弹窗素材；无有效展示图时返回 null。 */
+export async function fetchHomePopup(signal?: AbortSignal): Promise<HomePopupContent | null> {
+  const data = await fetchAdSlots([APP_HOME_POPUP_SLOT_CODE], signal);
+  const slot = data.find((item) => item.slotCode === APP_HOME_POPUP_SLOT_CODE);
+  if (!slot) {
+    return null;
+  }
+  const items = mapSlotItems(slot.items);
+  if (items.length === 0) {
+    return null;
+  }
+  return {
+    items,
+    intervalMs: resolveIntervalMs(slot.intervalSec),
+  };
 }
 
 type ApiEnvelope<T> = { success?: boolean; code?: string; info?: string; data?: T };
 type ApiGame = { id: number | string; gameName?: string; iconUrl?: string; backgroundUrl?: string; gameCategory?: number; gameCategoryId?: number | string };
 type ApiGameCategory = { id: number | string; name: string; iconUrl?: string | null; mobileIconUrl?: string | null; mobile_icon_url?: string | null };
-type ApiClub = {
+type ApiClub = { clubNo?: string;
   id: number | string;
   clubName?: string;
   clubTag?: string | null;
@@ -83,7 +117,7 @@ type ApiClub = {
   clubGames?: { gameId: number; gameName?: string; iconUrl?: string; status?: number; companionCount?: number }[];
 };
 type ApiClubPage = { page?: number; totalPages?: number; total?: number; records?: ApiClub[] };
-type ApiClubDetail = {
+type ApiClubDetail = { clubNo?: string;
   id: number | string;
   clubName?: string;
   clubTag?: string | null;
@@ -135,7 +169,7 @@ type ApiCompanion = {
   companionServiceId?: number;
 };
 type ApiCompanionPage = { page?: number; totalPages?: number; total?: number; records?: ApiCompanion[] };
-type ApiPriceConfig = { linkName?: string; groupId?: string; tabs?: { menuTitle?: string; imageUrl?: string; sortNo?: number }[] };
+type ApiPriceConfig = { linkName?: string; groupId?: string; tabs?: { menuTitle?: string; imageUrl?: string | null; imageUrls?: (string | null)[] | null; sortNo?: number }[] };
 type ApiResponse<T> = ApiEnvelope<T>;
 
 function requireSuccess<T>(response: ApiResponse<T>, fallback: string): T {
@@ -147,7 +181,7 @@ export async function fetchClubDetail(id: string, signal?: AbortSignal): Promise
   const response = await apiClient<ApiResponse<ApiClubDetail>>(`/client/v1/club/public/detail?id=${encodeURIComponent(id)}`, { signal });
   const data = requireSuccess(response, "俱乐部详情加载失败");
   return {
-    id: String(data.id), name: data.clubName || "未命名俱乐部", clubTag: data.clubTag || undefined, logoUrl: data.logoUrl,
+    id: String(data.id), clubCode: data.clubNo ?? String(data.id), name: data.clubName || "未命名俱乐部", clubTag: data.clubTag || undefined, logoUrl: data.logoUrl,
     intro: data.intro || "暂无俱乐部简介", memberCount: data.memberCount ?? 0, followCount: data.followCount ?? 0,
     pageConfigGroupId: data.pageConfigGroupId,
     games: (data.clubGames ?? []).filter((item) => item.status !== 0).map((item): ClubDetailGame => ({
@@ -167,9 +201,14 @@ export async function fetchPriceList(groupId: string, signal?: AbortSignal): Pro
   // 页面配置被删除/停用时接口返回 FAILED「页面不存在或未开放」，按空价目表降级（与 PC 端一致），不当成加载失败
   if (response.code !== "SUCCESS" || !response.data) return [];
   return (response.data.tabs ?? [])
-    .filter((tab) => Boolean(tab.imageUrl))
     .sort((a, b) => (a.sortNo ?? 0) - (b.sortNo ?? 0))
-    .map((tab, index) => ({ menuTitle: tab.menuTitle || `分类${index + 1}`, imageUrl: tab.imageUrl as string, sortNo: tab.sortNo ?? index }));
+    .map((tab) => {
+      const imageUrls = (tab.imageUrls ?? []).map((url) => (url ?? "").trim()).filter(Boolean);
+      const singleImage = tab.imageUrl?.trim();
+      return { ...tab, imageUrls: imageUrls.length ? imageUrls : singleImage ? [singleImage] : [] };
+    })
+    .filter((tab) => tab.imageUrls.length > 0)
+    .map((tab, index) => ({ menuTitle: tab.menuTitle || `分类${index + 1}`, imageUrls: tab.imageUrls, sortNo: tab.sortNo ?? index }));
 }
 
 export async function fetchCompanionPage(filters: CompanionFilters, page = 1, pageSize = 50, signal?: AbortSignal): Promise<CompanionPage> {
@@ -250,7 +289,7 @@ export async function fetchClubPage(filters: ClubFilters, page: number, pageSize
       onlineCount: club.onlineCount ?? 0,
       onlineCompanionCount: club.onlineCompanionCount,
       memberCount: club.memberCount ?? 0,
-      clubCode: String(club.id),
+      clubCode: club.clubNo ?? String(club.id),
       isSelfOperated: club.clubNature == null
         ? club.clubName?.includes("自营") ?? false
         : club.clubNature === "SELF_OPERATED",

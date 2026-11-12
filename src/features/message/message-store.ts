@@ -24,6 +24,8 @@ import {
 } from './rongcloud-im';
 import {
   markMessageFailed,
+  isConversationContentEqual,
+  mergeConversationPair,
   mergeConversations,
   mergeMessages,
   prependHistory,
@@ -93,22 +95,26 @@ export type MessageStoreState = {
   activePeerId: string | null;
   /** 聊天界面是否在前台可见；activePeerId 在页面被覆盖/退后台时仍保留，已读判断必须叠加此项 */
   chatForeground: boolean;
+  /** 服务端返回的对端在线状态（按对端 id 存），与 conversations 解耦：会话壳可能还没进列表 */
+  peerOnlineById: Record<string, boolean>;
   /** 诊断用：本次登录会话内确认为离线补偿重放的消息条数（隐藏弹窗展示，文案不含 SDK 厂商名） */
   compensatedCount: number;
   lastError: string | null;
-  refreshOnlineStatuses: (token: string) => Promise<void>;
+  refreshOnlineStatuses: (token: string, peerId?: string) => Promise<boolean>;
   refreshConversations: (token: string) => Promise<void>;
   /** 兜底：进入消息页发现列表为空时，延迟重读一次快照（每次登录会话最多一次） */
   retryIfEmpty: (token: string) => Promise<void>;
   initialize: (token: string) => Promise<void>;
   setChatForeground: (visible: boolean) => void;
   openConversation: (conversation: Pick<MessageConversation, 'id' | 'title' | 'avatar' | 'clubId' | 'isCustomerService'>) => Promise<void>;
+  /** 确保会话历史已加载：markRead + 首次拉取，嵌套打开同一会话的各层共用、不重复请求 */
+  ensureConversationHistory: (peerId: string) => Promise<void>;
   closeConversation: (peerId?: string) => void;
   loadOlder: (peerId: string) => Promise<void>;
   sendText: (peerId: string, text: string) => Promise<void>;
   sendAfterSaleCard: (peerId: string, payload: import('@/features/order/after-sale-card').AfterSaleCardPayload) => Promise<boolean>;
   sendImage: (peerId: string, path: string) => Promise<void>;
-  resolveImagePreview: (peerId: string, message: ManagedMessage) => Promise<string>;
+  resolveImagePreview: (message: ManagedMessage) => Promise<string>;
   retryMessage: (peerId: string, clientId: string) => Promise<void>;
   markRead: (peerId: string) => Promise<void>;
   setConversationNote: (peerId: string, note: string) => void;
@@ -355,16 +361,34 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
           && blockedUserIds.has(conversation.id),
         )
         .map((conversation) => conversation.id);
-      set((state) => ({
-        conversationError: null,
-        conversations: conversations
-          .map((conversation) =>
-            !isSystemConversationId(conversation.id) && blockedUserIds.has(conversation.id)
-              ? { ...conversation, unreadCount: 0 }
-              : conversation,
-          )
-          .reduce(mergeConversations, state.conversations),
-      }));
+      set((state) => {
+        const snapshot = conversations.map((conversation) =>
+          !isSystemConversationId(conversation.id) && blockedUserIds.has(conversation.id)
+            ? { ...conversation, unreadCount: 0 }
+            : conversation,
+        );
+        const nextById = new Map<string, MessageConversation>(
+          state.conversations.map((item) => [item.id, item]),
+        );
+        let changed = false;
+        for (const incoming of snapshot) {
+          const current = nextById.get(incoming.id);
+          const merged = mergeConversationPair(current, incoming);
+          // 快照内容与本地完全一致时保留原对象：不生成新数组，列表不重渲染
+          if (current && isConversationContentEqual(current, merged)) continue;
+          changed = true;
+          nextById.set(incoming.id, merged);
+        }
+        if (!changed && state.conversationError === null) return state;
+        return {
+          conversationError: null,
+          conversations: Array.from(nextById.values()).sort(
+            (left, right) =>
+              Number(Boolean(right.isPinned)) - Number(Boolean(left.isPinned))
+              || right.updatedAt - left.updatedAt,
+          ),
+        };
+      });
       if (onlineStatusToken) void get().refreshOnlineStatuses(onlineStatusToken);
       await Promise.allSettled(blockedConversationIds.map((peerId) => adapter.markRead(peerId)));
     };
@@ -431,8 +455,11 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         }
         if (reconnectTimer) clearTimeout(reconnectTimer);
         reconnectTimer = undefined;
+        // reload 后连接前的状态轮询可能广播上一个会话残留的 terminal 状态，
+        // 初始化未完成时不落错误态，避免登录用户看到「连接失败」误报；最终状态由 initialize 的结果决定
+        if (initializeInProgress) return;
         if (get().connectionState !== 'idle' && get().connectionState !== 'unavailable') {
-          set({ connectionState: 'error', lastError: '即时消息连接失败，请检查登录状态后重试' });
+          set({ connectionState: 'error', lastError: '消息服务连接中断，请稍后重试' });
         }
       });
       if (stopListening) stopConnectionStatusSubscription = stopListening;
@@ -448,36 +475,85 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
       openPeerIds: [],
       activePeerId: null,
       chatForeground: false,
+      peerOnlineById: {},
       compensatedCount: 0,
       lastError: null,
 
-      refreshOnlineStatuses: async (token) => {
+      refreshOnlineStatuses: async (token, peerId) => {
         const requestId = ++onlineStatusRequestId;
-        if (!token) return;
-        const userIds = Array.from(new Set(
-          get().conversations
-            .filter((conversation) => !isSystemConversationId(conversation.id))
-            .map((conversation) => normalizeSystemConversationId(conversation.id))
-            .filter(Boolean),
-        ));
+        if (!token) return false;
+        // 传入 peerId 时只查该对端（聊天页轮询），否则查全部真实会话（消息列表轮询）
+        const scopedId = peerId ? normalizeSystemConversationId(peerId) : null;
+        const userIds = scopedId
+          ? [scopedId]
+          : Array.from(new Set(
+              get().conversations
+                .filter((conversation) => !isSystemConversationId(conversation.id))
+                .map((conversation) => normalizeSystemConversationId(conversation.id))
+                .filter(Boolean),
+            ));
 
         try {
           const statuses: Record<string, number> = userIds.length > 0
             ? await clientAuthApi.getUserOnlineStatus(token, userIds)
             : {};
-          if (requestId !== onlineStatusRequestId) return;
+          // 被更新请求顶替不算失败，避免轮询误判进入退避
+          if (requestId !== onlineStatusRequestId) return true;
           const requestedIds = new Set(userIds);
-          set((state) => ({
-            conversations: state.conversations.map((conversation) => {
-              if (isSystemConversationId(conversation.id)) {
-                return conversation.isOnline ? { ...conversation, isOnline: false } : conversation;
+          set((state) => {
+            // 按对端记录状态：会话壳可能还没进 conversations（如从主页直接发起私聊），
+            // 聊天页头部据此展示在线态，不依赖会话行是否存在
+            const peerOnlineById = { ...state.peerOnlineById };
+            let statusesChanged = false;
+            userIds.forEach((id) => {
+              const isOnline = Number(statuses[id]) === 1;
+              if (peerOnlineById[id] !== isOnline) {
+                peerOnlineById[id] = isOnline;
+                statusesChanged = true;
               }
-              if (!requestedIds.has(conversation.id)) return conversation;
-              return { ...conversation, isOnline: Number(statuses[conversation.id]) === 1 };
-            }),
-          }));
+            });
+            let changed = false;
+            const conversations = state.conversations.map((conversation) => {
+              if (scopedId) {
+                // 作用域模式只更新目标会话，不动系统会话与其它会话的在线态
+                if (conversation.id !== scopedId) {
+                  return conversation;
+                }
+                const isOnline = Number(statuses[conversation.id]) === 1;
+                if (Boolean(conversation.isOnline) === isOnline) {
+                  return conversation;
+                }
+                changed = true;
+                return { ...conversation, isOnline };
+              }
+              if (isSystemConversationId(conversation.id)) {
+                if (!conversation.isOnline) {
+                  return conversation;
+                }
+                changed = true;
+                return { ...conversation, isOnline: false };
+              }
+              if (!requestedIds.has(conversation.id)) {
+                return conversation;
+              }
+              const isOnline = Number(statuses[conversation.id]) === 1;
+              // 状态未变化时复用原对象，避免轮询每 5 秒击穿列表项 memo
+              if (Boolean(conversation.isOnline) === isOnline) {
+                return conversation;
+              }
+              changed = true;
+              return { ...conversation, isOnline };
+            });
+            if (!changed && !statusesChanged) return state;
+            return {
+              peerOnlineById,
+              ...(changed ? { conversations } : {}),
+            };
+          });
+          return true;
         } catch {
-          // Keep the previous snapshot if the request fails.
+          // 失败保留旧快照，由调用方按自己的节奏重试
+          return false;
         }
       },
 
@@ -603,7 +679,7 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
               stage: 'adapter-initialize',
               attempt: reconnectAttempts,
             });
-            set({ connectionState: 'error', lastError: '即时消息连接失败，请稍后重试' });
+            set({ connectionState: 'error', lastError: '消息服务连接中断，请稍后重试' });
             return;
           }
           // List restoration can fail while the IM connection remains usable.
@@ -643,7 +719,7 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
             attempt: reconnectAttempts,
             errorName: error instanceof Error ? error.name : typeof error,
           });
-          set({ connectionState: 'error', lastError: error instanceof Error ? error.message : '即时消息连接失败，请稍后重试' });
+          set({ connectionState: 'error', lastError: error instanceof Error ? error.message : '消息服务连接中断，请稍后重试' });
         }
       },
 
@@ -654,6 +730,8 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
           return {
             activePeerId: conversation.id,
             chatForeground: true,
+            // 重复项即引用计数：主页→聊天→主页等嵌套打开同一会话时，
+            // 每层 ChatConversation 各持一项，close 时只有最后一层才清消息缓存
             openPeerIds: [...state.openPeerIds, conversation.id],
             conversations: mergeConversations(state.conversations, { ...(current || toConversationShell(conversation)), ...conversation }),
           };
@@ -661,22 +739,26 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         if (isNewConversation && onlineStatusToken) {
           void get().refreshOnlineStatuses(onlineStatusToken);
         }
-        // Update the local unread state immediately, even if IM is offline or
-        // history loading takes time. markRead forwards to the adapter when ready.
-        void get().markRead(conversation.id);
+        await get().ensureConversationHistory(conversation.id);
+      },
+
+      // 确保会话历史已拉取并补报已读；不触碰 openPeerIds/activePeerId/chatForeground，
+      // 供聊天页在「进入时 IM 未就绪 → 就绪」等场景单独补拉，嵌套打开同一会话也安全
+      ensureConversationHistory: async (peerId) => {
+        if (!peerId) return;
+        void get().markRead(peerId);
         if (get().connectionState !== 'ready') return;
-        const previous = get().historyByPeerId[conversation.id];
-        if (!previous) {
-          set((state) => ({ historyByPeerId: { ...state.historyByPeerId, [conversation.id]: { nextCursor: null, hasMore: true, loading: true } } }));
-          try { await loadHistory(conversation.id); } catch (error) {
-            set((state) => {
-              if (!state.openPeerIds.includes(conversation.id)) return state;
-              return {
-                historyByPeerId: { ...state.historyByPeerId, [conversation.id]: { nextCursor: null, hasMore: false, loading: false } },
-                lastError: error instanceof Error ? error.message : '历史消息加载失败',
-              };
-            });
-          }
+        const previous = get().historyByPeerId[peerId];
+        if (previous) return;
+        set((state) => ({ historyByPeerId: { ...state.historyByPeerId, [peerId]: { nextCursor: null, hasMore: true, loading: true } } }));
+        try { await loadHistory(peerId); } catch (error) {
+          set((state) => {
+            if (!state.openPeerIds.includes(peerId)) return state;
+            return {
+              historyByPeerId: { ...state.historyByPeerId, [peerId]: { nextCursor: null, hasMore: false, loading: false } },
+              lastError: error instanceof Error ? error.message : '历史消息加载失败',
+            };
+          });
         }
       },
 
@@ -749,21 +831,13 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         }
       },
 
-      resolveImagePreview: async (peerId, message) => {
+      resolveImagePreview: async (message) => {
         if (message.kind !== 'image') throw new Error('消息不是图片');
+        // 只返回预览地址，不覆写气泡的 imageUrl：把气泡换成下载好的本地原图
+        // 会让返回聊天后多张大图同时重新解码，滚动直接卡顿
         const imageUrl = adapter.downloadImage
           ? await adapter.downloadImage(message)
           : message.imageUrl;
-        set((state) => ({
-          messagesByPeerId: {
-            ...state.messagesByPeerId,
-            [peerId]: (state.messagesByPeerId[peerId] || []).map((item) =>
-              item.id === message.id && item.kind === 'image'
-                ? { ...item, imageUrl }
-                : item,
-            ),
-          },
-        }));
         return imageUrl;
       },
 
@@ -867,7 +941,7 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         stopConversationSyncSubscription = undefined;
         stopReadSyncSubscription = undefined;
         await adapter.disconnect();
-        set({ connectionState: 'idle', conversationError: null, conversations: [], blacklistedUserIds: [], messagesByPeerId: {}, historyByPeerId: {}, openPeerIds: [], activePeerId: null, chatForeground: false, compensatedCount: 0, lastError: null });
+        set({ connectionState: 'idle', conversationError: null, conversations: [], blacklistedUserIds: [], messagesByPeerId: {}, historyByPeerId: {}, openPeerIds: [], activePeerId: null, chatForeground: false, peerOnlineById: {}, compensatedCount: 0, lastError: null });
       },
     };
   });

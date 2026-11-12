@@ -29,6 +29,7 @@ export type VoiceRoomDetail = {
   result?: VoiceRoomDetail;
   data?: VoiceRoomDetail | null;
   roomVersion: string | number;
+  roomType?: 'PERSONAL' | 'CHANNEL';
   roomName?: string;
   roomStatus?: number;
   rongChatroomId?: string;
@@ -43,6 +44,12 @@ export type VoiceRoomJoinPrepare = VoiceRoomDetail & {
   rongChatroomId: string;
   roomVersion: string | number;
   rtcChannelName?: string;
+};
+
+/** /voiceRoom/{roomId}/members 返回的成员快照（融云实时成员，作对账校准基线） */
+export type VoiceRoomMembersSnapshot = {
+  roomVersion: string | number;
+  members: VoiceRoomMember[];
 };
 
 export type VoiceRoomRtcToken = {

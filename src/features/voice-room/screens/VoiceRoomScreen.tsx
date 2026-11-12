@@ -7,7 +7,7 @@ import {
 } from "@/features/match/api/match.types";
 import { useQuickMatchEndSignals } from "@/features/match/quick-match-end-signals";
 import { ClubQuickMatchSheet } from "@/features/match/components/ClubQuickMatchSheet";
-import { clientAuthApi } from "@/features/auth/client-auth.api";
+import { useUserProfileStore } from "@/features/auth/user-profile-store";
 import { messageStore } from "@/features/message/message-store";
 import { useAuthStore } from "@esports/auth";
 import {
@@ -32,9 +32,6 @@ import {
   UIManager,
   View,
 } from "react-native";
-import {
-  KeyboardAvoidingView,
-} from "react-native-keyboard-controller";
 import { showToast } from "@/shared/ui/app-toast";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -58,7 +55,10 @@ import {
   shouldSkipMemberChangeNotice,
   type MemberChangeAction,
 } from "../member-change-notice";
-import { inviteMember, normalizeMembers } from "../member-normalize";
+import {
+  applyChatRoomMemberActions,
+  normalizeMembers,
+} from "../member-normalize";
 import { useCustomerServiceCall } from "../use-customer-service-call";
 import { useSelectCompanionGrabCount } from "../use-select-companion-grab-count";
 import { useVoiceRoomMessages } from "../use-voice-room-messages";
@@ -66,6 +66,7 @@ import { useVoiceRoomMembersReconcile } from "../use-voice-room-members-reconcil
 import { useVoiceRoomReception } from "../use-voice-room-reception";
 import { useVoiceRoomRtc } from "../use-voice-room-rtc";
 import { useVoiceRoomSessionStore } from "../voice-room-session";
+import { uploadChatImage } from "@/features/message/chat-image-upload";
 import {
   sendVoiceChatImage,
   sendVoiceChatMessage,
@@ -207,6 +208,8 @@ export default function VoiceRoomScreen() {
   membersRef.current = members;
   /** 评论面板（键盘拉起输入态）是否展开：Figma 550:124041 */
   const [commentOpen, setCommentOpen] = useState(false);
+  /** 评论输入草稿：状态挂在屏幕级，面板随键盘收起卸载后草稿仍保留 */
+  const [commentDraft, setCommentDraft] = useState("");
   const [selectedMember, setSelectedMember] = useState<VoiceRoomMember | null>(
     null,
   );
@@ -223,25 +226,43 @@ export default function VoiceRoomScreen() {
   const activeChatConversationRef = useRef<ChatSheetConversation | null>(null);
   // 跳原生路由（主页/订单/图片预览/选图）时置 true，重新聚焦语聊房后恢复弹窗；切房为 false
   const pendingChatRestoreRef = useRef(false);
+  // iOS：同一呈现链上同时挂两个原生 Modal，后挂的弹窗会因原生第二次 present 失败而卡死，
+  // 列表弹窗↔聊天弹窗改为「先关后开」串行切换
+  const pendingChatConversationRef = useRef<ChatSheetConversation | null>(null);
+  const pendingListReopenRef = useRef(false);
   // 消息列表里点开会话：登记 ref + 拉起聊天弹窗
-  const openChatConversation = useCallback((item: MessageListItemModel) => {
-    const conversation: ChatSheetConversation = {
-      id: item.id,
-      title: item.title,
-      avatar: getConversationAvatarUri(item.avatar),
-      clubId: item.clubId || undefined,
-    };
-    activeChatConversationRef.current = conversation;
-    setActiveChatConversation(conversation);
-  }, []);
+  const openChatConversation = useCallback(
+    (item: MessageListItemModel) => {
+      const conversation: ChatSheetConversation = {
+        id: item.id,
+        title: item.title,
+        avatar: getConversationAvatarUri(item.avatar),
+        clubId: item.clubId || undefined,
+      };
+      activeChatConversationRef.current = conversation;
+      if (Platform.OS === "ios" && conversationsSheetVisible) {
+        pendingChatConversationRef.current = conversation;
+        setConversationsSheetVisible(false);
+        return;
+      }
+      setActiveChatConversation(conversation);
+    },
+    [conversationsSheetVisible],
+  );
   // 聊天弹窗头部返回：只收聊天层，回消息列表弹窗
   const closeChatToRoom = useCallback(() => {
     activeChatConversationRef.current = null;
+    if (Platform.OS === "ios") {
+      // 聊天弹窗退场完成后再串行恢复列表弹窗
+      pendingListReopenRef.current = true;
+    }
     setActiveChatConversation(null);
   }, []);
   // 头部 ×：两层弹窗整体关闭回语聊房
   const closeAllChatLayers = useCallback(() => {
     activeChatConversationRef.current = null;
+    pendingChatConversationRef.current = null;
+    pendingListReopenRef.current = false;
     setActiveChatConversation(null);
     setConversationsSheetVisible(false);
   }, []);
@@ -256,6 +277,12 @@ export default function VoiceRoomScreen() {
     pendingChatRestoreRef.current = false;
     const conversation = activeChatConversationRef.current;
     if (!conversation) return;
+    if (Platform.OS === "ios") {
+      // iOS 只恢复最上层的聊天弹窗，头部返回时再串行恢复列表弹窗
+      pendingListReopenRef.current = true;
+      setActiveChatConversation(conversation);
+      return;
+    }
     setActiveChatConversation(conversation);
     setConversationsSheetVisible(true);
   }, []);
@@ -368,7 +395,7 @@ export default function VoiceRoomScreen() {
     setMicState,
     setRtcReadyRoomId,
     speakingUserIds,
-    hydrateMemberProfile,
+    hydrateMemberProfiles,
     roomRef,
   } = useVoiceRoomRtc({
     roomId,
@@ -406,7 +433,7 @@ export default function VoiceRoomScreen() {
     currentUser,
     roomRef,
     kickedRef,
-    hydrateMemberProfile,
+    hydrateMemberProfiles,
     setMembers,
   });
 
@@ -878,7 +905,7 @@ export default function VoiceRoomScreen() {
       actions.forEach((action) => {
         const userId = action.userId == null ? "" : String(action.userId);
         if (action.actionType === 1) {
-          hydrateMemberProfile(userId, accessToken || "");
+          hydrateMemberProfiles([userId], accessToken || "");
           // 呼叫接待期间成员加入 → 反查是否为接单接待
           if (serviceCalling) void refreshServiceUserId(userId);
         }
@@ -925,51 +952,37 @@ export default function VoiceRoomScreen() {
       if (tips.length > 0) {
         setMessages((items) => [...items, ...tips].slice(-80));
       }
-      for (const tip of placeholderTips) {
-        if (!accessToken) continue;
-        void clientAuthApi
-          .getUserProfile(accessToken, tip.userId)
-          .then((profile) => {
-            if (!profile.nickname) return;
-            setMessages((items) =>
-              items.map((item) =>
-                item.id === tip.messageId
-                  ? { ...item, nickname: profile.nickname }
-                  : item,
-              ),
+      if (placeholderTips.length > 0 && accessToken) {
+        // 占位昵称统一走全局资料缓存批量补全，避免逐条 N+1 直查
+        const userIds = Array.from(new Set(placeholderTips.map((tip) => tip.userId)));
+        void useUserProfileStore
+          .getState()
+          .hydrateProfiles(userIds, accessToken)
+          .then((profiles) => {
+            if (profiles.length === 0) return;
+            const nicknameById = new Map(
+              profiles
+                .filter((profile) => profile.nickname)
+                .map((profile) => [profile.id, profile.nickname]),
             );
-          })
-          .catch(() => undefined);
+            if (nicknameById.size === 0) return;
+            setMessages((items) =>
+              items.map((item) => {
+                const tip = placeholderTips.find((entry) => entry.messageId === item.id);
+                if (!tip) return item;
+                const nickname = nicknameById.get(tip.userId);
+                return nickname ? { ...item, nickname } : item;
+              }),
+            );
+          });
       }
 
       setMembers((items) =>
-        actions.reduce<VoiceRoomMember[]>((next, action) => {
-          const userId = action.userId == null ? "" : String(action.userId);
-          if (!userId || userId === "invite" || userId === currentUser?.id)
-            return next;
-          if (action.actionType === 2)
-            return next.filter((member) => member.userId !== userId);
-          if (
-            action.actionType === 1 &&
-            !next.some((member) => member.userId === userId)
-          ) {
-            return [
-              ...next.filter((member) => member.userId !== "invite"),
-              {
-                userId,
-                nickname: `用户${userId}`,
-                role:
-                  String(room?.creatorUserId ?? "") === userId
-                    ? ("owner" as const)
-                    : String(room?.serviceUserId ?? "") === userId
-                      ? ("service" as const)
-                      : ("guest" as const),
-              },
-              inviteMember,
-            ].slice(0, 8);
-          }
-          return next;
-        }, items),
+        applyChatRoomMemberActions(items, actions, {
+          selfId: currentUser?.id,
+          creatorUserId: room?.creatorUserId,
+          serviceUserId: room?.serviceUserId,
+        }),
       );
     });
     return () => {
@@ -980,7 +993,7 @@ export default function VoiceRoomScreen() {
     accessToken,
     chatroomId,
     currentUser,
-    hydrateMemberProfile,
+    hydrateMemberProfiles,
     invitedRoomVersion,
     refreshServiceUserId,
     room?.creatorUserId,
@@ -1063,15 +1076,18 @@ export default function VoiceRoomScreen() {
       kind: "chat" as const,
     };
     setMessages((items) => [...items, local].slice(-80));
-    if (chatroomId)
-      await sendVoiceChatImage(chatroomId, imageUri, buildChatSender()).catch(
-        () => {
+    if (chatroomId && accessToken) {
+      // 先上传自家 OSS 拿公网地址，再预置到消息 remote 发送：
+      // 融云私有存储的 URL 对方直接访问会 401
+      await uploadChatImage(accessToken, imageUri)
+        .then((imageUrl) => sendVoiceChatImage(chatroomId, imageUri, imageUrl, buildChatSender()))
+        .catch(() => {
           void useAppConfirm.getState().confirm({
             title: "发送失败",
             message: "图片发送失败，请稍后重试",
           });
-        },
-      );
+        });
+    }
   };
 
   const ensureMicrophonePermission = async () => {
@@ -1203,10 +1219,7 @@ export default function VoiceRoomScreen() {
     <View style={styles.screen}>
       <StatusBar style="light" />
       <VoiceRoomBackground />
-      <KeyboardAvoidingView
-        behavior="padding"
-        style={[styles.safe, { paddingTop: insets.top }]}
-      >
+      <View style={[styles.safe, { paddingTop: insets.top }]}>
         <View style={styles.header}>
           <Pressable
             accessibilityRole="button"
@@ -1276,9 +1289,23 @@ export default function VoiceRoomScreen() {
           />
         </View>
 
+        {/* 评论面板展开时覆盖面板以外区域的点击捕获层：点外部收起键盘并整体关闭面板 */}
+        {commentOpen ? (
+          <Pressable
+            accessibilityLabel="关闭评论面板"
+            accessibilityRole="button"
+            style={styles.commentBackdrop}
+            onPress={() => {
+              Keyboard.dismiss();
+              closeCommentPanel();
+            }}
+          />
+        ) : null}
         {commentOpen ? (
           <VoiceRoomCommentPanel
             bottomInset={insets.bottom}
+            draft={commentDraft}
+            onDraftChange={setCommentDraft}
             onSendText={(text) => sendMessage(text)}
             onSendImage={(imageUri) => sendImage(imageUri)}
             onClose={closeCommentPanel}
@@ -1315,7 +1342,7 @@ export default function VoiceRoomScreen() {
             onSelectCompanion={openSelectCompanion}
           />
         )}
-      </KeyboardAvoidingView>
+      </View>
       <VoiceRoomExitDialog
         visible={exitDialogVisible}
         isOwner={isOwner}
@@ -1329,6 +1356,13 @@ export default function VoiceRoomScreen() {
       <VoiceRoomConversationsSheet
         visible={conversationsSheetVisible}
         onClose={() => setConversationsSheetVisible(false)}
+        onExited={() => {
+          // iOS：列表弹窗退场完成后串行拉起聊天弹窗
+          const pending = pendingChatConversationRef.current;
+          if (!pending) return;
+          pendingChatConversationRef.current = null;
+          setActiveChatConversation(pending);
+        }}
         sendTextTo={
           conversationsSheetMode === "invite" ? sendInviteLink : undefined
         }
@@ -1342,6 +1376,12 @@ export default function VoiceRoomScreen() {
         onClose={closeAllChatLayers}
         onBeforeNavigate={hideChatLayersForNavigate}
         onAfterPickImages={restoreChatAfterPick}
+        onExited={() => {
+          // iOS：聊天弹窗退场完成后串行恢复列表弹窗
+          if (!pendingListReopenRef.current) return;
+          pendingListReopenRef.current = false;
+          setConversationsSheetVisible(true);
+        }}
       />
       {receptionClub ? (
         <ClubQuickMatchSheet
@@ -1465,6 +1505,7 @@ const styles = StyleSheet.create({
     textShadowRadius: 1,
   },
   inviteName: { color: "#979799", textShadowColor: "transparent" },
+  commentBackdrop: StyleSheet.absoluteFill,
   chatPanel: {
     flex: 1,
     marginTop: 0,

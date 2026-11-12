@@ -1,6 +1,7 @@
 import { CourtHomeScreen } from "@/features/court/screens/CourtHomeScreen";
 import GodListScreen from "@/features/god/screens/GodListScreen";
 import RankingScreen from "@/features/ranking/screens/RankingScreen";
+import { RankingBackground } from "@/features/ranking/components/RankingBackground";
 import type { GameKey, HomeTab } from "@/features/home/api/home.types";
 import { ClubCard } from "@/features/home/components/ClubCard";
 import {
@@ -12,13 +13,25 @@ import {
 } from "@/features/home/club-list-scroll";
 import { HomeHeader, HomeTopBar } from "@/features/home/components/HomeHeader";
 import { HomeSkeleton } from "@/features/home/components/HomeSkeleton";
+import { HomeHighlights } from "@/features/home/components/HomeHighlights";
+import { useHomeHighlights } from "@/features/home/hooks/use-home-highlights";
+import { DEFAULT_RANKING_FILTERS } from "@/features/ranking/ranking.config";
+import type { RankingFilters } from "@/features/ranking/api/ranking.types";
+import { HomePopupModal } from "@/features/home/components/HomePopupModal";
 import {
   useHomeBanners,
   useHomeClubs,
   useHomeGameCategories,
   useHomeGames,
+  useHomePopup,
 } from "@/features/home/hooks/use-home-data";
-import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/AsyncStates";
+import {
+  hasHomePopupShownThisSession,
+  markHomePopupShownThisSession,
+} from "@/features/home/home-popup-session";
+import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
+import { useIsOffline } from "@/shared/hooks/use-is-offline";
+import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -30,14 +43,22 @@ import {
 import { showToast, toastDurations } from "@/shared/ui/app-toast";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+// 排行榜 tab 渐变在安全区之下的高度：顶部导航 44 + 榜单切换 56 + 标题 88，与 RankingScreen 内嵌布局对齐。
+const RANKING_GRADIENT_BODY = 188;
+
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
+  const offline = useIsOffline();
   const focused = useIsFocused();
   const { reviewerApplied, ticketSubmitted } = useLocalSearchParams<{
     reviewerApplied?: string;
     ticketSubmitted?: string;
   }>();
   const [topTab, setTopTab] = useState<HomeTab>("home");
+  const [rankingEntry, setRankingEntry] = useState(0);
+  const [refreshingHome, setRefreshingHome] = useState(false);
+  const [rankingInitialFilters, setRankingInitialFilters] = useState<RankingFilters>(DEFAULT_RANKING_FILTERS);
+  const highlights = useHomeHighlights(topTab === "home" && focused);
   // 顶部频道首次选中才挂载，之后保留筛选状态和列表滚动位置。
   const [mountedTabs, setMountedTabs] = useState<Record<HomeTab, boolean>>({
     home: true,
@@ -73,6 +94,8 @@ export default function HomeScreen() {
       ? game
       : "";
   const banners = useHomeBanners(topTab, focused);
+  const homePopupQuery = useHomePopup(topTab === "home" && focused);
+  const [homePopupVisible, setHomePopupVisible] = useState(false);
   const clubs = useHomeClubs(
     topTab,
     {
@@ -82,6 +105,25 @@ export default function HomeScreen() {
     focused,
   );
   const bannerSlots = useMemo(() => banners.data ?? [], [banners.data]);
+  const homePopup = homePopupQuery.data ?? null;
+
+  useEffect(() => {
+    if (topTab !== "home" || !focused) {
+      return;
+    }
+    if (hasHomePopupShownThisSession()) {
+      return;
+    }
+    if (!homePopup || homePopup.items.length === 0) {
+      return;
+    }
+    setHomePopupVisible(true);
+  }, [focused, homePopup, topTab]);
+
+  const dismissHomePopup = useCallback(() => {
+    markHomePopupShownThisSession();
+    setHomePopupVisible(false);
+  }, []);
 
   // 用拖拽/惯性的起止事件跟踪列表滚动，不在逐帧 onScroll 里做 JS 状态更新。
   const scrollStateRef = useRef(initialClubListScrollState);
@@ -189,16 +231,30 @@ export default function HomeScreen() {
     setCategory(id);
     setGame("");
   }, []);
+  const openWeeklyRanking = useCallback(() => {
+    setRankingInitialFilters({ boardCode: "ORDER_RECEIVE", rankType: "WEEKLY", gameId: "0" });
+    // 推荐卡每次进入均定位周榜，普通顶部频道切换继续保留原有筛选状态。
+    setRankingEntry((value) => value + 1);
+    selectTopTab("ranking");
+  }, [selectTopTab]);
   const retryFilters = useCallback(async () => {
     await Promise.all([refetchGames(), refetchCategories()]);
   }, [refetchGames, refetchCategories]);
   const refreshHome = async () => {
-    await Promise.all([
-      clubs.refetch(),
-      games.refetch(),
-      categories.refetch(),
-      banners.refetch(),
-    ]);
+    setRefreshingHome(true);
+    try {
+      await Promise.all([
+        clubs.refetch(),
+        games.refetch(),
+        categories.refetch(),
+        banners.refetch(),
+        highlights.broadcasts.refetch(),
+        highlights.ranking.refetch(),
+        highlights.clubs.refetch(),
+      ]);
+    } finally {
+      setRefreshingHome(false);
+    }
   };
   const loadMoreClubs = () => {
     if (!clubs.hasNextPage || clubs.isFetching) {
@@ -230,6 +286,7 @@ export default function HomeScreen() {
           filterError={games.isError || categories.isError}
           onRetryFilters={retryFilters}
           bannerSlots={bannerSlots}
+          highlights={<HomeHighlights state={highlights} paused={carouselPaused} onOpenRanking={openWeeklyRanking} />}
           onTabChange={selectTopTab}
           onGameChange={setGame}
           carouselPaused={carouselPaused}
@@ -249,9 +306,19 @@ export default function HomeScreen() {
       bannerSlots,
       selectTopTab,
       carouselPaused,
+      highlights,
+      openWeeklyRanking,
     ],
   );
   const isHomeLoading = games.isLoading || categories.isLoading;
+
+  // 列表兜底态：首屏失败或断网未加载出走失败/无网络态，否则走空态
+  const clubsFallbackKind =
+    clubs.isError || (offline && clubs.data === undefined)
+      ? offline
+        ? "offline"
+        : "loadFailed"
+      : "empty";
 
   return (
     <View
@@ -260,6 +327,10 @@ export default function HomeScreen() {
         { paddingTop: insets.top },
       ]}
     >
+      {topTab === "ranking" ? (
+        // 设计稿渐变从屏幕顶端开始，覆盖安全区、顶部 tab、榜单切换和标题，止于白色榜单面板顶部。
+        <RankingBackground height={insets.top + RANKING_GRADIENT_BODY} />
+      ) : null}
       <HomeTopBar tab={topTab} onTabChange={selectTopTab} />
       <View style={styles.paneContainer}>
         {mountedTabs.home && (
@@ -281,10 +352,13 @@ export default function HomeScreen() {
                 refreshControl={
                   <RefreshControl
                     refreshing={
+                      refreshingHome ||
                       (clubs.isRefetching && !clubs.isFetchingNextPage) ||
                       games.isRefetching ||
                       categories.isRefetching ||
-                      banners.isRefetching
+                      banners.isRefetching ||
+                      highlights.ranking.isRefetching ||
+                      highlights.clubs.isRefetching
                     }
                     onRefresh={refreshHome}
                     tintColor="#FE1F4C"
@@ -303,11 +377,24 @@ export default function HomeScreen() {
                 ListEmptyComponent={
                   clubs.isLoading ? (
                     <LoadingState />
-                  ) : clubs.isError ? (
-                    <ErrorState onRetry={clubs.refetch} />
                   ) : (
-                    <EmptyState message="暂无俱乐部" />
+                    <ListFallbackState
+                      kind={clubsFallbackKind}
+                      message={clubsFallbackKind === "empty" ? "暂无俱乐部" : undefined}
+                      onRetry={clubs.refetch}
+                    />
                   )
+                }
+                ListFooterComponent={
+                  clubItems.length > 0 ? (
+                    <PaginationFooter
+                      loading={clubs.isFetchingNextPage}
+                      hasMore={clubs.hasNextPage}
+                      pageCount={clubs.data?.pages.length}
+                      failed={clubs.isFetchNextPageError}
+                      onRetry={clubs.fetchNextPage}
+                    />
+                  ) : null
                 }
               />
             )}
@@ -320,7 +407,7 @@ export default function HomeScreen() {
         )}
         {mountedTabs.ranking && (
           <View style={[styles.pane, topTab !== "ranking" && styles.paneHidden]}>
-            <RankingScreen embedded active={topTab === "ranking"} />
+            <RankingScreen key={rankingEntry} embedded active={topTab === "ranking"} initialFilters={rankingInitialFilters} />
           </View>
         )}
         {topTab === "court" && (
@@ -331,6 +418,14 @@ export default function HomeScreen() {
           />
         )}
       </View>
+      {homePopup ? (
+        <HomePopupModal
+          visible={homePopupVisible}
+          items={homePopup.items}
+          intervalMs={homePopup.intervalMs}
+          onDismiss={dismissHomePopup}
+        />
+      ) : null}
     </View>
   );
 }

@@ -16,16 +16,20 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Path } from "react-native-svg";
 import {
   canSendSmsCode,
   getSmsCodeActionLabel,
   isLoginFormReady,
   sanitizeCode,
+  sanitizePassword,
   sanitizePhone,
 } from "./password-validation";
 import { PasswordVisibilityIcon } from "./PasswordVisibilityIcon";
 
-const topArt = require("../assets/top-login.svg");
+// iOS 端 expo-image 的 SVG 解析器（SDWebImageSVGCoder）不支持 Figma 导出的
+// pattern + use + base64 image 结构，会渲染空白，改用提取出的位图资源
+const topArt = require("../assets/top-login.jpg");
 const phoneIcon = require("../assets/phone.svg");
 const lockIcon = require("../assets/lock.svg");
 const wechatIcon = require("../assets/wechat.svg");
@@ -212,7 +216,7 @@ export function LoginScreen({
                   editable={!isSubmitting}
                   onChangeText={
                     isPasswordMode
-                      ? setPassword
+                      ? (value) => setPassword(sanitizePassword(value))
                       : (value) => setCode(sanitizeCode(value))
                   }
                   keyboardType={isPasswordMode ? "default" : "number-pad"}
@@ -334,15 +338,34 @@ export function LoginScreen({
               onPress={() => setAgreementAccepted((accepted) => !accepted)}
               style={[styles.agreement, compact && styles.compactAgreement]}
             >
-              <View
-                style={[
-                  styles.checkbox,
-                  agreementAccepted && styles.checkboxChecked,
-                ]}
-              >
-                {agreementAccepted ? (
-                  <Text style={styles.checkmark}>✓</Text>
-                ) : null}
+              <View style={styles.checkbox}>
+                {/* 透明占位字撑出与首行相同的文本行高（随系统字体缩放变化，不写死像素），
+                    勾选圆点在该行内居中，任何字号/设备下都与首行垂直居中 */}
+                <Text
+                  accessible={false}
+                  importantForAccessibility="no"
+                  numberOfLines={1}
+                  style={styles.checkboxSpacer}
+                >
+                  .
+                </Text>
+                <View style={styles.checkboxGraphic}>
+                  {agreementAccepted ? (
+                    // 勾选态按 Figma Checkbox/Small-16：16 框内 13px 实心圆 + 白色勾
+                    <Svg height={16} viewBox="0 0 16 16" width={16}>
+                      <Path
+                        d="M14.5 8C14.5 11.5899 11.5899 14.5 8 14.5C4.41015 14.5 1.5 11.5899 1.5 8C1.5 4.41015 4.41015 1.5 8 1.5C11.5899 1.5 14.5 4.41015 14.5 8Z"
+                        fill="#FE1F4C"
+                      />
+                      <Path
+                        d="M4.58394 7.66735C4.79874 7.45266 5.14673 7.4526 5.36148 7.66735L7.16102 9.46688L10.5294 6.09846C10.7442 5.88393 11.0923 5.88376 11.307 6.09846C11.5216 6.31317 11.5215 6.66123 11.307 6.876L7.5491 10.6339C7.33434 10.8486 6.98635 10.8486 6.77155 10.6339C6.76905 10.6314 6.7671 10.6281 6.76465 10.6256L4.58394 8.44489C4.36915 8.23011 4.36915 7.88214 4.58394 7.66735Z"
+                        fill="#FFFFFF"
+                      />
+                    </Svg>
+                  ) : (
+                    <View style={styles.checkboxCircle} />
+                  )}
+                </View>
               </View>
               <Text style={styles.agreementText}>
                 已阅读并同意{" "}
@@ -393,14 +416,20 @@ export function LoginScreen({
                 已阅读并同意{" "}
                 <Text
                   accessibilityRole="link"
-                  onPress={onUserAgreementPress}
+                  onPress={() => {
+                    setAgreementModalVisible(false);
+                    onUserAgreementPress?.();
+                  }}
                   style={styles.link}
                 >
                   《用户协议》
                 </Text>{" "}
                 <Text
                   accessibilityRole="link"
-                  onPress={onPrivacyPolicyPress}
+                  onPress={() => {
+                    setAgreementModalVisible(false);
+                    onPrivacyPolicyPress?.();
+                  }}
                   style={styles.link}
                 >
                   《隐私政策》
@@ -454,10 +483,15 @@ function LoginMethod({
       <View style={styles.circle}>
         <Image source={icon} style={styles.methodIcon} contentFit="contain" />
       </View>
-      <Text style={styles.methodLabel}>{label}</Text>
+      <Text numberOfLines={1} style={styles.methodLabel}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
+
+// 勾选框占满首行行高并居中，保证圆点与首行文字垂直居中
+const AGREEMENT_LINE_HEIGHT = 20;
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#fff" },
@@ -578,7 +612,9 @@ const styles = StyleSheet.create({
     gap: 24,
   },
   compactFooter: { paddingTop: 32 },
-  method: { width: 64, alignItems: "center" },
+  // 密码登录态下文案为「验证码登录」5 个字，固定 64dp 在系统字体放大时会折行；
+  // 改为 84dp 最小宽度并让容器随文字自然撑开，保证任意字号下都单行完整显示
+  method: { minWidth: 84, alignItems: "center" },
   circle: {
     width: 40,
     height: 40,
@@ -589,7 +625,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   methodIcon: { width: 22, height: 22 },
-  methodLabel: { color: "#808080", fontSize: 12 },
+  methodLabel: { color: "#808080", fontSize: 12, textAlign: "center" },
   agreement: {
     marginTop: 40,
     marginBottom: 22,
@@ -600,22 +636,36 @@ const styles = StyleSheet.create({
   compactAgreement: { marginTop: 24 },
   checkbox: {
     width: 16,
-    height: 16,
     marginRight: 4,
-    marginTop: 2,
-    borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 8,
+  },
+  // 与协议文案同名文字样式：其行盒高度就是首行实际行高，随系统字体缩放变化
+  checkboxSpacer: {
+    fontSize: 12,
+    lineHeight: AGREEMENT_LINE_HEIGHT,
+    opacity: 0,
+  },
+  // RN 0.86 已移除 StyleSheet.absoluteFillObject，这里显式铺满占位行盒
+  checkboxGraphic: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     alignItems: "center",
     justifyContent: "center",
   },
-  checkboxChecked: { borderColor: "#e01b28", backgroundColor: "#e01b28" },
-  checkmark: { color: "#fff", fontSize: 11, fontWeight: "700", lineHeight: 14 },
+  checkboxCircle: {
+    width: 13,
+    height: 13,
+    borderWidth: 1,
+    borderColor: "#ccc",
+    borderRadius: 6.5,
+  },
   agreementText: {
     flex: 1,
     color: "#999",
     fontSize: 12,
-    lineHeight: 20,
+    lineHeight: AGREEMENT_LINE_HEIGHT,
   },
   link: { color: "#4b8bd8" },
   modalOverlay: {

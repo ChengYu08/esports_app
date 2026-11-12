@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { showToast } from "@/shared/ui/app-toast";
+import { showToast, toastDurations } from "@/shared/ui/app-toast";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -77,7 +77,7 @@ export function RealNameVerificationSheet({
       setIdCard("");
       onClose();
       onVerified?.();
-      showToast("认证成功");
+      showToast("实名认证成功", { duration: toastDurations.LONG });
     } catch (error) {
       showToast(
         `认证失败，${realNameFailureMessage(error)}`,
@@ -95,6 +95,16 @@ export function RealNameVerificationSheet({
         visible={visible}
         onClose={close}
         contentStyle={[styles.card, { paddingBottom: 20 + insets.bottom }]}
+        overlay={
+          <AppPrompt
+            inline
+            visible={validationPromptVisible}
+            title="信息有误"
+            message="请输入姓名和正确的18位身份证号"
+            confirmText="我知道了"
+            onConfirm={() => setValidationPromptVisible(false)}
+          />
+        }
       >
         <Text style={styles.title}>实名认证</Text>
         <Text style={styles.notice}>
@@ -176,13 +186,6 @@ export function RealNameVerificationSheet({
           </Pressable>
         </View>
       </BottomSheet>
-      <AppPrompt
-        visible={validationPromptVisible}
-        title="信息有误"
-        message="请输入姓名和正确的18位身份证号"
-        confirmText="我知道了"
-        onConfirm={() => setValidationPromptVisible(false)}
-      />
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/core/network/api-client";
-import { fetchBanners, fetchClubDetail, fetchClubGameCompanionCounts, fetchClubGameModes, fetchClubOnlineCount, fetchClubPage, fetchCompanionPage, fetchGameCategories, fetchGames } from "./home.api";
+import { fetchBanners, fetchClubDetail, fetchClubGameCompanionCounts, fetchClubGameModes, fetchClubOnlineCount, fetchClubPage, fetchCompanionPage, fetchGameCategories, fetchGames, fetchHomePopup, fetchPriceList } from "./home.api";
 
 vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
 
@@ -10,6 +10,19 @@ vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 afterEach(() => vi.clearAllMocks());
+
+it("价目表优先使用多图并兼容旧单图，过滤空地址和空分类", async () => {
+  vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS", data: { tabs: [
+    { menuTitle: "旧分类", imageUrls: [" ", null], imageUrl: " old.jpg ", sortNo: 2 },
+    { menuTitle: "多图", imageUrls: [" a.jpg ", "", null, "b.jpg"], imageUrl: "ignored.jpg", sortNo: 1 },
+    { menuTitle: "空分类", imageUrls: [], imageUrl: " " },
+  ] } });
+
+  expect(await fetchPriceList("group")).toEqual([
+    { menuTitle: "多图", imageUrls: ["a.jpg", "b.jpg"], sortNo: 1 },
+    { menuTitle: "旧分类", imageUrls: ["old.jpg"], sortNo: 2 },
+  ]);
+});
 
 it("俱乐部模式筛选只包含当前俱乐部及未指定俱乐部的模式", async () => {
   vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS", data: [
@@ -97,6 +110,56 @@ describe("首页活动轮播下发", () => {
     vi.mocked(apiClient).mockResolvedValue({ code: "FAILED", info: "活动加载失败" });
 
     await expect(fetchBanners()).rejects.toThrow("活动加载失败");
+  });
+});
+
+describe("首页开屏弹窗资源位", () => {
+  it("按 sort 映射多张素材并换算轮播间隔", async () => {
+    const controller = new AbortController();
+    vi.mocked(apiClient).mockResolvedValue({
+      code: "SUCCESS",
+      data: [{
+        slotCode: "APP_HOME_POPUP",
+        displayMode: "CAROUSEL",
+        intervalSec: 5,
+        items: [
+          { deliveryId: 1, materialId: 2, displayImageUrl: "https://cdn.example.com/b.jpg", sort: 2 },
+          { deliveryId: 1, materialId: 3, displayImageUrl: " https://cdn.example.com/a.jpg ", sort: 1,
+            linkConfig: { ANDROID: { jumpType: "ROUTE", jumpUrl: "/club/[id]", params: { id: "9" } } } },
+          { deliveryId: 1, materialId: 4, displayImageUrl: "  ", sort: 3 },
+        ],
+      }],
+    });
+
+    expect(await fetchHomePopup(controller.signal)).toEqual({
+      intervalMs: 5000,
+      items: [
+        expect.objectContaining({
+          id: "1-3",
+          imageUrl: "https://cdn.example.com/a.jpg",
+          linkConfig: { ANDROID: { jumpType: "ROUTE", jumpUrl: "/club/[id]", params: { id: "9" } } },
+        }),
+        expect.objectContaining({ id: "1-2", imageUrl: "https://cdn.example.com/b.jpg" }),
+      ],
+    });
+    expect(apiClient).toHaveBeenCalledWith("/client/v1/ad/slot/list", {
+      method: "POST",
+      body: { slotCodes: ["APP_HOME_POPUP"] },
+      signal: controller.signal,
+    });
+  });
+
+  it("无有效展示图时返回 null", async () => {
+    vi.mocked(apiClient).mockResolvedValue({
+      code: "SUCCESS",
+      data: [{ slotCode: "APP_HOME_POPUP", displayMode: "CAROUSEL", items: [] }],
+    });
+    expect(await fetchHomePopup()).toBeNull();
+  });
+
+  it("资源位缺失时返回 null", async () => {
+    vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS", data: [] });
+    expect(await fetchHomePopup()).toBeNull();
   });
 });
 
@@ -390,5 +453,24 @@ describe("首页在线陪玩人数", () => {
       .mockResolvedValueOnce({ code: "FAILED", info: "游戏数据加载失败" });
 
     await expect(fetchClubOnlineCount("1000004", [14, 15])).rejects.toThrow("游戏数据加载失败");
+  });
+});
+
+describe("俱乐部对外号码", () => {
+  it("列表展示靓号，业务ID仍为内部主键", async () => {
+    vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS", data: {
+      page: 1, totalPages: 1, records: [{ id: 50002, clubNo: "66688", clubName: "测试俱乐部" }],
+    } });
+    const result = await fetchClubPage({}, 1);
+    expect(result.items[0]).toMatchObject({ id: "50002", clubCode: "66688" });
+  });
+
+  it("详情保留20位号码字符串且兼容旧响应", async () => {
+    vi.mocked(apiClient).mockResolvedValueOnce({ code: "SUCCESS", data: {
+      id: 50002, clubNo: "88888888888888888888", clubName: "测试俱乐部",
+    } });
+    expect(await fetchClubDetail("50002")).toMatchObject({ id: "50002", clubCode: "88888888888888888888" });
+    vi.mocked(apiClient).mockResolvedValueOnce({ code: "SUCCESS", data: { id: 50002 } });
+    expect(await fetchClubDetail("50002")).toMatchObject({ id: "50002", clubCode: "50002" });
   });
 });

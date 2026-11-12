@@ -28,6 +28,7 @@ import {
   readAuthSession,
   saveAuthSession,
 } from "@/features/auth/session-persistence";
+import { clearActionCommandAccountState } from "@/features/message/action-command/action-command-handlers";
 import { InAppNotificationBanner } from "@/features/message/components/InAppNotificationBanner";
 import {
   messageStore,
@@ -39,6 +40,7 @@ import { OrderNotifySyncHost } from "@/features/order/order-notify-sync";
 import { PushyUpdateHost } from "@/features/ota/PushyUpdateHost";
 import { PrivacyConsentGate } from "@/features/privacy/components/PrivacyConsentGate";
 import { readPrivacyConsent } from "@/features/privacy/privacy-consent";
+import ExpoAppToolkit from "../../modules/expo-app-toolkit";
 import { D_DIN_PRO_FONTS } from "@/shared/theme/typography";
 import { VoiceRoomKickListener } from "@/features/voice-room/components/VoiceRoomKickListener";
 import { VoiceRoomMiniPlayer } from "@/features/voice-room/components/VoiceRoomMiniPlayer";
@@ -117,6 +119,7 @@ export default function RootLayout() {
           return;
         }
         clearSession();
+        clearActionCommandAccountState();
         queryClient.clear();
       })();
       authExpiryTask.current = task;
@@ -203,6 +206,8 @@ export default function RootLayout() {
         if (active) setSessionReady(true);
         return;
       }
+      // 老版本用户仅在 JS 侧留有同意记录：补写原生标记并初始化推送 SDK（进程内幂等）
+      ExpoAppToolkit?.markPrivacyConsentAccepted();
       // 阿里云人脸认证 SDK 预热：合规要求须在同意隐私后初始化；失败不阻断启动
       if (Platform.OS === "android") {
         AliFaceVerify?.install()

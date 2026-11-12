@@ -16,6 +16,7 @@ import { loadConversationSnapshot } from './conversation-loader';
 import { parseRongCommand, type RongCommand } from './rongcloud-command';
 import { KNOWN_RONG_COMMAND_NAMES } from './rongcloud-commands';
 import { fetchRongHistoryMessages } from './rong-history';
+import { isGifImage } from '@/shared/media-picker/image-compat';
 
 export type RongConversation = MessageConversation;
 export type RongTextMessage = ManagedMessage;
@@ -55,8 +56,6 @@ function getRuntimeConfig() {
         rongCloudAppKey: '',
         miPushAppId: '',
         miPushAppKey: '',
-        meizuPushAppId: '',
-        meizuPushAppKey: '',
         oppoPushAppKey: '',
         oppoPushAppSecret: '',
       },
@@ -67,6 +66,14 @@ function getRuntimeConfig() {
 function getClientAuthApi() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   return require('../auth/client-auth.api').clientAuthApi as typeof import('../auth/client-auth.api').clientAuthApi;
+}
+
+// chat-image-upload 静态依赖 react-native（client-auth.api），这里保持 require
+// 惰性加载，避免污染本模块的纯 JS 测试导入链（与 getClientAuthApi 同一处理方式）
+function uploadChatImageForIm(token: string, uri: string): Promise<string> {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { uploadChatImage } = require('./chat-image-upload') as typeof import('./chat-image-upload');
+  return uploadChatImage(token, uri);
 }
 
 function loadSdk(): RongSdk | null {
@@ -87,6 +94,70 @@ function getSdkEnums() {
     timeBefore: sdk.RCIMIWTimeOrder.BEFORE,
     localRemote: sdk.RCIMIWMessageOperationPolicy.LOCAL_REMOTE,
   } : null;
+}
+
+type ProfileSnapshot = {
+  title: string;
+  avatar?: string;
+  isCustomerService?: boolean;
+};
+
+// 用户资料内存缓存：会话快照同步与每条收到的消息都要补拉昵称/头像，
+// 缓存 + 在途去重避免同一用户被反复请求（离线补偿一批同 peer 消息只发一次请求）；
+// TTL 兜底昵称/头像变更的展示时效，登出断开时整体清空
+const PROFILE_CACHE_TTL_MS = 5 * 60 * 1000;
+const profileCache = new Map<string, { profile: ProfileSnapshot; expiresAt: number }>();
+const profileInFlight = new Map<string, Promise<ProfileSnapshot | null>>();
+
+function peekProfileSnapshot(userId: string): ProfileSnapshot | null {
+  const cached = profileCache.get(userId);
+  if (!cached || cached.expiresAt <= Date.now()) return null;
+  return cached.profile;
+}
+
+async function fetchProfileSnapshot(userId: string): Promise<ProfileSnapshot | null> {
+  const cached = peekProfileSnapshot(userId);
+  if (cached) return cached;
+  let pending = profileInFlight.get(userId);
+  if (!pending) {
+    pending = getClientAuthApi()
+      .getUserProfile(businessToken, userId)
+      .then((profile) => {
+        const snapshot: ProfileSnapshot = {
+          title: profile.nickname || '',
+          avatar: profile.headImage || undefined,
+          // 后端不下发该字段时保持 undefined（mergeConversations 保留本地标记）；
+          // 下发 "0" 时显式置 false，让客服身份始终以服务端为准（客服被移除后标签能退掉）
+          isCustomerService:
+            profile.customerService === undefined
+              ? undefined
+              : profile.customerService === '1',
+        };
+        // 昵称为空时只回退不落缓存：该用户资料可能未完善，落缓存会把
+        // 原始 ID 当标题钉住 5 分钟，完善后再收到消息也拿不到真名
+        if (profile.nickname) {
+          profileCache.set(userId, { profile: snapshot, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS });
+        }
+        return snapshot;
+      })
+      .catch(() => null)
+      .finally(() => {
+        profileInFlight.delete(userId);
+      });
+    profileInFlight.set(userId, pending);
+  }
+  return pending;
+}
+
+function applyProfileSnapshot(conversation: RongConversation, profile: ProfileSnapshot): RongConversation {
+  return {
+    ...conversation,
+    title: profile.title || conversation.title,
+    avatar: profile.avatar || undefined,
+    ...(profile.isCustomerService === undefined
+      ? {}
+      : { isCustomerService: profile.isCustomerService }),
+  };
 }
 
 function mapPreview(message?: RCIMIWMessage) {
@@ -122,21 +193,9 @@ async function hydrateConversation(conversation: RongConversation) {
   if (isSystemConversationId(conversation.id)) {
     return { ...conversation, title: getSystemConversationTitle(conversation.id), avatar: undefined };
   }
-  try {
-    const profile = await getClientAuthApi().getUserProfile(businessToken, conversation.id);
-    return {
-      ...conversation,
-      title: profile.nickname || conversation.title,
-      avatar: profile.headImage || undefined,
-      // 后端不下发该字段时保持 undefined（mergeConversations 保留本地标记）；
-      // 下发 "0" 时显式置 false，让客服身份始终以服务端为准（客服被移除后标签能退掉）
-      ...(profile.customerService === undefined
-        ? {}
-        : { isCustomerService: profile.customerService === "1" }),
-    };
-  } catch {
-    return conversation;
-  }
+  const profile = await fetchProfileSnapshot(conversation.id);
+  if (!profile) return conversation;
+  return applyProfileSnapshot(conversation, profile);
 }
 
 export function isRongCloudAvailable() {
@@ -188,17 +247,31 @@ function toLocalMediaUri(path: string) {
   return `file://${path.startsWith('/') ? '' : '/'}${path}`;
 }
 
+/** 融云私有存储的媒体 URL 直连会 401，只能经 SDK 下载 */
+function isRongHubUrl(url: string) {
+  return /^https?:\/\/[^/]*ronghub\.com\//i.test(url);
+}
+
 export async function downloadRongImageMessage(message: ManagedMessage): Promise<string> {
   if (message.kind !== 'image') throw new Error('消息不是图片');
+  // 发图前已把自家 OSS 公网地址预置进 remote，公网地址直接预览即可。
+  // 不能送融云 SDK 下载：iOS wrapper 的 downloadMediaMessage 只认本地库
+  // messageId，REMOTE 策略拉取的历史消息不在本地库（messageId=0），
+  // SDK 下载必报 34204（RC_INVALID_PARAMETER_MESSAGE_ID）
+  if (/^https?:\/\//i.test(message.imageUrl) && !isRongHubUrl(message.imageUrl)) {
+    return message.imageUrl;
+  }
   if (/^(?:file|content):\/\//i.test(message.imageUrl)) return message.imageUrl;
   const mediaMessage = message.mediaSource as RCIMIWMediaMessage | undefined;
   if (!mediaMessage) {
-    if (/^https?:\/\/[^/]*ronghub\.com\//i.test(message.imageUrl)) {
+    if (isRongHubUrl(message.imageUrl)) {
       throw new Error('缺少融云媒体消息数据，无法通过 SDK 下载图片');
     }
     return message.imageUrl;
   }
-  if (mediaMessage.local) return toLocalMediaUri(mediaMessage.local);
+  // 接收消息里的 local 是对方设备上的文件路径、本机并不存在，只有自己
+  // 发出的消息 local 才指向本机文件
+  if (message.isMine && mediaMessage.local) return toLocalMediaUri(mediaMessage.local);
 
   const currentEngine = requireConnected();
   return new Promise((resolve, reject) => {
@@ -267,13 +340,21 @@ export function subscribeRongConnectionStatus(
   return () => connectionStatusListeners.delete(listener);
 }
 
+// 离线时 SDK 可能长时间不发任何状态回调，等待不能没有上限，否则页面永远停在「消息连接中」
+const CONNECTION_WAIT_TIMEOUT_MS = 8_000;
+const CONNECTION_WAIT_POLL_INTERVAL_MS = 2_000;
+
 function waitForRongCloudConnection(currentEngine: RCIMIWEngine) {
   return new Promise<boolean>((resolve) => {
     let settled = false;
+    let pollTimer: ReturnType<typeof setInterval> | undefined;
+    let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
     const finish = (value: boolean) => {
       if (settled) return;
       settled = true;
       stopListening();
+      if (pollTimer) clearInterval(pollTimer);
+      if (timeoutTimer) clearTimeout(timeoutTimer);
       if (cancelConnectionAttempt === cancel) cancelConnectionAttempt = null;
       resolve(value);
     };
@@ -284,9 +365,18 @@ function waitForRongCloudConnection(currentEngine: RCIMIWEngine) {
     const stopListening = subscribeRongConnectionStatus(onStatus);
     const cancel = () => finish(false);
     cancelConnectionAttempt = cancel;
-    void currentEngine.getConnectionStatus()
-      .then((status) => publishConnectionStatus(status))
-      .catch(() => undefined);
+    const inspect = () => {
+      void currentEngine.getConnectionStatus()
+        .then((status) => publishConnectionStatus(status))
+        .catch(() => undefined);
+    };
+    // 限时轮询（2s × 4 次）：SDK 发出状态信号则立即返回，否则 8s 后放弃交给上层落错误态
+    pollTimer = setInterval(inspect, CONNECTION_WAIT_POLL_INTERVAL_MS);
+    timeoutTimer = setTimeout(() => {
+      logger.warn('RongCloud reconnect wait timed out', { stage: 'reconnect-wait' });
+      finish(false);
+    }, CONNECTION_WAIT_TIMEOUT_MS);
+    inspect();
   });
 }
 
@@ -314,14 +404,29 @@ function isTransientImTokenError(error: unknown): error is ApiError {
     || error.status >= 500;
 }
 
+// 断网时 getImToken 会持续返回临时错误，无限重试会让 initialize 永不返回、页面一直停在「消息连接中」；
+// 限制首次连接的总重试预算与次数，超时后让上层落错误态并暴露重试入口
+const IM_TOKEN_RETRY_BUDGET_MS = 8_000;
+const IM_TOKEN_MAX_RETRIES = 4;
+
 async function fetchImTokenWithRetry(accessToken: string, attemptEpoch: number) {
+  const deadline = Date.now() + IM_TOKEN_RETRY_BUDGET_MS;
   let retryCount = 0;
   while (attemptEpoch === connectionEpoch) {
     try {
       return await getClientAuthApi().getImToken(accessToken);
     } catch (error) {
       if (!isTransientImTokenError(error) || attemptEpoch !== connectionEpoch) throw error;
-      const delayMs = Math.min(1_000 * 2 ** Math.min(retryCount, 5), 30_000);
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0 || retryCount >= IM_TOKEN_MAX_RETRIES) {
+        logger.warn('IM token retry budget exhausted', {
+          stage: 'im-token',
+          attempts: retryCount,
+          status: error.status,
+        });
+        return null;
+      }
+      const delayMs = Math.min(1_000 * 2 ** Math.min(retryCount, 5), 30_000, remainingMs);
       retryCount += 1;
       logger.warn('IM token request failed temporarily; retrying', {
         stage: 'im-token',
@@ -357,12 +462,18 @@ async function emitReceived(message: RCIMIWMessage, offline: boolean) {
   if (offline) {
     mapped.receivedOffline = true;
   }
-  const conversation = await hydrateConversation(mapConversation({
+  const base = mapConversation({
     targetId: getRongConversationTargetId(peerId),
     conversationType: message.conversationType,
     lastMessage: message,
     unreadCount: 1,
-  } as RCIMIWConversation));
+  } as RCIMIWConversation);
+  // 资料已缓存时同步 emit，消息落地/横幅不被资料请求的网络往返拖住；
+  // 未命中（本会话首次收到该用户消息）才等待补拉，行为与旧链路一致
+  const cachedProfile = peekProfileSnapshot(peerId);
+  const conversation = cachedProfile
+    ? applyProfileSnapshot(base, cachedProfile)
+    : await hydrateConversation(base);
   emitConversation(conversation);
   messageListeners.forEach((listener) => listener(peerId, mapped, conversation));
 }
@@ -504,11 +615,15 @@ async function connectRongCloudOnce(accessToken: string, attemptEpoch: number) {
       const { env } = getRuntimeConfig();
       engine = sdk.RCIMIWEngine.create(env.rongCloudAppKey, {
         enablePush: true,
+        // 气泡最宽 160pt，3 倍屏要 480px；默认缩略图只有 240px，放大到气泡会发虚。
+        // 480px 对最宽气泡刚好 1:1（2 倍屏 1.5 倍超采样），解码不放大且比原图更省内存
+        compressOptions: {
+          thumbnailMaxSize: 480,
+          thumbnailQuality: 90,
+        },
         pushOptions: {
           idMI: env.miPushAppId || undefined,
           appKeyMI: env.miPushAppKey || undefined,
-          appIdMeizu: env.meizuPushAppId || undefined,
-          appKeyMeizu: env.meizuPushAppKey || undefined,
           appKeyOPPO: env.oppoPushAppKey || undefined,
           appSecretOPPO: env.oppoPushAppSecret || undefined,
           enableHWPush: true,
@@ -539,6 +654,12 @@ async function connectRongCloudOnce(accessToken: string, attemptEpoch: number) {
     if (attemptEpoch !== connectionEpoch) return false;
     if (typeof currentStatus === 'number') {
       const signal = publishConnectionStatus(currentStatus);
+      // 这条轮询路径绕过了 status_changed 监听器，必须留痕，否则连接状态广播无日志可查
+      logger.info('RongCloud connection status polled before connect', {
+        stage: 'connection-status-poll',
+        status: currentStatus,
+        signal,
+      });
       if (signal === 'connected') return true;
       const statuses = sdk.RCIMIWConnectionStatus;
       const sdkIsReconnecting = currentStatus === statuses.CONNECTING
@@ -585,7 +706,15 @@ async function connectRongCloudOnce(accessToken: string, attemptEpoch: number) {
       cancelConnectionAttempt = cancel;
       const inspectStatus = () => {
         void currentEngine.getConnectionStatus()
-          .then((status) => publishConnectionStatus(status))
+          .then((status) => {
+            const signal = publishConnectionStatus(status);
+            // 34001 兜底路径的广播同样绕过 status_changed 监听器，需留痕
+            logger.info('RongCloud connection status inspected after existing-connection code', {
+              stage: 'connection-status-inspect',
+              status,
+              signal,
+            });
+          })
           .catch(() => undefined);
       };
       const handleConnectResult = (code: number, resultStage: string) => {
@@ -763,10 +892,19 @@ export async function sendRongImage(targetId: string, path: string): Promise<Man
   const sdk = loadSdk();
   if (!sdk) throw new Error('当前版本暂不支持即时消息');
   const currentEngine = requireConnected();
+  // 融云私有存储的媒体 URL 直接访问会 401：先上传自家 OSS，把公网地址预置到
+  // remote 后用 sendMessage 直发（与语聊房、PC 端 Web SDK 行为一致）
+  const imageUrl = await uploadChatImageForIm(businessToken, path);
   const message = await currentEngine.createImageMessage(sdk.RCIMIWConversationType.PRIVATE, getRongConversationTargetId(targetId), '', path);
+  message.remote = imageUrl;
+  // 安卓 SDK 对 ImageMessage 一律解码重编码成 JPEG，GIF 会变单帧；original=true 走
+  // isFull 路径按原文件拷贝上传（缩略图仍由 SDK 生成），动图才能保留动画
+  if (isGifImage(path)) {
+    message.original = true;
+  }
   return new Promise((resolve, reject) => {
     let settled = false;
-    const finish = (error?: Error, sent?: RCIMIWMediaMessage) => {
+    const finish = (error?: Error, sent?: RCIMIWMessage) => {
       if (settled) return;
       settled = true;
       if (error) { reject(error); return; }
@@ -774,7 +912,7 @@ export async function sendRongImage(targetId: string, path: string): Promise<Man
       if (managed) resolve({ ...managed, isMine: true });
       else reject(new Error('发送图片失败'));
     };
-    void currentEngine.sendMediaMessage(message, { onMediaMessageSent: (code, sent) => code === 0 ? finish(undefined, sent) : finish(new Error(`发送图片失败（${code}）`)) }).then((code) => { if (code !== 0) finish(new Error(`发送图片失败（${code}）`)); }).catch((error) => finish(error instanceof Error ? error : new Error('发送图片失败')));
+    void currentEngine.sendMessage(message, { onMessageSent: (code, sent) => code === 0 ? finish(undefined, sent) : finish(new Error(`发送图片失败（${code}）`)) }).then((code) => { if (code !== 0) finish(new Error(`发送图片失败（${code}）`)); }).catch((error) => finish(error instanceof Error ? error : new Error('发送图片失败')));
   });
 }
 
@@ -783,12 +921,18 @@ export async function sendRongAfterSaleCard(targetId: string, payload: AfterSale
   if (!sdk) throw new Error('当前版本暂不支持即时消息');
   const currentEngine = requireConnected();
   const fields = new Map<string, string>([['data', JSON.stringify(payload)], ['content', '【售后申请】订单 ' + (payload.orderNo || '')]]);
-  const message = await currentEngine.createCustomMessage(sdk.RCIMIWConversationType.PRIVATE, getRongConversationTargetId(targetId), '', sdk.RCIMIWCustomMessagePolicy.NORMAL, 'PZAfterSaleApply', fields);
+  // 原生自定义消息：线上标识为 PZAfterSaleApply 本身，与 PC 端 registerMessageType 对齐；
+  // createCustomMessage 会包装成 RC:CustomMsg，PC 端无法按卡片解析
+  const message = await currentEngine.createNativeCustomMessage(sdk.RCIMIWConversationType.PRIVATE, getRongConversationTargetId(targetId), '', 'PZAfterSaleApply', fields);
   return new Promise((resolve, reject) => {
     void currentEngine.sendMessage(message, { onMessageSent: (code, sent) => {
       if (code !== 0) return reject(new Error(`售后卡片发送失败（${code}）`));
       const managed = sent ? toManagedMessage(sent) : null;
-      managed ? resolve({ ...managed, isMine: true }) : reject(new Error('发送消息失败'));
+      if (managed) {
+        resolve({ ...managed, isMine: true });
+        return;
+      }
+      reject(new Error('发送消息失败'));
     } });
   });
 }
@@ -844,6 +988,8 @@ export async function disconnectRongCloud() {
   if (engine) await engine.disconnect(false);
   connected = false;
   businessToken = '';
+  profileCache.clear();
+  profileInFlight.clear();
   conversationListeners.clear();
   conversationSyncListeners.clear();
   conversationReadSyncListeners.clear();
