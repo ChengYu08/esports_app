@@ -1,5 +1,6 @@
 {
-  "platforms": ["android"],
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["AliFaceVerifyModule"] },
   "android": {
     "modules": ["expo.modules.pz.alifaceverify.AliFaceVerifyModule"]
   }
