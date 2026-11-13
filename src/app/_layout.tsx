@@ -1,3 +1,5 @@
+import { createSessionCheck } from "@/features/auth/session-monitor";
+import { subscribeRongConnectionStatus } from "@/features/message/rongcloud-im";
 import { handlePendingPushClick } from "@/features/message/push-click-handler";
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
@@ -178,13 +180,35 @@ export default function RootLayout() {
   }, [accessToken]);
 
   useEffect(() => {
+    if (!accessToken) {
+      return;
+    }
+    const check = createSessionCheck(clientAuthApi.checkSession, () => useAuthStore.getState().accessToken);
+    check().catch(() => undefined);
+    const interval = setInterval(check, 15_000);
+    const stop = subscribeRongConnectionStatus((signal) => {
+      if (signal === "terminal") {
+        check().catch(() => undefined);
+      }
+    });
+    return () => {
+      clearInterval(interval);
+      stop();
+    };
+  }, [accessToken]);
+
+  useEffect(() => {
     // 回前台时确认融云长连接：后台挂起/互踢断开后 SDK 未必自动恢复，
     // 以登录态为前提触发一次幂等重连（实际已连接时 initialize 会直接跳过）
     const subscription = AppState.addEventListener("change", (appState) => {
       if (appState !== "active") return;
       const token = useAuthStore.getState().accessToken;
       if (!token) return;
-      void messageStore.getState().initialize(token);
+      clientAuthApi.checkSession(token).then(() => {
+        if (useAuthStore.getState().accessToken === token) {
+          messageStore.getState().initialize(token).catch(() => undefined);
+        }
+      }).catch(() => undefined);
     });
     return () => subscription.remove();
   }, []);

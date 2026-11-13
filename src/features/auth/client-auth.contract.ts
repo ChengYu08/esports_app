@@ -84,9 +84,14 @@ function requireData<T>(response: ClientApiResponse<T>): T {
 
 export function createClientAuthContract(requester: AuthRequester) {
   return {
-    async exchangeIdToken(idToken: string, registerWay = 'SMS_CODE') {
+    async exchangeIdToken(idToken: string, registerWay = 'SMS_CODE', previousToken?: string) {
       return requireData(await requester<ClientLoginResult>('/client/v1/user/public/login/idtoken', {
-        method: 'POST', body: { action: { idToken, registerWay } },
+        method: 'POST', body: { action: { idToken, registerWay, ...(previousToken ? { previousToken } : {}) } },
+      }));
+    },
+    async checkSession(token: string) {
+      return unwrap(await requester<unknown>('/client/v1/user/session/check', {
+        method: 'POST', token,
       }));
     },
     async fetchCurrentUser(token: string) {
