@@ -4,9 +4,8 @@ import { router, useLocalSearchParams } from "expo-router";
 import { Image } from "expo-image";
 import { useState } from "react";
 import { Dismiss24Regular } from "@fluentui/react-native-icons";
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useWindowDimensions } from "react-native";
 import { createExamOrder, fetchExamConfig } from "@/features/mine/api/exam-apply.api";
 import { StarPaymentSheet } from "@/features/mine/components/StarPaymentSheet";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
@@ -117,7 +116,7 @@ export default function ExamApplyScreen() {
                   {chosen ? (
                     <Pressable disabled style={styles.chosen}><Text style={styles.chosenText}>已选择</Text></Pressable>
                   ) : (
-                    <Pressable style={styles.choose} onPress={() => { if (item.userId != null) { setDraft((current) => (current ? { ...current, examinerId: item.userId } : current)); } }}><Text style={styles.chooseText}>选择</Text></Pressable>
+                    <Pressable style={styles.choose} onPress={() => { if (item.userId != null) { const pickedUserId = item.userId; setDraft((current) => (current ? { ...current, examinerId: pickedUserId } : current)); } }}><Text style={styles.chooseText}>选择</Text></Pressable>
                   )}
                 </View>
               </View>
@@ -130,12 +129,12 @@ export default function ExamApplyScreen() {
       ) : (
         <ScrollView style={[styles.options, { maxHeight: Math.round(windowHeight * 0.6) }]} keyboardShouldPersistTaps="handled">
           {picker === "mode" ? data?.modeList?.map((item) => (
-            <Pressable key={String(item.modeId)} style={styles.radioOption} onPress={() => { if (item.modeId != null) { setDraft((current) => (current ? { ...current, modeId: item.modeId } : current)); } }}>
+            <Pressable key={String(item.modeId)} style={styles.radioOption} onPress={() => { if (item.modeId != null) { const pickedModeId = item.modeId; setDraft((current) => (current ? { ...current, modeId: pickedModeId } : current)); } }}>
               <Text style={styles.radioOptionText}>{item.modeName}</Text>
               <View style={[styles.radio, draft?.modeId === item.modeId && styles.radioSelected]}>{draft?.modeId === item.modeId ? <View style={styles.radioDot} /> : null}</View>
             </Pressable>
           )) : picker === "level" ? mode?.levelList?.map((item) => (
-            <Pressable key={String(item.levelId)} style={styles.radioOption} onPress={() => { if (item.levelId != null) { setDraft((current) => (current ? { ...current, levelId: item.levelId } : current)); } }}>
+            <Pressable key={String(item.levelId)} style={styles.radioOption} onPress={() => { if (item.levelId != null) { const pickedLevelId = item.levelId; setDraft((current) => (current ? { ...current, levelId: pickedLevelId } : current)); } }}>
               <Text style={styles.radioOptionText}>{item.levelName}</Text>
               <View style={[styles.radio, draft?.levelId === item.levelId && styles.radioSelected]}>{draft?.levelId === item.levelId ? <View style={styles.radioDot} /> : null}</View>
             </Pressable>

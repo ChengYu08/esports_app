@@ -43,12 +43,12 @@ export function ExamOrderPanel({ role, active, gameIconsById, gameIconsByName }:
     if (key === "complete") { setComplete(order); return; }
     if (key === "review") {
       // 已评价的订单进入只读回显，未评价的进入填写；已有评价异步拉取回显内容
-      const reviewed = Boolean(item.examReviewed || item.examReviewExists);
+      const reviewed = Boolean(order.examReviewed || order.examReviewExists);
       setReviewReadonly(reviewed);
       setReviewDetail(null);
-      setReview(item);
+      setReview(order);
       if (reviewed && token) {
-        fetchExamReview(token, item.id).then(setReviewDetail).catch(() => undefined);
+        fetchExamReview(token, order.id).then(setReviewDetail).catch(() => undefined);
       }
       return;
     }

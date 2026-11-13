@@ -1,11 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { QueryObserver } from "@tanstack/react-query";
 import { queryClient } from "@/core/query/query-client";
+import type { ExamOrder } from "./exam-order.api";
 
 vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
 const { apiClient } = await import("@/core/network/api-client");
 const { refreshExamOrderAfterAction } = await import("./exam-order-refresh");
-type ExamOrder = Awaited<typeof import("./exam-order.api")>["ExamOrder"];
 
 type Page = { records: Partial<ExamOrder>[]; hasMore: boolean };
 type Cache = { pages: Page[]; pageParams: number[] };
