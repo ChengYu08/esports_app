@@ -19,4 +19,5 @@ export type FaceVerifyStartParams = {
   /** 原生 SDK getMetaInfo() 返回的设备指纹字符串 */
   metaInfo: string;
   businessScene?: string;
+  clientType?: 'ANDROID' | 'IOS';
 };

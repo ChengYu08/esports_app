@@ -209,7 +209,7 @@ export default function RootLayout() {
       // 老版本用户仅在 JS 侧留有同意记录：补写原生标记并初始化推送 SDK（进程内幂等）
       ExpoAppToolkit?.markPrivacyConsentAccepted();
       // 阿里云人脸认证 SDK 预热：合规要求须在同意隐私后初始化；失败不阻断启动
-      if (Platform.OS === "android") {
+      if (Platform.OS === "android" || Platform.OS === "ios") {
         AliFaceVerify?.install()
           .then((ok) => {
             if (!ok) logger.warn("face_verify.install_failed", {});

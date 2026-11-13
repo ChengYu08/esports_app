@@ -19,7 +19,7 @@ export function createFaceVerifyContract(requester: AuthRequester) {
             action: {
               metaInfo: params.metaInfo,
               businessScene: params.businessScene ?? 'ACTIVITY',
-              clientType: 'ANDROID',
+              clientType: params.clientType ?? 'ANDROID',
             },
           },
         }),

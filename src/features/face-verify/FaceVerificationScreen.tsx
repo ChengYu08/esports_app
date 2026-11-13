@@ -109,7 +109,7 @@ export function FaceVerificationScreen() {
       if (!token) {
         throw new Error("登录状态已失效，请重新登录");
       }
-      if (Platform.OS !== "android" || !AliFaceVerify) {
+      if ((Platform.OS !== "android" && Platform.OS !== "ios") || !AliFaceVerify) {
         throw new Error("当前版本暂不支持人脸验证，请升级 App");
       }
       // install 在 _layout 已随隐私同意预热过，这里幂等兜底
@@ -126,6 +126,7 @@ export function FaceVerificationScreen() {
       }
       const startResult = await faceVerifyApi.faceVerifyStart(token, {
         metaInfo,
+        clientType: Platform.OS === "ios" ? "IOS" : "ANDROID",
       });
       if (runId !== runIdRef.current) {
         return;

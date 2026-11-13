@@ -71,6 +71,13 @@ describe("createFaceVerifyContract", () => {
     expect(body.action.businessScene).toBe("OTHER");
   });
 
+  it("iOS 发起认证时携带 IOS 客户端类型", async () => {
+    const { requester, contract } = createMockRequester();
+    requester.mockResolvedValue(successEnvelope({ certifyId: "c", status: "INIT" }));
+    await contract.faceVerifyStart("token", { metaInfo: "meta", clientType: "IOS" });
+    expect(requester.mock.calls[0][1].body.action.clientType).toBe("IOS");
+  });
+
   it("faceVerifyResult 携带 certifyId", async () => {
     const { requester, contract } = createMockRequester();
     requester.mockResolvedValue(
