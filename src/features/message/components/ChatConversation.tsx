@@ -1289,11 +1289,11 @@ const ChatComposer = memo(function ChatComposer({
 
   if (isSheet) {
     // 弹窗模式按设计稿（1829-78203）：单行白色输入条 + 相册/表情图标，键盘发送键提交
-    // 键盘弹出时输入条已贴键盘，底部安全区留白归零
+    // 键盘弹出时输入条与键盘之间保留 12 间隔，不直接贴住键盘
     const sheetComposerPaddingBottom = emojiPickerOpen
       ? 12
       : keyboardVisible
-        ? 0
+        ? 12
         : bottomInset;
     return (
       <View
