@@ -8,4 +8,5 @@ export const ACTIVITY_SECKILL_ASSETS = {
   btnBg: `${OSS_BASE}/activity_seckill_btn_bg.png`,
   countdownBg: `${OSS_BASE}/activity_seckill_countdown_bg2.png`,
   btnText: `${OSS_BASE}/activity_seckill_btn_text.png`,
+  matchingBtn: `${OSS_BASE}/activity_seckill_matching.png`,
 } as const;

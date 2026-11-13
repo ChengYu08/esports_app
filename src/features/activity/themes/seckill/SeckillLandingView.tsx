@@ -48,7 +48,8 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
     return Number.isFinite(endMs) ? endMs - serverNow : 0;
   }, [computed.status, detail.endTime, detail.startTime, nowMs, offsetMs]);
 
-  const { joinable, handleJoin } = useSeckillJoin(detail, computed);
+  const { joinable, handleJoin, isMatching, resuming, handleResumeMatching } =
+    useSeckillJoin(detail, computed);
 
   const openRules = useCallback(() => {
     if (!detail.rules) {
@@ -129,34 +130,54 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
               </Text>
             </View>
           ) : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="立即参与"
-            disabled={!joinable}
-            onPress={handleJoin}
-            style={({ pressed }) => [
-              styles.joinButton,
-              !joinable && styles.joinDisabled,
-              pressed && joinable && styles.joinPressed,
-            ]}
-          >
-            <Image
-              source={{ uri: ACTIVITY_SECKILL_ASSETS.btnBg }}
-              style={styles.joinBg}
-              contentFit="fill"
-            />
-            <View style={styles.joinContent}>
+          {isMatching ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="派单中"
+              disabled={resuming}
+              onPress={handleResumeMatching}
+              style={({ pressed }) => [
+                styles.joinButton,
+                resuming && styles.joinDisabled,
+                pressed && !resuming && styles.joinPressed,
+              ]}
+            >
               <Image
-                source={{ uri: ACTIVITY_SECKILL_ASSETS.btnText }}
-                style={styles.joinTextImage}
-                contentFit="contain"
+                source={{ uri: ACTIVITY_SECKILL_ASSETS.matchingBtn }}
+                style={styles.joinBg}
+                contentFit="fill"
               />
-              <Text style={styles.joinSubText}>
-                今日剩余名额：
-                <Text style={styles.joinSubTextStrong}>{detail.remainingStock}</Text>
-              </Text>
-            </View>
-          </Pressable>
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="立即参与"
+              disabled={!joinable}
+              onPress={handleJoin}
+              style={({ pressed }) => [
+                styles.joinButton,
+                !joinable && styles.joinDisabled,
+                pressed && joinable && styles.joinPressed,
+              ]}
+            >
+              <Image
+                source={{ uri: ACTIVITY_SECKILL_ASSETS.btnBg }}
+                style={styles.joinBg}
+                contentFit="fill"
+              />
+              <View style={styles.joinContent}>
+                <Image
+                  source={{ uri: ACTIVITY_SECKILL_ASSETS.btnText }}
+                  style={styles.joinTextImage}
+                  contentFit="contain"
+                />
+                <Text style={styles.joinSubText}>
+                  今日剩余名额：
+                  <Text style={styles.joinSubTextStrong}>{detail.remainingStock}</Text>
+                </Text>
+              </View>
+            </Pressable>
+          )}
         </View>
       </View>
     </View>
