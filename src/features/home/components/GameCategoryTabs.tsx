@@ -1,3 +1,4 @@
+import { useHorizontalSwipePriority } from "@/shared/ui/HorizontalSwipePriority";
 import type { GameCategory } from "@/features/home/api/home.types";
 import { radius, spacing } from "@/shared/theme/tokens";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
@@ -24,6 +25,7 @@ export const GameCategoryTabs = memo(function GameCategoryTabs({
   selectedId,
   onChange,
 }: GameCategoryTabsProps) {
+  const swipePriority = useHorizontalSwipePriority();
   const { width } = useWindowDimensions();
   const itemWidth = (width - spacing.lg * 2 - spacing.sm * 2) / 3;
 
@@ -34,6 +36,7 @@ export const GameCategoryTabs = memo(function GameCategoryTabs({
   return (
     <ScrollView
       horizontal
+      {...swipePriority}
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={styles.content}
     >
