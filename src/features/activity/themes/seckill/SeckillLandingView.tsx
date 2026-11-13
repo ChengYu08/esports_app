@@ -25,7 +25,7 @@ import { useSeckillReservation } from "./use-seckill-reservation";
 
 const FOOTER_CONTENT_BOTTOM = 28;
 const COUNTDOWN_OVERLAP = 18;
-const STOCK_COLOR_JOIN = "#000000";
+const STOCK_COLOR_JOIN = "#111111";
 const STOCK_COLOR_RESERVE = "#61412a";
 const STOCK_COLOR_INCOMING = "#FFFFFF";
 const DIALOG_HORIZONTAL_INSET = 32;
@@ -331,6 +331,7 @@ const styles = StyleSheet.create({
   priceBlock: {
     marginTop: 60,
     alignItems: "center",
+    transform: [{ translateX: 14 }],
   },
   priceImage: {
     width: 180,
