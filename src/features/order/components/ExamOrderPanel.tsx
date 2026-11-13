@@ -10,6 +10,7 @@ import { StarPaymentSheet } from "@/features/mine/components/StarPaymentSheet";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { showToast } from "@/shared/ui/app-toast";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
+import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
 import { examCancelMessage } from "../exam-cancel-message";
 import { ExamResultSheet, type ExamResultValue } from "./ExamResultSheet";
 import { examOrderAction, type ExamOrder } from "../exam-order.api";
@@ -66,6 +67,8 @@ export function ExamOrderPanel({ role, active, gameIconsById, gameIconsByName }:
     setBusy(true);
     try { await examOrderAction(token, "/client/v1/examOrder/complete", { orderId: complete.id, result, remark }); setComplete(null); await refreshExamOrderAfterAction(complete.id, token); showToast("考核结果已提交"); } catch (e) { showToast(e instanceof Error ? e.message : "提交失败"); } finally { setBusy(false); }
   };
+  // 首屏加载态与我的订单一致：加载转圈、失败给重试、空态用业务文案
+  const listEmpty = orders.isLoading ? <LoadingState /> : <ListFallbackState kind={orders.isError ? "loadFailed" : "empty"} message={orders.isError ? undefined : "暂无考核订单"} onRetry={() => void orders.refetch()} />;
   const render = ({ item }: { item: ExamOrder }) => {
     const status = item.orderStatus ?? "";
     const title = status === "COMPLETED" && item.examResult === "PASS" ? "考核通过" : status === "COMPLETED" && item.examResult === "FAIL" ? "考核未通过" : ({ PENDING_PAY: "待支付", ACCEPTED: "待考核", IN_SERVICE: "考核中", COMPLETED: "考核完成", CANCELLED: "已取消", REFUNDED: "已退款" } as Record<string, string>)[status] ?? status;
@@ -101,7 +104,7 @@ export function ExamOrderPanel({ role, active, gameIconsById, gameIconsByName }:
       </View>
     );
   };
-  return <View style={styles.container}><ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterBar} contentContainerStyle={styles.filters}>{filters.filter((item) => role === "EXAMINEE" || item.key !== "pending").map((item) => <Pressable key={item.key} onPress={() => setFilter(item.key)} style={[styles.filter, filter === item.key && styles.filterActive]}><Text style={[styles.filterText, filter === item.key && styles.filterTextActive]}>{item.label}</Text></Pressable>)}</ScrollView><FlatList data={items} keyExtractor={(item) => String(item.id)} renderItem={render} contentContainerStyle={{ paddingBottom: insets.bottom + 90, flexGrow: 1 }} refreshControl={<RefreshControl refreshing={orders.isRefetching} onRefresh={orders.refetch} />} onEndReached={() => { if (orders.hasNextPage && !orders.isFetchingNextPage) { orders.fetchNextPage(); } }} onEndReachedThreshold={0.4} ListFooterComponent={items.length > 0 && !orders.hasNextPage && !orders.isFetchingNextPage ? <Text style={styles.endText}>没有更多啦～</Text> : null} ListEmptyComponent={<Text style={styles.empty}>{orders.isLoading ? "加载中…" : orders.isError ? "加载失败，请下拉重试" : "暂无考核订单"}</Text>} />
+  return <View style={styles.container}><ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterBar} contentContainerStyle={styles.filters}>{filters.filter((item) => role === "EXAMINEE" || item.key !== "pending").map((item) => <Pressable key={item.key} onPress={() => setFilter(item.key)} style={[styles.filter, filter === item.key && styles.filterActive]}><Text style={[styles.filterText, filter === item.key && styles.filterTextActive]}>{item.label}</Text></Pressable>)}</ScrollView><FlatList data={items} keyExtractor={(item) => String(item.id)} renderItem={render} contentContainerStyle={{ paddingBottom: insets.bottom + 90, flexGrow: 1 }} refreshControl={<RefreshControl refreshing={orders.isRefetching} onRefresh={orders.refetch} />} onEndReached={() => { if (orders.hasNextPage && !orders.isFetchingNextPage) { orders.fetchNextPage(); } }} onEndReachedThreshold={0.4} ListFooterComponent={items.length > 0 && !orders.hasNextPage && !orders.isFetchingNextPage ? <Text style={styles.endText}>没有更多啦～</Text> : null} ListEmptyComponent={listEmpty} />
   {pay && token ? <StarPaymentSheet visible token={token} order={{ orderId: pay.id, total: Number(pay.totalPrice) || 0 }} onClose={() => { setPay(null); showToast("请在支付截止前完成支付"); }} onPaid={() => { refreshExamOrderAfterAction(pay.id, token); setPay(null); showToast("支付成功"); }} onPaymentFailed={showToast} /> : null}
   {complete ? <ExamResultSheet visible busy={busy} onClose={() => { if (!busy) { setComplete(null); } }} onSubmit={submitResult} /> : null}
   </View>;
