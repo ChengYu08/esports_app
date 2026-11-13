@@ -1,12 +1,14 @@
-import { Dismiss16Regular } from "@fluentui/react-native-icons";
 import { useAuthStore } from "@esports/auth";
+import { Dismiss16Regular } from "@fluentui/react-native-icons";
 import { useMutation, useQueries } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  InteractionManager,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -27,10 +29,11 @@ import {
 } from "@/features/mine/hooks/use-user-follow";
 import { afterOrderPaidOpenChat } from "@/features/order/notify-order-paid";
 import { invalidateOrderQueries } from "@/features/order/order-query";
+import { CachedImage } from "@/shared/ui/CachedImage";
 import { requireLogin } from "@/shared/navigation/require-login";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
-import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { showToast } from "@/shared/ui/app-toast";
+import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { canKickVoiceRoomMember, getMemberAge } from "../member-profile";
 import { voiceRoomApi } from "../voice-room.api";
@@ -46,6 +49,7 @@ type OrderTarget = {
   card: ProfileSkillCard;
   gameName: string;
   gameId: number;
+  gameIconUrl?: string;
 };
 
 type ServiceListItem = OrderTarget;
@@ -103,14 +107,27 @@ export function VoiceRoomMemberSheet({
           signal,
         ),
       enabled:
-        visible &&
-        Boolean(clubId) &&
-        Boolean(memberUserId) &&
-        games.length > 0,
+        visible && Boolean(clubId) && Boolean(memberUserId) && games.length > 0,
     })),
   });
 
   const [orderTarget, setOrderTarget] = useState<OrderTarget | null>(null);
+  // iOS：同一呈现链上同时挂两个原生 Modal，后挂的弹窗会因原生第二次 present 失败而卡死；
+  // 下单/支付期间先收起成员弹窗（suspended），各自退场后再串行恢复
+  const [suspended, setSuspended] = useState(false);
+  const pendingOrderTargetRef = useRef<OrderTarget | null>(null);
+  const promptPendingRef = useRef(false);
+  // 去充值导航离开当前屏：跳过 iOS 成员弹窗恢复，避免恢复后盖住充值页
+  const rechargeRestoreSkipRef = useRef(false);
+  useEffect(() => {
+    if (visible) return;
+    // 宿主整体关闭成员弹窗（含支付成功后经 onClose 关闭）：清挂起态，下次打开回到初始
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSuspended(false);
+    pendingOrderTargetRef.current = null;
+    promptPendingRef.current = false;
+    rechargeRestoreSkipRef.current = false;
+  }, [visible]);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<{
     orderId: number;
@@ -154,6 +171,7 @@ export function VoiceRoomMemberSheet({
         card,
         gameName: detail.gameName,
         gameId: detail.gameId,
+        gameIconUrl: detail.iconUrl,
       });
     }
   }
@@ -224,6 +242,12 @@ export function VoiceRoomMemberSheet({
       return;
     }
     if (!requireLogin() || !profile) return;
+    if (Platform.OS === "ios") {
+      // 先收成员弹窗，退场完成后由 onExited 挂下单弹窗
+      pendingOrderTargetRef.current = item;
+      setSuspended(true);
+      return;
+    }
     setOrderTarget(item);
   }
 
@@ -235,17 +259,21 @@ export function VoiceRoomMemberSheet({
   const actionsBlockHeight = actionsTopGap + 44 + insets.bottom + 16;
   const scrollMaxHeight = Math.max(
     80,
-    sheetMaxHeight -
-      profileBlockHeight -
-      serviceListGap -
-      actionsBlockHeight,
+    sheetMaxHeight - profileBlockHeight - serviceListGap - actionsBlockHeight,
   );
 
   return (
     <>
       <BottomSheet
-        visible={visible}
+        visible={visible && !suspended}
         onClose={onClose}
+        onExited={() => {
+          // iOS：成员弹窗退场完成后串行挂下单弹窗
+          const pending = pendingOrderTargetRef.current;
+          if (!pending) return;
+          pendingOrderTargetRef.current = null;
+          setOrderTarget(pending);
+        }}
         contentStyle={styles.sheet}
         backdropStyle={styles.backdrop}
       >
@@ -403,7 +431,7 @@ export function VoiceRoomMemberSheet({
               }}
               style={[styles.button, busy && styles.disabled]}
             >
-              <Text style={styles.buttonText}>主页</Text>
+              <Text style={styles.buttonText}>主页2</Text>
             </Pressable>
             {!isSelf ? (
               <Pressable
@@ -456,12 +484,30 @@ export function VoiceRoomMemberSheet({
             buyerUserId: Number(viewer?.id) || 0,
           }}
           token={token}
-          onClose={() => setOrderTarget(null)}
-          onRealNameVerificationRequired={() => router.push("/account-settings")}
+          onClose={() => {
+            setOrderTarget(null);
+            if (Platform.OS === "ios") {
+              // 下单弹窗卸载后的下一轮再恢复成员弹窗，避免与退场同帧竞争
+              InteractionManager.runAfterInteractions(() => {
+                if (promptPendingRef.current) return;
+                setSuspended(false);
+              });
+            }
+          }}
+          onRealNameVerificationRequired={() =>
+            router.push("/account-settings")
+          }
           onOrderCreated={(order) => {
             setOrderTarget(null);
             setPaymentError(null);
             setPaymentOrder(order);
+            if (Platform.OS === "ios") {
+              // 先卸载下单 Modal，下一轮再挂支付弹窗
+              InteractionManager.runAfterInteractions(() => {
+                setPaymentSheetVisible(true);
+              });
+              return;
+            }
             setPaymentSheetVisible(true);
           }}
         />
@@ -476,6 +522,18 @@ export function VoiceRoomMemberSheet({
             setPaymentSheetVisible(false);
             setPaymentOrder(null);
             invalidateOrderQueries(orderId);
+            if (Platform.OS === "ios") {
+              // 支付弹窗卸载后的下一轮再恢复成员弹窗；有错误提示待弹时先提示、确认后再恢复；
+              // 去充值导航离开当前屏时跳过恢复，避免成员弹窗盖住充值页
+              InteractionManager.runAfterInteractions(() => {
+                if (promptPendingRef.current) return;
+                if (rechargeRestoreSkipRef.current) return;
+                setSuspended(false);
+              });
+            }
+          }}
+          onGoRecharge={() => {
+            rechargeRestoreSkipRef.current = true;
           }}
           onPaid={() => {
             const paidOrderId = paymentOrder.orderId;
@@ -486,6 +544,7 @@ export function VoiceRoomMemberSheet({
             const chatAvatar = profile?.headImage || member.avatar;
             const chatClubId = profile?.clubId;
             const accessToken = useAuthStore.getState().accessToken;
+            pendingOrderTargetRef.current = null;
             setPaymentSheetVisible(false);
             setPaymentOrder(null);
             setPaymentError(null);
@@ -502,14 +561,35 @@ export function VoiceRoomMemberSheet({
               beforeNavigate: onClose,
             });
           }}
-          onPaymentFailed={(message) => setPaymentError(message)}
+          onPaymentFailed={(message) => {
+            if (Platform.OS === "ios") {
+              // 先收支付弹窗，卸载后的下一轮单独弹错误提示，确认后再恢复成员弹窗
+              promptPendingRef.current = true;
+              setPaymentSheetVisible(false);
+              setPaymentOrder(null);
+              InteractionManager.runAfterInteractions(() => {
+                setPaymentError(message);
+              });
+              return;
+            }
+            setPaymentError(message);
+          }}
         />
       ) : null}
       <AppPrompt
         visible={Boolean(paymentError)}
         title="支付失败"
         message={paymentError ?? ""}
-        onConfirm={() => setPaymentError(null)}
+        onConfirm={() => {
+          setPaymentError(null);
+          if (Platform.OS === "ios") {
+            promptPendingRef.current = false;
+            // 提示弹窗收起后的下一轮再恢复成员弹窗
+            InteractionManager.runAfterInteractions(() => {
+              setSuspended(false);
+            });
+          }
+        }}
       />
     </>
   );
@@ -522,13 +602,23 @@ function MemberServiceCard({
   item: ServiceListItem;
   onOrder: (item: ServiceListItem) => void;
 }) {
-  const { card, gameName } = item;
+  const { card, gameName, gameIconUrl } = item;
   return (
     <View style={styles.serviceCard}>
       <View style={styles.serviceCopy}>
-        <Text numberOfLines={1} style={styles.serviceName}>
-          {`${gameName}-${card.modeName}-${card.levelName}`}
-        </Text>
+        <View style={styles.serviceNameRow}>
+          {gameIconUrl ? (
+            <CachedImage
+              source={{ uri: gameIconUrl }}
+              style={styles.gameLogo}
+            />
+          ) : (
+            <Image source={diamondIcon} style={styles.gameLogo} />
+          )}
+          <Text numberOfLines={1} style={styles.serviceName}>
+            {`${gameName}-${card.modeName}-${card.levelName}`}
+          </Text>
+        </View>
         <View style={styles.serviceMeta}>
           <Text style={styles.price}>{card.price}</Text>
           <Image source={diamondIcon} style={styles.diamond} />
@@ -658,10 +748,17 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   serviceCopy: { flex: 1, minWidth: 0, gap: 6 },
+  serviceNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  gameLogo: { width: 20, height: 20, borderRadius: 2 },
   serviceName: {
     color: "#0A0A0A",
     fontSize: 14,
     fontWeight: "400",
+    flexShrink: 1,
   },
   serviceMeta: { flexDirection: "row", alignItems: "center", gap: 7 },
   price: {

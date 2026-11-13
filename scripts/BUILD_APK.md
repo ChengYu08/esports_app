@@ -2,6 +2,8 @@
 
 推荐用 npm scripts（Windows / macOS / Linux 一致）：
 
+热更新 PPK 使用 `npm run build:ppk`，详见 [Pushy 打包说明](../OTA热更新Pushy打包说明.md)。PPK 与 APK 的 Hermes 构建统一显式关闭 Metro minify；PPK 在编译前还会检查最终 JS 的危险 async 箭头函数。不要直接用默认 `pushy bundle` 替代项目入口。
+
 ```bash
 npm run build:apk              # 仅 ARM64（默认）
 npm run build:apk:arm64        # 同上
