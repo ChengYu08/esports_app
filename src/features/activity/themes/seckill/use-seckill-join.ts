@@ -88,6 +88,9 @@ export function useSeckillJoin(
       return fetchActiveQuickMatch(token, signal);
     },
     enabled: Boolean(token),
+    // 覆盖全局 30s staleTime：参与后再次进入必须重拉，避免沿用首次进入的 null 缓存。
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const activeMatch = useMemo(() => {
@@ -129,6 +132,8 @@ export function useSeckillJoin(
     setPublishing(true);
     try {
       const result = await publishActivity(detail.activityId, token);
+      // 清掉进页时可能缓存的 null，再次进入活动页才能命中「派单中」。
+      void activeQuery.refetch();
       // roomId 为空时 openAuditionRoom 内部走 ensure 兜底分支。
       await openAuditionRoom(result.requestNo, token, {
         expireTime: result.expireTime || undefined,
