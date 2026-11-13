@@ -12,9 +12,7 @@ import { showToast } from "@/shared/ui/app-toast";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { examCancelMessage } from "../exam-cancel-message";
 import { ExamResultSheet, type ExamResultValue } from "./ExamResultSheet";
-import { OrderReviewSheet } from "./OrderReviewSheet";
-import { examOrderAction, fetchExamReview, submitExamReview, type ExamOrder } from "../exam-order.api";
-import type { OrderReviewInput } from "../order.api";
+import { examOrderAction, type ExamOrder } from "../exam-order.api";
 import type { ExamOrderFilter, ExamRole } from "../exam-order-query";
 import { refreshExamOrderAfterAction } from "../exam-order-refresh";
 import { useExamOrders } from "../hooks/use-exam-orders";
@@ -26,9 +24,6 @@ export function ExamOrderPanel({ role, active, gameIconsById, gameIconsByName }:
   const [filter, setFilter] = useState<ExamOrderFilter>("all");
   const [pay, setPay] = useState<ExamOrder | null>(null);
   const [complete, setComplete] = useState<ExamOrder | null>(null);
-  const [review, setReview] = useState<ExamOrder | null>(null);
-  const [reviewDetail, setReviewDetail] = useState<Awaited<ReturnType<typeof fetchExamReview>>>(null);
-  const [reviewReadonly, setReviewReadonly] = useState(false);
   const [busy, setBusy] = useState(false);
   const orders = useExamOrders(role, filter, active);
   const items = orders.data?.pages.flatMap((page) => page.records) ?? [];
@@ -42,14 +37,9 @@ export function ExamOrderPanel({ role, active, gameIconsById, gameIconsByName }:
     if (key === "pay") { setPay(order); return; }
     if (key === "complete") { setComplete(order); return; }
     if (key === "review") {
-      // 已评价的订单进入只读回显，未评价的进入填写；已有评价异步拉取回显内容
+      // 评价是独立路由页：已评只读回显、未评进入填写，评价内容由评价页自行拉取
       const reviewed = Boolean(order.examReviewed || order.examReviewExists);
-      setReviewReadonly(reviewed);
-      setReviewDetail(null);
-      setReview(order);
-      if (reviewed && token) {
-        fetchExamReview(token, order.id).then(setReviewDetail).catch(() => undefined);
-      }
+      router.push({ pathname: "/order-review", params: { kind: "exam", id: String(order.id), readonly: reviewed ? "1" : "0" } });
       return;
     }
     if (key === "cancel" || key === "reject") {
@@ -75,13 +65,6 @@ export function ExamOrderPanel({ role, active, gameIconsById, gameIconsByName }:
     if (!token || !complete || busy) { return; }
     setBusy(true);
     try { await examOrderAction(token, "/client/v1/examOrder/complete", { orderId: complete.id, result, remark }); setComplete(null); await refreshExamOrderAfterAction(complete.id, token); showToast("考核结果已提交"); } catch (e) { showToast(e instanceof Error ? e.message : "提交失败"); } finally { setBusy(false); }
-  };
-  const submitReview = async (input: OrderReviewInput) => {
-    if (!token || !review) { return; }
-    await submitExamReview(token, review.id, input);
-    // 评价后刷新列表卡片（examReviewed 状态与「已评价」文案）
-    await refreshExamOrderAfterAction(review.id, token);
-    showToast("评价成功");
   };
   const render = ({ item }: { item: ExamOrder }) => {
     const status = item.orderStatus ?? "";
@@ -113,7 +96,7 @@ export function ExamOrderPanel({ role, active, gameIconsById, gameIconsByName }:
         </Pressable>
         {buttons.length ? <View style={styles.bottom}>{buttons.map(([key, label]) => {
           const primary = key === "pay" || key === "start" || key === "complete" || (key === "review" && !(item.examReviewed || item.examReviewExists));
-          return <Pressable key={key} disabled={busy} onPress={() => action(item, key)} style={[styles.cardButton, primary && styles.primaryButton]}>{primary ? <View pointerEvents="none" style={StyleSheet.absoluteFill}><Svg width="100%" height="100%" preserveAspectRatio="none"><Defs><LinearGradient id="exam-button-gradient" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#FF1F2E" /><Stop offset="1" stopColor="#FF1F69" /></LinearGradient></Defs><Rect width="100%" height="100%" fill="url(#exam-button-gradient)" /></Svg></View> : null}<Text style={[styles.cardButtonText, primary && styles.primaryText]}>{label}</Text></Pressable>;
+          return <Pressable key={key} disabled={busy} hitSlop={6} onPress={() => action(item, key)} style={[styles.cardButton, primary && styles.primaryButton]}>{primary ? <View pointerEvents="none" style={StyleSheet.absoluteFill}><Svg width="100%" height="100%" preserveAspectRatio="none"><Defs><LinearGradient id="exam-button-gradient" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#FF1F2E" /><Stop offset="1" stopColor="#FF1F69" /></LinearGradient></Defs><Rect width="100%" height="100%" fill="url(#exam-button-gradient)" /></Svg></View> : null}<Text style={[styles.cardButtonText, primary && styles.primaryText]}>{label}</Text></Pressable>;
         })}</View> : null}
       </View>
     );
@@ -121,7 +104,7 @@ export function ExamOrderPanel({ role, active, gameIconsById, gameIconsByName }:
   return <View style={styles.container}><ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterBar} contentContainerStyle={styles.filters}>{filters.filter((item) => role === "EXAMINEE" || item.key !== "pending").map((item) => <Pressable key={item.key} onPress={() => setFilter(item.key)} style={[styles.filter, filter === item.key && styles.filterActive]}><Text style={[styles.filterText, filter === item.key && styles.filterTextActive]}>{item.label}</Text></Pressable>)}</ScrollView><FlatList data={items} keyExtractor={(item) => String(item.id)} renderItem={render} contentContainerStyle={{ paddingBottom: insets.bottom + 90, flexGrow: 1 }} refreshControl={<RefreshControl refreshing={orders.isRefetching} onRefresh={orders.refetch} />} onEndReached={() => { if (orders.hasNextPage && !orders.isFetchingNextPage) { orders.fetchNextPage(); } }} onEndReachedThreshold={0.4} ListFooterComponent={items.length > 0 && !orders.hasNextPage && !orders.isFetchingNextPage ? <Text style={styles.endText}>没有更多啦～</Text> : null} ListEmptyComponent={<Text style={styles.empty}>{orders.isLoading ? "加载中…" : orders.isError ? "加载失败，请下拉重试" : "暂无考核订单"}</Text>} />
   {pay && token ? <StarPaymentSheet visible token={token} order={{ orderId: pay.id, total: Number(pay.totalPrice) || 0 }} onClose={() => { setPay(null); showToast("请在支付截止前完成支付"); }} onPaid={() => { refreshExamOrderAfterAction(pay.id, token); setPay(null); showToast("支付成功"); }} onPaymentFailed={showToast} /> : null}
   {complete ? <ExamResultSheet visible busy={busy} onClose={() => { if (!busy) { setComplete(null); } }} onSubmit={submitResult} /> : null}
-  {review && token ? <OrderReviewSheet visible readonly={reviewReadonly} detail={reviewDetail} onClose={() => setReview(null)} onSubmit={submitReview} /> : null}</View>;
+  </View>;
 }
 const styles = StyleSheet.create({
   endText: { textAlign: "center", paddingVertical: 12, color: "#999999", fontSize: 12, lineHeight: 18 },

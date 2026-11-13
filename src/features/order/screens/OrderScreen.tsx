@@ -36,7 +36,6 @@ import { ExamOrderPanel } from "../components/ExamOrderPanel";
 import { OrderCard } from "../components/OrderCard";
 import { OrderCompleteConfirmSheet } from "../components/OrderCompleteConfirmSheet";
 import { OrderFreeConfirmFlow } from "../components/OrderFreeConfirmFlow";
-import { OrderReviewSheet } from "../components/OrderReviewSheet";
 import { OrderTabs } from "../components/OrderTabs";
 import { fetchDispatchDetail } from "../dispatch.api";
 import {
@@ -64,15 +63,12 @@ import {
   completeOrder as completeOrderRequest,
   fetchAfterSaleMembers,
   fetchMultiCompanionCandidates,
-  fetchOrderReview,
   freeOrderService,
   rejectOrder,
   selectMultiCompanions,
   startOrderService,
-  submitOrderReview,
   type AfterSaleMember,
   type MultiCompanionCandidate,
-  type OrderReview,
 } from "../order.api";
 import type {
   OrderActionKey,
@@ -172,13 +168,7 @@ export default function OrderScreen() {
         );
     }, [token, currentUserId, scope, visibleFilter]),
   );
-  // 评价弹窗跳转相册/预览时临时收起，返回本页（focus）时恢复（评价草稿在弹窗组件内保留）
-  const [reviewSuppressed, setReviewSuppressed] = useState(false);
-  useFocusEffect(
-    useCallback(() => {
-      setReviewSuppressed(false);
-    }, []),
-  );
+  // 评价是独立路由页（/order-review），跳相册/预览即普通页面压栈，无需收起/恢复
   const [cancelTarget, setCancelTarget] = useState<OrderItemModel | null>(null);
   const [completeTarget, setCompleteTarget] = useState<OrderItemModel | null>(
     null,
@@ -192,8 +182,6 @@ export default function OrderScreen() {
     [],
   );
   const [afterSaleLoading, setAfterSaleLoading] = useState(false);
-  const [reviewTarget, setReviewTarget] = useState<OrderItemModel | null>(null);
-  const [reviewDetail, setReviewDetail] = useState<OrderReview | null>(null);
   const [payTarget, setPayTarget] = useState<OrderItemModel | null>(null);
   const [freeTarget, setFreeTarget] = useState<OrderItemModel | null>(null);
   const [freeSubmitting, setFreeSubmitting] = useState(false);
@@ -357,12 +345,17 @@ export default function OrderScreen() {
         } else setAfterSaleMembers([]);
       }
       if (action === "review") {
-        setReviewTarget(item);
-        setReviewDetail(null);
-        if (item.reviewId && token)
-          void fetchOrderReview(item.reviewId, token)
-            .then(setReviewDetail)
-            .catch(() => undefined);
+        // 评价是独立路由页：已评只读回显、未评进入填写，评价内容由评价页自行拉取
+        router.push({
+          pathname: "/order-review",
+          params: {
+            kind: "order",
+            id: String(item.id),
+            orderNo: item.orderNo || "",
+            reviewId: item.reviewId ? String(item.reviewId) : "",
+            readonly: item.reviewExists ? "1" : "0",
+          },
+        });
       }
       if (action === "reorder")
         router.push({
@@ -700,40 +693,6 @@ export default function OrderScreen() {
         submitting={multiSelectSubmitting}
         onClose={() => setMultiSelectTarget(null)}
         onConfirm={confirmMultiCompanions}
-      />
-      <OrderReviewSheet
-        visible={Boolean(reviewTarget) && !reviewSuppressed}
-        readonly={Boolean(reviewTarget?.reviewExists)}
-        detail={reviewDetail}
-        onClose={() => setReviewTarget(null)}
-        onSuppress={() => setReviewSuppressed(true)}
-        onSubmit={async (input) => {
-          if (!reviewTarget || !token) return;
-          await submitOrderReview(
-            reviewTarget.orderNo || reviewTarget.id,
-            input,
-            token,
-          );
-          setReviewTarget((current) =>
-            current ? { ...current, reviewExists: true } : current,
-          );
-          setReviewDetail({
-            rating: input.rating,
-            content: input.content,
-            imageUrls: input.imageUrls,
-            anonymous: input.anonymous,
-          });
-          if (currentUser?.id) {
-            // 评价后列表卡片需换成「已评价」，同样以详情为准就地刷新。
-            await refreshOrderAfterAction(
-              reviewTarget.id,
-              token,
-              currentUser.id,
-            );
-          } else {
-            await orders.refetch();
-          }
-        }}
       />
       {completeTarget ? (
         <OrderCompleteConfirmSheet
