@@ -1,4 +1,5 @@
 import { apiClient } from "@/core/network/api-client";
+import type { OrderReview, OrderReviewInput } from "./order.api";
 import { buildExamOrderQuery, type ExamOrderFilter, type ExamRole } from "./exam-order-query";
 
 type Envelope<T> = { code: string; info?: string; data?: T };
@@ -33,4 +34,29 @@ export async function fetchExamOrderDetail(token: string, orderId: string, signa
     throw new Error(response.info || "订单详情加载失败");
   }
   return { ...response.data, ...response.data.orderInfo };
+}
+
+/** 查询考核评价：未评价时后端返回 data 空，映射为 null（对齐 ExamReviewController.get） */
+export async function fetchExamReview(token: string, orderId: string | number): Promise<OrderReview | null> {
+  const response = await apiClient<Envelope<{ rating?: number; content?: string; imageUrls?: string[]; isAnonymous?: boolean } | null>>("/client/v1/examReview/get", { method: "POST", token, body: { action: { orderId } } });
+  if (response.code !== "SUCCESS") {
+    throw new Error(response.info || "考核评价加载失败");
+  }
+  const data = response.data;
+  if (!data) {
+    return null;
+  }
+  return { rating: Number(data.rating) || 0, content: data.content ?? "", imageUrls: data.imageUrls ?? [], anonymous: Boolean(data.isAnonymous) };
+}
+
+/** 提交考核评价：评分必填，内容/图片/匿名对齐 ExamReviewSubmitAction（tags 第一版不传） */
+export async function submitExamReview(token: string, orderId: string | number, input: OrderReviewInput): Promise<void> {
+  const response = await apiClient<Envelope<unknown>>("/client/v1/examReview/submit", {
+    method: "POST",
+    token,
+    body: { action: { orderId, rating: input.rating, content: input.content, imageUrls: input.imageUrls, isAnonymous: input.anonymous } },
+  });
+  if (response.code !== "SUCCESS") {
+    throw new Error(response.info || "评价提交失败");
+  }
 }

@@ -2,33 +2,51 @@
 # 测试环境 Metro server 启动与守护脚本（macOS）
 #
 # 用法：
-#   ./start_metro_mac.sh                                   # 前台运行，终端实时显示 Metro 日志，Ctrl+C 退出
-#   nohup ./start_metro_mac.sh >/dev/null 2>&1 &          # 后台常驻（终端输出丢弃，日志仍写文件）
-#   tail -f .expo/start_metro_mac.log                     # 另开窗口看实时日志，后台常驻时用它
+#   ./start_metro_mac.sh                                   # 前台运行，Ctrl+C 退出（启动时可选是否回显 Metro 日志）
+#   bash start_metro_mac.sh                                # 同上，显式用 bash（推荐）
+#   sh start_metro_mac.sh                                  # 也支持，脚本会自动切换到 bash
+#   nohup ./start_metro_mac.sh >/dev/null 2>&1 &          # 后台常驻（stdin 不可读时走默认值：test 环境、不清缓存、不回显日志）
+#   tail -f .expo/start_metro_mac.log                     # 另开窗口看实时日志
+#
+# 启动前交互选择（回车即默认）：
+#   1. 环境：test（默认）/ prod，对应 .env.development / .env.production
+#   2. 是否清理 Metro 缓存启动：默认不清理；只有首次启动应用该选择，保活/定时重启不清理
+#   3. 是否打开 Metro 日志：默认不打开，即不在终端回显 Metro 输出（日志文件始终写入）
+#   也可用环境变量跳过交互：METRO_ENV=test|prod、METRO_CLEAR_CACHE=1|0、METRO_ECHO_LOG=1|0
 #
 # 行为：
 #   1. 单实例锁，避免多个守护进程互相抢占 8081；
 #   2. 启动前检查 8081 端口，被占用则先终止占用进程；
-#   3. 按测试环境 .env.development 启动 Metro 到 8081（--host lan，真机可连）；
+#   3. 按所选环境（默认 .env.development/test）启动 Metro 到 8081（--host lan，真机可连）；
 #   4. 每 10 秒检查服务可用性，端口/接口失联立即拉起（带重启退避）；
 #   5. 每 30 分钟体检一次：内存占用超上限则自动重启；
 #   6. 每 2 小时无条件启动一次 Metro，不依赖服务状态和内存占用；
-#   7. Metro 的 stdout/stderr 同时输出到终端和日志文件，bundler 报错/真机日志实时可见。
+#   7. Metro 的 stdout/stderr 始终写入日志文件；守护脚本的状态日志始终显示在终端，
+#      Metro 输出是否同时回显到终端由第 3 项启动选择决定（默认不回显，避免真机日志刷屏）。
 #
 # 可覆盖的环境变量：
+#   METRO_ENV=test|prod                 跳过环境交互选择（缺省走交互，回车= test）
+#   METRO_CLEAR_CACHE=1|0               跳过缓存交互选择（缺省走交互，回车= 不清理）
+#   METRO_ECHO_LOG=1|0                  跳过日志交互选择（缺省走交互，回车= 不打开）
 #   METRO_PORT=8081                     监听端口
 #   METRO_HOST=lan                     dev server host 类型（lan / localhost / tunnel）
 #   METRO_CHECK_INTERVAL=1800          体检间隔（秒，默认 30 分钟）
 #   METRO_MEM_LIMIT_MB=100             内存上限（MB，超过即重启）
 #   METRO_FORCE_RESTART_INTERVAL=7200  定时无条件启动间隔（秒，默认 2 小时）
-#   METRO_ECHO_LOG=1                   是否把 Metro 日志回显到终端（0 则只写日志文件）
 #   METRO_CI=1                         设为 1 使用 CI 模式（关闭文件监听/热更新）
 #   METRO_LOG_FILE=/path/log           日志路径
 #   METRO_LOCK_FILE=/path/pid          单实例锁文件路径
 
-# 允许 `sh start_metro_mac.sh` 调用：脚本用到 BASH_SOURCE / local / pipefail，
-# 非 bash 时重新用 bash 执行自身（PID 不变，不影响单实例锁）
-if [ -z "${BASH_VERSION:-}" ]; then
+# 兼容 `sh start_metro_mac.sh`：脚本用到数组、进程替换 >(tee)、BASH_SOURCE 等 bash 特性。
+# 注意：macOS 的 /bin/sh 本身就是 bash 3.2 的 POSIX 模式，BASH_VERSION 依然有值，
+# 所以「BASH_VERSION 为空」这个判断永远不成立，必须检测 posix 选项才有效，
+# 否则会带着 POSIX 模式继续解析，在 >( 处报 syntax error。
+# METRO_BASH_REEXEC 作为一次性标记、并清掉 POSIXLY_CORRECT，防止新 bash 又进 POSIX 模式
+# 导致反复 exec；exec 不改变 PID，不影响单实例锁。
+if [ -z "${METRO_BASH_REEXEC:-}" ] && { [ -z "${BASH_VERSION:-}" ] || shopt -qo posix 2>/dev/null; }; then
+  METRO_BASH_REEXEC=1
+  export METRO_BASH_REEXEC
+  unset POSIXLY_CORRECT
   exec /bin/bash "$0" "$@"
 fi
 
@@ -43,7 +61,9 @@ HOST="${METRO_HOST:-lan}"
 CHECK_INTERVAL="${METRO_CHECK_INTERVAL:-1800}"
 MEM_LIMIT_MB="${METRO_MEM_LIMIT_MB:-100}"
 FORCE_RESTART_INTERVAL="${METRO_FORCE_RESTART_INTERVAL:-7200}"
-ECHO_LOG="${METRO_ECHO_LOG:-1}"
+# 是否把 Metro 输出回显到终端：默认不回显（真机调试时 console 日志量很大）。
+# 显式设置 METRO_ECHO_LOG 可跳过交互；未设置时由下面的第 3 步启动选择决定。
+ECHO_LOG="${METRO_ECHO_LOG:-0}"
 KEEPALIVE_INTERVAL=10
 LOG_FILE="${METRO_LOG_FILE:-$SCRIPT_DIR/.expo/start_metro_mac.log}"
 LOCK_FILE="${METRO_LOCK_FILE:-$SCRIPT_DIR/.expo/start_metro_mac.pid}"
@@ -72,8 +92,56 @@ if [ ! -f "$CLI" ]; then
   echo "缺少 ${CLI}，请先在项目根目录执行 npm install" >&2
   exit 1
 fi
-if [ ! -f "$ENV_RUNNER" ] || [ ! -f "$SCRIPT_DIR/.env.development" ]; then
-  echo "缺少 scripts/with-env.cjs 或 .env.development" >&2
+if [ ! -f "$ENV_RUNNER" ]; then
+  echo "缺少 scripts/with-env.cjs" >&2
+  exit 1
+fi
+
+# 启动前交互选择：环境（默认 test）、是否清理 Metro 缓存（默认否）、
+# 是否打开 Metro 日志（默认否，即不回显到终端，但仍写入日志文件）
+# stdin 不可读（nohup/后台）时直接走默认值；显式设置环境变量可跳过对应选择
+ENVIRONMENT="${METRO_ENV:-}"
+CLEAR_CACHE="${METRO_CLEAR_CACHE:-}"
+if [ -z "$ENVIRONMENT" ] || [ -z "$CLEAR_CACHE" ] || [ -z "${METRO_ECHO_LOG:-}" ]; then
+  if [ -r /dev/stdin ]; then
+    if [ -z "$ENVIRONMENT" ]; then
+      printf '选择环境 [test/prod]，回车默认 test: '
+      read -r input_env || input_env="test"
+      case "${input_env:-test}" in
+        prod|PROD|p) ENVIRONMENT="prod" ;;
+        *) ENVIRONMENT="test" ;;
+      esac
+    fi
+    if [ -z "$CLEAR_CACHE" ]; then
+      printf '是否清理 Metro 缓存启动 [y/N]，回车默认不清理: '
+      read -r input_clear || input_clear="n"
+      case "${input_clear:-n}" in
+        y|Y|yes|YES) CLEAR_CACHE="1" ;;
+        *) CLEAR_CACHE="0" ;;
+      esac
+    fi
+    if [ -z "${METRO_ECHO_LOG:-}" ]; then
+      printf '是否打开 Metro 日志（终端实时显示）[y/N]，回车默认不打开: '
+      read -r input_log || input_log="n"
+      case "${input_log:-n}" in
+        y|Y|yes|YES) ECHO_LOG="1" ;;
+        *) ECHO_LOG="0" ;;
+      esac
+    fi
+  else
+    ENVIRONMENT="${ENVIRONMENT:-test}"
+    CLEAR_CACHE="${CLEAR_CACHE:-0}"
+    ECHO_LOG="${METRO_ECHO_LOG:-0}"
+  fi
+fi
+if [ "$ENVIRONMENT" = "prod" ]; then
+  ENV_FILE=".env.production"
+else
+  ENVIRONMENT="test"
+  ENV_FILE=".env.development"
+fi
+if [ ! -f "$SCRIPT_DIR/$ENV_FILE" ]; then
+  echo "缺少 $ENV_FILE" >&2
   exit 1
 fi
 
@@ -137,12 +205,18 @@ stop_metro() {
 }
 
 start_metro() {
+  # 仅显式传入 clear 时清理缓存（保活/定时/体检的重启一律不清理，避免反复全量重编译）
+  local do_clear="${1:-}"
   stop_metro
-  log "启动 Metro：端口 ${PORT}，host=${HOST}，环境 .env.development（test）"
-  # Metro 输出同时写终端和日志文件。必须用进程替换 >(tee) 而不是管道 | tee：
-  # 管道会让 $! 变成 tee 的 PID，导致下面「进程提前退出」的判断失效。
+  log "启动 Metro：端口 ${PORT}，host=${HOST}，环境 ${ENV_FILE}（${ENVIRONMENT}），清理缓存=$([ "$do_clear" = "clear" ] && echo 是 || echo 否)"
+  # Metro 输出始终写入日志文件；ECHO_LOG=1 时额外回显到终端。
+  # 回显必须用进程替换 >(tee) 而不是管道 | tee：管道会让 $! 变成 tee 的 PID，
+  # 导致下面「进程提前退出」的判断失效。
   local -a metro_cmd
-  metro_cmd=(node "$ENV_RUNNER" test node "$CLI" start --port "$PORT" --host "$HOST")
+  metro_cmd=(node "$ENV_RUNNER" "$ENVIRONMENT" node "$CLI" start --port "$PORT" --host "$HOST")
+  if [ "$do_clear" = "clear" ]; then
+    metro_cmd+=(--clear)
+  fi
   if [ "$ECHO_LOG" = "1" ]; then
     "${metro_cmd[@]}" < /dev/null > >(tee -a "$LOG_FILE") 2>&1 &
   else
@@ -274,9 +348,18 @@ cleanup() {
 # 主循环随后又拉起，形成「自己不断重启自己」（v1 的 bug）。
 trap cleanup INT TERM
 
-log "==== 守护启动（端口 ${PORT}，host=${HOST}，体检间隔 ${CHECK_INTERVAL}s，内存上限 ${MEM_LIMIT_MB}MB，定时启动间隔 ${FORCE_RESTART_INTERVAL}s）===="
-if ! start_metro; then
-  log "首次启动未成功，进入保活重试循环"
+log "==== 守护启动（端口 ${PORT}，host=${HOST}，环境 ${ENVIRONMENT}，清理缓存=$([ "$CLEAR_CACHE" = "1" ] && echo 是 || echo 否)，终端日志=$([ "$ECHO_LOG" = "1" ] && echo 开 || echo 关)，体检间隔 ${CHECK_INTERVAL}s，内存上限 ${MEM_LIMIT_MB}MB，定时启动间隔 ${FORCE_RESTART_INTERVAL}s）===="
+if [ "$ECHO_LOG" != "1" ]; then
+  log "Metro 日志未回显到终端，仍写入 ${LOG_FILE}，可用 tail -f 查看"
+fi
+if [ "$CLEAR_CACHE" = "1" ]; then
+  if ! start_metro clear; then
+    log "首次启动未成功，进入保活重试循环"
+  fi
+else
+  if ! start_metro; then
+    log "首次启动未成功，进入保活重试循环"
+  fi
 fi
 
 last_check="$(date +%s)"
