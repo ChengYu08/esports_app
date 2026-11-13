@@ -120,7 +120,13 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
                 style={styles.countdownBg}
                 contentFit="fill"
               />
-              <Text style={styles.countdownText}>{countdownLabel}</Text>
+              <Text
+                style={styles.countdownText}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                {countdownLabel}
+              </Text>
             </View>
           ) : null}
           <Pressable
@@ -204,9 +210,9 @@ const styles = StyleSheet.create({
   countdownWrap: {
     zIndex: 1,
     marginBottom: -COUNTDOWN_OVERLAP,
-    // 资源 550×160 @3x，再缩放到 75%
-    width: (550 / 3) * 0.8,
-    height: (160 / 3) * 0.8,
+    // 资源 550×160 @3x，再缩放到 95%
+    width: (550 / 3) * 0.9,
+    height: (160 / 3) * 0.9,
     paddingHorizontal: 16,
     alignItems: "center",
     justifyContent: "center",
@@ -216,10 +222,12 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
   },
   countdownText: {
+    width: "100%",
     fontSize: 11,
     lineHeight: 14,
     fontWeight: "600",
     color: "#000000",
+    textAlign: "center",
     transform: [{ translateX: 4 }, { translateY: -1 }],
   },
   joinButton: {
