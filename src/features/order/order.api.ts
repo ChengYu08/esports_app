@@ -255,6 +255,8 @@ export function mapOrder(
     quantity: numberValue(item, "quantity", "count", "num") ?? 1,
     billingUnitName: stringValue(item, "billingUnitName") ?? "小时",
     totalPrice: total,
+    surchargeAmount: numberValue(item, "surchargeAmount"),
+    hasSurcharge: item.hasSurcharge === true,
     orderType,
     realPayAmount: stringValue(item, "realPayAmount"),
     productId: numberValue(item, "productId"),

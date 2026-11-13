@@ -216,6 +216,7 @@ export function useQuickMatchSession(
   const expireAtRef = useRef(0);
   const generationRef = useRef(0);
   const pollBusyRef = useRef(false);
+  const detailRevisionRef = useRef(0);
   const requestNoRef = useRef(requestNo);
   const orderPendingRef = useRef(false);
   const onEndedRef = useRef(onEnded);
@@ -316,6 +317,7 @@ export function useQuickMatchSession(
       return;
     }
     const generation = generationRef.current;
+    const detailRevision = detailRevisionRef.current;
     pollBusyRef.current = true;
     try {
       const nextDetail = await fetchQuickMatchDetail(no, tokenValue);
@@ -327,6 +329,10 @@ export function useQuickMatchSession(
       ) {
         return;
       }
+      if (detailRevision !== detailRevisionRef.current) {
+        return;
+      }
+      detailRef.current = nextDetail;
       setDetail(nextDetail);
       if (nextDetail.expireTime) {
         const nextExpire = parseServerDateTime(nextDetail.expireTime);
@@ -461,9 +467,20 @@ export function useQuickMatchSession(
     }
   }, []);
 
+  const updateDetail = useCallback((nextDetail: QuickMatchRequestDetail) => {
+    if (nextDetail.requestNo !== requestNoRef.current || endedRef.current || orderPendingRef.current) {
+      return;
+    }
+    detailRevisionRef.current += 1;
+    detailRef.current = nextDetail;
+    setDetail(nextDetail);
+  }, []);
+
   return {
     requestNo,
     detail,
+    detailRef,
+    updateDetail,
     candidates,
     newCandidateIds,
     selectedGrabIds,

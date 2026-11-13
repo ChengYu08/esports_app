@@ -7,6 +7,7 @@ import {
   fetchClubGameServices,
   fetchQuickMatchDetail,
   fetchQuickMatchPaymentPreview,
+  raiseQuickMatchPrice,
   selectAndCreateOrder,
   StarNotEnoughError,
 } from "./match.api";
@@ -236,5 +237,17 @@ describe("batchPayQuickMatch", () => {
 
     vi.mocked(apiClient).mockResolvedValue({ code: "FAIL" });
     await expect(batchPayQuickMatch("QM1", "token")).rejects.toThrow("支付失败");
+  });
+});
+
+
+describe("快速匹配加价", () => {
+  it("传递金额及幂等键并返回最新加价金额", async () => {
+    vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS", data: { requestNo: "QM1", surchargeAmount: "20.50" } });
+    const result = await raiseQuickMatchPrice("QM1", 10.5, "key-1", "token");
+    expect(apiClient).toHaveBeenCalledWith("/client/v1/quickMatch/raisePrice", {
+      method: "POST", token: "token", body: { action: { requestNo: "QM1", surchargeAmount: 10.5, requestIdempotencyKey: "key-1" } },
+    });
+    expect(result.surchargeAmount).toBe(20.5);
   });
 });
