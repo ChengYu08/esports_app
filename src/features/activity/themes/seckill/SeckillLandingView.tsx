@@ -174,16 +174,11 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
               ]}
             >
               <Image
-                source={{ uri: ACTIVITY_SECKILL_ASSETS.btnBg }}
+                source={{ uri: ACTIVITY_SECKILL_ASSETS.joinBtn }}
                 style={styles.joinBg}
                 contentFit="fill"
               />
               <View style={styles.joinContent}>
-                <Image
-                  source={{ uri: ACTIVITY_SECKILL_ASSETS.btnText }}
-                  style={styles.joinTextImage}
-                  contentFit="contain"
-                />
                 <Text style={styles.joinSubText}>
                   今日剩余名额：
                   <Text style={styles.joinSubTextStrong}>{detail.remainingStock}</Text>
@@ -250,7 +245,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     alignItems: "center",
     justifyContent: "center",
-    transform: [{ translateX: 75 }, { translateY: -5 }],
+    transform: [{ translateX: 75 }, { translateY: -2 }],
   },
   countdownBg: {
     ...StyleSheet.absoluteFill,
@@ -274,14 +269,10 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
   },
   joinContent: {
+    ...StyleSheet.absoluteFill,
     alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-    paddingTop: 4,
-  },
-  joinTextImage: {
-    width: 108,
-    height: 22,
+    justifyContent: "flex-end",
+    paddingBottom: 10,
   },
   joinDisabled: {
     opacity: 0.45,
@@ -292,7 +283,7 @@ const styles = StyleSheet.create({
   joinSubText: {
     fontSize: 12,
     lineHeight: 16,
-    color: "rgba(255,255,255,0.9)",
+    color: "#000000",
     textAlign: "center",
   },
   joinSubTextStrong: {
