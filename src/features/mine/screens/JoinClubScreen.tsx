@@ -31,8 +31,7 @@ function JoinClubContent() {
   const { refetch } = stateQuery;
   useClubJoinRefresh(refetch);
   const pending = stateQuery.data?.status === "PENDING";
-  const approved = stateQuery.data?.status === "APPROVED";
-  const eligible = Boolean(token && user?.id && !user.clubInfo?.id && user.isRealName === 1 && stateQuery.isSuccess && !stateQuery.isFetching && !pending && !approved);
+  const eligible = Boolean(token && user?.id && !user.clubInfo?.id && user.isRealName === 1 && stateQuery.isSuccess && !stateQuery.isFetching && !pending);
   const clubsQuery = useInfiniteQuery({
     queryKey: ["club-join", "clubs", keyword],
     queryFn: ({ pageParam, signal }) => fetchJoinClubs(pageParam, keyword, signal),
@@ -108,11 +107,6 @@ function JoinClubContent() {
         <View style={styles.center}><Text style={styles.notice}>申请状态加载失败</Text><Pressable onPress={() => refetch()}><Text style={styles.link}>点击重试</Text></Pressable></View>
       ) : user.clubInfo?.id ? (
         <Text style={styles.notice}>您已加入俱乐部</Text>
-      ) : approved ? (
-        <View style={styles.card}>
-          <Text style={styles.title}>申请已通过</Text>
-          <Text style={styles.description}>正在同步俱乐部信息，请稍后返回个人主页查看。</Text>
-        </View>
       ) : pending ? (
         <View style={styles.card}>
           <Text style={styles.title}>申请待审核</Text>

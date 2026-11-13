@@ -1,3 +1,6 @@
+import Animated, { interpolate, interpolateColor, useAnimatedStyle, type SharedValue } from "react-native-reanimated";
+import { useHorizontalSwipePriority } from "@/shared/ui/HorizontalSwipePriority";
+import { HOME_TABS } from "@/features/home/home-tabs";
 import { COURT_FONT_FAMILY } from "@/features/court/court.theme";
 import type {
   HomeBannerSlot,
@@ -12,8 +15,8 @@ import { HomeBannerSections } from "./HomeBannerSections";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { memo, useCallback, useMemo, type ReactNode } from "react";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
+import { FlatList, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 
 const allGamesIcon = require("../../../../assets/svgs/god-all-games.svg");
 const searchIcon = require("../../../../assets/svgs/h_search.svg");
@@ -104,6 +107,7 @@ const HomeGameTabBar = memo(function HomeGameTabBar({
   activeKey: GameKey;
   onSelect: (gameKey: GameKey) => void;
 }) {
+  const swipePriority = useHorizontalSwipePriority();
   const renderItem = useCallback(
     ({ item }: { item: HomeGameTabItem }) => (
       <HomeGameTab
@@ -120,6 +124,7 @@ const HomeGameTabBar = memo(function HomeGameTabBar({
   return (
     <FlatList
       horizontal
+      {...swipePriority}
       data={items}
       keyExtractor={homeGameTabKey}
       renderItem={renderItem}
@@ -183,14 +188,34 @@ const HomeGameTab = memo(function HomeGameTab({
   );
 });
 
-export function HomeTopBar({ tab, onTabChange }: Pick<HomeHeaderProps, "tab" | "onTabChange">) {
+export function HomeTopBar({ tab, onTabChange, progress }: Pick<HomeHeaderProps, "tab" | "onTabChange"> & { progress: SharedValue<number> }) {
+  const [layouts, setLayouts] = useState<Record<number, { x: number; width: number }>>({});
+  const { input, widths, centers, ready } = useMemo(() => {
+    const input = HOME_TABS.map((_, index) => index);
+    const widths = HOME_TABS.map(({ label }) => label.length === 2 ? 34 : 51);
+    const centers = HOME_TABS.map((_, index) => {
+      const layout = layouts[index];
+      return layout ? layout.x + layout.width / 2 : 0;
+    });
+    return { input, widths, centers, ready: Object.keys(layouts).length === HOME_TABS.length };
+  }, [layouts]);
+  const indicatorStyle = useAnimatedStyle(() => ({
+    opacity: ready ? 1 : 0,
+    width: interpolate(progress.value, input, widths, "clamp"),
+    transform: [{ translateX: interpolate(progress.value, input, centers, "clamp") - interpolate(progress.value, input, widths, "clamp") / 2 }],
+  }), [input, centers, ready, widths]);
+  const onTabLayout = useCallback((index: number, event: LayoutChangeEvent) => {
+    const { x, width } = event.nativeEvent.layout;
+    setLayouts((current) => current[index]?.x === x && current[index]?.width === width
+      ? current : { ...current, [index]: { x, width } });
+  }, []);
   return (
     <View style={styles.topBar}>
       <View style={styles.topTabs}>
-        <Tab label="首页" court={tab === "court"} selected={tab === "home"} onPress={() => onTabChange("home")} />
-        <Tab label="大神" court={tab === "court"} selected={tab === "god"} onPress={() => onTabChange("god")} />
-        <Tab label="排行榜" court={tab === "court"} selected={tab === "ranking"} onPress={() => onTabChange("ranking")} />
-        <Tab label="小法庭" court={tab === "court"} selected={tab === "court"} onPress={() => onTabChange("court")} />
+        <Animated.View pointerEvents="none" style={[styles.line, indicatorStyle]} />
+        {HOME_TABS.map(({ key, label }, index) => (
+          <Tab key={key} progress={progress} index={index} onLayout={(event) => onTabLayout(index, event)} label={label} court={tab === "court"} selected={tab === key} onPress={() => onTabChange(key)} />
+        ))}
       </View>
       <View style={styles.actions}>
         <Pressable accessibilityLabel="搜索" style={styles.search} onPress={() => router.push({ pathname: "/search", params: { type: "club" } })}>
@@ -202,27 +227,40 @@ export function HomeTopBar({ tab, onTabChange }: Pick<HomeHeaderProps, "tab" | "
 }
 
 function Tab({
+  progress,
+  index,
+  onLayout,
   label,
   selected,
   onPress,
   court = false,
 }: {
+  progress: SharedValue<number>;
+  index: number;
+  onLayout: (event: LayoutChangeEvent) => void;
   label: string;
   selected: boolean;
   onPress: () => void;
   court?: boolean;
 }) {
+  const animatedTextStyle = useAnimatedStyle(() => {
+    const amount = Math.max(0, 1 - Math.abs(progress.value - index));
+    return {
+      color: interpolateColor(amount, [0, 1], ["#CACACC", "#0D0D0F"]),
+      transform: [{ scale: interpolate(amount, [0, 1], [0.9, 1]) }],
+    };
+  });
   return (
     <Pressable
       accessibilityRole="tab"
+      onLayout={onLayout}
       accessibilityState={{ selected }}
       onPress={onPress}
       style={styles.tab}
     >
-      {selected && <View style={[styles.line, { width: label.length === 2 ? 34 : 51 }]} />}
-      <Text style={[styles.tabText, selected && styles.tabSelected, court && styles.courtTabText, court && selected && styles.courtTabSelected]}>
+      <Animated.Text style={[styles.tabText, court && styles.courtTabText, animatedTextStyle]}>
         {label}
-      </Text>
+      </Animated.Text>
     </Pressable>
   );
 }
@@ -240,8 +278,8 @@ const styles = StyleSheet.create({
   tabText: {
     fontFamily: SYSTEM_FONT,
     color: "#CACACC",
-    fontSize: 18,
-    lineHeight: 26,
+    fontSize: 20,
+    lineHeight: 28,
     fontWeight: "700",
   },
   tabSelected: {
@@ -251,12 +289,12 @@ const styles = StyleSheet.create({
     lineHeight: 28,
     fontWeight: "700",
   },
-  courtTabText: { fontFamily: COURT_FONT_FAMILY, color: "#CACACC", fontWeight: "700", lineHeight: 26 },
+  courtTabText: { fontFamily: COURT_FONT_FAMILY, color: "#CACACC", fontWeight: "700", lineHeight: 28 },
   courtTabSelected: { color: "#0D0D0F", lineHeight: 28 },
   line: {
     position: "absolute",
     bottom: 11,
-    alignSelf: "center",
+    left: 0,
     height: 6,
     borderRadius: 2,
     backgroundColor: "#FFC2CE",

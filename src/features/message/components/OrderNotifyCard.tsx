@@ -1,11 +1,13 @@
-import { ChevronRight16Regular } from "@fluentui/react-native-icons";
+import { Fragment, memo } from "react";
 import { Image } from "expo-image";
-import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+
+import { CachedImage } from "@/shared/ui/CachedImage";
 
 import type { OrderNotifyCardMessage } from "../chat-message";
 
 const orderAssistantCoin = require("../../../../assets/message/order-assistant-coin-3f6fcf.webp");
+const fallbackGameIcon = require("../../../../assets/svgs/game.svg");
 
 type OrderNotifyCardProps = {
   item: OrderNotifyCardMessage;
@@ -16,18 +18,30 @@ function formatOrderNotifyDate(value?: string) {
   return value?.replace("T", " ").trim().slice(0, 10) || undefined;
 }
 
+/** 订单数量是陪玩时长（小时数），后端发裸数字，展示补「小时」单位（设计稿 2898-108860） */
+function formatNumDesc(value?: string) {
+  if (!value) {
+    return undefined;
+  }
+  return value.endsWith("小时") ? value : `${value}小时`;
+}
+
 export const OrderNotifyCard = memo(function OrderNotifyCard({
   item,
   onOpenOrder,
 }: OrderNotifyCardProps) {
   const canOpenOrder = Boolean(item.orderId && onOpenOrder);
-  const metadata = [
-    item.gameName,
-    item.numDesc,
-    formatOrderNotifyDate(item.createTime),
-  ].filter((value): value is string => Boolean(value));
-
-  if (metadata.length === 0 && item.orderNo) metadata.push(item.orderNo);
+  // 考核取消等详情卡（后端带 cardTitle/desc）：灰块是表头 + 游戏/价格/考核人数信息行
+  const isDetailCard = Boolean(item.cardTitle || item.desc);
+  const gameIcon = item.gameIconUrl?.trim() || undefined;
+  // 普通订单卡元信息：游戏 | 数量 | 日期，全空时兜底订单号
+  const normalMetadata = isDetailCard
+    ? []
+    : [item.gameName, formatNumDesc(item.numDesc), formatOrderNotifyDate(item.createTime)]
+        .filter((value): value is string => Boolean(value));
+  if (!isDetailCard && normalMetadata.length === 0 && item.orderNo) {
+    normalMetadata.push(item.orderNo);
+  }
 
   return (
     <Pressable
@@ -42,29 +56,71 @@ export const OrderNotifyCard = memo(function OrderNotifyCard({
       <Text numberOfLines={2} style={styles.title}>
         {item.title}
       </Text>
-      <View style={styles.details}>
-        <View style={styles.copy}>
+      {item.desc ? (
+        <Text style={styles.desc}>{item.desc}</Text>
+      ) : null}
+      {isDetailCard ? (
+        <View style={styles.examDetails}>
+          {item.cardTitle ? (
+            <Text numberOfLines={1} style={styles.examCardTitle}>
+              {item.cardTitle}
+            </Text>
+          ) : null}
+          {item.gameName ? (
+            <View style={styles.examRow}>
+              <Text style={styles.examLabelShort}>游戏</Text>
+              <View style={styles.examGameValue}>
+                <CachedImage
+                  source={gameIcon ? { uri: gameIcon } : fallbackGameIcon}
+                  contentFit="cover"
+                  style={styles.examGameIcon}
+                />
+                <Text numberOfLines={1} style={styles.examValueText}>
+                  {item.gameName}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+          {item.totalPriceDesc ? (
+            <View style={styles.examRow}>
+              <Text style={styles.examLabelShort}>价格</Text>
+              <Text style={styles.examValueText}>{item.totalPriceDesc} 星钻</Text>
+            </View>
+          ) : null}
+          <View style={styles.examRow}>
+            <Text style={styles.examLabel}>考核人数</Text>
+            <Text style={styles.examValueText}>{item.examPersonCount ?? 1} 人</Text>
+          </View>
+        </View>
+      ) : (
+        <View style={styles.details}>
           {item.serviceDesc ? (
-            <Text style={styles.service}>
+            <Text numberOfLines={1} style={styles.service}>
               {item.serviceDesc}
             </Text>
           ) : null}
-          {metadata.length > 0 ? (
-            <Text style={styles.metadataText}>{metadata.join(" | ")}</Text>
+          {normalMetadata.length > 0 ? (
+            <View style={styles.metadataRow}>
+              {normalMetadata.map((value, index) => (
+                <Fragment key={`${index}-${value}`}>
+                  {index > 0 ? <View style={styles.metadataDivider} /> : null}
+                  <Text numberOfLines={1} style={styles.metadataText}>
+                    {value}
+                  </Text>
+                </Fragment>
+              ))}
+            </View>
           ) : null}
-        </View>
-        <View style={styles.price}>
           {item.totalPriceDesc ? (
-            <>
+            <View style={styles.price}>
               <Text style={styles.amount}>
                 {item.totalPriceDesc}
               </Text>
               <Image source={orderAssistantCoin} style={styles.coin} />
-            </>
+            </View>
           ) : null}
-          {canOpenOrder ? <ChevronRight16Regular color="#0A0A0A" width={16} height={16} style={styles.arrow} /> : null}
         </View>
-      </View>
+      )}
     </Pressable>
   );
 });
@@ -86,40 +142,73 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     lineHeight: 22,
   },
-  details: {
-    minHeight: 42,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+  desc: {
+    color: "#666666",
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  // ---- 考核取消卡详情块（对齐设计稿 2898-109274）----
+  examDetails: {
+    alignSelf: "stretch",
+    paddingVertical: 12,
+    paddingHorizontal: 16,
     borderRadius: 8,
     backgroundColor: "#F7F7F7",
     gap: 8,
   },
-  copy: { minWidth: 0, gap: 4 },
+  examCardTitle: {
+    color: "#0A0A0A",
+    fontSize: 12,
+    fontWeight: "500",
+    lineHeight: 18,
+  },
+  examRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+  },
+  examLabelShort: { color: "#999999", fontSize: 12, lineHeight: 18, width: 36 },
+  examLabel: { color: "#999999", fontSize: 12, lineHeight: 18 },
+  examGameValue: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
+  examGameIcon: { width: 14, height: 14, borderRadius: 4 },
+  examValueText: { color: "#0A0A0A", fontSize: 12, lineHeight: 18, flexShrink: 1 },
+  // ---- 普通订单卡信息块（对齐设计稿 2898-108860）----
+  details: {
+    alignSelf: "stretch",
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: "#F7F7F7",
+    gap: 2,
+  },
   service: {
     color: "#0A0A0A",
     fontSize: 12,
     fontWeight: "500",
     lineHeight: 18,
   },
+  metadataRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  metadataDivider: { width: 1, height: 6, backgroundColor: "#EBEBEB" },
   metadataText: {
+    flexShrink: 1,
     color: "#999999",
     fontSize: 10,
     lineHeight: 14,
   },
   price: {
-    alignSelf: "flex-end",
-    maxWidth: "100%",
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
   },
   amount: {
-    flexShrink: 1,
     color: "#FE1F4C",
     fontSize: 12,
     fontWeight: "500",
     lineHeight: 18,
   },
   coin: { width: 14, height: 12, flexShrink: 0 },
-  arrow: { width: 16, height: 16, flexShrink: 0 },
 });
