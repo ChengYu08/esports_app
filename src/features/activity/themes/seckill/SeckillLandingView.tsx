@@ -148,6 +148,19 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
                 contentFit="fill"
               />
             </Pressable>
+          ) : computed.status === "SOLD_OUT" ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="已抢光"
+              disabled
+              style={styles.joinButton}
+            >
+              <Image
+                source={{ uri: ACTIVITY_SECKILL_ASSETS.soldOutBtn }}
+                style={styles.joinBg}
+                contentFit="fill"
+              />
+            </Pressable>
           ) : (
             <Pressable
               accessibilityRole="button"
