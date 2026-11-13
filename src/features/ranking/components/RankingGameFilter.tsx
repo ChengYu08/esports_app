@@ -1,3 +1,4 @@
+import { useHorizontalSwipePriority } from "@/shared/ui/HorizontalSwipePriority";
 import { Image } from "expo-image";
 import { memo, useCallback, useMemo } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
@@ -16,6 +17,7 @@ const ALL_GAME_ID = "0";
 const rankingGameKey = (item: RankingGameItem) => item.id;
 
 export const RankingGameFilter = memo(function RankingGameFilter({ games, value, onChange }: Props) {
+  const swipePriority = useHorizontalSwipePriority();
   const items = useMemo<RankingGameItem[]>(
     () => [
       { id: ALL_GAME_ID, name: "全部", iconUrl: null },
@@ -44,6 +46,7 @@ export const RankingGameFilter = memo(function RankingGameFilter({ games, value,
   return (
     <FlatList
       horizontal
+      {...swipePriority}
       data={items}
       keyExtractor={rankingGameKey}
       renderItem={renderItem}
