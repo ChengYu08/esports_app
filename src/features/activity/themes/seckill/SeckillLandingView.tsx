@@ -1,7 +1,14 @@
 import { Image } from "expo-image";
 import { router, type Href } from "expo-router";
-import { useCallback, useMemo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useCallback, useMemo, useState } from "react";
+import {
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 
 import { setPendingActivityRules } from "@/features/activity/activity-rules-transfer";
 import { computeActivityStatus } from "@/features/activity/activity-status";
@@ -10,15 +17,23 @@ import {
   useActivityCountdown,
 } from "@/features/activity/hooks/use-activity-detail";
 import type { ActivityThemeProps } from "@/features/activity/themes/types";
+import { fitContainSize } from "@/features/home/home-popup-layout";
 
 import { ACTIVITY_SECKILL_ASSETS } from "./assets";
 import { useSeckillJoin } from "./use-seckill-join";
+import { useSeckillReservation } from "./use-seckill-reservation";
 
 const FOOTER_CONTENT_BOTTOM = 28;
 const COUNTDOWN_OVERLAP = 18;
+const STOCK_COLOR_JOIN = "#000000";
+const STOCK_COLOR_RESERVE = "#61412a";
+const STOCK_COLOR_INCOMING = "#FFFFFF";
+const DIALOG_HORIZONTAL_INSET = 32;
+const DIALOG_VERTICAL_INSET = 48;
 
-/** 秒杀活动 Theme：UI + 状态机 + 倒计时 + 进试音房交互。 */
+/** 秒杀活动 Theme：UI + 状态机 + 倒计时 + 预约/进试音房交互。 */
 export default function SeckillLandingView({ detail, insets, headerOffset }: ActivityThemeProps) {
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { nowMs, offsetMs } = useActivityCountdown(detail.serverTime);
 
   const computed = useMemo(
@@ -50,6 +65,30 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
 
   const { joinable, handleJoin, isMatching, resuming, handleResumeMatching } =
     useSeckillJoin(detail, computed);
+  const {
+    showReserve,
+    showIncoming,
+    reserving,
+    handleReserve,
+    successVisible,
+    closeSuccessDialog,
+  } = useSeckillReservation(detail, computed);
+
+  const [dialogNatural, setDialogNatural] = useState<{ width: number; height: number } | null>(
+    null,
+  );
+
+  const dialogSize = useMemo(() => {
+    const maxWidth = Math.max(0, windowWidth - DIALOG_HORIZONTAL_INSET * 2);
+    const maxHeight = Math.max(
+      0,
+      windowHeight - insets.top - insets.bottom - DIALOG_VERTICAL_INSET * 2,
+    );
+    if (!dialogNatural) {
+      return { width: Math.min(maxWidth, 300), height: Math.min(maxWidth, 300) };
+    }
+    return fitContainSize(dialogNatural.width, dialogNatural.height, maxWidth, maxHeight);
+  }, [dialogNatural, insets.bottom, insets.top, windowHeight, windowWidth]);
 
   const openRules = useCallback(() => {
     if (!detail.rules) {
@@ -65,6 +104,17 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
     computed.status === "NOT_STARTED"
       ? `距开抢：${formatCountdown(countdownMs)}`
       : `活动倒计时：${formatCountdown(countdownMs)}`;
+
+  const stockText = (
+    remainingColor: string,
+  ) => (
+    <View style={styles.joinContent}>
+      <Text style={[styles.joinSubText, { color: remainingColor }]}>
+        今日剩余名额：
+        <Text style={styles.joinSubTextStrong}>{detail.remainingStock}</Text>
+      </Text>
+    </View>
+  );
 
   return (
     <View style={styles.root}>
@@ -161,6 +211,39 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
                 contentFit="fill"
               />
             </Pressable>
+          ) : showReserve ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="预约"
+              disabled={reserving}
+              onPress={handleReserve}
+              style={({ pressed }) => [
+                styles.joinButton,
+                reserving && styles.joinDisabled,
+                pressed && !reserving && styles.joinPressed,
+              ]}
+            >
+              <Image
+                source={{ uri: ACTIVITY_SECKILL_ASSETS.reserveBtn }}
+                style={styles.joinBg}
+                contentFit="fill"
+              />
+              {stockText(STOCK_COLOR_RESERVE)}
+            </Pressable>
+          ) : showIncoming ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="即将开抢"
+              disabled
+              style={styles.joinButton}
+            >
+              <Image
+                source={{ uri: ACTIVITY_SECKILL_ASSETS.incomingBtn }}
+                style={styles.joinBg}
+                contentFit="fill"
+              />
+              {stockText(STOCK_COLOR_INCOMING)}
+            </Pressable>
           ) : (
             <Pressable
               accessibilityRole="button"
@@ -178,16 +261,43 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
                 style={styles.joinBg}
                 contentFit="fill"
               />
-              <View style={styles.joinContent}>
-                <Text style={styles.joinSubText}>
-                  今日剩余名额：
-                  <Text style={styles.joinSubTextStrong}>{detail.remainingStock}</Text>
-                </Text>
-              </View>
+              {stockText(STOCK_COLOR_JOIN)}
             </Pressable>
           )}
         </View>
       </View>
+
+      <Modal
+        visible={successVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={closeSuccessDialog}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="关闭预约成功弹窗"
+          style={styles.dialogBackdrop}
+          onPress={closeSuccessDialog}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="知道了"
+            onPress={closeSuccessDialog}
+            style={({ pressed }) => [pressed && styles.joinPressed]}
+          >
+            <Image
+              source={{ uri: ACTIVITY_SECKILL_ASSETS.reserveSuccessDialog }}
+              style={{ width: dialogSize.width, height: dialogSize.height }}
+              contentFit="contain"
+              onLoad={({ source }) => {
+                if (source.width > 0 && source.height > 0) {
+                  setDialogNatural({ width: source.width, height: source.height });
+                }
+              }}
+            />
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -283,10 +393,19 @@ const styles = StyleSheet.create({
   joinSubText: {
     fontSize: 12,
     lineHeight: 16,
-    color: "#000000",
     textAlign: "center",
   },
   joinSubTextStrong: {
     fontWeight: "700",
   },
+  dialogBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.65)",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: DIALOG_HORIZONTAL_INSET,
+  },
 });
+
+
+

@@ -11,4 +11,7 @@ export const ACTIVITY_SECKILL_ASSETS = {
   joinBtn: `${OSS_BASE}/activity_seckill_join.png`,
   matchingBtn: `${OSS_BASE}/activity_seckill_matching.png`,
   soldOutBtn: `${OSS_BASE}/activity_seckill_sold_out.png`,
+  incomingBtn: `${OSS_BASE}/activity_seckill_incoming.png`,
+  reserveBtn: `${OSS_BASE}/activity_seckill_reserve.png`,
+  reserveSuccessDialog: `${OSS_BASE}/activity_seckill_reserve_success_dialog.webp`,
 } as const;
