@@ -29,6 +29,11 @@ import {
   hasHomePopupShownThisSession,
   markHomePopupShownThisSession,
 } from "@/features/home/home-popup-session";
+import {
+  markStartupDialogActive,
+  markStartupDialogDone,
+  useStartupDialogGate,
+} from "@/features/startup-dialog/startup-dialog-gate";
 import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
 import { useIsOffline } from "@/shared/hooks/use-is-offline";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
@@ -96,6 +101,9 @@ export default function HomeScreen() {
   const banners = useHomeBanners(topTab, focused);
   const homePopupQuery = useHomePopup(topTab === "home" && focused);
   const [homePopupVisible, setHomePopupVisible] = useState(false);
+  const canPresentHomePopup = useStartupDialogGate((state) =>
+    state.canPresent("homePopup"),
+  );
   const clubs = useHomeClubs(
     topTab,
     {
@@ -117,12 +125,17 @@ export default function HomeScreen() {
     if (!homePopup || homePopup.items.length === 0) {
       return;
     }
+    if (!canPresentHomePopup) {
+      return;
+    }
+    markStartupDialogActive("homePopup");
     setHomePopupVisible(true);
-  }, [focused, homePopup, topTab]);
+  }, [canPresentHomePopup, focused, homePopup, topTab]);
 
   const dismissHomePopup = useCallback(() => {
     markHomePopupShownThisSession();
     setHomePopupVisible(false);
+    markStartupDialogDone("homePopup");
   }, []);
 
   // 用拖拽/惯性的起止事件跟踪列表滚动，不在逐帧 onScroll 里做 JS 状态更新。
