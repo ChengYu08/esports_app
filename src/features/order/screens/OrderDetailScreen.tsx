@@ -17,7 +17,6 @@ import { OrderDetailBottomBar } from "@/features/order/components/OrderDetailBot
 import { OrderDetailInfoBlocks } from "@/features/order/components/OrderDetailInfoBlocks";
 import { OrderDetailStatusBar } from "@/features/order/components/OrderDetailStatusBar";
 import { OrderFreeConfirmFlow } from "@/features/order/components/OrderFreeConfirmFlow";
-import { OrderReviewSheet } from "@/features/order/components/OrderReviewSheet";
 import { useOrderDetailActions } from "@/features/order/hooks/use-order-detail-actions";
 import { multiCompanionNeedSelect } from "@/features/order/multi-companion";
 import { getOrderDetailAction } from "@/features/order/order-detail-actions";
@@ -67,11 +66,8 @@ export function OrderDetailScreen({
   });
   const hasFocused = useRef(false);
   const refetchDetail = detail.refetch;
-  // 评价弹窗跳转相册/预览时临时收起，返回本页（focus）时恢复
-  const [reviewSuppressed, setReviewSuppressed] = useState(false);
   useFocusEffect(
     useCallback(() => {
-      setReviewSuppressed(false);
       if (!hasFocused.current) {
         hasFocused.current = true;
         return;
@@ -274,14 +270,6 @@ export function OrderDetailScreen({
         submitting={actions.actionPending}
         onClose={() => actions.setMultiSelectVisible(false)}
         onConfirm={actions.confirmMultiCompanions}
-      />
-      <OrderReviewSheet
-        visible={actions.reviewVisible && !reviewSuppressed}
-        readonly={Boolean(order.reviewExists)}
-        detail={actions.reviewDetail}
-        onClose={() => actions.setReviewVisible(false)}
-        onSuppress={() => setReviewSuppressed(true)}
-        onSubmit={actions.submitReview}
       />
       <StarPaymentPrompt
         key={paymentVisible ? order.id : "none"}

@@ -54,6 +54,8 @@ export type OrderItemModel = {
   clubName?: string;
   reviewId?: number;
   reviewExists?: boolean;
+  /** 后台已删除评价：不再展示评价入口（对齐 PC 端 placeActions） */
+  reviewDeleted?: boolean;
   sellerAvatar: ImageSource | number;
   gameIcon?: ImageSource;
   serviceName: string;
