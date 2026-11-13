@@ -103,6 +103,8 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "prebuild": "expo prebuild",
+    "build:ppk": "node scripts/build_ppk.cjs",
+    "build:ppk:test": "node scripts/build_ppk.cjs --env test",
     "build:apk": "node scripts/build_apk.cjs --env prod --abi arm64",
     "build:apk:arm64": "node scripts/build_apk.cjs --env prod --abi arm64",
     "build:apk:universal": "node scripts/build_apk.cjs --env prod --abi universal",
