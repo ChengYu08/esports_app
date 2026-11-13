@@ -23,8 +23,9 @@ const VENDOR_REPOS = [
 const VENDOR_PROPS = [
   ['MI_PUSH_APPID', MI_PUSH_APP_ID],
   ['MI_PUSH_APPKEY', MI_PUSH_APP_KEY],
-  ['OPPO_APPKEY', process.env.OPPO_APPKEY ?? ''],
-  ['OPPO_APPSECRET', process.env.OPPO_APPSECRET ?? ''],
+  // 与 JS env.ts 共用 EXPO_PUBLIC_* 名称，避免原生与 JS 两套配置漂移。
+  ['OPPO_APPKEY', process.env.EXPO_PUBLIC_OPPO_PUSH_APP_KEY ?? ''],
+  ['OPPO_APPSECRET', process.env.EXPO_PUBLIC_OPPO_PUSH_APP_SECRET ?? ''],
   ['VIVO_APPID', process.env.VIVO_APPID ?? ''],
   ['VIVO_APPKEY', process.env.VIVO_APPKEY ?? ''],
   ['HONOR_APPID', process.env.HONOR_APPID ?? ''],
@@ -87,6 +88,11 @@ function withRongCloudPush(config) {
     if (!MI_PUSH_APP_ID || !MI_PUSH_APP_KEY) {
       console.warn(
         `[${TAG}] 缺少 EXPO_PUBLIC_MI_PUSH_APP_ID 或 EXPO_PUBLIC_MI_PUSH_APP_KEY，小米推送暂不可用。请检查当前环境配置。`,
+      );
+    }
+    if (!process.env.EXPO_PUBLIC_OPPO_PUSH_APP_KEY || !process.env.EXPO_PUBLIC_OPPO_PUSH_APP_SECRET) {
+      console.warn(
+        `[${TAG}] 缺少 EXPO_PUBLIC_OPPO_PUSH_APP_KEY 或 EXPO_PUBLIC_OPPO_PUSH_APP_SECRET，OPPO 推送暂不可用。请检查当前环境配置。`,
       );
     }
     const properties = mod.modResults;
