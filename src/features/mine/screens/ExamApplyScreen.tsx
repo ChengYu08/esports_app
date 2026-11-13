@@ -50,7 +50,7 @@ export default function ExamApplyScreen() {
   };
   // 打开选择弹框：以当前表单值初始化草稿，点选项只改草稿（radio 选中态），点「完成」才落回表单
   const openPicker = (target: Exclude<Picker, null>) => {
-    if (target === "level" && !mode) { showToast("请先选择游戏地图"); return; }
+    if (target === "level" && !mode) { showToast("请先选择考核模式"); return; }
     if (target === "person" && !level) { showToast("请先选择考核等级"); return; }
     setKeyword("");
     setDraft({ modeId, levelId, personCount, examinerId });
@@ -78,12 +78,12 @@ export default function ExamApplyScreen() {
   };
   const row = (label: string, value: string, action?: () => void) => <Pressable onPress={action} disabled={!action} style={styles.row}><Text style={styles.label}><Text style={styles.required}>*</Text> {label}</Text><Text style={[styles.value, !value && styles.placeholder]}>{value || "请选择"}{action ? "  ›" : ""}</Text></Pressable>;
   return <View style={styles.screen}><ScreenHeader title="申请考核" onBack={() => router.back()} style={{ paddingTop: insets.top, height: insets.top + 44 }} />
-    {isLoading ? <ActivityIndicator color="#FE1F4C" style={{ marginTop: 30 }} /> : error ? <Pressable onPress={() => refetch()}><Text style={styles.empty}>加载失败，点击重试</Text></Pressable> : <ScrollView><View style={styles.group}>{row("俱乐部", params.clubName || "")}{row("游戏", params.gameName || "")}{row("游戏地图", mode?.modeName || "", () => openPicker("mode"))}{row("考核等级", level?.levelName || "", () => openPicker("level"))}{row("考核方式", level ? (personCount === 1 ? "单人" : `${personCount}人`) : "", () => openPicker("person"))}</View><View style={styles.group}>{row("考官", examiner?.nickname || "", () => openPicker("examiner"))}</View></ScrollView>}
+    {isLoading ? <ActivityIndicator color="#FE1F4C" style={{ marginTop: 30 }} /> : error ? <Pressable onPress={() => refetch()}><Text style={styles.empty}>加载失败，点击重试</Text></Pressable> : <ScrollView><View style={styles.group}>{row("俱乐部", params.clubName || "")}{row("游戏", params.gameName || "")}{row("考核模式", mode?.modeName || "", () => openPicker("mode"))}{row("考核等级", level?.levelName || "", () => openPicker("level"))}{Number(level?.personCount) > 1 ? row("考核方式", `${personCount}人`, () => openPicker("person")) : null}</View><View style={styles.group}>{row("考官", examiner?.nickname || "", () => openPicker("examiner"))}</View></ScrollView>}
     <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}><Text style={styles.price}>预估价格</Text><View style={styles.priceValueWrap}><Text style={styles.priceValue}>{Number(level?.price) || 0}</Text><Image source={starDiamondIcon} style={styles.priceDiamond} /></View><Pressable onPress={submit} disabled={!mode || !level || !examiner || creating || Boolean(order)} style={[styles.submit, (!mode || !level || !examiner || creating || Boolean(order)) && styles.disabled]}><Text style={styles.white}>{creating ? "提交中…" : "提交申请"}</Text></Pressable></View>
     <BottomSheet visible={picker !== null} onClose={cancelPicker} keyboardAvoiding contentStyle={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
       <View style={styles.sheetHeader}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.sheetTitle}>{picker === "mode" ? "选择游戏地图" : picker === "level" ? "选择考核等级" : picker === "person" ? "选择考核方式" : "选择考官"}</Text>
+          <Text style={styles.sheetTitle}>{picker === "mode" ? "选择考核模式" : picker === "level" ? "选择考核等级" : picker === "person" ? "选择考核方式" : "选择考官"}</Text>
           {picker === "examiner" ? <Text style={styles.hint}>选择考官前请与考官聊一聊，确保有时间协助考试</Text> : null}
         </View>
         <Pressable onPress={() => setPicker(null)} style={styles.sheetClose}><Dismiss24Regular color="#0A0A0A" width={20} height={20} /></Pressable>
@@ -140,7 +140,7 @@ export default function ExamApplyScreen() {
             </Pressable>
           )) : picker === "person" ? Array.from({ length: Math.max(1, Number(level?.personCount) || 1) }, (_, i) => (
             <Pressable key={i} style={styles.radioOption} onPress={() => { setDraft((current) => (current ? { ...current, personCount: i + 1 } : current)); }}>
-              <Text style={styles.radioOptionText}>{i === 0 ? "单人" : `${i + 1}人`}</Text>
+              <Text style={styles.radioOptionText}>{`${i + 1}人`}</Text>
               <View style={[styles.radio, draft?.personCount === i + 1 && styles.radioSelected]}>{draft?.personCount === i + 1 ? <View style={styles.radioDot} /> : null}</View>
             </Pressable>
           )) : null}
