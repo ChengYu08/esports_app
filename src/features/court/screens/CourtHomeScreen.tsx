@@ -44,9 +44,9 @@ const FEEDS: { key: CourtScope; label: string }[] = [
   { key: "MY", label: "我的" },
 ];
 
-type Props = { bottomInset: number; initialPage?: "court" | "ticket" };
+type Props = { bottomInset: number; initialPage?: "court" | "ticket"; active?: boolean };
 
-export function CourtHomeScreen({ bottomInset, initialPage = "court" }: Props) {
+export function CourtHomeScreen({ bottomInset, initialPage = "court", active = true }: Props) {
   const accessToken = useAuthStore((state) => state.accessToken);
   const [pageType, setPageType] = useState<"court" | "ticket">(initialPage);
   const [scope, setScope] = useState<CourtScope>("ALL");
@@ -172,6 +172,9 @@ export function CourtHomeScreen({ bottomInset, initialPage = "court" }: Props) {
   }, [load]);
   useFocusEffect(
     useCallback(() => {
+      if (!active) {
+        return;
+      }
       const preservePages = loadedFeedRef.current === feedKey;
       loadedFeedRef.current = feedKey;
       const timer = setTimeout(() => {
@@ -189,12 +192,15 @@ export function CourtHomeScreen({ bottomInset, initialPage = "court" }: Props) {
         clearTimeout(timer);
         loadRequestRef.current += 1;
       };
-    }, [feedKey]),
+    }, [active, feedKey]),
   );
 
   useFocusEffect(
     useCallback(() => {
-      let active = true;
+      if (!active) {
+        return;
+      }
+      let isActive = true;
       const timer = setTimeout(async () => {
         setIsReviewer(false);
         setReviewerStats({});
@@ -204,28 +210,28 @@ export function CourtHomeScreen({ bottomInset, initialPage = "court" }: Props) {
         }
         try {
           const status = await courtApi.getReviewerStatus();
-          if (!active) {
+          if (!isActive) {
             return;
           }
           const approved = isCourtReviewerApproved(status);
           setIsReviewer(approved);
           if (approved) {
             const stats = await courtApi.getReviewerStats().catch(() => ({}));
-            if (active) {
+            if (isActive) {
               setReviewerStats(stats);
             }
           }
         } catch {
-          if (active) {
+          if (isActive) {
             setIsReviewer(false);
           }
         }
       }, 0);
       return () => {
-        active = false;
+        isActive = false;
         clearTimeout(timer);
       };
-    }, [accessToken]),
+    }, [accessToken, active]),
   );
 
   const data = useMemo(
