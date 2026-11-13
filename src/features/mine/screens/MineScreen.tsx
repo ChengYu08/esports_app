@@ -295,9 +295,9 @@ export default function MineScreen() {
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={user ? "编辑资料" : "登录 / 注册"}
+              accessibilityLabel="设置"
               hitSlop={8}
-              onPress={() => router.push(user ? "/edit-profile" : "/login")}
+              onPress={() => router.push(user ? "/basic-settings" : "/login")}
               style={styles.toolbarButton}
             >
               <Image source={settingsIcon} style={styles.toolbarIcon} />
