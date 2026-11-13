@@ -202,6 +202,16 @@ export function ChatConversation({
   const myAvatarUrl = useAuthStore((state) => state.user?.headImage);
   const myNickname = useAuthStore((state) => state.user?.nickname);
   const [afterSaleSending, setAfterSaleSending] = useState(false);
+  // 复制菜单锚定的气泡窗口坐标与消息文本。菜单用页面内浮层而非 Modal 承载：
+  // Android 下 Modal(Dialog) 会抢走输入框焦点导致软键盘收起，浮层不参与焦点，
+  // 键盘保持弹起时气泡坐标也不会失效
+  const [copyMenu, setCopyMenu] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    text: string;
+  } | null>(null);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [noteVisible, setNoteVisible] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
@@ -491,6 +501,33 @@ export function ChatConversation({
       });
     });
   }, [myClubId, navigateWithSheetDismiss, userId]);
+  // 复制并关闭菜单；浮层不抢焦点，软键盘保持原状
+  const copyMenuText = useCallback(() => {
+    const text = copyMenu?.text ?? "";
+    setCopyMenu(null);
+    Clipboard.setStringAsync(text).then(
+      () => showToast("已复制"),
+      () => showToast("复制失败，请重试"),
+    );
+  }, [copyMenu]);
+  // 气泡长按时把测量到的窗口坐标挂上来，菜单浮层铺满整页定位
+  const openCopyMenu = useCallback(
+    (rect: { x: number; y: number; width: number; height: number }, text: string) => {
+      setCopyMenu({ ...rect, text });
+    },
+    [],
+  );
+  // 返回键只关复制菜单，不退出会话
+  useEffect(() => {
+    if (!copyMenu) {
+      return;
+    }
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      setCopyMenu(null);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [copyMenu]);
   const renderChatRow = useCallback(
     ({ item }: { item: ChatListRow }) =>
       item.kind === "time" ? (
@@ -505,7 +542,6 @@ export function ChatConversation({
           peerName={conversation?.title || title || "用户"}
           myName={myNickname || "我"}
           windowWidth={windowWidth}
-          insetsTop={insets.top}
           onEnterRoomInvite={handleEnterRoomInvite}
           onRetry={handleRetryMessage}
           onOpenProfile={canViewProfile ? openProfile : undefined}
@@ -513,6 +549,7 @@ export function ChatConversation({
           onOpenOrder={isOrderAssistant ? openOrderDetail : undefined}
           onOpenExamOrders={isSystemConversation ? openExamOrders : undefined}
           onPreviewImage={openImagePreview}
+          onOpenCopyMenu={openCopyMenu}
         />
       ),
     [
@@ -528,6 +565,7 @@ export function ChatConversation({
       myNickname,
       openExamOrders,
       openImagePreview,
+      openCopyMenu,
       openMyProfile,
       openOrderDetail,
       openProfile,
@@ -758,6 +796,33 @@ export function ChatConversation({
     </View>
   );
 
+  // 复制菜单定位：挂在气泡正上方并留出箭头和间距，水平居中对齐气泡；顶部放不下就翻到气泡下方
+  const copyMenuLeft = copyMenu
+    ? Math.min(
+        Math.max(copyMenu.x + copyMenu.width / 2 - COPY_MENU_WIDTH / 2, 12),
+        windowWidth - COPY_MENU_WIDTH - 12,
+      )
+    : 0;
+  const copyMenuAbove = copyMenu
+    ? copyMenu.y - COPY_MENU_HEIGHT - COPY_MENU_ARROW / 2 - COPY_MENU_GAP
+      >= insets.top + 8
+    : true;
+  const copyMenuTop = copyMenu
+    ? copyMenuAbove
+      ? copyMenu.y - COPY_MENU_HEIGHT - COPY_MENU_ARROW / 2 - COPY_MENU_GAP
+      : copyMenu.y + copyMenu.height + COPY_MENU_ARROW / 2 + COPY_MENU_GAP
+    : 0;
+  // 箭头对准气泡中心，同时夹在菜单圆角内侧，避免压到边角
+  const copyMenuArrowLeft = copyMenu
+    ? Math.min(
+        Math.max(copyMenu.x + copyMenu.width / 2 - copyMenuLeft - COPY_MENU_ARROW / 2, 14),
+        COPY_MENU_WIDTH - COPY_MENU_ARROW - 14,
+      )
+    : 0;
+  const copyMenuArrowTop = copyMenuAbove
+    ? copyMenuTop + COPY_MENU_HEIGHT
+    : copyMenuTop - COPY_MENU_ARROW / 2;
+
   const body = (
     <View
       style={[
@@ -872,6 +937,43 @@ export function ChatConversation({
           onBeforeNavigate={navigateWithSheetDismiss}
           onAfterPickImages={onAfterPickImages}
         />
+      ) : null}
+      {/* 复制菜单浮层：页面内绝对定位而非 Modal，避免抢焦点收起软键盘 */}
+      {copyMenu ? (
+        <View style={[StyleSheet.absoluteFill, styles.copyMenuLayer]}>
+          <Pressable
+            accessibilityLabel="关闭消息菜单"
+            onPress={() => setCopyMenu(null)}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              styles.copyMenu,
+              {
+                left: copyMenuLeft,
+                top: copyMenuTop,
+                width: COPY_MENU_WIDTH,
+                height: COPY_MENU_HEIGHT,
+              },
+            ]}
+          >
+            <Pressable
+              accessibilityLabel="复制消息内容"
+              accessibilityRole="button"
+              onPress={copyMenuText}
+              style={styles.copyMenuItem}
+            >
+              <Text style={styles.copyMenuText}>复制</Text>
+            </Pressable>
+          </View>
+          <View
+            style={[
+              styles.copyMenuArrow,
+              copyMenuAbove ? styles.copyMenuArrowDown : styles.copyMenuArrowUp,
+              { left: copyMenuLeft + copyMenuArrowLeft, top: copyMenuArrowTop },
+            ]}
+          />
+        </View>
       ) : null}
       <BottomSheet
         visible={settingsVisible}
@@ -1340,7 +1442,6 @@ const ChatBubble = memo(function ChatBubble({
   peerName,
   myName,
   windowWidth,
-  insetsTop,
   onEnterRoomInvite,
   onRetry,
   onOpenProfile,
@@ -1348,6 +1449,7 @@ const ChatBubble = memo(function ChatBubble({
   onOpenOrder,
   onOpenExamOrders,
   onPreviewImage,
+  onOpenCopyMenu,
 }: {
   item: ManagedMessage;
   peerAvatar: string | number;
@@ -1356,8 +1458,6 @@ const ChatBubble = memo(function ChatBubble({
   myName: string;
   /** 窗口宽度：气泡/图片尺寸与复制菜单定位用，由父层订阅下传 */
   windowWidth: number;
-  /** 顶部安全区：复制菜单翻转到气泡下方时判断是否越界 */
-  insetsTop: number;
   onEnterRoomInvite: (roomId: string, roomVersion: string) => void;
   onRetry: (clientId: string) => void;
   onOpenProfile?: () => void;
@@ -1365,41 +1465,21 @@ const ChatBubble = memo(function ChatBubble({
   onOpenOrder?: (orderId: string) => void;
   onOpenExamOrders?: () => void;
   onPreviewImage: (message: ManagedMessage) => void;
+  /** 长按文案消息：上报气泡窗口坐标与文本，由父层浮层挂复制菜单 */
+  onOpenCopyMenu: (
+    rect: { x: number; y: number; width: number; height: number },
+    text: string,
+  ) => void;
 }) {
   const bubbleRef = useRef<View | null>(null);
-  // 长按文案消息后菜单锚定的气泡位置（窗口坐标），菜单要挂在气泡正上方
-  const [copyMenuAnchor, setCopyMenuAnchor] = useState<{
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  } | null>(null);
   const copyableText = item.kind === "text" ? item.text : "";
-  const copyMessageText = useCallback(() => {
-    setCopyMenuAnchor(null);
-    Clipboard.setStringAsync(copyableText).then(
-      () => showToast("已复制"),
-      () => showToast("复制失败，请重试"),
-    );
-  }, [copyableText]);
+  // 长按文案消息：测出气泡窗口坐标交给父层浮层挂菜单。
+  // 浮层不抢输入框焦点，软键盘保持弹起，坐标直接测直接用，无需先收键盘
   const openCopyMenu = useCallback(() => {
-    const measure = () => {
-      bubbleRef.current?.measureInWindow((x, y, width, height) => {
-        setCopyMenuAnchor({ x, y, width, height });
-      });
-    };
-    if (!Keyboard.isVisible()) {
-      measure();
-      return;
-    }
-    // 菜单 Modal 的 Dialog 会抢走输入框焦点让键盘自动收起，窗口高度恢复后旧坐标失效，
-    // 菜单会飘到错误位置；先主动收键盘，等布局恢复再按气泡新位置挂菜单
-    const subscription = Keyboard.addListener("keyboardDidHide", () => {
-      subscription.remove();
-      requestAnimationFrame(measure);
+    bubbleRef.current?.measureInWindow((x, y, width, height) => {
+      onOpenCopyMenu({ x, y, width, height }, copyableText);
     });
-    Keyboard.dismiss();
-  }, []);
+  }, [copyableText, onOpenCopyMenu]);
   const knownRatio = item.kind === "image" ? item.imageAspectRatio : undefined;
   const [loadedRatio, setLoadedRatio] = useState<number | null>(null);
   // 消息自带宽高比优先用于首帧，避免先按 1:1 排版、解码后再回弹（每张图多一次布局和一次解码）
@@ -1428,39 +1508,6 @@ const ChatBubble = memo(function ChatBubble({
     setLoadedUri(bubbleImageUri);
     setImageLoading(true);
   }
-
-  // 菜单挂在气泡正上方并留出箭头和间距，水平居中对齐气泡；顶部放不下就翻到气泡下方
-  const copyMenuLeft = copyMenuAnchor
-    ? Math.min(
-        Math.max(
-          copyMenuAnchor.x + copyMenuAnchor.width / 2 - COPY_MENU_WIDTH / 2,
-          12,
-        ),
-        windowWidth - COPY_MENU_WIDTH - 12,
-      )
-    : 0;
-  const copyMenuAbove = copyMenuAnchor
-    ? copyMenuAnchor.y - COPY_MENU_HEIGHT - COPY_MENU_ARROW / 2 - COPY_MENU_GAP
-      >= insetsTop + 8
-    : true;
-  const copyMenuTop = copyMenuAnchor
-    ? copyMenuAbove
-      ? copyMenuAnchor.y - COPY_MENU_HEIGHT - COPY_MENU_ARROW / 2 - COPY_MENU_GAP
-      : copyMenuAnchor.y + copyMenuAnchor.height + COPY_MENU_ARROW / 2 + COPY_MENU_GAP
-    : 0;
-  // 箭头对准气泡中心，同时夹在菜单圆角内侧，避免压到边角
-  const copyMenuArrowLeft = copyMenuAnchor
-    ? Math.min(
-        Math.max(
-          copyMenuAnchor.x + copyMenuAnchor.width / 2 - copyMenuLeft - COPY_MENU_ARROW / 2,
-          14,
-        ),
-        COPY_MENU_WIDTH - COPY_MENU_ARROW - 14,
-      )
-    : 0;
-  const copyMenuArrowTop = copyMenuAbove
-    ? copyMenuTop + COPY_MENU_HEIGHT
-    : copyMenuTop - COPY_MENU_ARROW / 2;
 
   return (
     <View
@@ -1632,49 +1679,6 @@ const ChatBubble = memo(function ChatBubble({
         >
           <Text style={styles.retryLabel}>重试</Text>
         </Pressable>
-      ) : null}
-      {copyMenuAnchor ? (
-        <Modal
-          animationType="fade"
-          transparent
-          visible
-          onRequestClose={() => setCopyMenuAnchor(null)}
-        >
-          <View style={styles.copyMenuLayer}>
-            <Pressable
-              accessibilityLabel="关闭消息菜单"
-              onPress={() => setCopyMenuAnchor(null)}
-              style={StyleSheet.absoluteFill}
-            />
-            <View
-              style={[
-                styles.copyMenu,
-                {
-                  left: copyMenuLeft,
-                  top: copyMenuTop,
-                  width: COPY_MENU_WIDTH,
-                  height: COPY_MENU_HEIGHT,
-                },
-              ]}
-            >
-              <Pressable
-                accessibilityLabel="复制消息内容"
-                accessibilityRole="button"
-                onPress={copyMessageText}
-                style={styles.copyMenuItem}
-              >
-                <Text style={styles.copyMenuText}>复制</Text>
-              </Pressable>
-            </View>
-            <View
-              style={[
-                styles.copyMenuArrow,
-                copyMenuAbove ? styles.copyMenuArrowDown : styles.copyMenuArrowUp,
-                { left: copyMenuLeft + copyMenuArrowLeft, top: copyMenuArrowTop },
-              ]}
-            />
-          </View>
-        </Modal>
       ) : null}
     </View>
   );
