@@ -52,7 +52,6 @@ const clubFlag = require("../../../../assets/svgs/mine-club-flag.svg");
 const maleIcon = require("../../../../assets/svgs/gender-male.svg");
 const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
 const companionEntryQrCode = require("../../../../assets/coms/qrcode-pws.webp");
-const clubEntryQrCode = require("../../../../assets/coms/qrcode-jlb.webp");
 const menuRoomIcon = require("../../../../assets/svgs/mine-menu-room.svg");
 const menuCompanionIcon = require("../../../../assets/svgs/mine-menu-companion.svg");
 const menuSettingsIcon = require("../../../../assets/svgs/mine-menu-settings.svg");
@@ -79,7 +78,6 @@ export default function MineScreen() {
     user?.id,
   );
   const [qrCodeVisible, setQrCodeVisible] = useState(false);
-  const [clubQrCodeVisible, setClubQrCodeVisible] = useState(false);
   const [clubAdminModalVisible, setClubAdminModalVisible] = useState(false);
   const [openingVoiceRoom, setOpeningVoiceRoom] = useState(false);
   const { entering: enteringCustomerService, openCustomerService } =
@@ -228,7 +226,11 @@ export default function MineScreen() {
           key,
           title: "俱乐部入驻",
           icon: menuIcon(menuClubIcon),
-          onPress: () => setClubQrCodeVisible(true),
+          onPress: () => {
+            if (requireLogin()) {
+              router.push("/club-apply");
+            }
+          },
         };
       case "BECOME_PLAYMATE":
         return {
@@ -453,10 +455,6 @@ export default function MineScreen() {
         visible={qrCodeVisible}
         onClose={() => setQrCodeVisible(false)}
       />
-      <ClubQrModal
-        visible={clubQrCodeVisible}
-        onClose={() => setClubQrCodeVisible(false)}
-      />
       <ClubAdminNoticeModal
         visible={clubAdminModalVisible}
         onClose={() => setClubAdminModalVisible(false)}
@@ -499,70 +497,6 @@ function useSaveQrCode(source: ImageSource) {
   };
 
   return { saving, save };
-}
-
-function ClubQrModal({
-  visible,
-  onClose,
-}: {
-  visible: boolean;
-  onClose: () => void;
-}) {
-  const { saving, save } = useSaveQrCode(clubEntryQrCode);
-
-  return (
-    <Modal
-      animationType="fade"
-      transparent
-      visible={visible}
-      onRequestClose={onClose}
-    >
-      <View style={styles.qrModalBackdrop}>
-        <Pressable
-          accessibilityLabel="关闭二维码弹窗"
-          onPress={onClose}
-          style={StyleSheet.absoluteFill}
-        />
-        {/* 与成为陪玩师弹窗同版式：标题 + 说明 + 120 二维码 + 保存按钮，无关闭叉号 */}
-        <View accessibilityViewIsModal style={styles.qrEntryCard}>
-          <View style={styles.qrEntryContent}>
-            <Text style={styles.qrEntryTitle}>俱乐部入驻</Text>
-            <Text style={styles.qrEntryBody}>
-              扫码联系工作人员，申请俱乐部入驻
-            </Text>
-            <View style={styles.qrEntryImageWrap}>
-              <Image
-                accessibilityLabel="俱乐部入驻二维码"
-                contentFit="contain"
-                source={clubEntryQrCode}
-                style={styles.qrEntryCode}
-              />
-            </View>
-          </View>
-          <View style={styles.qrEntryActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="保存二维码"
-              accessibilityState={{ disabled: saving, busy: saving }}
-              disabled={saving}
-              onPress={save}
-              style={({ pressed }) => [
-                styles.qrSaveButton,
-                pressed && styles.buttonPressed,
-                saving && styles.qrSaveButtonDisabled,
-              ]}
-            >
-              {saving ? (
-                <ActivityIndicator color="#FE1F4C" size="small" />
-              ) : (
-                <Text style={styles.qrSaveText}>保存二维码</Text>
-              )}
-            </Pressable>
-          </View>
-        </View>
-      </View>
-    </Modal>
-  );
 }
 
 function CompanionQrModal({
