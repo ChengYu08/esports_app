@@ -16,6 +16,25 @@ class ExpoAppToolkitModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ExpoAppToolkit")
 
+    Events("onRongPushClick")
+
+    OnNewIntent { intent ->
+      if (intent.getBooleanExtra("rong_push_click", false)) {
+        sendEvent("onRongPushClick", emptyMap())
+      }
+    }
+
+    Function("consumeRongPushClick") {
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      val prefs = context.getSharedPreferences("rong_push", android.content.Context.MODE_PRIVATE)
+      val pending = prefs.getBoolean("pending_conversation_list", false)
+      if (pending) {
+        prefs.edit().remove("pending_conversation_list").apply()
+      }
+      pending
+    }
+
     Function("canRequestPackageInstalls") {
       canRequestPackageInstalls()
     }
