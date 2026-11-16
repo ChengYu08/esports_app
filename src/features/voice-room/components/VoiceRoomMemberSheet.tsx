@@ -431,7 +431,7 @@ export function VoiceRoomMemberSheet({
               }}
               style={[styles.button, busy && styles.disabled]}
             >
-              <Text style={styles.buttonText}>主页2</Text>
+              <Text style={styles.buttonText}>主页</Text>
             </Pressable>
             {!isSelf ? (
               <Pressable
