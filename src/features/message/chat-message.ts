@@ -250,7 +250,7 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
     return {
       id,
       kind: "orderNotify",
-      title: String(payload.title || "订单状态通知"),
+      title: `${Number(payload.surchargeAmount || 0) > 0 ? "【加价单】" : ""}${String(payload.title || "订单状态通知")}`,
       desc: payload.desc == null ? undefined : String(payload.desc),
       cardTitle: payload.cardTitle == null ? undefined : String(payload.cardTitle),
       orderId: payload.orderId == null ? undefined : String(payload.orderId),

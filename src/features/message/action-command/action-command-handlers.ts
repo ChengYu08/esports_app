@@ -69,8 +69,9 @@ const orderPayKeys = new Set<string>();
 function buildQuickMatchMessage(payload: {
   buyerNickname: string;
   gameName: string;
+  surchargeAmount?: number;
 }) {
-  const buyer = payload.buyerNickname || "老板";
+  const buyer = `${(payload.surchargeAmount ?? 0) > 0 ? "【加价单】" : ""}${payload.buyerNickname || "老板"}`;
   const game = payload.gameName.trim();
   if (!game) return `「${buyer}」发布了快速匹配需求`;
   return `「${buyer}」发布了${game}需求`;

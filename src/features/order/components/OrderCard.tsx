@@ -109,6 +109,9 @@ export const OrderCard = memo(function OrderCard({
                     {item.voiceTag}
                   </Text>
                 ) : null}
+                {(item.hasSurcharge || (item.surchargeAmount ?? 0) > 0) ? (
+                  <Text style={styles.activityTag}>加价单</Text>
+                ) : null}
                 {item.activityTag ? (
                   <Text style={styles.activityTag}>{item.activityTag}</Text>
                 ) : null}
@@ -136,6 +139,9 @@ export const OrderCard = memo(function OrderCard({
             <Text numberOfLines={1} style={styles.serviceName}>
               {item.serviceName}
             </Text>
+            {(item.surchargeAmount ?? 0) > 0 ? (
+              <OrderDetailRow label="加价"><Text style={styles.quantity}>{item.surchargeAmount}钻石</Text></OrderDetailRow>
+            ) : null}
             <OrderDetailRow label="游戏">
               <View style={styles.gameValue}>
                 <CachedImage

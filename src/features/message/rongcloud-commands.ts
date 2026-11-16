@@ -8,6 +8,7 @@ export type QuickMatchNoticePayload = {
   /** 通知轮次：1 首轮，后续递增；缺省/非法回落 1 */
   notifyRound: number;
   buyerNickname: string;
+  surchargeAmount?: number;
   gameName: string;
   modeName: string;
   levelName: string;
@@ -77,6 +78,7 @@ export function parseQuickMatchNotice(
     requestNo,
     notifyRound: parseNotifyRound(data),
     buyerNickname: stringField(data, "buyerNickname"),
+    ...(Number(data.surchargeAmount) > 0 ? { surchargeAmount: Number(data.surchargeAmount) } : {}),
     gameName: stringField(data, "gameName"),
     modeName: stringField(data, "modeName"),
     levelName: stringField(data, "levelName"),
