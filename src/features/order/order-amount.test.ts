@@ -151,6 +151,25 @@ it("orderType=ACTIVITY：透传类型与三金额字段，合计按玩家/陪玩
   expect(accept.totalPrice).toBe("1680");
 });
 
+it("活动订单已完成/部分退款不展示再来一单", () => {
+  const base = {
+    id: 1869,
+    orderType: "ACTIVITY",
+    price: 1680,
+    quantity: 1,
+    totalPrice: 1680,
+    realPayAmount: 990,
+    discountAmount: 690,
+    productId: 10004,
+    activityId: 3,
+  };
+  for (const orderStatus of ["COMPLETED", "PARTIAL_REFUNDED"] as const) {
+    const place = mapOrder({ ...base, orderStatus }, 0, "place");
+    expect(place.actions.map(({ key }) => key)).toEqual(["afterSales", "review"]);
+    expect(place.actions.some(({ key }) => key === "reorder")).toBe(false);
+  }
+});
+
 it("普通订单不输出活动字段，金额展示保持不变", () => {
   const order = mapOrder({ id: 42, orderStatus: "PAID", totalPrice: 500 }, 0, "place");
   expect(order.productId).toBeUndefined();

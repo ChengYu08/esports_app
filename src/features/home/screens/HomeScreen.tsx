@@ -1,3 +1,9 @@
+import Animated, { useEvent, useSharedValue } from "react-native-reanimated";
+import { createHorizontalSwipeLock } from "@/shared/ui/horizontal-swipe-lock";
+import { createPagerSelection } from "@/features/home/home-pager-state";
+import { HOME_TABS } from "@/features/home/home-tabs";
+import { HorizontalSwipePriorityContext } from "@/shared/ui/HorizontalSwipePriority";
+import PagerView from "react-native-pager-view";
 import { CourtHomeScreen } from "@/features/court/screens/CourtHomeScreen";
 import GodListScreen from "@/features/god/screens/GodListScreen";
 import RankingScreen from "@/features/ranking/screens/RankingScreen";
@@ -29,6 +35,11 @@ import {
   hasHomePopupShownThisSession,
   markHomePopupShownThisSession,
 } from "@/features/home/home-popup-session";
+import {
+  markStartupDialogActive,
+  markStartupDialogDone,
+  useStartupDialogGate,
+} from "@/features/startup-dialog/startup-dialog-gate";
 import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
 import { useIsOffline } from "@/shared/hooks/use-is-offline";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
@@ -43,6 +54,8 @@ import {
 import { showToast, toastDurations } from "@/shared/ui/app-toast";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
+
 // 排行榜 tab 渐变在安全区之下的高度：顶部导航 44 + 榜单切换 56 + 标题 88，与 RankingScreen 内嵌布局对齐。
 const RANKING_GRADIENT_BODY = 188;
 
@@ -55,17 +68,48 @@ export default function HomeScreen() {
     ticketSubmitted?: string;
   }>();
   const [topTab, setTopTab] = useState<HomeTab>("home");
+  const pagerProgress = useSharedValue(0);
+  const onPageScroll = useEvent<{ eventName: string; position: number; offset: number }>((event) => {
+    "worklet";
+    if (event.eventName.endsWith("onPageScroll")) {
+      pagerProgress.value = event.position + event.offset;
+    }
+  }, ["onPageScroll"]);
+  const pagerRef = useRef<PagerView>(null);
+  const pagerIndexRef = useRef(0);
+  const [pagerSelection] = useState(createPagerSelection);
+  const setPagerEnabled = useCallback((enabled: boolean) => {
+    pagerRef.current?.setScrollEnabled(enabled);
+  }, []);
+  const [swipeLock] = useState(createHorizontalSwipeLock);
+  const setSwipeLocked = useCallback((owner: symbol, acquire: boolean) => {
+    const changed = acquire ? swipeLock.acquire(owner) : swipeLock.release(owner);
+    if (changed) {
+      setPagerEnabled(!acquire);
+    }
+  }, [setPagerEnabled, swipeLock]);
   const [rankingEntry, setRankingEntry] = useState(0);
   const [refreshingHome, setRefreshingHome] = useState(false);
   const [rankingInitialFilters, setRankingInitialFilters] = useState<RankingFilters>(DEFAULT_RANKING_FILTERS);
   const highlights = useHomeHighlights(topTab === "home" && focused);
-  // 顶部频道首次选中才挂载，之后保留筛选状态和列表滚动位置。
+  // 已访问频道保留状态，相邻频道提前挂载以支持跟手滑动。
   const [mountedTabs, setMountedTabs] = useState<Record<HomeTab, boolean>>({
     home: true,
     god: false,
     ranking: false,
     court: false,
   });
+  useEffect(() => {
+    const index = HOME_TABS.findIndex((item) => item.key === topTab);
+    if (index >= 0 && pagerIndexRef.current !== index) {
+      pagerIndexRef.current = index;
+      pagerSelection.request(index);
+      pagerRef.current?.setPage(index);
+    }
+  }, [pagerSelection, topTab]);
+  const currentTabIndex = HOME_TABS.findIndex((item) => item.key === topTab);
+  const shouldMountTab = (tab: HomeTab) =>
+    mountedTabs[tab] || Math.abs(HOME_TABS.findIndex((item) => item.key === tab) - currentTabIndex) <= 1;
   const [courtEntry, setCourtEntry] = useState(0);
   const [courtInitialPage, setCourtInitialPage] = useState<"court" | "ticket">(
     "court",
@@ -96,6 +140,9 @@ export default function HomeScreen() {
   const banners = useHomeBanners(topTab, focused);
   const homePopupQuery = useHomePopup(topTab === "home" && focused);
   const [homePopupVisible, setHomePopupVisible] = useState(false);
+  const canPresentHomePopup = useStartupDialogGate((state) =>
+    state.canPresent("homePopup"),
+  );
   const clubs = useHomeClubs(
     topTab,
     {
@@ -117,12 +164,17 @@ export default function HomeScreen() {
     if (!homePopup || homePopup.items.length === 0) {
       return;
     }
+    if (!canPresentHomePopup) {
+      return;
+    }
+    markStartupDialogActive("homePopup");
     setHomePopupVisible(true);
-  }, [focused, homePopup, topTab]);
+  }, [canPresentHomePopup, focused, homePopup, topTab]);
 
   const dismissHomePopup = useCallback(() => {
     markHomePopupShownThisSession();
     setHomePopupVisible(false);
+    markStartupDialogDone("homePopup");
   }, []);
 
   // 用拖拽/惯性的起止事件跟踪列表滚动，不在逐帧 onScroll 里做 JS 状态更新。
@@ -331,93 +383,110 @@ export default function HomeScreen() {
         // 设计稿渐变从屏幕顶端开始，覆盖安全区、顶部 tab、榜单切换和标题，止于白色榜单面板顶部。
         <RankingBackground height={insets.top + RANKING_GRADIENT_BODY} />
       ) : null}
-      <HomeTopBar tab={topTab} onTabChange={selectTopTab} />
-      <View style={styles.paneContainer}>
-        {mountedTabs.home && (
-          <View style={[styles.pane, topTab !== "home" && styles.paneHidden]}>
-            {isHomeLoading ? (
-              <HomeSkeleton bottomPadding={100 + insets.bottom} />
-            ) : (
-              <FlatList
-                style={styles.clubList}
-                data={clubItems}
-                keyExtractor={(item) => item.id}
-                renderItem={renderClub}
-                ListHeaderComponent={header}
-                contentContainerStyle={{
-                  flexGrow: 1,
-                  backgroundColor: "#fff",
-                  paddingBottom: 100 + insets.bottom,
-                }}
-                refreshControl={
-                  <RefreshControl
-                    refreshing={
-                      refreshingHome ||
-                      (clubs.isRefetching && !clubs.isFetchingNextPage) ||
-                      games.isRefetching ||
-                      categories.isRefetching ||
-                      banners.isRefetching ||
-                      highlights.ranking.isRefetching ||
-                      highlights.clubs.isRefetching
-                    }
-                    onRefresh={refreshHome}
-                    tintColor="#FE1F4C"
-                  />
-                }
-                onEndReached={loadMoreClubs}
-                onEndReachedThreshold={0.3}
-                windowSize={7}
-                maxToRenderPerBatch={6}
-                updateCellsBatchingPeriod={50}
-                initialNumToRender={8}
-                onScrollBeginDrag={markListScrollActive}
-                onScrollEndDrag={scheduleListScrollSettle}
-                onMomentumScrollBegin={markListScrollActive}
-                onMomentumScrollEnd={scheduleListScrollSettle}
-                ListEmptyComponent={
-                  clubs.isLoading ? (
-                    <LoadingState />
+      <HomeTopBar tab={topTab} onTabChange={selectTopTab} progress={pagerProgress} />
+      <HorizontalSwipePriorityContext.Provider value={setSwipeLocked}>
+        <AnimatedPagerView
+          ref={pagerRef}
+          style={styles.paneContainer}
+          initialPage={0}
+          onPageScroll={onPageScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>}
+          onPageScrollStateChanged={(event) => {
+            if (event.nativeEvent.pageScrollState === "dragging") {
+              pagerSelection.beginDrag();
+            }
+          }}
+          onPageSelected={(event) => {
+            const index = event.nativeEvent.position;
+            if (!pagerSelection.select(index)) {
+              return;
+            }
+            pagerIndexRef.current = index;
+            const item = HOME_TABS[index];
+            if (item) {
+              selectTopTab(item.key);
+            }
+          }}
+        >
+          {HOME_TABS.map(({ key }) => (
+            <View key={key} style={styles.pane} collapsable={false}>
+              {key === "home" && shouldMountTab("home") && (
+                <>
+                  {isHomeLoading ? (
+                    <HomeSkeleton bottomPadding={100 + insets.bottom} />
                   ) : (
-                    <ListFallbackState
-                      kind={clubsFallbackKind}
-                      message={clubsFallbackKind === "empty" ? "暂无俱乐部" : undefined}
-                      onRetry={clubs.refetch}
+                    <FlatList
+                      style={styles.clubList}
+                      data={clubItems}
+                      keyExtractor={(item) => item.id}
+                      renderItem={renderClub}
+                      ListHeaderComponent={header}
+                      contentContainerStyle={{
+                        flexGrow: 1,
+                        backgroundColor: "#fff",
+                        paddingBottom: 100 + insets.bottom,
+                      }}
+                      refreshControl={
+                        <RefreshControl
+                          refreshing={
+                            refreshingHome ||
+                            (clubs.isRefetching && !clubs.isFetchingNextPage) ||
+                            games.isRefetching ||
+                            categories.isRefetching ||
+                            banners.isRefetching ||
+                            highlights.ranking.isRefetching ||
+                            highlights.clubs.isRefetching
+                          }
+                          onRefresh={refreshHome}
+                          tintColor="#FE1F4C"
+                        />
+                      }
+                      onEndReached={loadMoreClubs}
+                      onEndReachedThreshold={0.3}
+                      windowSize={7}
+                      maxToRenderPerBatch={6}
+                      updateCellsBatchingPeriod={50}
+                      initialNumToRender={8}
+                      onScrollBeginDrag={markListScrollActive}
+                      onScrollEndDrag={scheduleListScrollSettle}
+                      onMomentumScrollBegin={markListScrollActive}
+                      onMomentumScrollEnd={scheduleListScrollSettle}
+                      ListEmptyComponent={
+                        clubs.isLoading ? (
+                          <LoadingState />
+                        ) : (
+                          <ListFallbackState
+                            kind={clubsFallbackKind}
+                            message={clubsFallbackKind === "empty" ? "暂无俱乐部" : undefined}
+                            onRetry={clubs.refetch}
+                          />
+                        )
+                      }
+                      ListFooterComponent={
+                        clubItems.length > 0 ? (
+                          <PaginationFooter
+                            loading={clubs.isFetchingNextPage}
+                            hasMore={clubs.hasNextPage}
+                            pageCount={clubs.data?.pages.length}
+                            failed={clubs.isFetchNextPageError}
+                            onRetry={clubs.fetchNextPage}
+                          />
+                        ) : null
+                      }
                     />
-                  )
-                }
-                ListFooterComponent={
-                  clubItems.length > 0 ? (
-                    <PaginationFooter
-                      loading={clubs.isFetchingNextPage}
-                      hasMore={clubs.hasNextPage}
-                      pageCount={clubs.data?.pages.length}
-                      failed={clubs.isFetchNextPageError}
-                      onRetry={clubs.fetchNextPage}
-                    />
-                  ) : null
-                }
-              />
-            )}
-          </View>
-        )}
-        {mountedTabs.god && (
-          <View style={[styles.pane, topTab !== "god" && styles.paneHidden]}>
-            <GodListScreen active={topTab === "god"} />
-          </View>
-        )}
-        {mountedTabs.ranking && (
-          <View style={[styles.pane, topTab !== "ranking" && styles.paneHidden]}>
-            <RankingScreen key={rankingEntry} embedded active={topTab === "ranking"} initialFilters={rankingInitialFilters} />
-          </View>
-        )}
-        {topTab === "court" && (
-          <CourtHomeScreen
-            key={courtEntry}
-            bottomInset={insets.bottom}
-            initialPage={courtInitialPage}
-          />
-        )}
-      </View>
+                  )}
+                </>
+              )}
+              {key === "god" && shouldMountTab("god") && <GodListScreen active={topTab === "god"} />}
+              {key === "ranking" && shouldMountTab("ranking") && (
+                <RankingScreen key={rankingEntry} embedded active={topTab === "ranking"} initialFilters={rankingInitialFilters} />
+              )}
+              {key === "court" && shouldMountTab("court") && (
+                <CourtHomeScreen key={courtEntry} active={topTab === "court"} bottomInset={insets.bottom} initialPage={courtInitialPage} />
+              )}
+            </View>
+          ))}
+        </AnimatedPagerView>
+      </HorizontalSwipePriorityContext.Provider>
       {homePopup ? (
         <HomePopupModal
           visible={homePopupVisible}
@@ -436,7 +505,6 @@ const styles = StyleSheet.create({
   clubList: { backgroundColor: "#F5F6F7" },
   paneContainer: { flex: 1 },
   pane: { flex: 1 },
-  paneHidden: { display: "none" },
   emptyCourt: {
     minHeight: 500,
     alignItems: "center",

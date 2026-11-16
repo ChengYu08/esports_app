@@ -25,7 +25,7 @@ export function useClubJoinRefresh(refetch: () => unknown) {
           if (state.accessToken !== token || state.user?.id !== userId || String(profile.id) !== userId) {
             return state;
           }
-          return { user: { ...state.user, clubInfo: profile.clubInfo === undefined ? state.user.clubInfo : profile.clubInfo, isRealName: profile.isRealName ?? state.user.isRealName } };
+          return { user: { ...state.user, clubInfo: profile.clubInfo ?? null, isRealName: profile.isRealName ?? state.user.isRealName } };
         });
       }).catch(() => {});
     };
@@ -35,8 +35,14 @@ export function useClubJoinRefresh(refetch: () => unknown) {
         refresh();
       }
     });
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active") {
+        refresh();
+      }
+    }, 30000);
     return () => {
       active = false;
+      clearInterval(timer);
       subscription.remove();
     };
   }, [refetch, token, userId]));
