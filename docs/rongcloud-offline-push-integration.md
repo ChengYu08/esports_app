@@ -2,7 +2,7 @@
 
 > 荣耀最新实现见 [荣耀推送接入说明](./honor-push.md)：配置源 `config/push/honor/mcs-services.json` 由 Git 管理，prebuild 自动复制并应用荣耀 Gradle 插件。下文关于荣耀配置文件不入库的旧说明以此为准。
 
-> 状态：客户端推送注册代码已接入；Android 点击数据读取桥尚未实现。iOS 待配置 APNs 证书，Android 待配置厂商凭证并完成真机验收。
+> 状态：vivo 客户端凭证和 Android 通知点击处理已接入；需重新构建原生包并完成真机验收。下文历史方案若与本状态及 vivo 说明冲突，以本状态和实际代码为准。iOS 仍需确认 APNs 证书与点击桥接。
 > 范围：Android（小米/华为/OPPO/vivo/荣耀）+ iOS（APNs）
 > SDK 基线：`@rongcloud/react-native-im-wrapper@5.34.0`（Android IMLib 5.34.2 / iOS IMLib 5.34.0）
 
@@ -89,6 +89,8 @@
 | 融云控制台 | AppID、AppKey、AppSecret | 同上 |
 
 - 可选配置推送模式（正式/测试）、推送通道类型与 Category
+- 客户端构建统一读取 `EXPO_PUBLIC_VIVO_PUSH_APP_ID`、`EXPO_PUBLIC_VIVO_PUSH_APP_KEY`，分别在 `.env.development`、`.env.production` 和 EAS 对应环境配置。客户端不使用 AppSecret。
+- Android 单会话及折叠通知点击会打开 App 首页，不依赖融云连接就绪；冷启动和温启动均需使用重新构建的原生包验证。
 
 #### 荣耀推送
 

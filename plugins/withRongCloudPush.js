@@ -26,8 +26,8 @@ const VENDOR_PROPS = [
   // 与 JS env.ts 共用 EXPO_PUBLIC_* 名称，避免原生与 JS 两套配置漂移。
   ['OPPO_APPKEY', process.env.EXPO_PUBLIC_OPPO_PUSH_APP_KEY ?? ''],
   ['OPPO_APPSECRET', process.env.EXPO_PUBLIC_OPPO_PUSH_APP_SECRET ?? ''],
-  ['VIVO_APPID', process.env.VIVO_APPID ?? ''],
-  ['VIVO_APPKEY', process.env.VIVO_APPKEY ?? ''],
+  ['VIVO_APPID', process.env.EXPO_PUBLIC_VIVO_PUSH_APP_ID ?? ''],
+  ['VIVO_APPKEY', process.env.EXPO_PUBLIC_VIVO_PUSH_APP_KEY ?? ''],
   ['HONOR_APPID', process.env.HONOR_APPID ?? ''],
 ];
 
@@ -95,11 +95,14 @@ function withRongCloudPush(config) {
         `[${TAG}] 缺少 EXPO_PUBLIC_OPPO_PUSH_APP_KEY 或 EXPO_PUBLIC_OPPO_PUSH_APP_SECRET，OPPO 推送暂不可用。请检查当前环境配置。`,
       );
     }
+    if (!process.env.EXPO_PUBLIC_VIVO_PUSH_APP_ID || !process.env.EXPO_PUBLIC_VIVO_PUSH_APP_KEY) {
+      console.warn(`[${TAG}] 缺少 vivo 推送 AppID 或 AppKey，vivo 推送暂不可用。`);
+    }
     const properties = mod.modResults;
     VENDOR_PROPS.forEach(([key, value]) => {
       const existing = properties.find((item) => item.type === 'property' && item.key === key);
       if (existing) {
-        if (existing.value !== value && value) existing.value = value;
+        if (existing.value !== value) existing.value = value;
       } else {
         properties.push({ type: 'property', key, value });
       }

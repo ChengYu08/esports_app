@@ -72,3 +72,8 @@
 -dontwarn com.xiaomi.mipush.sdk.MiPushMessage
 -dontwarn com.xiaomi.mipush.sdk.MiPushCommandMessage
 -dontwarn com.xiaomi.mipush.sdk.PushMessageReceiver
+
+# 保留 vivo 推送 SDK，避免 Release 混淆影响注册和回调。
+-dontwarn com.vivo.push.**
+-keep class com.vivo.push.** { *; }
+-keep class com.vivo.vms.** { *; }
