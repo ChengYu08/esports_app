@@ -18,7 +18,15 @@ import {
   ensureRealNameBeforeVoiceRoomEnter,
   promptSelfRealNameIfNeeded,
 } from "@/features/voice-room/ensure-real-name-before-enter";
+import { exitVoiceRoom } from "@/features/voice-room/exit-voice-room";
+import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
+import {
+  resolveVoiceRoomId,
+  voiceRoomApi,
+} from "@/features/voice-room/voice-room.api";
+import type { VoiceRoomDetail } from "@/features/voice-room/voice-room.types";
 import { requireLogin } from "@/shared/navigation/require-login";
+import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showToast } from "@/shared/ui/app-toast";
 
 /** 恢复进匹配中页（对齐 useRestoreActiveMatch 参数） */
@@ -51,9 +59,99 @@ function isSeckillActiveMatching(
   return active.activityCode === activityCode;
 }
 
+/** 对齐 PC：频道房不按「房主关闭」文案处理 */
+function isPersonalRoomOwner(current: VoiceRoomDetail, selfId: string): boolean {
+  return (
+    current.roomType !== "CHANNEL" &&
+    String(current.creatorUserId ?? "") === selfId
+  );
+}
+
+function confirmSeckillRoomSwitch(current: VoiceRoomDetail): Promise<boolean> {
+  const selfId = String(useAuthStore.getState().user?.id || "");
+  const owner = isPersonalRoomOwner(current, selfId);
+
+  return useAppConfirm.getState().confirm({
+    title: "切换语聊房",
+    message: owner
+      ? "参与活动将关闭你创建的语聊房，房内其他成员也将退出，是否继续？"
+      : "参与活动将退出当前语聊房，并进入试音房，是否继续？",
+    cancelText: "取消",
+    confirmText: "继续",
+  });
+}
+
+/**
+ * 参与秒杀 / 恢复进试音房前：若已在语聊房则确认并 exit（对齐 PC seckill dispatch）。
+ * @returns true 可继续发布/进房；false 已取消或退房失败
+ */
+export async function leaveCurrentRoomIfNeeded(token: string): Promise<boolean> {
+  let joined: VoiceRoomDetail | null;
+  try {
+    joined = await voiceRoomApi.getJoinedRoom(token);
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "查询语聊房状态失败，请重试";
+    showToast(message);
+    return false;
+  }
+
+  if (!joined) {
+    return true;
+  }
+
+  const joinedId = resolveVoiceRoomId(joined);
+  if (!joinedId) {
+    return true;
+  }
+
+  const selfId = String(useAuthStore.getState().user?.id || "");
+  if (String(joined.serviceUserId ?? "") === selfId) {
+    showToast("你正在当前房间接待，请先结束当前接待后再参与活动");
+    return false;
+  }
+
+  if (!(await confirmSeckillRoomSwitch(joined))) {
+    return false;
+  }
+
+  const sessionRoom = useVoiceRoomSessionStore.getState().activeRoom;
+  try {
+    await exitVoiceRoom(
+      {
+        roomId: joinedId,
+        roomVersion: joined.roomVersion ?? sessionRoom?.roomVersion ?? "1",
+        creatorUserId: joined.creatorUserId ?? sessionRoom?.creatorUserId,
+        rongChatroomId: joined.rongChatroomId ?? sessionRoom?.rongChatroomId,
+      },
+      selfId,
+      token,
+    );
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : "暂时无法退出当前语聊房，请稍后重试";
+    showToast(message);
+    return false;
+  }
+
+  const remained = await voiceRoomApi.getJoinedRoom(token).catch(() => null);
+  const remainedId = resolveVoiceRoomId(remained);
+  if (remained && remainedId && remainedId === joinedId) {
+    showToast("暂时无法退出当前语聊房，请稍后重试");
+    return false;
+  }
+
+  return true;
+}
+
 async function resumeFromActive(active: QuickMatchRequestDetail, token: string) {
   if (active.needVoice === false) {
     goMatchingFromActive(active);
+    return;
+  }
+  if (!(await leaveCurrentRoomIfNeeded(token))) {
     return;
   }
   const entered = await openAuditionRoom(active.requestNo, token, {
@@ -68,7 +166,7 @@ export const seckillActiveMatchQueryKey = (activityCode: string) =>
   ["activity", "seckill", "active-match", activityCode] as const;
 
 /**
- * 秒杀活动参与：防重 → 登录 → 实名 → 发布派单 → 进试音房（含已有派单冲突恢复）。
+ * 秒杀活动参与：防重 → 登录 → 实名 →（确认退房）→ 发布派单 → 进试音房（含已有派单冲突恢复）。
  * 进入页时查询进行中活动派单，命中则展示「排单中」并可恢复进房。
  */
 export function useSeckillJoin(
@@ -127,6 +225,9 @@ export function useSeckillJoin(
       return;
     }
     if (!(await ensureRealNameBeforeVoiceRoomEnter())) {
+      return;
+    }
+    if (!(await leaveCurrentRoomIfNeeded(token))) {
       return;
     }
     setPublishing(true);
