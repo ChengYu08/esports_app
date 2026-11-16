@@ -106,7 +106,7 @@ describe("快速匹配详情：活动字段透传", () => {
   });
 });
 
-describe("selectAndCreateOrder：请求只带 requestNo 与 grabIds", () => {
+describe("selectAndCreateOrder：提交选人及加价快照", () => {
   it("请求 action 不携带活动 ID（活动归属由后端按 requestNo 反查），响应金额透传", async () => {
     vi.mocked(apiClient).mockResolvedValue({
       code: "SUCCESS",
@@ -118,13 +118,13 @@ describe("selectAndCreateOrder：请求只带 requestNo 与 grabIds", () => {
       },
     });
 
-    const result = await selectAndCreateOrder("QM1", ["101"], "token");
+    const result = await selectAndCreateOrder("QM1", ["101"], "token", 10.5);
 
     expect(apiClient).toHaveBeenCalledWith("/client/v1/quickMatch/selectAndCreateOrder", {
       method: "POST",
       token: "token",
       body: {
-        action: { requestNo: "QM1", grabIds: ["101"] },
+        action: { requestNo: "QM1", grabIds: ["101"], surchargeAmount: 10.5 },
       },
     });
     expect(result).toEqual({
@@ -146,7 +146,7 @@ describe("selectAndCreateOrder：请求只带 requestNo 与 grabIds", () => {
     expect(apiClient).toHaveBeenCalledWith("/client/v1/quickMatch/selectAndCreateOrder", {
       method: "POST",
       token: "token",
-      body: { action: { requestNo: "QM2", grabIds: ["102", "103"] } },
+      body: { action: { requestNo: "QM2", grabIds: ["102", "103"], surchargeAmount: 0 } },
     });
     expect(result).toEqual({
       totalPrice: 20,

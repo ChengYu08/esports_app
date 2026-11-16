@@ -67,6 +67,7 @@ export default function MatchMatchingScreen({
   const [cancelPromptVisible, setCancelPromptVisible] = useState(false);
   const [surchargeVisible, setSurchargeVisible] = useState(false);
   const [surchargeDraft, setSurchargeDraft] = useState("10");
+  const [surchargeError, setSurchargeError] = useState("");
   const [raisingPrice, setRaisingPrice] = useState(false);
   const surchargeBusyRef = useRef(false);
   const surchargeKey = useRef("");
@@ -110,6 +111,7 @@ export default function MatchMatchingScreen({
     remindedRequests.add(`${userId}:${requestNo}`);
     surchargeKey.current = Crypto.randomUUID();
     setSurchargeDraft("10");
+    setSurchargeError("");
     setSurchargeVisible(true);
   }, [requestNo, userId]);
 
@@ -130,10 +132,11 @@ export default function MatchMatchingScreen({
       return;
     }
     if (!isValidSurcharge(surchargeDraft)) {
-      showToast("加价金额须为10～100万钻石，最多两位小数");
+      setSurchargeError("加价金额须为10～100万钻石，最多两位小数");
       return;
     }
     surchargeBusyRef.current = true;
+    setSurchargeError("");
     setRaisingPrice(true);
     try {
       const detail = await raiseQuickMatchPrice(requestNo, Number(surchargeDraft), surchargeKey.current, token);
@@ -141,7 +144,7 @@ export default function MatchMatchingScreen({
       setSurchargeVisible(false);
       showToast("加价成功");
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "加价失败，请重试");
+      setSurchargeError(error instanceof Error ? error.message : "加价失败，请重试");
     } finally {
       surchargeBusyRef.current = false;
       setRaisingPrice(false);
@@ -357,6 +360,7 @@ export default function MatchMatchingScreen({
         token={token}
         preview={payPreview}
         selectionSnapshot={selectionSnapshot}
+        surchargeSnapshot={surchargeSnapshot}
         selectionMatchesSnapshot={() =>
           surchargeSnapshot === (session.detail?.surchargeAmount ?? 0) &&
           selectionSnapshot.length === session.selectedGrabIds.length &&
@@ -377,11 +381,15 @@ export default function MatchMatchingScreen({
               keyboardType="decimal-pad"
               editable={!raisingPrice}
               value={surchargeDraft}
-              onChangeText={setSurchargeDraft}
+              onChangeText={(value) => {
+                setSurchargeDraft(value);
+                setSurchargeError("");
+              }}
               placeholder="输入10～1000000钻石数量"
               style={styles.surchargeInput}
             />
             <Text style={styles.dialogHint}>加价金额按每位陪玩分别计算，最多两位小数</Text>
+            {surchargeError ? <Text accessibilityRole="alert" style={styles.surchargeError}>{surchargeError}</Text> : null}
             <View style={styles.dialogActions}>
               <Pressable disabled={raisingPrice} onPress={() => setSurchargeVisible(false)} style={styles.dialogAction}><Text>取消</Text></Pressable>
               <Pressable disabled={raisingPrice} onPress={confirmSurcharge} style={[styles.dialogAction, styles.dialogConfirm]}><Text style={styles.surchargeButtonText}>{raisingPrice ? "加价中..." : "确认加价"}</Text></Pressable>
@@ -463,6 +471,7 @@ const styles = StyleSheet.create({
   surchargeDialog: { backgroundColor: "#FFFFFF", borderRadius: 12, padding: 20, gap: 12 },
   dialogTitle: { color: "#111111", fontSize: 18, fontWeight: "600" },
   dialogHint: { color: "#888888", fontSize: 12, lineHeight: 18 },
+  surchargeError: { color: "#FE1F4C", fontSize: 12, lineHeight: 18 },
   surchargeInput: { backgroundColor: "#F5F6F7", borderRadius: 8, paddingHorizontal: 12, height: 44, color: "#111111" },
   dialogActions: { flexDirection: "row", gap: 12 },
   dialogAction: { flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 8, height: 42, backgroundColor: "#F5F6F7" },

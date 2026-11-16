@@ -482,6 +482,7 @@ export async function selectAndCreateOrder(
   requestNo: string,
   grabIds: string[],
   token: string,
+  surchargeAmount = 0,
 ): Promise<QuickMatchCreatedOrders> {
   // 活动归属由后端按 requestNo 反查，请求不携带活动 ID。
   const response = await apiClient<ApiEnvelope<ApiCreatedOrders>>(
@@ -493,6 +494,7 @@ export async function selectAndCreateOrder(
         action: {
           requestNo,
           grabIds,
+          surchargeAmount,
         },
       },
     },
