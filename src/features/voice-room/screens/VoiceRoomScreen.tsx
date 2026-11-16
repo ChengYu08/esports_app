@@ -477,7 +477,7 @@ export default function VoiceRoomScreen() {
   const quickMatchCreatedRequestNo =
     quickMatchCreatedFromSession?.matchRequestNo || undefined;
 
-  // 「选择陪玩」与「呼叫接待」互斥（对齐 PC）：进行中的派单已包含呼叫客服语义，该位置让给「选择陪玩」。
+  // 「选择大神」与「呼叫接待」互斥（对齐 PC）：进行中的派单已包含呼叫客服语义，该位置让给「选择大神」。
   // 覆盖三类进行中派单：试音自发、客服代发（QUICK_MATCH_CREATED）、活动需求（activity/publish）
   const showSelectCompanion =
     (isOwner &&
@@ -851,7 +851,7 @@ export default function VoiceRoomScreen() {
                     {
                       id: "activity-match-tip",
                       kind: "notice" as const,
-                      text: "点击下方「选择陪玩」按钮查看抢单大神，勾选大神下单",
+                      text: "点击下方「选择大神」按钮查看抢单大神，勾选大神下单",
                       sentAt: Date.now(),
                     },
                   ].slice(-80),
@@ -1405,10 +1405,10 @@ export default function VoiceRoomScreen() {
         }
         room={room}
         roomId={roomId}
-        /** 活动需求进行中：MemberSheet「主页」入口替换为提示文案，下单统一走「选择陪玩」选人页 */
+        /** 活动需求进行中：MemberSheet「主页」入口替换为提示文案，下单统一走「选择大神」选人页 */
         orderEntryBlockedText={
           activityRequest
-            ? "活动需求进行中，请点击「选择陪玩」按钮选人下单"
+            ? "活动需求进行中，请点击「选择大神」按钮选人下单"
             : undefined
         }
         onClose={() => setMemberSheetVisible(false)}
