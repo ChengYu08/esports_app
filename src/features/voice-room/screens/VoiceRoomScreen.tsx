@@ -1231,7 +1231,10 @@ export default function VoiceRoomScreen() {
           >
             <ChevronLeft24Regular color="white" width={24} height={24} style={styles.headerIcon} />
           </Pressable>
-          <Text style={styles.title}>{roomTitle}</Text>
+          {/* 标题占满两按钮之间的剩余空间，过长时省略号截断，避免把右侧关闭按钮挤出屏幕 */}
+          <Text numberOfLines={1} ellipsizeMode="tail" style={styles.title}>
+            {roomTitle}
+          </Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={room ? (isOwner ? "解散语聊房" : "退出语聊房") : "退出语聊房"}
@@ -1437,7 +1440,15 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   headerIcon: { width: 24, height: 24 },
-  title: { color: "#F6F7FF", fontSize: 17, fontWeight: "700" },
+  // flex:1 约束标题最多占中间剩余宽度（等效按屏宽的百分比上限），配合 numberOfLines 超出展示省略号
+  title: {
+    flex: 1,
+    marginHorizontal: 4,
+    color: "#F6F7FF",
+    fontSize: 17,
+    fontWeight: "700",
+    textAlign: "center",
+  },
   roomMeta: { paddingHorizontal: 20, paddingTop: 2, paddingBottom: 12 },
   roomName: { color: "#F7F8FF", fontSize: 16, fontWeight: "700" },
   roomId: { color: "#9296B3", fontSize: 11, marginTop: 5 },
