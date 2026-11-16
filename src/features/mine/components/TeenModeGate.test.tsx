@@ -6,6 +6,10 @@ import type { TeenModeStatus } from "@/features/mine/api/teen-mode.contract";
 import { completeClientLogin } from "@/features/auth/client-auth-flow";
 import { clientAuthApi } from "@/features/auth/client-auth.api";
 import { publishTeenModeStatus } from "@/features/mine/teen-mode-store";
+import {
+  markStartupDialogDone,
+  useStartupDialogGate,
+} from "@/features/startup-dialog/startup-dialog-gate";
 import { TeenModeGate } from "./TeenModeGate";
 
 const { apiMock, storageMock, authState, appStateMock } = vi.hoisted(() => ({
@@ -79,6 +83,9 @@ beforeEach(() => {
   appStateMock.activeHandler = null;
   storageMock.get.mockResolvedValue("false");
   storageMock.set.mockResolvedValue(undefined);
+  useStartupDialogGate.getState().resetForTests();
+  // 既有用例默认升级已结束，专注青少年门逻辑；串行用例会单独控制 upgrade 槽。
+  markStartupDialogDone("upgrade");
 });
 
 afterEach(async () => {
@@ -235,5 +242,45 @@ describe("TeenModeGate 独立设置页状态同步", () => {
 
     const promoHost = "TeenModePromoDialog" as unknown as ElementType;
     expect(renderer?.root.findAllByType(promoHost).length).toBe(1);
+  });
+});
+
+describe("TeenModeGate 启动弹窗门控", () => {
+  const promoHost = "TeenModePromoDialog" as unknown as ElementType;
+
+  function promoCount() {
+    return renderer?.root.findAllByType(promoHost).length ?? 0;
+  }
+
+  it("升级槽未完成时不渲染促销弹窗，升级 done 后才渲染", async () => {
+    useStartupDialogGate.getState().resetForTests();
+    storageMock.get.mockResolvedValue(null);
+    apiMock.status.mockResolvedValue(statusOf(false, "2026-11-09T12:00:00+08:00"));
+
+    await act(async () => {
+      renderer = create(<TeenModeGate />);
+    });
+    expect(promoCount()).toBe(0);
+    expect(useStartupDialogGate.getState().slots.teenPromo).toBe("pending");
+
+    await act(async () => {
+      markStartupDialogDone("upgrade");
+    });
+    expect(promoCount()).toBe(1);
+    expect(useStartupDialogGate.getState().slots.teenPromo).toBe("active");
+  });
+
+  it("未登录时释放 teenPromo 槽位", async () => {
+    useStartupDialogGate.getState().resetForTests();
+    markStartupDialogDone("upgrade");
+    authState.accessToken = null as unknown as string;
+    authState.user.id = null;
+
+    await act(async () => {
+      renderer = create(<TeenModeGate />);
+    });
+
+    expect(promoCount()).toBe(0);
+    expect(useStartupDialogGate.getState().slots.teenPromo).toBe("done");
   });
 });

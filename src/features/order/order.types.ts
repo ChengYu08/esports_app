@@ -54,6 +54,8 @@ export type OrderItemModel = {
   clubName?: string;
   reviewId?: number;
   reviewExists?: boolean;
+  /** 后台已删除评价：不再展示评价入口（对齐 PC 端 placeActions） */
+  reviewDeleted?: boolean;
   sellerAvatar: ImageSource | number;
   gameIcon?: ImageSource;
   serviceName: string;
@@ -70,6 +72,8 @@ export type OrderItemModel = {
   unitPrice: string;
   quantity: number;
   totalPrice: string;
+  surchargeAmount?: number;
+  hasSurcharge?: boolean;
   /** 订单类型（ACTIVITY=活动单，COMPANION=普通陪玩单等） */
   orderType?: string;
   /** 实付金额（买家视角合计口径，活动订单为折后金额） */

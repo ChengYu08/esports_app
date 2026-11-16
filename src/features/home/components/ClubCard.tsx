@@ -1,7 +1,7 @@
 import type { Club } from "@/features/home/api/home.types";
 import { computeGameIconLayout } from "@/features/mine/utils/game-icons-layout";
 import { colors } from "@/shared/theme/tokens";
-import { CachedImage } from "@/shared/ui/CachedImage";
+import { FadeInImage } from "@/shared/ui/FadeInImage";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
@@ -53,7 +53,8 @@ export const ClubCard = memo(function ClubCard({
     >
       <View style={[styles.cover, { backgroundColor: hue }]}>
         {club.coverUrl ? (
-          <CachedImage
+          // 封面走原生渐入：网络图加载完成后在 UI 线程渐入，避免列表滑动时突兀弹出
+          <FadeInImage
             source={{ uri: club.coverUrl }}
             style={styles.coverImage}
             contentFit="cover"
@@ -93,7 +94,7 @@ export const ClubCard = memo(function ClubCard({
           {shownGames.length > 0 ? (
             <View style={[styles.gameIcons, { width: gamesLayout.totalWidth }]}>
               {shownGames.map((game, index) => (
-                <CachedImage
+                <FadeInImage
                   key={`${game.iconUrl}-${index}`}
                   source={{ uri: game.iconUrl }}
                   style={[styles.gameIcon, { left: index * gamesLayout.step }]}

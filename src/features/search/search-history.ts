@@ -12,18 +12,14 @@ export type SearchHistoryEntry = {
 const MAX_HISTORY = 10;
 
 /**
- * 关键词记录跨分类视为同一条（同一搜索词在两个 tab 下只留一条）；
- * 带实体 ID 的记录必须按分类区分，避免俱乐部与陪玩师的同 ID 记录被合并。
+ * 历史按搜索词文案全局去重：同一关键词不管落在哪个 tab、是否命中实体，
+ * 都视为同一条，只保留最新的一条（实体 ID/头像/分类跟随最近一次搜索），最新记录排最前。
  */
 function isSameHistoryEntry(
   item: SearchHistoryEntry,
-  entry: Pick<SearchHistoryEntry, "keyword" | "entityId" | "category">,
+  entry: Pick<SearchHistoryEntry, "keyword">,
 ) {
-  const keyword = entry.keyword.trim();
-  if (!entry.entityId) {
-    return !item.entityId && item.keyword === keyword;
-  }
-  return item.category === entry.category && (item.entityId === entry.entityId || (!item.entityId && item.keyword === keyword));
+  return item.keyword === entry.keyword.trim();
 }
 
 export function addSearchHistoryEntry(

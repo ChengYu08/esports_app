@@ -1,3 +1,4 @@
+import { useHorizontalSwipePriority } from "@/shared/ui/HorizontalSwipePriority";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -163,10 +164,12 @@ function BannerSlides({
     [columns, height, pages.length, slot.name, width],
   );
 
+  const swipePriority = useHorizontalSwipePriority();
   return (
     <>
       <FlatList
         ref={list}
+        {...swipePriority}
         horizontal
         pagingEnabled
         data={data}

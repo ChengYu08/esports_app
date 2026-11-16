@@ -1,4 +1,5 @@
 import { apiClient } from "@/core/network/api-client";
+import { getOrderReviewSnapshot } from "./order-review-cache";
 import { readOrderTimeFields } from "./order-time-fields";
 import type {
   OrderFilter,
@@ -125,8 +126,25 @@ export function mapOrder(
               cancelled: "已取消",
               refunded: "已退款",
             }[status];
+  const orderNo = stringValue(item, "orderNo", "orderNumber") ?? id;
   const reviewId = numberValue(item, "reviewId", "orderReviewId");
-  const reviewExists = item.reviewExists === true || reviewId !== undefined;
+  // 已评价判定对齐 PC 端 isOrderReviewed：列表字段 + 本机评价快照兜底
+  //（提交后列表接口未必立刻回填 reviewExists/reviewId，无兜底会再次显示「评价」）
+  const reviewDeleted = item.reviewDeleted === true;
+  const reviewExists =
+    item.reviewExists === true ||
+    reviewId !== undefined ||
+    (!reviewDeleted && getOrderReviewSnapshot(orderNo) != null);
+  // 后台已删除评价时不给评价入口（对齐 PC placeActions 的 reviewActions）
+  const reviewAction: OrderItemModel["actions"] = reviewDeleted
+    ? []
+    : [
+        {
+          key: "review",
+          label: reviewExists ? "已评价" : "评价",
+          variant: "secondary",
+        },
+      ];
   const placeActions: OrderItemModel["actions"] =
     status === "pendingPayment"
       ? [
@@ -140,12 +158,16 @@ export function mapOrder(
           : status === "completed" || status === "partiallyRefunded"
             ? [
                 { key: "afterSales", label: "售后", variant: "secondary" },
-                {
-                  key: "review",
-                  label: reviewExists ? "已评价" : "评价",
-                  variant: "secondary",
-                },
-                { key: "reorder", label: "再来一单", variant: "secondary" },
+                ...reviewAction,
+                ...(isActivityType
+                  ? []
+                  : [
+                      {
+                        key: "reorder" as const,
+                        label: "再来一单",
+                        variant: "secondary" as const,
+                      },
+                    ]),
               ]
             : [];
   const times = readOrderTimeFields(item);
@@ -207,7 +229,7 @@ export function mapOrder(
             : [];
   return {
     id,
-    orderNo: stringValue(item, "orderNo", "orderNumber") ?? id,
+    orderNo,
     // 快速匹配单的派单号：支付抽屉取消分流（有 requestNo 只结束本次支付）依赖它
     requestNo: stringValue(item, "quickMatchRequestNo") ?? undefined,
     status,
@@ -221,6 +243,7 @@ export function mapOrder(
     clubName: stringValue(item, "companionClubName"),
     reviewId,
     reviewExists,
+    reviewDeleted,
     sellerName:
       scope === "accept"
         ? (stringValue(item, "buyerNickname") ?? "老板")
@@ -255,6 +278,8 @@ export function mapOrder(
     quantity: numberValue(item, "quantity", "count", "num") ?? 1,
     billingUnitName: stringValue(item, "billingUnitName") ?? "小时",
     totalPrice: total,
+    surchargeAmount: numberValue(item, "surchargeAmount"),
+    hasSurcharge: item.hasSurcharge === true,
     orderType,
     realPayAmount: stringValue(item, "realPayAmount"),
     productId: numberValue(item, "productId"),

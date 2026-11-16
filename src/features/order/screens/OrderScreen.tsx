@@ -11,7 +11,15 @@ import {
 } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
+import {
+  FlatList,
+  Pressable,
+  ScrollView,
+  Text,
+  RefreshControl,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StarPaymentPrompt } from "../components/StarPaymentPrompt";
 
@@ -23,13 +31,11 @@ import { useIsOffline } from "@/shared/hooks/use-is-offline";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { buildAfterSalePayload } from "../after-sale-card";
 import { OrderAfterSaleSheet } from "../components/OrderAfterSaleSheet";
+import { OrderMultiCompanionSheet } from "../components/OrderMultiCompanionSheet";
+import { ExamOrderPanel } from "../components/ExamOrderPanel";
 import { OrderCard } from "../components/OrderCard";
 import { OrderCompleteConfirmSheet } from "../components/OrderCompleteConfirmSheet";
 import { OrderFreeConfirmFlow } from "../components/OrderFreeConfirmFlow";
-import { OrderHeader } from "../components/OrderHeader";
-import { OrderMultiCompanionSheet } from "../components/OrderMultiCompanionSheet";
-import { OrderReviewSheet } from "../components/OrderReviewSheet";
-import { OrderScopeTabs } from "../components/OrderScopeTabs";
 import { OrderTabs } from "../components/OrderTabs";
 import { fetchDispatchDetail } from "../dispatch.api";
 import {
@@ -57,15 +63,12 @@ import {
   completeOrder as completeOrderRequest,
   fetchAfterSaleMembers,
   fetchMultiCompanionCandidates,
-  fetchOrderReview,
   freeOrderService,
   rejectOrder,
   selectMultiCompanions,
   startOrderService,
-  submitOrderReview,
   type AfterSaleMember,
   type MultiCompanionCandidate,
-  type OrderReview,
 } from "../order.api";
 import type {
   OrderActionKey,
@@ -87,10 +90,13 @@ export default function OrderScreen() {
     }
     return icons;
   }, [games.data]);
+  const gameIconsById = useMemo(() => new Map((games.data ?? []).filter((game) => game.iconUrl).map((game) => [String(game.id), game.iconUrl!])), [games.data]);
   const insets = useSafeAreaInsets();
   const offline = useIsOffline();
-  const { scope: requestedScope } = useLocalSearchParams<{ scope?: string }>();
+  const { scope: requestedScope, examRole: requestedExamRole } = useLocalSearchParams<{ scope?: string; examRole?: string }>();
   const isCompanion = useAuthStore((state) => state.isCompanion);
+  const isExaminer = useAuthStore((state) => state.user?.positions?.some((position) => position.code === "EXAMINER") ?? false);
+  const [examRole, setExamRole] = useState<"EXAMINEE" | "EXAMINER" | null>(null);
   const { openCustomerService } = useCustomerServiceEntry();
   const [selectedScope, setSelectedScope] = useState<
     "dispatch" | "accept" | "place"
@@ -105,7 +111,12 @@ export default function OrderScreen() {
         setFilter("all");
         router.setParams({ scope: undefined });
       }
-    }, [requestedScope, isCompanion]),
+      // 消息通知「去查看」等入口带 examRole 进来：直达对应考核订单 tab
+      if (requestedExamRole === "EXAMINER" || requestedExamRole === "EXAMINEE") {
+        setExamRole(requestedExamRole);
+        router.setParams({ examRole: undefined });
+      }
+    }, [requestedScope, requestedExamRole, isCompanion]),
   );
   const scope = isCompanion ? selectedScope : "place";
   const visibleFilter =
@@ -157,13 +168,7 @@ export default function OrderScreen() {
         );
     }, [token, currentUserId, scope, visibleFilter]),
   );
-  // 评价弹窗跳转相册/预览时临时收起，返回本页（focus）时恢复（评价草稿在弹窗组件内保留）
-  const [reviewSuppressed, setReviewSuppressed] = useState(false);
-  useFocusEffect(
-    useCallback(() => {
-      setReviewSuppressed(false);
-    }, []),
-  );
+  // 评价是独立路由页（/order-review），跳相册/预览即普通页面压栈，无需收起/恢复
   const [cancelTarget, setCancelTarget] = useState<OrderItemModel | null>(null);
   const [completeTarget, setCompleteTarget] = useState<OrderItemModel | null>(
     null,
@@ -177,8 +182,6 @@ export default function OrderScreen() {
     [],
   );
   const [afterSaleLoading, setAfterSaleLoading] = useState(false);
-  const [reviewTarget, setReviewTarget] = useState<OrderItemModel | null>(null);
-  const [reviewDetail, setReviewDetail] = useState<OrderReview | null>(null);
   const [payTarget, setPayTarget] = useState<OrderItemModel | null>(null);
   const [freeTarget, setFreeTarget] = useState<OrderItemModel | null>(null);
   const [freeSubmitting, setFreeSubmitting] = useState(false);
@@ -342,12 +345,17 @@ export default function OrderScreen() {
         } else setAfterSaleMembers([]);
       }
       if (action === "review") {
-        setReviewTarget(item);
-        setReviewDetail(null);
-        if (item.reviewId && token)
-          void fetchOrderReview(item.reviewId, token)
-            .then(setReviewDetail)
-            .catch(() => undefined);
+        // 评价是独立路由页：已评只读回显、未评进入填写，评价内容由评价页自行拉取
+        router.push({
+          pathname: "/order-review",
+          params: {
+            kind: "order",
+            id: String(item.id),
+            orderNo: item.orderNo || "",
+            reviewId: item.reviewId ? String(item.reviewId) : "",
+            readonly: item.reviewExists ? "1" : "0",
+          },
+        });
       }
       if (action === "reorder")
         router.push({
@@ -377,16 +385,12 @@ export default function OrderScreen() {
       await selectMultiCompanions(target.id, userIds, token);
       await startOrderService(target.id, token);
       setMultiSelectTarget(null);
-      if (currentUser?.id) {
-        await refreshOrderAfterAction(target.id, token, currentUser.id);
-      } else {
-        await invalidateOrderQueries(target.id);
-      }
       showToast("操作成功");
-    } catch (error) {
-      setPrompt({
-        title: "订单操作失败",
-        message: error instanceof Error ? error.message : "请稍后重试",
+      const refresh = currentUser?.id
+        ? refreshOrderAfterAction(target.id, token, currentUser.id)
+        : invalidateOrderQueries(target.id);
+      refresh.catch(() => {
+        showToast("操作已成功，列表刷新失败，请稍后刷新");
       });
     } finally {
       setMultiSelectSubmitting(false);
@@ -459,17 +463,13 @@ export default function OrderScreen() {
     try {
       await completeOrderRequest(target.id, token);
       setCompletePromptVisible(false);
-      if (currentUser?.id) {
-        // 列表接口此时可能仍返回旧状态，以详情为准就地替换该单卡片。
-        await refreshOrderAfterAction(target.id, token, currentUser.id);
-      } else {
-        await invalidateOrderQueries(target.id);
-      }
       showToast("订单已完成");
-    } catch (error) {
-      setPrompt({
-        title: "完成订单失败",
-        message: error instanceof Error ? error.message : "请稍后重试",
+      // 缓存刷新不占用提交状态；提交失败由确认抽屉在内部展示。
+      const refresh = currentUser?.id
+        ? refreshOrderAfterAction(target.id, token, currentUser.id)
+        : invalidateOrderQueries(target.id);
+      refresh.catch(() => {
+        showToast("订单已完成，列表刷新失败，请稍后刷新");
       });
     } finally {
       setCompleting(false);
@@ -499,17 +499,12 @@ export default function OrderScreen() {
     try {
       await freeOrderService(target.id, freeAmount, token);
       setFreeTarget(null);
-      if (currentUser?.id) {
-        // 全额免单与部分免单的状态不同，以详情为准就地刷新缓存中的该单。
-        await refreshOrderAfterAction(target.id, token, currentUser.id);
-      } else {
-        await invalidateOrderQueries(target.id);
-      }
       showToast("免单成功");
-    } catch (error) {
-      setPrompt({
-        title: "免单失败",
-        message: error instanceof Error ? error.message : "请稍后重试",
+      const refresh = currentUser?.id
+        ? refreshOrderAfterAction(target.id, token, currentUser.id)
+        : invalidateOrderQueries(target.id);
+      refresh.catch(() => {
+        showToast("操作已成功，列表刷新失败，请稍后刷新");
       });
     } finally {
       setFreeSubmitting(false);
@@ -586,18 +581,18 @@ export default function OrderScreen() {
     <View style={styles.screen}>
       <StatusBar style="dark" />
       <View style={[styles.stickyHeader, { paddingTop: insets.top }]}>
-        {isCompanion ? null : <OrderHeader />}
-        {isCompanion ? (
-          <OrderScopeTabs
-            value={scope}
-            onChange={(nextScope) => {
-              setSelectedScope(nextScope);
-              setFilter(nextScope === "dispatch" ? "grabbing" : "all");
-            }}
-          />
-        ) : null}
-        <OrderTabs scope={scope} onChange={setFilter} value={visibleFilter} />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, backgroundColor: "white" }} contentContainerStyle={{ alignItems: "center", paddingHorizontal: 16, gap: 24, height: 50 }}>
+          {isCompanion ? ([{ key: "dispatch", title: "派单中心" }, { key: "accept", title: "我的接单" }] as const).map((tab) => {
+            const selected = !examRole && scope === tab.key;
+            return <Pressable key={tab.key} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => { setExamRole(null); setSelectedScope(tab.key); setFilter(tab.key === "dispatch" ? "grabbing" : "all"); }} style={{ height: 34, justifyContent: "center", alignItems: "center" }}><Text style={{ color: selected ? "#0D0D0F" : "#656566", fontSize: selected ? 16 : 14, lineHeight: 22, fontWeight: selected ? "600" : "400" }}>{tab.title}</Text>{selected ? <View style={{ position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" }} /> : null}</Pressable>;
+          }) : null}
+          {isExaminer ? <Pressable accessibilityRole="tab" accessibilityState={{ selected: examRole === "EXAMINER" }} onPress={() => setExamRole("EXAMINER")} style={{ height: 34, justifyContent: "center", alignItems: "center" }}><Text style={{ color: examRole === "EXAMINER" ? "#0D0D0F" : "#656566", fontWeight: examRole === "EXAMINER" ? "600" : "400", fontSize: examRole === "EXAMINER" ? 16 : 14, lineHeight: 22 }}>考官订单</Text>{examRole === "EXAMINER" ? <View style={{ position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" }} /> : null}</Pressable> : null}
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: !examRole && scope === "place" }} onPress={() => { setExamRole(null); setSelectedScope("place"); setFilter("all"); }} style={{ height: 34, justifyContent: "center", alignItems: "center" }}><Text style={{ color: !examRole && scope === "place" ? "#0D0D0F" : "#656566", fontWeight: !examRole && scope === "place" ? "600" : "400", fontSize: !examRole && scope === "place" ? 16 : 14, lineHeight: 22 }}>我的订单</Text>{!examRole && scope === "place" ? <View style={{ position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" }} /> : null}</Pressable>
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: examRole === "EXAMINEE" }} onPress={() => setExamRole("EXAMINEE")} style={{ height: 34, justifyContent: "center", alignItems: "center" }}><Text style={{ color: examRole === "EXAMINEE" ? "#0D0D0F" : "#656566", fontWeight: examRole === "EXAMINEE" ? "600" : "400", fontSize: examRole === "EXAMINEE" ? 16 : 14, lineHeight: 22 }}>考生订单</Text>{examRole === "EXAMINEE" ? <View style={{ position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" }} /> : null}</Pressable>
+        </ScrollView>
+        {!examRole ? <OrderTabs scope={scope} onChange={setFilter} value={visibleFilter} /> : null}
       </View>
+      {examRole ? <ExamOrderPanel key={examRole} role={examRole} active={focused} gameIconsById={gameIconsById} gameIconsByName={gameIconsByName} /> : <>
       <FlatList
         contentContainerStyle={[
           styles.content,
@@ -634,6 +629,7 @@ export default function OrderScreen() {
         }
         showsVerticalScrollIndicator={false}
       />
+      </>}
       <AppPrompt
         visible={Boolean(rejectTarget)}
         title="拒绝订单"
@@ -684,40 +680,6 @@ export default function OrderScreen() {
         submitting={multiSelectSubmitting}
         onClose={() => setMultiSelectTarget(null)}
         onConfirm={confirmMultiCompanions}
-      />
-      <OrderReviewSheet
-        visible={Boolean(reviewTarget) && !reviewSuppressed}
-        readonly={Boolean(reviewTarget?.reviewExists)}
-        detail={reviewDetail}
-        onClose={() => setReviewTarget(null)}
-        onSuppress={() => setReviewSuppressed(true)}
-        onSubmit={async (input) => {
-          if (!reviewTarget || !token) return;
-          await submitOrderReview(
-            reviewTarget.orderNo || reviewTarget.id,
-            input,
-            token,
-          );
-          setReviewTarget((current) =>
-            current ? { ...current, reviewExists: true } : current,
-          );
-          setReviewDetail({
-            rating: input.rating,
-            content: input.content,
-            imageUrls: input.imageUrls,
-            anonymous: input.anonymous,
-          });
-          if (currentUser?.id) {
-            // 评价后列表卡片需换成「已评价」，同样以详情为准就地刷新。
-            await refreshOrderAfterAction(
-              reviewTarget.id,
-              token,
-              currentUser.id,
-            );
-          } else {
-            await orders.refetch();
-          }
-        }}
       />
       {completeTarget ? (
         <OrderCompleteConfirmSheet
@@ -788,7 +750,6 @@ export default function OrderScreen() {
         key={payTarget?.id ?? "none"}
         item={payTarget}
         token={token}
-        onPaymentFailed={(message) => setPrompt({ title: "支付失败", message })}
         onClose={() => {
           const target = payTarget;
           // 关闭支付弹窗只结束本次支付，取消订单由订单卡片的独立操作处理。
