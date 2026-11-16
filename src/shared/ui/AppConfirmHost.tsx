@@ -10,6 +10,8 @@ export function AppConfirmHost() {
       visible={Boolean(options)}
       title={options?.title}
       message={options?.message ?? ""}
+      messageAlign={options?.messageAlign}
+      maxWidth={options?.maxWidth}
       cancelText={options?.cancelText}
       confirmText={options?.confirmText}
       onCancel={options?.cancelText ? () => settle(false) : undefined}

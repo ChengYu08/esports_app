@@ -15,18 +15,15 @@ import {
   completeOrder,
   fetchAfterSaleMembers,
   fetchMultiCompanionCandidates,
-  fetchOrderReview,
   freeOrderService,
   rejectOrder,
   selectMultiCompanions,
   startOrderService,
-  submitOrderReview,
   type AfterSaleMember,
   type MultiCompanionCandidate,
-  type OrderReview,
-  type OrderReviewInput,
 } from "@/features/order/order.api";
 import { needsMultiCompanionSelect } from "@/features/order/multi-companion";
+import { clearOrderReviewSnapshot } from "@/features/order/order-review-cache";
 import type { OrderAction, OrderItemModel } from "@/features/order/order.types";
 import { requireLogin } from "@/shared/navigation/require-login";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
@@ -60,8 +57,6 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
     MultiCompanionCandidate[]
   >([]);
   const [multiSelectLoading, setMultiSelectLoading] = useState(false);
-  const [reviewVisible, setReviewVisible] = useState(false);
-  const [reviewDetail, setReviewDetail] = useState<OrderReview | null>(null);
   const [actionPrompt, setActionPrompt] = useState<"reject" | "free" | null>(
     null,
   );
@@ -167,12 +162,9 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
       await selectMultiCompanions(order.id, userIds, token);
       await startOrderService(order.id, token);
       setMultiSelectVisible(false);
-      await syncAfterMutation();
       showToast("操作成功");
-    } catch (error) {
-      setPrompt({
-        title: "订单操作失败",
-        message: error instanceof Error ? error.message : "请稍后重试",
+      syncAfterMutation().catch(() => {
+        showToast("操作已成功，列表刷新失败，请稍后刷新");
       });
     } finally {
       setActionPending(false);
@@ -201,12 +193,9 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
     try {
       await freeOrderService(order.id, freeAmount, token);
       setActionPrompt(null);
-      await syncAfterMutation();
       showToast("免单成功");
-    } catch (error) {
-      setPrompt({
-        title: "免单失败",
-        message: error instanceof Error ? error.message : "请稍后重试",
+      syncAfterMutation().catch(() => {
+        showToast("操作已成功，列表刷新失败，请稍后刷新");
       });
     } finally {
       setActionPending(false);
@@ -238,12 +227,22 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
           .finally(() => setAfterSaleLoading(false));
       } else setAfterSaleMembers([]);
     } else if (action.key === "review") {
-      setReviewVisible(true);
-      setReviewDetail(null);
-      if (order.reviewId && token)
-        void fetchOrderReview(order.reviewId, token)
-          .then(setReviewDetail)
-          .catch(() => undefined);
+      // 对齐 PC openReviewModal：后台已删除评价时不给入口，并清掉本机旧快照防止再回显
+      if (order.reviewDeleted) {
+        clearOrderReviewSnapshot(order.orderNo || "");
+        return;
+      }
+      // 评价是独立路由页：已评只读回显、未评进入填写，评价内容由评价页自行拉取
+      router.push({
+        pathname: "/order-review",
+        params: {
+          kind: "order",
+          id: String(order.id),
+          orderNo: order.orderNo || "",
+          reviewId: order.reviewId ? String(order.reviewId) : "",
+          readonly: order.reviewExists ? "1" : "0",
+        },
+      });
     } else if (action.key === "reorder") {
       router.push({
         pathname: "/profile",
@@ -290,19 +289,19 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
       );
   };
 
-  /** 陪玩方视角的完成服务：确认弹窗提交中不可关闭，成功后就地刷新列表 */
+  /** 双方共用的完成服务：提交错误交给抽屉内提示，避免 iOS 原生弹窗叠加。 */
   const confirmCompleteAccept = async () => {
-    if (!order || !token || actionPending) return;
+    if (!order || !token || actionPending) {
+      return;
+    }
     setActionPending(true);
     try {
       await completeOrder(order.id, token);
       setCompletePromptVisible(false);
-      await syncAfterMutation();
       showToast("订单已完成");
-    } catch (error) {
-      setPrompt({
-        title: "完成订单失败",
-        message: error instanceof Error ? error.message : "请稍后重试",
+      // 完成已成功，刷新失败不能再误报提交失败或阻塞抽屉关闭。
+      syncAfterMutation().catch(() => {
+        showToast("订单已完成，列表刷新失败，请稍后刷新");
       });
     } finally {
       setActionPending(false);
@@ -326,22 +325,6 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
         }),
       )
       .finally(() => setActionPending(false));
-  };
-
-  const submitReview = async (input: OrderReviewInput) => {
-    if (!order || !token) return;
-    await submitOrderReview(order.orderNo || order.id, input, token);
-    setReviewDetail({
-      rating: input.rating,
-      content: input.content,
-      imageUrls: input.imageUrls,
-      anonymous: input.anonymous,
-    });
-    if (currentUser?.id) {
-      // 评价后列表卡片需换成「已评价」，同样以详情为准就地刷新。
-      await refreshOrderAfterAction(order.id, token, currentUser.id);
-    }
-    await refetch();
   };
 
   const contactAfterSaleMember = (member: AfterSaleMember) => {
@@ -381,9 +364,6 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
     multiSelectCandidates,
     multiSelectLoading,
     confirmMultiCompanions,
-    reviewVisible,
-    setReviewVisible,
-    reviewDetail,
     handleChat,
     copyOrderNumber,
     handleDetailAction,
@@ -392,7 +372,6 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
     confirmCompletePlace,
     confirmCompleteAccept,
     confirmRejectOrder,
-    submitReview,
     contactAfterSaleMember,
   };
 }

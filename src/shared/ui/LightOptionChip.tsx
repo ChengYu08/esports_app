@@ -6,6 +6,7 @@ type LightOptionChipProps = {
   onPress?: () => void;
 };
 
+/** 通用轻量选项 chip：灰底小胶囊，选中变红描边+红字（一键匹配同款效果） */
 export function LightOptionChip({
   label,
   selected = false,

@@ -135,8 +135,11 @@ export function HomePopupModal({
   );
 
   async function handlePressItem(banner: Banner) {
-    // 点击跳转后保持弹窗，便于返回首页时仍可关闭或继续浏览。
+    // 多项时点击跳转后保持弹窗，便于返回后继续浏览；仅一项时点击即关闭。
     await navigateBannerAction(banner);
+    if (items.length === 1) {
+      onDismiss();
+    }
   }
 
   if (items.length === 0) {

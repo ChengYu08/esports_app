@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { VoicePlayButton } from "@/shared/audio/VoicePlayButton";
 import { getDDinProStyle } from "@/shared/theme/typography";
 import { CachedImage } from "@/shared/ui/CachedImage";
+import { FadeInImage } from "@/shared/ui/FadeInImage";
 
 const blurAvailable = requireOptionalNativeModule("ExpoBlur") != null;
 
@@ -84,7 +85,8 @@ export const CompanionCard = memo(function CompanionCard({
     >
       <View style={styles.cardLeft}>
         <AvatarTarget ref={blurTargetRef} style={styles.avatar}>
-          <CachedImage
+          {/* 头像走原生渐入：网络图加载完成后在 UI 线程渐入，避免长列表滑动时大量头像突兀弹出 */}
+          <FadeInImage
             source={avatar ? { uri: avatar } : emptyAvatar}
             style={styles.avatar}
             contentFit="cover"
@@ -160,7 +162,7 @@ export const CompanionCard = memo(function CompanionCard({
           {gameName ? (
             <View style={styles.gameTag}>
               {gameIconUrl ? (
-                <CachedImage
+                <FadeInImage
                   source={{ uri: gameIconUrl }}
                   style={styles.gameTagIcon}
                   contentFit="cover"
