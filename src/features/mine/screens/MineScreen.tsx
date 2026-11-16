@@ -332,11 +332,12 @@ export default function MineScreen() {
               { paddingTop: insets.top, height: 44 + insets.top },
             ]}
           >
+            {/* 右上角齿轮：已登录进入基础设置，未登录先引导登录 */}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={user ? "编辑资料" : "登录 / 注册"}
+              accessibilityLabel={user ? "基础设置" : "登录 / 注册"}
               hitSlop={8}
-              onPress={() => router.push(user ? "/edit-profile" : "/login")}
+              onPress={() => router.push(user ? "/basic-settings" : "/login")}
               style={styles.toolbarButton}
             >
               <Image source={settingsIcon} style={styles.toolbarIcon} />
