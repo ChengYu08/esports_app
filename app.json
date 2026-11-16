@@ -60,6 +60,7 @@
       "./plugins/withVoiceRoomBackground",
       "./plugins/withRongCloudPush",
       "./plugins/withHonorPush",
+      "./plugins/withHuaweiPush",
       "./plugins/withRongCloudAndroidInit",
       "./plugins/withRongCloudAndroidPushClick",
       "./plugins/withRongCloudIosPush",
