@@ -1,6 +1,6 @@
 import Animated, { useEvent, useSharedValue } from "react-native-reanimated";
 import { createHorizontalSwipeLock } from "@/shared/ui/horizontal-swipe-lock";
-import { createPagerSelection } from "@/features/home/home-pager-state";
+import { createPagerSelection } from "@/shared/ui/pager-selection";
 import { HOME_TABS } from "@/features/home/home-tabs";
 import { HorizontalSwipePriorityContext } from "@/shared/ui/HorizontalSwipePriority";
 import PagerView from "react-native-pager-view";
