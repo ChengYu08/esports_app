@@ -66,7 +66,8 @@ export function DispatchDetailScreen({ requestNo }: { requestNo: string }) {
   const unitPrice =
     Number(gender === 1 ? request.maleUnitPrice : request.femaleUnitPrice) || 0;
   const quantity = Math.max(1, Number(request.quantity) || 1);
-  const total = unitPrice * quantity;
+  const surcharge = Number(request.surchargeAmount) || 0;
+  const total = Math.round((unitPrice * quantity + surcharge) * 100) / 100;
   const serviceName =
     [request.modeName, request.levelName, request.serviceName]
       .map((part) => String(part ?? "").trim())
@@ -198,6 +199,7 @@ export function DispatchDetailScreen({ requestNo }: { requestNo: string }) {
             label="数量"
             value={`${quantity} ${request.billingUnitName || "小时"}`}
           />
+          {surcharge > 0 ? <InfoRow label="加价" value={`${surcharge} 钻石`} /> : null}
           <InfoRow
             label="试音要求"
             value={request.needVoice ? "需要试音" : "不需要试音"}
