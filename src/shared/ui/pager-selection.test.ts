@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createPagerSelection } from "./home-pager-state";
+import { createPagerSelection } from "./pager-selection";
 
 describe("频道分页状态", () => {
   it("忽略快速点击时过期的原生选中事件", () => {
