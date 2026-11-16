@@ -16,6 +16,17 @@ const recordingIcon = require('../../../../assets/svgs/floating-recording.svg');
 const PLAYER_WIDTH = 50;
 const PLAYER_HEIGHT = 48;
 const DRAG_THRESHOLD = 6;
+/** 这些页面不展示悬浮球（全屏/房内页）；后续临时页往此列表追加即可 */
+const MINI_PLAYER_HIDDEN_PATH_PREFIXES = [
+  '/voice-room/',
+  '/image-preview',
+] as const;
+
+function shouldHideMiniPlayer(pathname: string): boolean {
+  return MINI_PLAYER_HIDDEN_PATH_PREFIXES.some((prefix) =>
+    pathname.startsWith(prefix),
+  );
+}
 /**
  * Figma 2364:96434 / 812 画布：MiniPlayer 底边 y=608 → 距屏幕底 204。
  * 与 FAB 距底 128 错开，切 Tab 固定不跳动。
@@ -114,7 +125,7 @@ export function VoiceRoomMiniPlayer() {
     };
   });
 
-  if (!room || pathname.startsWith('/voice-room/')) return null;
+  if (!room || shouldHideMiniPlayer(pathname)) return null;
 
   const avatar = room.ownerAvatar?.trim();
 
