@@ -87,8 +87,11 @@ export const OrderListPage = memo(function OrderListPage({
       );
     }, [active, token, currentUserId, scope, filter]),
   );
-  // refetch 在 react-query 中是稳定引用，解构后作为依赖可让 memo 长效命中
+  // refetch/fetchNextPage 在 react-query 中是稳定引用，解构后作为依赖可让 memo 长效命中
   const refetchOrders = orders.refetch;
+  const fetchNextPage = orders.fetchNextPage;
+  const hasNextPage = orders.hasNextPage;
+  const isFetchingNextPage = orders.isFetchingNextPage;
   const emptyMessage = emptyMessageOf(scope, filter);
   const listEmpty = useMemo(() => {
     if (orders.isLoading) {
@@ -142,13 +145,13 @@ export const OrderListPage = memo(function OrderListPage({
     ],
   );
   const handleEndReached = useCallback(() => {
-    if (orders.hasNextPage && !orders.isFetchingNextPage) {
-      void orders.fetchNextPage();
+    if (hasNextPage && !isFetchingNextPage) {
+      void fetchNextPage();
     }
-  }, [orders.hasNextPage, orders.isFetchingNextPage, orders.fetchNextPage]);
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
   const handleRefresh = useCallback(() => {
-    void orders.refetch();
-  }, [orders.refetch]);
+    void refetchOrders();
+  }, [refetchOrders]);
   return (
     <View style={styles.screen}>
       <FlatList
