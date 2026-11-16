@@ -94,10 +94,9 @@ function AnimatedGrabCard({
   selected: boolean;
   onSelect: (grabId: string) => void;
 }) {
-  // 抢单备注描述的是订单状态，签名和年龄应使用陪玩的公开个人资料。
+  // 年龄使用陪玩的公开个人资料。
   const { data: profile } = useMatchCandidateProfile(item);
   const age = profile?.birth ? calculateAge(profile.birth) : "";
-  const signature = profile?.signature.trim() || "暂无个性签名";
   const reducedMotion = useReducedMotion();
   const pressScale = useSharedValue(1);
   const glow = useSharedValue(0);
@@ -159,7 +158,7 @@ function AnimatedGrabCard({
             <GenderAge sex={profile?.sex ?? item.sex} age={age} />
           </View>
           <Text style={styles.signature} numberOfLines={1}>
-            {signature}
+            已抢单，等待老板选择下单
           </Text>
         </View>
         {isNew ? (
@@ -203,6 +202,14 @@ export function MatchingGrabListView({
             seconds={countdownSec}
           />
         </View>
+
+        {multiCompanion ? (
+          <View style={styles.tipBubble}>
+            <Text style={styles.multiCompanionTip}>
+              仅需选定1位陪玩下单，剩余人员由接单陪玩选定队友。
+            </Text>
+          </View>
+        ) : null}
 
         <View style={styles.list}>
           {candidates.map((item, index) => (
@@ -347,9 +354,15 @@ const styles = StyleSheet.create({
   female: {
     color: "#FF42A1",
   },
+  tipBubble: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.1)",
+  },
   multiCompanionTip: {
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 18,
     color: "#FFFFFF",
   },
   signature: {
