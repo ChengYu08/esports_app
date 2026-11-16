@@ -69,7 +69,9 @@ function withRongCloudPush(config) {
     if (mod.modResults.language !== 'groovy') {
       throw new Error(`${TAG} requires Groovy project/build.gradle.`);
     }
-    if (mod.modResults.contents.includes('developer.huawei.com/repo')) return mod;
+    // 哨兵必须用融云仓库 URL：Expo withMod 后注册先执行，withHuaweiPush
+    // 会先把 developer.huawei.com/repo 写进 buildscript，若用该串当哨兵会误跳过 allprojects 注入。
+    if (mod.modResults.contents.includes('maven.rongcloud.cn')) return mod;
     // vendor 仓库必须插到 allprojects 内部的 repositories 块里：
     // Gradle 9 已移除项目级裸 maven() 方法，插在 allprojects { 正下方会构建失败
     const next = mod.modResults.contents.replace(
