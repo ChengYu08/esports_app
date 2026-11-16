@@ -9,7 +9,7 @@ export type ExamOrder = {
   buyerHeadImage?: string; receiverUserId?: number; receiverNickname?: string; receiverHeadImage?: string;
   companionClubName?: string; clubName?: string; gameId?: number | string; gameName?: string; gameIconUrl?: string;
   examModeName?: string; examLevelName?: string; examPersonCount?: number; totalPrice?: number | string;
-  createTime?: string; payDeadline?: string;
+  createTime?: string; payDeadline?: string; paidTime?: string; examResultTime?: string;
 };
 export async function fetchExamOrderPage(token: string, role: ExamRole, filter: ExamOrderFilter, page: number, signal?: AbortSignal) {
   const response = await apiClient<Envelope<{ records?: ExamOrder[]; list?: ExamOrder[]; total?: number }>>("/client/v1/order/getPageList", { method: "POST", token, body: buildExamOrderQuery(role, filter, page), signal });
