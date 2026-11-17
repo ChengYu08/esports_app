@@ -345,7 +345,7 @@ export function ChatConversation({
         return;
       }
       scrollToLatest();
-      await sendText(conversationId, text);
+      await sendText(conversationId, text, !isCustomerService);
       if (isCustomerService && accessToken) {
         await touchCustomerServiceSession(accessToken).catch(() => undefined);
       }
@@ -362,9 +362,9 @@ export function ChatConversation({
   const handleSendImage = useCallback(
     (imageUri: string) => {
       scrollToLatest();
-      return sendImage(conversationId, imageUri);
+      return sendImage(conversationId, imageUri, !isCustomerService);
     },
-    [conversationId, scrollToLatest, sendImage],
+    [conversationId, isCustomerService, scrollToLatest, sendImage],
   );
   const handleRetryMessage = useCallback(
     (clientId: string) => {
