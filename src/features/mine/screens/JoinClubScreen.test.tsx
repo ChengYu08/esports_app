@@ -84,11 +84,11 @@ describe("加入俱乐部申请页面", () => {
     await act(async () => { renderer!.root.findByProps({ accessibilityRole: "button" }).props.onPress(); });
     expect(mocks.cancel).toHaveBeenCalledWith("token", 8);
   });
-  it("申请已通过但身份未同步时不能重复申请", () => {
+  it("不在俱乐部时，历史已通过申请不会阻止重新申请", () => {
     mocks.application = { id: 8, clubName: "测试俱乐部", status: "APPROVED" };
     render();
-    expect(textContent()).toContain("申请已通过");
-    expect(renderer!.root.findAllByProps({ accessibilityRole: "radio" })).toHaveLength(0);
+    expect(textContent()).not.toContain("申请已通过");
+    expect(renderer!.root.findAllByProps({ accessibilityRole: "radio" })).toHaveLength(1);
   });
   it("申请状态失败时禁止提交", () => {
     mocks.error = true;

@@ -6,6 +6,7 @@ import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import io.rong.push.RongPushClient
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
@@ -15,6 +16,32 @@ import kotlinx.coroutines.withContext
 class ExpoAppToolkitModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ExpoAppToolkit")
+
+    Events("onRongPushClick")
+
+    OnNewIntent { intent ->
+      if (intent.getBooleanExtra("rong_push_click", false)) {
+        sendEvent("onRongPushClick", emptyMap())
+      }
+    }
+
+    Function("consumeRongPushClick") {
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      val prefs = context.getSharedPreferences("rong_push", android.content.Context.MODE_PRIVATE)
+      val pending = prefs.getBoolean("pending_conversation_list", false)
+      if (pending) {
+        prefs.edit().remove("pending_conversation_list").apply()
+      }
+      pending
+    }
+
+    AsyncFunction("clearRongPushNotifications") {
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      // 当前离线推送仅有聊天消息；新增其他推送类型时须改为按类型清理。
+      RongPushClient.clearAllPushNotifications(context)
+    }
 
     Function("canRequestPackageInstalls") {
       canRequestPackageInstalls()

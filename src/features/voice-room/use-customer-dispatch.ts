@@ -11,8 +11,9 @@ import { showToast } from "@/shared/ui/app-toast";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 
 import { ensureRealNameBeforeVoiceRoomEnter, promptSelfRealNameIfNeeded } from "./ensure-real-name-before-enter";
-import { exitVoiceRoom } from "./exit-voice-room";
+import { exitOccupiedVoiceRoom } from "./exit-voice-room";
 import { navigateToVoiceRoom } from "./navigate-voice-room";
+import { getOccupiedVoiceRoom } from "./voice-room-device";
 import { resolveVoiceRoomId, voiceRoomApi } from "./voice-room.api";
 import { useVoiceRoomSessionStore } from "./voice-room-session";
 
@@ -33,7 +34,7 @@ export function useCustomerDispatch() {
 
     try {
       const clubId = options?.clubId;
-      const joined = await voiceRoomApi.getJoinedRoom(accessToken).catch(() => null);
+      const joined = await getOccupiedVoiceRoom(accessToken);
       const joinedId = resolveVoiceRoomId(joined);
 
       if (joined && joinedId) {
@@ -47,7 +48,7 @@ export function useCustomerDispatch() {
           creatorUserId: joined.creatorUserId ?? sessionRoom?.creatorUserId,
           rongChatroomId: joined.rongChatroomId ?? sessionRoom?.rongChatroomId,
         };
-        await exitVoiceRoom(roomToExit, String(user?.id ?? ""), accessToken);
+        await exitOccupiedVoiceRoom(roomToExit, String(user?.id ?? ""), accessToken);
       }
 
       const nickname = user?.nickname || "我";

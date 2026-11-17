@@ -11,23 +11,28 @@ const SELF_REAL_NAME_PROMPT_MESSAGE = "请先完成实名认证";
 const GO_REAL_NAME_CONFIRM_TEXT = "去实名";
 const CANCEL_TEXT = "取消";
 
-async function promptGoRealNameVerification(): Promise<void> {
+async function promptGoRealNameVerification(returnAfterSuccess = false): Promise<void> {
   const confirmed = await useAppConfirm.getState().confirm({
     message: SELF_REAL_NAME_PROMPT_MESSAGE,
+    ...(returnAfterSuccess ? { messageAlign: "center" as const } : {}),
     confirmText: GO_REAL_NAME_CONFIRM_TEXT,
     cancelText: CANCEL_TEXT,
   });
   if (confirmed) {
-    router.push("/real-name-verification");
+    if (returnAfterSuccess) {
+      router.push({ pathname: "/real-name-verification", params: { returnAfterSuccess: "1" } });
+    } else {
+      router.push("/real-name-verification");
+    }
   }
 }
 
 /** @returns true 已实名可继续；false 已弹窗引导，调用方应中止后续动作 */
-export async function ensureRealNameBeforeVoiceRoomEnter(): Promise<boolean> {
+export async function ensureRealNameBeforeVoiceRoomEnter(options?: { returnAfterSuccess?: boolean }): Promise<boolean> {
   if (useAuthStore.getState().user?.isRealName === 1) {
     return true;
   }
-  await promptGoRealNameVerification();
+  await promptGoRealNameVerification(options?.returnAfterSuccess);
   return false;
 }
 

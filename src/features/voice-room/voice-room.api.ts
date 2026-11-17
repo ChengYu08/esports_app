@@ -54,6 +54,10 @@ export function resolveVoiceRoomId(value: unknown): string | null {
 }
 
 export const voiceRoomApi = {
+  /** 用户已确认跨房退出；后端复核账号归属及实例，房主关闭原房，普通成员仅退出本人。 */
+  leaveSession(roomId: string, roomVersion: string | number, token: string) {
+    return post<void>('/client/v1/voiceRoom/session/leave', token, { action: { roomId, roomVersion } });
+  },
   getJoinedRoom(token: string) {
     return post<VoiceRoomDetail | null>('/client/v1/voiceRoom/joined/current', token, {});
   },
@@ -105,7 +109,7 @@ export const voiceRoomApi = {
     return { roomVersion: wire?.roomVersion ?? roomVersion, members };
   },
 
-  prepareJoin(roomId: string, roomVersion: string | number, token: string) {
+  async prepareJoin(roomId: string, roomVersion: string | number, token: string) {
     return post<VoiceRoomJoinPrepare>(
       `/client/v1/voiceRoom/${encodeURIComponent(roomId)}/join/prepare?roomVersion=${encodeURIComponent(String(roomVersion))}`,
       token,

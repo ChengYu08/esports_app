@@ -22,13 +22,19 @@ import {
   shouldShowTeenPopup,
   todayString,
 } from "@/features/mine/utils/teen-popup";
+import {
+  markStartupDialogActive,
+  markStartupDialogDone,
+  useStartupDialogGate,
+} from "@/features/startup-dialog/startup-dialog-gate";
 
 /**
  * 青少年模式启动门：
  * - 服务端状态 enabled=true 即全屏锁定覆盖，App 端不按时段判定（时段拦截由服务端执行）；
  *   开启成功后通过 teen-mode-store 同步广播立即出现覆盖层，无需重启；
  * - 解锁唯一途径是输入密码关闭（enabled=false）；
- * - 缓存、状态请求和锁定页回调均校验登录会话，换号后旧结果不能落地。
+ * - 缓存、状态请求和锁定页回调均校验登录会话，换号后旧结果不能落地；
+ * - 促销弹窗走启动弹窗门控，排在整包升级之后、首页开屏之前。
  */
 export function TeenModeGate() {
   const token = useAuthStore((state) => state.accessToken);
@@ -53,11 +59,15 @@ function TeenModeGateSession({
   const [status, setStatus] = useState<TeenModeStatus | null>(null);
   const [cachedEnabled, setCachedEnabled] = useState(false);
   const [cacheReady, setCacheReady] = useState(!token);
+  const [promoWanted, setPromoWanted] = useState(false);
   const [promoVisible, setPromoVisible] = useState(false);
   const requestGuardRef = useRef(createTeenRequestGuard());
   const statusSyncedRef = useRef(false);
   const refreshOnActiveRef = useRef<(() => void) | null>(null);
   const inFlightSnapshotRef = useRef<TeenRequestSnapshot | null>(null);
+  const canPresentPromo = useStartupDialogGate((state) =>
+    state.canPresent("teenPromo"),
+  );
 
   const applyStatus = (
     next: TeenModeStatus,
@@ -75,7 +85,28 @@ function TeenModeGateSession({
     return true;
   };
 
+  const releaseTeenPromoSlot = () => {
+    markStartupDialogDone("teenPromo");
+    setPromoWanted(false);
+    setPromoVisible(false);
+  };
+
   useEffect(() => {
+    if (!token) {
+      // 未登录不弹促销，释放槽位让首页开屏可以前进。
+      markStartupDialogDone("teenPromo");
+      return;
+    }
+
+    // 游客阶段已释放过 teen 槽时：若开屏尚未开始，收回 pending 以便登录后仍可按优先级弹促销。
+    const gate = useStartupDialogGate.getState();
+    if (
+      gate.slots.teenPromo === "done"
+      && gate.slots.homePopup === "pending"
+    ) {
+      gate.markPending("teenPromo");
+    }
+
     const guard = requestGuardRef.current;
     const session = guard.beginSession();
     const targetToken = token;
@@ -83,10 +114,8 @@ function TeenModeGateSession({
     inFlightSnapshotRef.current = null;
     statusSyncedRef.current = false;
     refreshOnActiveRef.current = null;
-
-    if (!targetToken) {
-      return;
-    }
+    setPromoWanted(false);
+    setPromoVisible(false);
 
     const unsubscribeStatus = subscribeTeenModeStatus((next, changedToken) => {
       if (
@@ -115,12 +144,24 @@ function TeenModeGateSession({
         }
         if (allowPromo && !next.enabled) {
           const cache = await readTeenPopupCache();
-          if (guard.isCurrent(snapshot)) {
-            setPromoVisible(shouldShowTeenPopup(cache, todayString()));
+          if (!guard.isCurrent(snapshot)) {
+            return;
           }
+          if (shouldShowTeenPopup(cache, todayString())) {
+            setPromoWanted(true);
+          } else {
+            markStartupDialogDone("teenPromo");
+          }
+        } else if (allowPromo) {
+          // 已开启青少年：无促销弹窗，释放槽位。
+          markStartupDialogDone("teenPromo");
         }
       } catch {
         // 缓存已开启时由渲染层保持锁定；从未同步账号仍按原规则放行。
+        // 状态拉取失败时无法判定促销，释放槽位避免阻塞开屏。
+        if (allowPromo && guard.isCurrent(snapshot)) {
+          markStartupDialogDone("teenPromo");
+        }
       } finally {
         if (inFlightSnapshotRef.current === snapshot) {
           inFlightSnapshotRef.current = null;
@@ -179,6 +220,27 @@ function TeenModeGateSession({
     };
   }, [token]);
 
+  // 门控放行后再真正展示促销，避免与升级弹窗叠层。
+  useEffect(() => {
+    if (!promoWanted || promoVisible || !canPresentPromo) {
+      return;
+    }
+    markStartupDialogActive("teenPromo");
+    setPromoVisible(true);
+  }, [promoWanted, promoVisible, canPresentPromo]);
+
+  // 设置页开启青少年后促销应让位给锁定层，并释放启动队列槽位。
+  useEffect(() => {
+    if (status?.enabled !== true) {
+      return;
+    }
+    if (promoWanted || promoVisible) {
+      setPromoWanted(false);
+      setPromoVisible(false);
+    }
+    markStartupDialogDone("teenPromo");
+  }, [status?.enabled, promoWanted, promoVisible]);
+
   const handleStatusChanged = (next: TeenModeStatus) => {
     const session = requestGuardRef.current.snapshot().session;
     requestGuardRef.current.invalidateStatus();
@@ -187,7 +249,7 @@ function TeenModeGateSession({
 
   const dismissPromo = (dontAsk: boolean, goEnable: boolean) => {
     void saveTeenPopupCache({ lastDismissedDate: todayString(), dontAsk });
-    setPromoVisible(false);
+    releaseTeenPromoSlot();
     if (goEnable) {
       router.push("/teen-mode");
     }
@@ -227,5 +289,5 @@ function TeenModeGateSession({
 }
 
 const styles = StyleSheet.create({
-  blocking: { backgroundColor: "#FFF" },
+  blocking: { backgroundColor: "#FFFFFF" },
 });

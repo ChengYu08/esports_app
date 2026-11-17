@@ -30,6 +30,7 @@ type MatchPaySheetProps = {
   preview: QuickMatchPaymentPreview | null;
   /** 预览时的选择快照，建单按快照执行 */
   selectionSnapshot: string[];
+  surchargeSnapshot: number;
   /** 当前选择是否仍与快照一致（防御校验） */
   selectionMatchesSnapshot: () => boolean;
   /** 关闭弹窗；ordersCreated 表示已建单未支付 */
@@ -45,6 +46,7 @@ export function MatchPaySheet({
   token,
   preview,
   selectionSnapshot,
+  surchargeSnapshot,
   selectionMatchesSnapshot,
   onClose,
   onOrdersCreated,
@@ -78,6 +80,7 @@ export function MatchPaySheet({
         requestNo,
         token,
         grabIds: selectionSnapshot,
+        surchargeAmount: surchargeSnapshot,
         balance: balance ?? 0,
         selectionMatchesSnapshot,
         onSelectionChanged: () => onClose("previewing"),

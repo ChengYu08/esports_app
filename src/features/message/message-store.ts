@@ -63,8 +63,8 @@ export type MessageAdapter = {
   isConnected?: () => boolean;
   getConversations: () => Promise<MessageConversation[]>;
   getMessages: (peerId: string, beforeSentTime?: number) => Promise<MessageHistoryPage>;
-  sendText: (peerId: string, text: string) => Promise<ManagedMessage>;
-  sendImage: (peerId: string, path: string) => Promise<ManagedMessage>;
+  sendText: (peerId: string, text: string, useChatPush?: boolean) => Promise<ManagedMessage>;
+  sendImage: (peerId: string, path: string, useChatPush?: boolean) => Promise<ManagedMessage>;
   downloadImage?: (message: ManagedMessage) => Promise<string>;
   sendAfterSaleCard?: (peerId: string, payload: AfterSaleCardPayload) => Promise<ManagedMessage>;
   markRead: (peerId: string) => Promise<boolean>;
@@ -111,9 +111,9 @@ export type MessageStoreState = {
   ensureConversationHistory: (peerId: string) => Promise<void>;
   closeConversation: (peerId?: string) => void;
   loadOlder: (peerId: string) => Promise<void>;
-  sendText: (peerId: string, text: string) => Promise<void>;
+  sendText: (peerId: string, text: string, useChatPush?: boolean) => Promise<void>;
   sendAfterSaleCard: (peerId: string, payload: import('@/features/order/after-sale-card').AfterSaleCardPayload) => Promise<boolean>;
-  sendImage: (peerId: string, path: string) => Promise<void>;
+  sendImage: (peerId: string, path: string, useChatPush?: boolean) => Promise<void>;
   resolveImagePreview: (message: ManagedMessage) => Promise<string>;
   retryMessage: (peerId: string, clientId: string) => Promise<void>;
   markRead: (peerId: string) => Promise<void>;
@@ -141,16 +141,16 @@ function makeClientId() {
   return `local-${now()}-${clientSequence}`;
 }
 
-function createPendingText(peerId: string, text: string): ManagedMessage {
+function createPendingText(peerId: string, text: string, useChatPush?: boolean): ManagedMessage {
   const sentAt = now();
   const clientId = makeClientId();
-  return { id: clientId, clientId, kind: 'text', text, time: formatTime(sentAt), isMine: true, status: 'pending', sentAt, retryPayload: { kind: 'text', text } };
+  return { id: clientId, clientId, kind: 'text', text, time: formatTime(sentAt), isMine: true, status: 'pending', sentAt, retryPayload: { kind: 'text', text, useChatPush } };
 }
 
-function createPendingImage(path: string): ManagedMessage {
+function createPendingImage(path: string, useChatPush?: boolean): ManagedMessage {
   const sentAt = now();
   const clientId = makeClientId();
-  return { id: clientId, clientId, kind: 'image', imageUrl: path, time: formatTime(sentAt), isMine: true, status: 'pending', sentAt, retryPayload: { kind: 'image', path } };
+  return { id: clientId, clientId, kind: 'image', imageUrl: path, time: formatTime(sentAt), isMine: true, status: 'pending', sentAt, retryPayload: { kind: 'image', path, useChatPush } };
 }
 
 function toConversationShell(conversation: Pick<MessageConversation, 'id' | 'title' | 'avatar' | 'isCustomerService'>): MessageConversation {
@@ -801,15 +801,15 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         try { await loadHistory(peerId, history.nextCursor || undefined); } catch (error) { set((state) => state.openPeerIds.includes(peerId) ? ({ historyByPeerId: { ...state.historyByPeerId, [peerId]: { ...history, loading: false } }, lastError: error instanceof Error ? error.message : '历史消息加载失败' }) : state); }
       },
 
-      sendText: async (peerId, text) => {
+      sendText: async (peerId, text, useChatPush) => {
         const value = text.trim();
         if (!value) return;
         if (get().connectionState !== 'ready') { set({ lastError: unavailableMessage }); return; }
-        const pending = createPendingText(peerId, value);
+        const pending = createPendingText(peerId, value, useChatPush);
         set((state) => ({ messagesByPeerId: { ...state.messagesByPeerId, [peerId]: mergeMessages(state.messagesByPeerId[peerId] || [], pending) } }));
         updateLocalPreview(peerId, pending);
         try {
-          const sent = await adapter.sendText(peerId, value);
+          const sent = await adapter.sendText(peerId, value, useChatPush);
           set((state) => ({ messagesByPeerId: { ...state.messagesByPeerId, [peerId]: replacePendingMessage(state.messagesByPeerId[peerId] || [], pending.clientId || pending.id, sent) } }));
           updateLocalPreview(peerId, sent);
         } catch (error) {
@@ -817,13 +817,13 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         }
       },
 
-      sendImage: async (peerId, path) => {
+      sendImage: async (peerId, path, useChatPush) => {
         if (get().connectionState !== 'ready') { set({ lastError: unavailableMessage }); return; }
-        const pending = createPendingImage(path);
+        const pending = createPendingImage(path, useChatPush);
         set((state) => ({ messagesByPeerId: { ...state.messagesByPeerId, [peerId]: mergeMessages(state.messagesByPeerId[peerId] || [], pending) } }));
         updateLocalPreview(peerId, pending);
         try {
-          const sent = await adapter.sendImage(peerId, path);
+          const sent = await adapter.sendImage(peerId, path, useChatPush);
           set((state) => ({ messagesByPeerId: { ...state.messagesByPeerId, [peerId]: replacePendingMessage(state.messagesByPeerId[peerId] || [], pending.clientId || pending.id, sent) } }));
           updateLocalPreview(peerId, sent);
         } catch (error) {
@@ -858,7 +858,7 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         if (!item?.retryPayload) return;
         set((state) => ({ messagesByPeerId: { ...state.messagesByPeerId, [peerId]: state.messagesByPeerId[peerId].map((message) => message.clientId === clientId ? { ...message, status: 'pending' as const } : message) } }));
         try {
-          const sent = item.retryPayload.kind === 'text' ? await adapter.sendText(peerId, item.retryPayload.text) : await adapter.sendImage(peerId, item.retryPayload.path);
+          const sent = item.retryPayload.kind === 'text' ? await adapter.sendText(peerId, item.retryPayload.text, item.retryPayload.useChatPush) : await adapter.sendImage(peerId, item.retryPayload.path, item.retryPayload.useChatPush);
           set((state) => ({ messagesByPeerId: { ...state.messagesByPeerId, [peerId]: replacePendingMessage(state.messagesByPeerId[peerId] || [], clientId, sent) } }));
           updateLocalPreview(peerId, sent);
         } catch (error) {
@@ -940,8 +940,19 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         stopConnectionStatusSubscription = undefined;
         stopConversationSyncSubscription = undefined;
         stopReadSyncSubscription = undefined;
-        await adapter.disconnect();
+        // 先清本地态；断网或 SDK 异常不能阻塞退出，也不能在迟到回调中清掉新会话。
         set({ connectionState: 'idle', conversationError: null, conversations: [], blacklistedUserIds: [], messagesByPeerId: {}, historyByPeerId: {}, openPeerIds: [], activePeerId: null, chatForeground: false, peerOnlineById: {}, compensatedCount: 0, lastError: null });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            adapter.disconnect(),
+            new Promise<void>((resolve) => { timer = setTimeout(resolve, 5_000); }),
+          ]);
+        } catch {
+          logger.warn('message.disconnect_failed');
+        } finally {
+          clearTimeout(timer);
+        }
       },
     };
   });

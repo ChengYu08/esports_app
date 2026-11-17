@@ -1,4 +1,4 @@
-export type HomeTab = "home" | "god" | "ranking" | "court";
+export type { HomeTab } from "@/features/home/home-tabs";
 export type GameKey = string;
 
 export type Game = {
