@@ -5,8 +5,8 @@ import { DEFAULT_RANKING_FILTERS, formatRankingMetric, getRankingRulesTitle } fr
 
 const filters = { boardCode: "TURNOVER", rankType: "WEEKLY", gameId: "8" };
 
-test("defaults match the PC board, period, and all-games filter", () => {
-  assert.deepEqual(DEFAULT_RANKING_FILTERS, { boardCode: "ORDER_RECEIVE", rankType: "DAILY", gameId: "0" });
+test("默认展示神豪日榜", () => {
+  assert.deepEqual(DEFAULT_RANKING_FILTERS, { boardCode: "GOD", rankType: "DAILY", gameId: "0" });
 });
 
 test("public ranking requests preserve filters and normalize decimal and ID strings", async () => {
