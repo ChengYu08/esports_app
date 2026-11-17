@@ -1,37 +1,41 @@
 import { SYSTEM_FONT } from "@/shared/theme/typography";
-import { Image } from "expo-image";
+import { RankingAvatar } from "./RankingAvatar";
+import { getRankingProfileParams } from "../api/ranking.contract";
+import type { LastWeekRanking, RankingBoard, RankingItem } from "../api/ranking.types";
 import { LinearGradient } from "expo-linear-gradient";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from "react-native-svg";
 
-const mockWinners = [
-  { rank: 2, name: "菲菲", avatar: require("../../../../assets/images/radar-avatar-2.png") },
-  { rank: 1, name: "成都吴彦祖", avatar: require("../../../../assets/images/radar-avatar-1.png") },
-  { rank: 3, name: "江小羽", avatar: require("../../../../assets/images/radar-avatar-3.png") },
-] as const;
-
-export function LastWeekPodium() {
+export function LastWeekPodium({ data, board, loading, error, onRetry, onViewProfile }: {
+  data?: LastWeekRanking; board: RankingBoard; loading: boolean; error: boolean; onRetry: () => unknown; onViewProfile: (item: RankingItem) => void;
+}) {
+  const winners = data?.boards[board] ?? [];
+  const period = data?.weekStart && data?.weekEnd
+    ? `${data.weekStart.replaceAll("-", ".")}–${data.weekEnd.replaceAll("-", ".")}` : "";
   return (
-    <LinearGradient colors={["#FFE6A1", "#FFF9E8"]} style={styles.container} accessibilityLabel="上周榜单，模拟数据">
+    <LinearGradient colors={["#FFE6A1", "#FFF9E8"]} style={styles.container} accessibilityLabel="上周榜单">
       <View style={styles.heading}>
         <Text style={styles.title}>上周榜单</Text>
-        <Text style={styles.date}>2026.11.01–2026.11.08</Text>
+        <Text style={styles.date}>{period}</Text>
       </View>
       <View style={styles.podium}>
-        {mockWinners.map((winner) => (
+        {winners.length ? [2, 1, 3].map((rank) => {
+          const winner = winners.find((item) => item.rankNo === rank);
+          return (
           <LinearGradient
-            key={winner.rank}
-            colors={winner.rank === 1 ? ["#FFCE64", "#FFF58D"] : winner.rank === 2 ? ["#8692A2", "#D3DEEC"] : ["#FFAD64", "#FFD78D"]}
-            style={[styles.place, winner.rank === 1 ? styles.first : winner.rank === 2 ? styles.second : styles.third]}
+            key={rank}
+            colors={rank === 1 ? ["#FFCE64", "#FFF58D"] : rank === 2 ? ["#8692A2", "#D3DEEC"] : ["#FFAD64", "#FFD78D"]}
+            style={[styles.place, rank === 1 ? styles.first : rank === 2 ? styles.second : styles.third]}
           >
-            <View style={styles.crown}>
-              <PodiumCrown rank={winner.rank} />
-              <Text style={styles.crownRank}>{winner.rank}</Text>
+            {winner ? <><View style={styles.crown}>
+              <PodiumCrown rank={rank} />
+              <Text style={styles.crownRank}>{rank}</Text>
             </View>
-            <Image source={winner.avatar} contentFit="cover" style={styles.avatar} />
-            <Text style={styles.name} numberOfLines={1}>{winner.name}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={`查看${winner.nickname}的主页`} disabled={!getRankingProfileParams(winner)} onPress={() => onViewProfile(winner)}><RankingAvatar uri={winner.avatar} size={38} /></Pressable>
+            <Text style={styles.name} numberOfLines={1}>{winner.nickname}</Text></> : null}
           </LinearGradient>
-        ))}
+          );
+        }) : <Pressable onPress={error ? onRetry : undefined} style={styles.status}><Text style={styles.statusText}>{error ? "加载失败，点击重试" : loading ? "加载中…" : "暂无上榜数据"}</Text></Pressable>}
       </View>
     </LinearGradient>
   );
@@ -64,6 +68,7 @@ const styles = StyleSheet.create({
   third: { borderTopRightRadius: 12 },
   crown: { width: 26, height: 24, alignItems: "center", justifyContent: "center", marginBottom: -10, zIndex: 1 },
   crownRank: { position: "absolute", bottom: 3, color: "#FFFFFF", fontSize: 10, lineHeight: 12, fontWeight: "700", textAlign: "center" },
-  avatar: { width: 38, height: 38, borderRadius: 19 },
+  status: { flex: 1, alignSelf: "center", alignItems: "center", justifyContent: "center" },
+  statusText: { fontFamily: SYSTEM_FONT, fontSize: 12, color: "#656566" },
   name: { fontFamily: SYSTEM_FONT, fontSize: 12, lineHeight: 18, fontWeight: "500", color: "rgba(0,0,0,0.9)", marginTop: 2, paddingHorizontal: 4 },
 });
