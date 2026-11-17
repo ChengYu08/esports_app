@@ -5,6 +5,7 @@ export function createPrivateChatPushOptions(): RCIMIWMessagePushOptions {
   return {
     androidPushOptions: {
       channelIdMi: '166163',
+      channelIdOPPO: 'push_oplus_category_service',
     },
   };
 }
