@@ -40,7 +40,6 @@ import type {
   ProfileCirclePage,
 } from "@/features/circle/circle.api";
 import {
-  setCircleAuthorFollowed,
   setCircleVideoLiked,
 } from "@/features/circle/circle.api";
 import {
@@ -54,6 +53,7 @@ import { CircleMoreActionsSheet } from "@/features/circle/components/CircleMoreA
 import { CircleVideoPlayer } from "@/features/circle/components/CircleVideoPlayer";
 import { CircleVideoProgressBar } from "@/features/circle/components/CircleVideoProgressBar";
 import { addToBlacklist } from "@/features/mine/blacklist";
+import { useToggleUserFollow } from "@/features/mine/hooks/use-user-follow";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { showToast } from "@/shared/ui/app-toast";
@@ -217,43 +217,7 @@ export function CircleVideoCard({
       showToast(error instanceof Error ? error.message : "点赞操作失败");
     },
   });
-  const followMutation = useMutation({
-    mutationFn: (nextFollowed: boolean) => {
-      if (!token || !post.authorId) {
-        throw new Error("关注作者失败");
-      }
-      return setCircleAuthorFollowed({
-        authorId: post.authorId,
-        followed: nextFollowed,
-        token,
-      });
-    },
-    onSuccess: (serverFollowed) => {
-      setFollowed(serverFollowed);
-      queryClient.setQueriesData<InfiniteData<CircleFeedPage>>(
-        { queryKey: ["circle-feed"] },
-        (data) =>
-          data && {
-            ...data,
-            pages: data.pages.map((page) => ({
-              ...page,
-              list: page.list.map((item) =>
-                item.authorId === post.authorId
-                  ? { ...item, followed: serverFollowed }
-                  : item,
-              ),
-            })),
-          },
-      );
-      void queryClient.invalidateQueries({
-        queryKey: ["circle-feed", "follow"],
-      });
-      showToast(serverFollowed ? "关注成功" : "已取消关注");
-    },
-    onError: (error) => {
-      showToast(error instanceof Error ? error.message : "关注操作失败");
-    },
-  });
+  const followMutation = useToggleUserFollow();
   const actionBarBottom =
     TAB_CONTENT_HEIGHT + bottomInset + BOTTOM_INFO_HEIGHT + (expanded ? 76 : 0);
   const bottomPadding = TAB_CONTENT_HEIGHT + bottomInset + 12;
@@ -408,7 +372,27 @@ export function CircleVideoCard({
     if (!requireLogin() || followMutation.isPending) {
       return;
     }
-    followMutation.mutate(!followed);
+    if (!token || !currentUserId || !post.authorId) {
+      showToast("关注作者失败");
+      return;
+    }
+    followMutation.mutate(
+      {
+        followUserId: post.authorId,
+        currentlyFollowed: followed,
+        token,
+        viewerUserId: String(currentUserId),
+      },
+      {
+        onSuccess: (state) => {
+          setFollowed(state.followed);
+          showToast(state.followed ? "关注成功" : "已取消关注");
+        },
+        onError: (error) => {
+          showToast(error instanceof Error ? error.message : "关注操作失败");
+        },
+      },
+    );
   };
   const handleOrder = () => {
     showToast("下单功能开发中");
@@ -782,6 +766,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 22,
     fontWeight: "500",
+    maxWidth: "60%",
   },
   contentRow: {
     flexDirection: "row",

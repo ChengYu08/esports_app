@@ -1,4 +1,11 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { useAuthStore } from "@esports/auth";
 import { useIsFocused } from "expo-router";
 
@@ -11,6 +18,7 @@ import {
   followUser,
   unfollowUser,
   type UserFollowCount,
+  type UserFollowState,
   type UserFollowType,
 } from "@/features/mine/api/user-follow.api";
 
@@ -25,6 +33,66 @@ export function userFollowStateQueryKey(
 
 export function userFollowCountQueryKey(userId?: string) {
   return ["user-follow-count", userId] as const;
+}
+
+/** 将任意入口的关注结果同步到个人主页、计数、信息流与关系列表。 */
+export function syncUserFollowState(
+  queryClient: QueryClient,
+  params: {
+    followUserId: string;
+    viewerUserId: string;
+  },
+  state: UserFollowState,
+) {
+  queryClient.setQueryData(
+    userFollowStateQueryKey(params.followUserId, params.viewerUserId),
+    state,
+  );
+  queryClient.setQueryData<UserFollowCount>(
+    userFollowCountQueryKey(params.followUserId),
+    (count) =>
+      count ? { ...count, fansCount: state.fansCount } : count,
+  );
+  queryClient.setQueryData<UserFollowCount>(
+    userFollowCountQueryKey(params.viewerUserId),
+    (count) =>
+      count ? { ...count, followCount: state.followCount } : count,
+  );
+  queryClient.setQueriesData<ProfileDetail>(
+    { queryKey: ["profile-detail"] },
+    (profile) => {
+      if (!profile) {
+        return profile;
+      }
+      const isFollowTarget = String(profile.userId) === params.followUserId;
+      const isViewer = String(profile.userId) === params.viewerUserId;
+      if (!isFollowTarget && !isViewer) {
+        return profile;
+      }
+      return {
+        ...profile,
+        ...(isFollowTarget ? { fansCount: state.fansCount } : {}),
+        ...(isViewer ? { followCount: state.followCount } : {}),
+      };
+    },
+  );
+  queryClient.setQueriesData<InfiniteData<CircleFeedPage>>(
+    { queryKey: ["circle-feed"] },
+    (data) => data && ({
+      ...data,
+      pages: data.pages.map((page) => ({
+        ...page,
+        list: page.list.map((post) =>
+          post.authorId === params.followUserId
+            ? { ...post, followed: state.followed }
+            : post,
+        ),
+      })),
+    }),
+  );
+  void queryClient.invalidateQueries({ queryKey: ["circle-feed", "follow"] });
+  // 关注/粉丝列表强依赖关注状态，全局 staleTime 会挡住返回时的自然重拉。
+  void queryClient.invalidateQueries({ queryKey: ["user-follow-page"] });
 }
 
 export function useUserFollowCount(userId?: string) {
@@ -93,50 +161,7 @@ export function useToggleUserFollow() {
         ? unfollowUser(params.followUserId, params.token)
         : followUser(params.followUserId, params.token),
     onSuccess: (state, params) => {
-      queryClient.setQueryData(
-        userFollowStateQueryKey(params.followUserId, params.viewerUserId),
-        state,
-      );
-      queryClient.setQueryData<UserFollowCount>(
-        userFollowCountQueryKey(params.followUserId),
-        (count) =>
-          count ? { ...count, fansCount: state.fansCount } : count,
-      );
-      queryClient.setQueryData<UserFollowCount>(
-        userFollowCountQueryKey(params.viewerUserId),
-        (count) =>
-          count ? { ...count, followCount: state.followCount } : count,
-      );
-      queryClient.setQueriesData<ProfileDetail>(
-        { queryKey: ["profile-detail"] },
-        (profile) => {
-          if (!profile) return profile;
-          const isFollowTarget = String(profile.userId) === params.followUserId;
-          const isViewer = String(profile.userId) === params.viewerUserId;
-          if (!isFollowTarget && !isViewer) return profile;
-          return {
-            ...profile,
-            ...(isFollowTarget ? { fansCount: state.fansCount } : {}),
-            ...(isViewer ? { followCount: state.followCount } : {}),
-          };
-        },
-      );
-      queryClient.setQueriesData<InfiniteData<CircleFeedPage>>(
-        { queryKey: ["circle-feed"] },
-        (data) => data && ({
-          ...data,
-          pages: data.pages.map((page) => ({
-            ...page,
-            list: page.list.map((post) => post.authorId === params.followUserId
-              ? { ...post, followed: state.followed }
-              : post),
-          })),
-        }),
-      );
-      void queryClient.invalidateQueries({ queryKey: ["circle-feed", "follow"] });
-      // 关注/粉丝列表强依赖关注状态（取关需移出行、回关需回显），
-      // 且全局 staleTime 30s 会挡住 tab 切换/返回时的自然重拉，必须显式失效
-      void queryClient.invalidateQueries({ queryKey: ["user-follow-page"] });
+      syncUserFollowState(queryClient, params, state);
     },
   });
 }

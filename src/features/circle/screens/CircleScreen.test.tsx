@@ -7,7 +7,7 @@ import { CircleScreen } from "./CircleScreen";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const blockedUsers = vi.hoisted(() => new Set<string>());
-const loadedTabs = vi.hoisted(() => ({ hot: false, follow: false }));
+const loadedTabs = vi.hoisted(() => ({ hot: true, follow: false }));
 const invalidatedTabs = vi.hoisted(() => ({ hot: false, follow: false }));
 const finishLoading = vi.hoisted(() => ({ hot: null as (() => void) | null, follow: null as (() => void) | null }));
 const pagination = vi.hoisted(() => ({
@@ -166,7 +166,7 @@ describe("CircleScreen tab transition", () => {
   });
 
   it("切换最新、最热、关注时只展示当前 Tab 的视频", async () => {
-    loadedTabs.hot = false;
+    loadedTabs.hot = true;
     loadedTabs.follow = false;
     finishLoading.hot = null;
     finishLoading.follow = null;
@@ -181,25 +181,25 @@ describe("CircleScreen tab transition", () => {
     });
 
     expect(renderer?.root.findByType(FlashListHost).props.data).toEqual([
-      { id: "latest-video", authorId: "author" },
+      { id: "hot-video", authorId: "author" },
     ]);
-    const latestList = renderer?.root.findByType(FlashListHost);
+    const hotList = renderer?.root.findByType(FlashListHost);
 
     const tabs = () => renderer?.root.findAllByType(PressableHost)
       .filter((item) => item.props.accessibilityRole === "tab");
     await act(async () => {
-      tabs()?.[1].props.onPress();
+      tabs()?.[0].props.onPress();
     });
     expect(renderer?.root.findByType(FlashListHost).props.data).toEqual([
       { id: "latest-video", authorId: "author" },
     ]);
     expect(tabs()?.[0].props.accessibilityState.selected).toBe(true);
 
-    await act(async () => finishLoading.hot?.());
+    await act(async () => tabs()?.[1].props.onPress());
     expect(renderer?.root.findByType(FlashListHost).props.data).toEqual([
       { id: "hot-video", authorId: "author" },
     ]);
-    expect(renderer?.root.findByType(FlashListHost)).not.toBe(latestList);
+    expect(renderer?.root.findByType(FlashListHost)).not.toBe(hotList);
     expect(tabs()?.[1].props.accessibilityState.selected).toBe(true);
 
     await act(async () => tabs()?.[2].props.onPress());
@@ -230,7 +230,7 @@ describe("CircleScreen tab transition", () => {
     const tabs = () => renderer!.root.findAllByType(PressableHost)
       .filter((item) => item.props.accessibilityRole === "tab");
     await act(async () => { tabs()[2].props.onPress(); });
-    expect(tabs()[0].props.accessibilityState.selected).toBe(true);
+    expect(tabs()[1].props.accessibilityState.selected).toBe(true);
     await act(async () => { finishLoading.follow?.(); });
     expect(tabs()[2].props.accessibilityState.selected).toBe(true);
     invalidatedTabs.follow = false;

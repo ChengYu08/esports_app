@@ -55,11 +55,11 @@ type CircleScreenProps = {
 
 export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
   const insets = useSafeAreaInsets();
-  const [kind, setKind] = useState<CircleFeedKind>("latest");
+  const [kind, setKind] = useState<CircleFeedKind>("hot");
   const [pendingKind, setPendingKind] = useState<CircleFeedKind | null>(null);
   const selectionRequestRef = useRef(0);
   const [activePage, setActivePage] = useState<{ kind: CircleFeedKind; index: number }>({
-    kind: "latest",
+    kind: "hot",
     index: 0,
   });
   const [manualPlayback, setManualPlayback] = useState<{

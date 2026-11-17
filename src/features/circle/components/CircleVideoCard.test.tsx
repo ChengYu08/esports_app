@@ -77,6 +77,9 @@ vi.mock("@/features/circle/components/CircleMoreActionsSheet", () => ({ CircleMo
 vi.mock("@/features/circle/components/CircleVideoPlayer", () => ({ CircleVideoPlayer: "CircleVideoPlayer" }));
 vi.mock("@/features/circle/components/CircleVideoProgressBar", () => ({ CircleVideoProgressBar: () => null }));
 vi.mock("@/features/mine/blacklist", () => ({ addToBlacklist: vi.fn() }));
+vi.mock("@/features/mine/hooks/use-user-follow", () => ({
+  useToggleUserFollow: () => ({ isPending: false, mutate: vi.fn() }),
+}));
 vi.mock("@/shared/navigation/require-login", () => ({ requireLogin: () => true }));
 vi.mock("@/shared/ui/AppPrompt", () => ({ AppPrompt: () => null }));
 vi.mock("@/shared/ui/app-toast", () => ({ showToast: vi.fn() }));
@@ -98,6 +101,33 @@ const post: CircleVideoPost = {
 };
 
 describe("CircleVideoCard recycled cover", () => {
+  it("底部标题最大宽度为屏幕内容区的六成", async () => {
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => {
+      renderer = create(
+        <CircleVideoCard
+          feedId="circle-home"
+          post={{ ...post, headline: "这是一条很长的视频标题" }}
+          bottomInset={0}
+          height={800}
+          active
+          playing
+          shouldPreload={false}
+          shouldRetain={false}
+          onPlaybackChange={() => undefined}
+        />,
+      );
+    });
+
+    const headline = renderer!.root.findAll(
+      (node) =>
+        node.type === ("Text" as unknown as ElementType) &&
+        node.props.children === "这是一条很长的视频标题",
+    )[0];
+    expect(headline.props.style.maxWidth).toBe("60%");
+    await act(async () => renderer?.unmount());
+  });
+
   it("右侧操作栏层级高于底部信息区", async () => {
     let renderer: ReactTestRenderer | undefined;
     await act(async () => {

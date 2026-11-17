@@ -3,7 +3,11 @@ import { useEffect, type ReactElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useToggleUserFollow, useUserFollowPage } from "./use-user-follow";
+import {
+  syncUserFollowState,
+  useToggleUserFollow,
+  useUserFollowPage,
+} from "./use-user-follow";
 
 const { apiMock, authState, focusState } = vi.hoisted(() => ({
   apiMock: {
@@ -159,6 +163,30 @@ describe("useUserFollowPage 焦点门控", () => {
 });
 
 describe("useToggleUserFollow 盼友圈同步", () => {
+  it("盼友圈关注成功后同步个人主页关注状态", () => {
+    syncUserFollowState(
+      queryClient!,
+      {
+        followUserId: "author",
+        viewerUserId: "viewer",
+      },
+      { followed: true, mutual: false, fansCount: 3, followCount: 4 },
+    );
+
+    expect(
+      queryClient!.getQueryData([
+        "user-follow-state",
+        "author",
+        "viewer",
+      ]),
+    ).toEqual({
+      followed: true,
+      mutual: false,
+      fansCount: 3,
+      followCount: 4,
+    });
+  });
+
   it("个人主页关注成功后更新视频状态并使关注列表失效", async () => {
     apiMock.followUser.mockResolvedValue({ followed: true, fansCount: 3, followCount: 4 });
     queryClient!.setQueryData(["circle-feed", "follow", "token"], {
