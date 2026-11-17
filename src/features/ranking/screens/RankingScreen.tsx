@@ -21,6 +21,7 @@ import {
 } from "../api/ranking.contract";
 import type { RankingBoard, RankingFilters, RankingItem } from "../api/ranking.types";
 import { MyRankingCard } from "../components/MyRankingCard";
+import { LastWeekPodium } from "../components/LastWeekPodium";
 import { RankingBackground } from "../components/RankingBackground";
 import { RankingBoardTabs } from "../components/RankingBoardTabs";
 import { RankingCard } from "../components/RankingCard";
@@ -181,6 +182,7 @@ export default function RankingScreen({
         <RankingBoardTabs value={filters.boardCode} onChange={changeBoard} />
       </View>
       <RankingTitle board={filters.boardCode} />
+      <LastWeekPodium />
       <View style={styles.panel}>
         <LinearGradient
           colors={["rgba(255,255,255,0.6)", "#FFFFFF", "#FFFFFF"]}
@@ -389,7 +391,6 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 12,
     borderTopWidth: 1,
     borderTopColor: "#FFFFFF",
-    backgroundColor: "#FFFFFF",
   },
   controls: { paddingTop: 4 },
   periodRow: {
