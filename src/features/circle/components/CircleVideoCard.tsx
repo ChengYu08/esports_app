@@ -703,7 +703,7 @@ const styles = StyleSheet.create({
   actionBar: {
     position: "absolute",
     right: 0,
-    zIndex: 3,
+    zIndex: 4,
     paddingHorizontal: 8,
     paddingVertical: 16,
     gap: 16,

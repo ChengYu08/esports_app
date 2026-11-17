@@ -98,6 +98,48 @@ const post: CircleVideoPost = {
 };
 
 describe("CircleVideoCard recycled cover", () => {
+  it("右侧操作栏层级高于底部信息区", async () => {
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => {
+      renderer = create(
+        <CircleVideoCard
+          feedId="circle-home"
+          post={post}
+          bottomInset={0}
+          height={800}
+          active
+          playing
+          shouldPreload={false}
+          shouldRetain={false}
+          onPlaybackChange={() => undefined}
+        />,
+      );
+    });
+
+    const styleZIndex = (style: unknown) => {
+      const styles = Array.isArray(style) ? style.flat() : [style];
+      return styles.reduce<number>(
+        (highest, item) =>
+          item && typeof item === "object" && "zIndex" in item && typeof item.zIndex === "number"
+            ? Math.max(highest, item.zIndex)
+            : highest,
+        0,
+      );
+    };
+    const actionBar = renderer!.root.findByProps({ accessibilityLabel: "评论" }).parent;
+    const publishedAt = renderer!.root.findAll(
+      (node) => node.type === ("Text" as unknown as ElementType) && node.props.children === "刚刚",
+    )[0];
+    const bottomInfo = publishedAt.parent?.parent;
+
+    expect(actionBar).not.toBeNull();
+    expect(bottomInfo).not.toBeNull();
+    expect(styleZIndex(actionBar!.props.style)).toBeGreaterThan(
+      styleZIndex(bottomInfo!.props.style),
+    );
+    await act(async () => renderer?.unmount());
+  });
+
   it("正文行数测量不会改变滑动时底部文案区域的高度", async () => {
     let renderer: ReactTestRenderer | undefined;
     await act(async () => {
