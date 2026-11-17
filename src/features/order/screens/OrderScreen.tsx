@@ -1,8 +1,12 @@
-import { queryClient } from "@/core/query/query-client";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showToast } from "@/shared/ui/app-toast";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { useAuthStore } from "@esports/auth";
+import Animated, { useEvent, useSharedValue } from "react-native-reanimated";
+import { createHorizontalSwipeLock } from "@/shared/ui/horizontal-swipe-lock";
+import { HorizontalSwipePriorityContext } from "@/shared/ui/HorizontalSwipePriority";
+import { createPagerSelection } from "@/shared/ui/pager-selection";
+import PagerView from "react-native-pager-view";
 import {
   router,
   useFocusEffect,
@@ -11,40 +15,29 @@ import {
 } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  FlatList,
-  Pressable,
-  ScrollView,
-  Text,
-  RefreshControl,
-  StyleSheet,
-  View,
-} from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StarPaymentPrompt } from "../components/StarPaymentPrompt";
 
 import { useHomeGames } from "@/features/home/hooks/use-home-data";
 import { grabQuickMatchAndEnterAudition } from "@/features/match/grab-quick-match-flow";
 import { useCustomerServiceEntry } from "@/features/mine/hooks/use-customer-service-entry";
-import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
-import { useIsOffline } from "@/shared/hooks/use-is-offline";
-import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { buildAfterSalePayload } from "../after-sale-card";
 import { OrderAfterSaleSheet } from "../components/OrderAfterSaleSheet";
 import { OrderMultiCompanionSheet } from "../components/OrderMultiCompanionSheet";
 import { ExamOrderPanel } from "../components/ExamOrderPanel";
-import { OrderCard } from "../components/OrderCard";
+import { OrderListPage } from "../components/OrderListPage";
 import { OrderCompleteConfirmSheet } from "../components/OrderCompleteConfirmSheet";
 import { OrderFreeConfirmFlow } from "../components/OrderFreeConfirmFlow";
-import { OrderTabs } from "../components/OrderTabs";
+import { FILTER_BAR_HEIGHT, FilterPills } from "../components/FilterPills";
+import { OrderFilterBarLayer, OrderTopTabs } from "../components/OrderTopTabs";
 import { fetchDispatchDetail } from "../dispatch.api";
 import {
   computeFreeStarAmount,
   computeFreeSubmitAmount,
   computeOrderPayableStars,
 } from "../free-amount";
-import { useOrderClubNames } from "../hooks/use-order-club-names";
-import { useOrderPage } from "../hooks/use-order-page";
+import { useExpiryRefetch } from "../hooks/use-expiry-refetch";
 import {
   multiCompanionNeedSelect,
   needsMultiCompanionSelect,
@@ -74,8 +67,18 @@ import type {
   OrderActionKey,
   OrderFilter,
   OrderItemModel,
+  OrderScope,
 } from "../order.types";
 import { getPaymentDeadline } from "../payment-countdown";
+import type { ExamOrderFilter, ExamRole } from "../exam-order-query";
+import {
+  buildOrderTopTabs,
+  defaultScopeFilter,
+  matchOrderTopTab,
+  type OrderTopTab,
+} from "../order-top-tabs";
+
+const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
 
 export default function OrderScreen() {
   const focused = useIsFocused();
@@ -92,23 +95,76 @@ export default function OrderScreen() {
   }, [games.data]);
   const gameIconsById = useMemo(() => new Map((games.data ?? []).filter((game) => game.iconUrl).map((game) => [String(game.id), game.iconUrl!])), [games.data]);
   const insets = useSafeAreaInsets();
-  const offline = useIsOffline();
   const { scope: requestedScope, examRole: requestedExamRole } = useLocalSearchParams<{ scope?: string; examRole?: string }>();
   const isCompanion = useAuthStore((state) => state.isCompanion);
   const isExaminer = useAuthStore((state) => state.user?.positions?.some((position) => position.code === "EXAMINER") ?? false);
-  const [examRole, setExamRole] = useState<"EXAMINEE" | "EXAMINER" | null>(null);
+  const token = useAuthStore((state) => state.accessToken);
+  const currentUser = useAuthStore((state) => state.user);
+  const currentUserId = currentUser?.id;
+  // 顶部一级 tab：派单中心/我的接单/考官订单/我的订单/考生订单，与 pager 页一一对应
+  const topTabs = useMemo(() => buildOrderTopTabs(isCompanion, isExaminer), [isCompanion, isExaminer]);
+  const [examRole, setExamRole] = useState<ExamRole | null>(null);
+  const [selectedScope, setSelectedScope] = useState<OrderScope>(() => (isCompanion ? "dispatch" : "place"));
+  // 每个范围独立记忆筛选，切走再切回不丢状态
+  const [scopeFilters, setScopeFilters] = useState<Record<OrderScope, OrderFilter>>(() => ({
+    dispatch: "grabbing",
+    accept: "all",
+    place: "all",
+  }));
+  const scope = isCompanion ? selectedScope : "place";
   const { openCustomerService } = useCustomerServiceEntry();
-  const [selectedScope, setSelectedScope] = useState<
-    "dispatch" | "accept" | "place"
-  >(() => (isCompanion ? "dispatch" : "place"));
-  const [filter, setFilter] = useState<OrderFilter>(() =>
-    isCompanion ? "grabbing" : "all",
-  );
+  const activeTab = matchOrderTopTab(topTabs, examRole, scope);
+  const activeIndex = activeTab ? topTabs.indexOf(activeTab) : 0;
+  const pagerProgress = useSharedValue(0);
+  const onPageScroll = useEvent<{ eventName: string; position: number; offset: number }>((event) => {
+    "worklet";
+    if (event.eventName.endsWith("onPageScroll")) {
+      pagerProgress.value = event.position + event.offset;
+    }
+  }, ["onPageScroll"]);
+  const pagerRef = useRef<PagerView>(null);
+  const pagerIndexRef = useRef(0);
+  const [pagerSelection] = useState(createPagerSelection);
+  const setPagerEnabled = useCallback((enabled: boolean) => {
+    pagerRef.current?.setScrollEnabled(enabled);
+  }, []);
+  const [swipeLock] = useState(createHorizontalSwipeLock);
+  const setSwipeLocked = useCallback((owner: symbol, acquire: boolean) => {
+    const changed = acquire ? swipeLock.acquire(owner) : swipeLock.release(owner);
+    if (changed) {
+      setPagerEnabled(!acquire);
+    }
+  }, [setPagerEnabled, swipeLock]);
+  // 已访问一级 tab 保留挂载状态，相邻 tab 提前挂载以支持跟手滑动
+  const [mountedTabs, setMountedTabs] = useState<Record<string, boolean>>({});
+  const selectTopTab = useCallback((tab: OrderTopTab) => {
+    setMountedTabs((current) => (current[tab.key] ? current : { ...current, [tab.key]: true }));
+    if (tab.kind === "exam") {
+      setExamRole(tab.role);
+      return;
+    }
+    setExamRole(null);
+    setSelectedScope(tab.scope);
+  }, []);
+  const changeScopeFilter = useCallback((scopeKey: OrderScope, filter: OrderFilter) => {
+    setScopeFilters((current) => (current[scopeKey] === filter ? current : { ...current, [scopeKey]: filter }));
+  }, []);
+  // 考核订单筛选栏在 header 叠层中承载，面板只消费筛选值，每个角色独立记忆
+  const [examFilters, setExamFilters] = useState<Record<ExamRole, ExamOrderFilter>>(() => ({
+    EXAMINER: "all",
+    EXAMINEE: "all",
+  }));
+  const changeExamFilter = useCallback((role: ExamRole, filter: ExamOrderFilter) => {
+    setExamFilters((current) => (current[role] === filter ? current : { ...current, [role]: filter }));
+  }, []);
   useFocusEffect(
     useCallback(() => {
       if (requestedScope === "place" || (requestedScope === "accept" && isCompanion)) {
-        setSelectedScope(requestedScope);
-        setFilter("all");
+        const scopeKey = requestedScope as OrderScope;
+        setExamRole(null);
+        setSelectedScope(scopeKey);
+        // 直达入口重置该范围筛选，对齐原跳转行为
+        changeScopeFilter(scopeKey, defaultScopeFilter(scopeKey));
         router.setParams({ scope: undefined });
       }
       // 消息通知「去查看」等入口带 examRole 进来：直达对应考核订单 tab
@@ -116,58 +172,32 @@ export default function OrderScreen() {
         setExamRole(requestedExamRole);
         router.setParams({ examRole: undefined });
       }
-    }, [requestedScope, requestedExamRole, isCompanion]),
+    }, [requestedScope, requestedExamRole, isCompanion, changeScopeFilter]),
   );
-  const scope = isCompanion ? selectedScope : "place";
-  const visibleFilter =
-    scope === "dispatch"
-      ? filter === "history"
-        ? "history"
-        : "grabbing"
-      : filter === "grabbing" || filter === "history"
-        ? "all"
-        : filter;
-  const orders = useOrderPage(scope, visibleFilter, focused);
-  const token = useAuthStore((state) => state.accessToken);
-  const currentUser = useAuthStore((state) => state.user);
-  const currentUserId = currentUser?.id;
-  const [rejectTarget, setRejectTarget] = useState<OrderItemModel | null>(null);
-  const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
-  const pendingOrderRef = useRef<string | null>(null);
-  const expiryRefetchTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const expiryRefetchScheduled = useRef(false);
-  const clearExpiryRefetch = useCallback(() => {
-    expiryRefetchTimers.current.forEach(clearTimeout);
-    expiryRefetchTimers.current = [];
-    expiryRefetchScheduled.current = false;
-  }, []);
+  useEffect(() => {
+    if (activeIndex >= 0 && pagerIndexRef.current !== activeIndex) {
+      pagerIndexRef.current = activeIndex;
+      pagerSelection.request(activeIndex);
+      pagerRef.current?.setPage(activeIndex);
+    }
+  }, [activeIndex, pagerSelection]);
+  // 支付到期错峰补拉以当前范围的列表为界；离开订单页或切范围时取消未完成的补拉
+  const expiryRefetchKey = useMemo(
+    () => ["orders", scope, scopeFilters[scope], currentUserId],
+    [scope, scopeFilters, currentUserId],
+  );
+  const { trigger: handlePaymentExpired, clear: clearExpiryRefetch } = useExpiryRefetch(expiryRefetchKey);
   useFocusEffect(
     useCallback(
       () => () => {
-        // 离开订单页后取消补拉，避免回到首页时继续请求旧列表。
         clearExpiryRefetch();
       },
       [clearExpiryRefetch],
     ),
   );
-  // 切换订单范围时，旧范围的延迟补拉不再占用新范围的刷新窗口。
-  useEffect(
-    () => clearExpiryRefetch,
-    [clearExpiryRefetch, scope, visibleFilter, currentUserId],
-  );
-  useFocusEffect(
-    useCallback(() => {
-      if (token && currentUserId)
-        void queryClient.refetchQueries(
-          {
-            queryKey: ["orders", scope, visibleFilter, currentUserId],
-            exact: true,
-            type: "active",
-          },
-          { cancelRefetch: false },
-        );
-    }, [token, currentUserId, scope, visibleFilter]),
-  );
+  const [rejectTarget, setRejectTarget] = useState<OrderItemModel | null>(null);
+  const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
+  const pendingOrderRef = useRef<string | null>(null);
   // 评价是独立路由页（/order-review），跳相册/预览即普通页面压栈，无需收起/恢复
   const [cancelTarget, setCancelTarget] = useState<OrderItemModel | null>(null);
   const [completeTarget, setCompleteTarget] = useState<OrderItemModel | null>(
@@ -197,55 +227,6 @@ export default function OrderScreen() {
     message: string;
     confirmText?: string;
   } | null>(null);
-  // 扁平化结果用 useMemo 固定引用，避免父组件重渲染时生成新数组触发整列表重渲染
-  const items = useMemo(
-    () => orders.data?.pages.flatMap((page) => page.items) ?? [],
-    [orders.data],
-  );
-  // 列表接口不回俱乐部名，按 companionClubId 批量解析（react-query 缓存，同俱乐部只查一次）。
-  const clubNameById = useOrderClubNames(
-    items
-      .filter((item) => !item.clubName && item.clubId != null)
-      .map((item) => Number(item.clubId)),
-    focused,
-  );
-  const emptyMessage =
-    scope === "dispatch"
-      ? visibleFilter === "history"
-        ? "暂无抢单记录"
-        : "暂无可抢需求"
-      : visibleFilter === "all"
-        ? "暂无订单"
-        : `暂无${visibleFilter === "inProgress" ? "进行中" : visibleFilter === "completed" ? "已完成" : "已取消"}订单`;
-
-  const handlePaymentExpired = useCallback(() => {
-    if (expiryRefetchScheduled.current) {
-      return;
-    }
-    expiryRefetchScheduled.current = true;
-    // 同时到期的订单复用进行中的列表请求，状态以服务端结果为准。
-    // 服务端延迟消息关单比客户端倒计时归零晚几秒，一次重拉可能抢在关单前，错峰补拉两轮。
-    const refetch = () =>
-      queryClient
-        .refetchQueries(
-          {
-            queryKey: ["orders", scope, visibleFilter, currentUserId],
-            exact: true,
-            type: "active",
-          },
-          { cancelRefetch: false },
-        )
-        .catch(() => undefined);
-    refetch();
-    expiryRefetchTimers.current = [
-      setTimeout(refetch, 4000),
-      setTimeout(() => {
-        refetch();
-        expiryRefetchTimers.current = [];
-        expiryRefetchScheduled.current = false;
-      }, 12000),
-    ];
-  }, [scope, visibleFilter, currentUserId]);
 
   // 用 useCallback 固定回调引用，保证 OrderCard 的 memo 不被每次渲染的新闭包击穿
   const handleOrderAction = useCallback(
@@ -534,115 +515,106 @@ export default function OrderScreen() {
     [scope],
   );
 
-  // renderItem 稳定引用 + 空态收敛到 useMemo，避免无关重渲染波及列表
-  const renderOrderItem = useCallback(
-    ({ item }: { item: OrderItemModel }) => (
-      <OrderCard
-        item={item}
-        active={focused}
-        scope={scope}
-        gameIcon={
-          gameIconsByName.get(item.gameName)
-            ? { uri: gameIconsByName.get(item.gameName)! }
-            : undefined
-        }
-        clubName={
-          item.clubName ??
-          (item.clubId != null ? clubNameById[item.clubId] : undefined)
-        }
-        actionPending={pendingOrderId === item.id}
-        onAction={handleOrderAction}
-        onPress={handleOrderPress}
-        onPaymentExpired={handlePaymentExpired}
-      />
-    ),
-    [
-      clubNameById,
-      pendingOrderId,
-      handleOrderAction,
-      handleOrderPress,
-      handlePaymentExpired,
-      scope,
-      gameIconsByName,
-      focused,
-    ],
+  const shouldMountTab = useCallback(
+    (tab: OrderTopTab) =>
+      Boolean(mountedTabs[tab.key]) || Math.abs(topTabs.indexOf(tab) - activeIndex) <= 1,
+    [mountedTabs, topTabs, activeIndex],
   );
-
-  // refetch 在 react-query 中是稳定引用，解构后作为依赖可让 memo 长效命中
-  const refetchOrders = orders.refetch;
-  const listEmpty = useMemo(() => {
-    if (orders.isLoading) {
-      return <LoadingState />;
-    }
-    // 失败/无网络态用组件默认文案，仅空态用业务文案，避免误导
-    const kind =
-      orders.isError || (offline && orders.data === undefined)
-        ? offline
-          ? "offline"
-          : "loadFailed"
-        : "empty";
-    return (
-      <ListFallbackState
-        kind={kind}
-        message={kind === "empty" ? emptyMessage : undefined}
-        onRetry={() => void refetchOrders()}
-      />
-    );
-  }, [orders.isLoading, orders.isError, orders.data, offline, refetchOrders, emptyMessage]);
+  const onPageSelected = useCallback(
+    (event: { nativeEvent: { position: number } }) => {
+      const index = event.nativeEvent.position;
+      if (!pagerSelection.select(index)) {
+        return;
+      }
+      pagerIndexRef.current = index;
+      const tab = topTabs[index];
+      if (tab) {
+        selectTopTab(tab);
+      }
+    },
+    [pagerSelection, topTabs, selectTopTab],
+  );
 
   return (
     <View style={styles.screen}>
       <StatusBar style="dark" />
       <View style={[styles.stickyHeader, { paddingTop: insets.top }]}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, backgroundColor: "white" }} contentContainerStyle={{ alignItems: "center", paddingHorizontal: 16, gap: 24, height: 50 }}>
-          {isCompanion ? ([{ key: "dispatch", title: "派单中心" }, { key: "accept", title: "我的接单" }] as const).map((tab) => {
-            const selected = !examRole && scope === tab.key;
-            return <Pressable key={tab.key} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => { setExamRole(null); setSelectedScope(tab.key); setFilter(tab.key === "dispatch" ? "grabbing" : "all"); }} style={{ height: 34, justifyContent: "center", alignItems: "center" }}><Text style={{ color: selected ? "#0D0D0F" : "#656566", fontSize: selected ? 16 : 14, lineHeight: 22, fontWeight: selected ? "600" : "400" }}>{tab.title}</Text>{selected ? <View style={{ position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" }} /> : null}</Pressable>;
-          }) : null}
-          {isExaminer ? <Pressable accessibilityRole="tab" accessibilityState={{ selected: examRole === "EXAMINER" }} onPress={() => setExamRole("EXAMINER")} style={{ height: 34, justifyContent: "center", alignItems: "center" }}><Text style={{ color: examRole === "EXAMINER" ? "#0D0D0F" : "#656566", fontWeight: examRole === "EXAMINER" ? "600" : "400", fontSize: examRole === "EXAMINER" ? 16 : 14, lineHeight: 22 }}>考官订单</Text>{examRole === "EXAMINER" ? <View style={{ position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" }} /> : null}</Pressable> : null}
-          <Pressable accessibilityRole="tab" accessibilityState={{ selected: !examRole && scope === "place" }} onPress={() => { setExamRole(null); setSelectedScope("place"); setFilter("all"); }} style={{ height: 34, justifyContent: "center", alignItems: "center" }}><Text style={{ color: !examRole && scope === "place" ? "#0D0D0F" : "#656566", fontWeight: !examRole && scope === "place" ? "600" : "400", fontSize: !examRole && scope === "place" ? 16 : 14, lineHeight: 22 }}>我的订单</Text>{!examRole && scope === "place" ? <View style={{ position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" }} /> : null}</Pressable>
-          <Pressable accessibilityRole="tab" accessibilityState={{ selected: examRole === "EXAMINEE" }} onPress={() => setExamRole("EXAMINEE")} style={{ height: 34, justifyContent: "center", alignItems: "center" }}><Text style={{ color: examRole === "EXAMINEE" ? "#0D0D0F" : "#656566", fontWeight: examRole === "EXAMINEE" ? "600" : "400", fontSize: examRole === "EXAMINEE" ? 16 : 14, lineHeight: 22 }}>考生订单</Text>{examRole === "EXAMINEE" ? <View style={{ position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" }} /> : null}</Pressable>
-        </ScrollView>
-        {!examRole ? <OrderTabs scope={scope} onChange={setFilter} value={visibleFilter} /> : null}
+        <OrderTopTabs
+          tabs={topTabs}
+          progress={pagerProgress}
+          activeKey={activeTab?.key}
+          onSelect={selectTopTab}
+        />
+        {/* 二级筛选栏区域高度恒定：每个 tab 一层，透明度与标题同款渐隐渐显，避免滑动中重叠/跳变 */}
+        <View style={styles.filterBarArea}>
+          {topTabs.map((tab) =>
+            shouldMountTab(tab) ? (
+              <OrderFilterBarLayer
+                key={tab.key}
+                index={topTabs.indexOf(tab)}
+                progress={pagerProgress}
+                interactive={tab.key === activeTab?.key}
+              >
+                {tab.kind === "scope" ? (
+                  <FilterPills<OrderFilter>
+                    items={tab.filters}
+                    value={scopeFilters[tab.scope]}
+                    onChange={(nextFilter) => changeScopeFilter(tab.scope, nextFilter)}
+                  />
+                ) : (
+                  <FilterPills<ExamOrderFilter>
+                    items={tab.filters}
+                    value={examFilters[tab.role]}
+                    onChange={(nextFilter) => changeExamFilter(tab.role, nextFilter)}
+                  />
+                )}
+              </OrderFilterBarLayer>
+            ) : null,
+          )}
+        </View>
       </View>
-      {examRole ? <ExamOrderPanel key={examRole} role={examRole} active={focused} gameIconsById={gameIconsById} gameIconsByName={gameIconsByName} /> : <>
-      <FlatList
-        contentContainerStyle={[
-          styles.content,
-          { paddingBottom: 80 + insets.bottom },
-        ]}
-        data={items}
-        ItemSeparatorComponent={OrderSeparator}
-        keyExtractor={(item) => item.id}
-        ListEmptyComponent={listEmpty}
-        ListFooterComponent={
-          items.length > 0 ? (
-            <PaginationFooter
-              loading={orders.isFetchingNextPage}
-              hasMore={orders.hasNextPage}
-              pageCount={orders.data?.pages.length}
-              failed={orders.isFetchNextPageError}
-              onRetry={orders.fetchNextPage}
-            />
-          ) : null
-        }
-        onEndReached={() => {
-          if (orders.hasNextPage && !orders.isFetchingNextPage) {
-            void orders.fetchNextPage();
-          }
-        }}
-        onEndReachedThreshold={0.35}
-        renderItem={renderOrderItem}
-        refreshControl={
-          <RefreshControl
-            refreshing={orders.isRefetching}
-            onRefresh={() => void orders.refetch()}
-            tintColor="#ff214b"
-          />
-        }
-        showsVerticalScrollIndicator={false}
-      />
-      </>}
+      <HorizontalSwipePriorityContext.Provider value={setSwipeLocked}>
+        <AnimatedPagerView
+          ref={pagerRef}
+          style={styles.paneContainer}
+          initialPage={0}
+          onPageScroll={onPageScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>}
+          onPageScrollStateChanged={(event) => {
+            if (event.nativeEvent.pageScrollState === "dragging") {
+              pagerSelection.beginDrag();
+            }
+          }}
+          onPageSelected={onPageSelected as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageSelected"]>}
+        >
+          {topTabs.map((tab) => (
+            <View key={tab.key} style={styles.pane} collapsable={false}>
+              {tab.kind === "scope" && shouldMountTab(tab) && (
+                <OrderListPage
+                  scope={tab.scope}
+                  filter={scopeFilters[tab.scope]}
+                  active={tab.key === activeTab?.key}
+                  focused={focused}
+                  pendingOrderId={pendingOrderId}
+                  gameIconsByName={gameIconsByName}
+                  onAction={handleOrderAction}
+                  onOrderPress={handleOrderPress}
+                  onPaymentExpired={handlePaymentExpired}
+                />
+              )}
+              {tab.kind === "exam" && shouldMountTab(tab) && (
+                <ExamOrderPanel
+                  role={tab.role}
+                  active={focused && tab.key === activeTab?.key}
+                  filter={examFilters[tab.role]}
+                  onFilterChange={(nextFilter) => changeExamFilter(tab.role, nextFilter)}
+                  gameIconsById={gameIconsById}
+                  gameIconsByName={gameIconsByName}
+                />
+              )}
+            </View>
+          ))}
+        </AnimatedPagerView>
+      </HorizontalSwipePriorityContext.Provider>
       <AppPrompt
         visible={Boolean(rejectTarget)}
         title="拒绝订单"
@@ -779,7 +751,7 @@ export default function OrderScreen() {
             // 支付成功后以详情为准就地刷新该单卡片，避免列表接口延迟仍显示待支付。
             void refreshOrderAfterAction(paid.id, token, currentUser.id);
           } else {
-            void orders.refetch();
+            void invalidateOrderQueries();
           }
           if (paid?.receiverUserId) {
             const companionUserId = String(paid.receiverUserId);
@@ -838,13 +810,10 @@ export default function OrderScreen() {
   );
 }
 
-function OrderSeparator() {
-  return <View style={styles.separator} />;
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#F7F7F7" },
   stickyHeader: { backgroundColor: "#FFFFFF" },
-  content: { flexGrow: 1, paddingTop: 8 },
-  separator: { height: 8 },
+  filterBarArea: { height: FILTER_BAR_HEIGHT, overflow: "hidden" },
+  paneContainer: { flex: 1 },
+  pane: { flex: 1 },
 });
