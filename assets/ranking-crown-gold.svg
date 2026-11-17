@@ -1,0 +1,27 @@
+<svg width="23" height="17" viewBox="0 0 23 17" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g filter="url(#filter0_ii_3200_119610)">
+<path d="M21.3295 5.06824C20.6467 5.06824 20.0929 5.6354 20.0929 6.3353C20.0929 6.51864 20.1327 6.69192 20.2012 6.84907L15.7653 8.86916L12.0581 2.35707C12.4248 2.1372 12.6741 1.73399 12.6741 1.26706C12.6741 0.567167 12.1205 0 11.4375 0C10.7545 0 10.2009 0.567167 10.2009 1.26706C10.2009 1.72014 10.4349 2.11479 10.784 2.33868L6.80071 8.86916L2.36487 6.84907C2.43313 6.69166 2.47317 6.51864 2.47317 6.3353C2.47317 5.63566 1.9196 5.06824 1.23659 5.06824C0.553567 5.06824 0 5.6354 0 6.3353C0 7.03494 0.553567 7.60235 1.23659 7.60235C1.33707 7.60235 1.43353 7.58674 1.52697 7.56357L3.33354 15.2002C3.55373 16.1309 4.3848 16.7883 5.34128 16.7883H17.2243C18.1807 16.7883 19.0118 16.1309 19.232 15.2002L21.0386 7.56357C21.132 7.58674 21.2285 7.60235 21.329 7.60235C22.012 7.60235 22.5655 7.03519 22.5655 6.3353C22.5658 5.63566 22.0122 5.06824 21.3295 5.06824Z" fill="url(#paint0_linear_3200_119610)"/>
+</g>
+<defs>
+<filter id="filter0_ii_3200_119610" x="0" y="-0.644737" width="22.5654" height="18.7223" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="1.28947"/>
+<feGaussianBlur stdDeviation="1.28947"/>
+<feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
+<feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.6 0"/>
+<feBlend mode="normal" in2="shape" result="effect1_innerShadow_3200_119610"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="-0.644737"/>
+<feGaussianBlur stdDeviation="0.322368"/>
+<feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
+<feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.2 0"/>
+<feBlend mode="normal" in2="effect1_innerShadow_3200_119610" result="effect2_innerShadow_3200_119610"/>
+</filter>
+<linearGradient id="paint0_linear_3200_119610" x1="11.2828" y1="0" x2="11.2828" y2="16.7883" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FFF68D"/>
+<stop offset="1" stop-color="#FFCE64"/>
+</linearGradient>
+</defs>
+</svg>
