@@ -242,4 +242,4 @@ npm run build:ppk -- --help
 | `scripts/check-ota-async-arrows.cjs` | 最终 Metro JS 危险语法检查 |
 | `scripts/build-ppk.test.cjs` | 运行 `node --test scripts/build-ppk.test.cjs` 验证检查器和参数/环境隔离 |
 | `OTA热更新说明.md` | 配置门禁与运营约定 |
-
+| 
