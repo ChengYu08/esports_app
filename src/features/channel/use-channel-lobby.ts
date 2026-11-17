@@ -1,0 +1,336 @@
+import { useAuthStore } from "@esports/auth";
+import { randomUUID } from "expo-crypto";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { useUserProfileStore } from "@/features/auth/user-profile-store";
+import { initializeRongCloud, subscribeRongChatRoomEntries } from "@/features/message/rongcloud-im";
+import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
+import { joinVoiceChatRoom, leaveVoiceChatRoom, getVoiceChatHistory, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
+import { joinVoiceRtc, leaveVoiceRtc, muteVoiceRtc } from "@/features/voice-room/voice-room-rtc";
+import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from "@/features/voice-room/voice-room-session";
+import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
+
+import { channelRoomApi, fetchClubChannelDirectory, getChannelRoomCandidates, type ChannelMicState, type ChannelOrderInvite, type ChannelRoom } from "./api/channel.api";
+import { fetchChannelMemberRoles } from "./channel-member-roles";
+import { acceptChannelMicState } from "./channel-seat-state";
+
+type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string };
+
+export function useChannelLobby(clubId?: string, channelId?: string) {
+  const token = useAuthStore((state) => state.accessToken);
+  const user = useAuthStore((state) => state.user);
+  const [room, setRoom] = useState<ChannelRoom | null>(null);
+  const [mic, setMic] = useState<ChannelMicState | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [messages, setMessages] = useState<VoiceRoomMessage[]>([]);
+  const [orders, setOrders] = useState<ChannelOrderInvite[]>([]);
+  const [onlineCount, setOnlineCount] = useState<number | null>(null);
+  const [speaking, setSpeaking] = useState<string[]>([]);
+  const [orderError, setOrderError] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const [password, setPassword] = useState<string | undefined>();
+  const activeRef = useRef(true);
+  const operationRef = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    activeRef.current = true;
+    async function enter() {
+      if (!clubId || !channelId || !token || !user?.id) {
+        setError("请登录后进入频道");
+        setBusy(false);
+        return;
+      }
+      setBusy(true);
+      setError("");
+      let prepared: ChannelRoom | null = null;
+      let session: ActiveVoiceRoom | null = null;
+      let joinedIm = false;
+      let newlyJoined = false;
+      const initialRoom = useVoiceRoomSessionStore.getState().activeRoom;
+      const valid = () => {
+        const current = useVoiceRoomSessionStore.getState().activeRoom;
+        const sameRoom = !current && !initialRoom || Boolean(current && initialRoom && current.roomId === initialRoom.roomId && current.roomVersion === initialRoom.roomVersion);
+        return !cancelled && useAuthStore.getState().accessToken === token && String(useAuthStore.getState().user?.id) === String(user.id) && sameRoom;
+      };
+      try {
+        const directory = await fetchClubChannelDirectory(clubId);
+        if (!directory || directory.id !== channelId || !directory.enabled) {
+          throw new Error("频道未开放");
+        }
+        const joined = await voiceRoomApi.getJoinedRoom(token);
+        const candidates = getChannelRoomCandidates(directory);
+        const joinedId = resolveVoiceRoomId(joined) || "";
+        if (initialRoom && initialRoom.roomId !== joinedId) {
+          throw new Error("当前语聊房状态正在同步，请稍后重试");
+        }
+        if (joinedId && !candidates.some((item) => String(item.id) === joinedId)) {
+          throw new Error("请先退出当前语聊房再进入频道");
+        }
+        if (!(await initializeRongCloud(token))) {
+          throw new Error("聊天服务连接失败，请重试");
+        }
+        if (!valid()) {
+          return;
+        }
+        if (joinedId) {
+          const selected = candidates.find((item) => String(item.id) === joinedId);
+          if (selected) {
+            const restored = await voiceRoomApi.prepareJoin(joinedId, joined?.roomVersion ?? selected.roomVersion, token);
+            prepared = { ...selected, ...joined, ...restored, id: joinedId };
+          }
+        } else {
+          for (const candidate of candidates) {
+            const requestId = randomUUID();
+            try {
+              await channelRoomApi.preflight(String(candidate.id), requestId, token, password);
+              if (!valid()) {
+                return;
+              }
+              prepared = await channelRoomApi.join(String(candidate.id), requestId, token, password);
+              newlyJoined = true;
+              break;
+            } catch (cause) {
+              if (cause instanceof Error && cause.message === "房间人数已满") {
+                continue;
+              }
+              throw cause;
+            }
+          }
+        }
+        if (!prepared) {
+          throw new Error(candidates.length ? "频道人数已满，请联系客服" : "频道暂无房间，请联系俱乐部");
+        }
+        if (!prepared.rongChatroomId || prepared.roomType !== "CHANNEL" || String(prepared.channelId) !== channelId) {
+          throw new Error("频道房间信息不完整，请稍后重试");
+        }
+        if (!valid() || useVoiceRoomSessionStore.getState().joiningRoom) {
+          throw new Error("入房已取消，请重试");
+        }
+        const roomId = String(prepared.id);
+        session = { roomId, roomType: "CHANNEL", clubId, channelId, roomVersion: String(prepared.roomVersion), rongChatroomId: prepared.rongChatroomId, roomName: prepared.roomName || "频道大厅", creatorUserId: String(prepared.creatorUserId || ""), ownerName: "房间成员" };
+        useVoiceRoomSessionStore.getState().beginRoomJoin(session);
+        await joinVoiceChatRoom(token, prepared.rongChatroomId);
+        joinedIm = true;
+        if (!valid() || useVoiceRoomSessionStore.getState().joiningRoom !== session) {
+          throw new Error("入房已取消");
+        }
+        const rtc = await voiceRoomApi.getRtcToken(roomId, prepared.roomVersion, token);
+        if (rtc.accessStatus && rtc.accessStatus !== "READY") {
+          throw new Error("语音频道当前不可加入");
+        }
+        const rtcToken = rtc.token || rtc.rtcToken;
+        const rtcChannel = rtc.channelName || rtc.rtcChannelName || prepared.rtcChannelName;
+        if (!rtcToken || !rtcChannel) {
+          throw new Error("语音频道参数不完整");
+        }
+        if (!valid() || useVoiceRoomSessionStore.getState().joiningRoom !== session) {
+          throw new Error("入房已取消");
+        }
+        const rtcJoined = await joinVoiceRtc({ appId: rtc.appId, token: rtcToken, channelName: rtcChannel, uid: Number(rtc.uid || rtc.agoraUid || user.id), callbacks: { onSpeakingChanged: (ids) => { if (!cancelled) { setSpeaking(ids.map((id) => id === "0" ? String(user.id) : id)); } } } });
+        if (!rtcJoined || !valid() || !useVoiceRoomSessionStore.getState().completeRoomJoin(session)) {
+          throw new Error("语音频道连接失败");
+        }
+        setRoom(prepared);
+      } catch (cause) {
+        if (session) {
+          const store = useVoiceRoomSessionStore.getState();
+          const ownsJoin = store.joiningRoom === session;
+          if (ownsJoin) {
+            store.cancelRoomJoin(session);
+            if (!initialRoom) {
+              await leaveVoiceRtc();
+            }
+          }
+          if (joinedIm && ownsJoin && !initialRoom) {
+            await leaveVoiceChatRoom(session.rongChatroomId);
+          }
+        }
+        if (prepared && newlyJoined && useAuthStore.getState().accessToken === token && !joinedIdSafe(prepared, useVoiceRoomSessionStore.getState().activeRoom)) {
+          await voiceRoomApi.leave(String(prepared.id), prepared.roomVersion, token).catch(() => {});
+        }
+        if (!cancelled) {
+          setError(cause instanceof Error ? cause.message : "进入频道失败");
+        }
+      } finally {
+        if (!cancelled) {
+          setBusy(false);
+        }
+      }
+    }
+    enter();
+    return () => { cancelled = true; activeRef.current = false; };
+  }, [clubId, channelId, token, user?.id, revision, password]);
+
+  useEffect(() => {
+    if (!room || !token || !room.rongChatroomId) {
+      return;
+    }
+    let active = true;
+    const roomId = String(room.id);
+    const chatroomId = room.rongChatroomId;
+    const roomVersion = room.roomVersion;
+    const accessToken = token;
+    let refreshing = false;
+    let refreshAgain = false;
+    async function refresh() {
+      if (refreshing) {
+        refreshAgain = true;
+        return;
+      }
+      refreshing = true;
+      try {
+        const [snapshot, memberSnapshot, roles, stats] = await Promise.all([
+          channelRoomApi.micState(roomId, accessToken),
+          voiceRoomApi.getRoomMembers(roomId, roomVersion, accessToken).catch(() => null),
+          fetchChannelMemberRoles(chatroomId).catch(() => ({} as Awaited<ReturnType<typeof fetchChannelMemberRoles>>)),
+          clubId ? channelRoomApi.stats(clubId).catch(() => null) : Promise.resolve(null),
+        ]);
+        const roomMembers = memberSnapshot?.members ?? [];
+        const ids = [...new Set([...roomMembers.map((member) => String(member.userId)), ...snapshot.seats.map((seat) => String(seat.userId))])];
+        await useUserProfileStore.getState().hydrateProfiles(ids, accessToken);
+        if (!active) {
+          return;
+        }
+        const profiles = useUserProfileStore.getState().byId;
+        setMic((current) => acceptChannelMicState(current, snapshot, roomId, roomVersion));
+        setError("");
+        const count = stats?.rooms.find((item) => String(item.roomId) === roomId && String(item.roomVersion) === String(roomVersion))?.onlineCount;
+        if (count != null) {
+          setOnlineCount(count);
+        }
+        setMembers(ids.map((id) => {
+          const member = roomMembers.find((item) => String(item.userId) === id);
+          const role = roles[id];
+          return { userId: id, nickname: profiles[id]?.nickname || member?.nickname, headImage: profiles[id]?.headImage || member?.avatar, roleName: role?.name, roleCode: role?.code };
+        }));
+      } catch (cause) {
+        if (active) {
+          setError(cause instanceof Error ? cause.message : "房间状态加载失败");
+        }
+      } finally {
+        refreshing = false;
+        if (refreshAgain && active) {
+          refreshAgain = false;
+          refresh();
+        }
+      }
+    }
+    refresh();
+    const stopEntries = subscribeRongChatRoomEntries((id) => {
+      if (id === chatroomId) {
+        refresh();
+        if (clubId) {
+          fetchClubChannelDirectory(clubId).then((directory) => {
+            if (!active || !directory) {
+              return;
+            }
+            const updated = getChannelRoomCandidates(directory).find((item) => String(item.id) === roomId);
+            if (updated && String(updated.roomVersion) === String(roomVersion)) {
+              setRoom((current) => {
+                if (!current || (current.notice === updated.notice && current.backgroundUrl === updated.backgroundUrl && current.micMode === updated.micMode)) {
+                  return current;
+                }
+                return { ...current, notice: updated.notice, backgroundUrl: updated.backgroundUrl, micMode: updated.micMode };
+              });
+            }
+          }).catch(() => {});
+        }
+      }
+    });
+    const stopMembers = subscribeVoiceChatMembers((id) => { if (id === chatroomId) { refresh(); } });
+    const unsubscribe = subscribeVoiceChatMessages((targetId, message) => {
+      if (targetId === chatroomId) {
+        setMessages((items) => [...items.filter((item) => item.id !== message.id), { ...message, kind: "chat" as const }].slice(-200));
+      }
+    });
+    getVoiceChatHistory(chatroomId).then((history) => {
+      if (active) {
+        setMessages((items) => [...new Map([...history.map((item) => ({ ...item, kind: "chat" as const })), ...items].map((item) => [item.id, item])).values()].sort((a, b) => a.sentAt - b.sentAt).slice(-200));
+      }
+    }).catch(() => {});
+    return () => { active = false; stopEntries(); stopMembers(); unsubscribe(); };
+  }, [room, token, clubId]);
+
+  useEffect(() => {
+    if (!token || !user?.id) {
+      return;
+    }
+    let active = true;
+    let request = 0;
+    const ids = [...new Set(messages.flatMap((message) => message.orderInviteId ? [message.orderInviteId] : []))];
+    const refreshOrders = () => {
+      const currentRequest = ++request;
+      Promise.allSettled(ids.map((id) => channelRoomApi.orderInvite(id, token))).then((results) => {
+        if (!active || currentRequest !== request) {
+          return;
+        }
+        const fetched = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+        setOrders((current) => {
+          const byId = new Map(current.map((item) => [String(item.inviteId), item]));
+          fetched.forEach((item) => byId.set(String(item.inviteId), item));
+          return ids.flatMap((id) => { const item = byId.get(id); return item && (String(item.creatorUserId) === String(user.id) || String(item.buyerUserId) === String(user.id)) ? [item] : []; });
+        });
+        setOrderError(results.some((result) => result.status === "rejected") ? "部分发单通知加载失败" : "");
+      });
+    };
+    refreshOrders();
+    const timer = setInterval(refreshOrders, 10000);
+    return () => { active = false; clearInterval(timer); };
+  }, [messages, token, user?.id]);
+
+  const operate = useCallback(async (action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string }) => {
+    if (!room || !token || operationRef.current) {
+      return;
+    }
+    operationRef.current = true;
+    try {
+      const snapshot = await channelRoomApi.operateMic(String(room.id), room.roomVersion, token, action);
+      if (activeRef.current) {
+        setMic((current) => acceptChannelMicState(current, snapshot, String(room.id), room.roomVersion));
+      }
+    } catch (cause) {
+      if (activeRef.current) {
+        setError(cause instanceof Error ? cause.message : "麦位操作失败");
+        try {
+          const snapshot = await channelRoomApi.micState(String(room.id), token);
+          if (activeRef.current) {
+            setMic((current) => acceptChannelMicState(current, snapshot, String(room.id), room.roomVersion));
+          }
+        } catch {
+          // 保留操作错误，等待后续房间事件或重试更新状态。
+        }
+      }
+    } finally {
+      operationRef.current = false;
+    }
+  }, [room, token]);
+
+  const leave = useCallback(async () => {
+    if (!room || !token) {
+      return;
+    }
+    const isCurrent = () => {
+      const active = useVoiceRoomSessionStore.getState().activeRoom;
+      return useAuthStore.getState().accessToken === token && active?.roomId === String(room.id) && active.roomVersion === String(room.roomVersion);
+    };
+    if (isCurrent()) {
+      muteVoiceRtc(true);
+    }
+    await voiceRoomApi.leave(String(room.id), room.roomVersion, token);
+    if (isCurrent()) {
+      await Promise.allSettled([leaveVoiceRtc(), room.rongChatroomId ? leaveVoiceChatRoom(room.rongChatroomId) : Promise.resolve()]);
+      if (isCurrent()) {
+        useVoiceRoomSessionStore.getState().clearActiveRoom(String(room.id));
+      }
+    }
+  }, [room, token]);
+
+  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, operate, leave, submitPassword: (value: string) => { setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1) };
+}
+
+function joinedIdSafe(room: ChannelRoom, activeRoom: ActiveVoiceRoom | null) {
+  return activeRoom?.roomId === String(room.id) && activeRoom.roomVersion === String(room.roomVersion);
+}

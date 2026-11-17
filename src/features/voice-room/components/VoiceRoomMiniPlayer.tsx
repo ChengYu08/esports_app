@@ -68,6 +68,10 @@ export function VoiceRoomMiniPlayer() {
 
   const openRoom = useCallback(() => {
     if (!room) return;
+    if (room.roomType === 'CHANNEL' && room.clubId && room.channelId) {
+      router.push({ pathname: '/club/channel-lobby', params: { clubId: room.clubId, channelId: room.channelId, channelName: room.roomName } });
+      return;
+    }
     // 选人页是房内临时页：直接 back 回到压在下面的语聊房实例，不叠层
     if (pathname.startsWith('/match/matching') && router.canGoBack()) {
       router.back();
@@ -126,7 +130,7 @@ export function VoiceRoomMiniPlayer() {
     };
   });
 
-  if (!room || shouldHideMiniPlayer(pathname)) return null;
+  if (!room || shouldHideMiniPlayer(pathname) || (room.roomType === 'CHANNEL' && pathname.startsWith('/club/channel-lobby'))) return null;
 
   const avatar = room.ownerAvatar?.trim();
 

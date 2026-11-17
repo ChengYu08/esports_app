@@ -43,6 +43,7 @@ const messageListeners = new Set<MessageListener>();
 const connectionStatusListeners = new Set<(signal: RongCloudConnectionSignal) => void>();
 const chatRoomMessageListeners = new Set<ChatRoomMessageListener>();
 const chatRoomMemberListeners = new Set<ChatRoomMemberListener>();
+const chatRoomEntryListeners = new Set<(roomId: string) => void>();
 const commandListeners = new Set<(command: RongCommand) => void>();
 const chatRoomBlockedListeners = new Set<(event: RCIMIWChatRoomMemberBlockEvent) => void>();
 const chatRoomDestroyedListeners = new Set<(chatroomId: string) => void>();
@@ -519,6 +520,15 @@ function installListeners() {
   engine.setOnChatRoomMemberChangedListener((roomId, actions) => {
     chatRoomMemberListeners.forEach((listener) => listener(roomId, actions));
   });
+  engine.setOnChatRoomEntriesChangedListener((_operation, roomId, entries) => {
+    const keys = entries instanceof Map ? [...entries.keys()] : Object.keys(entries || {});
+    if (keys.some((key) => key === 'mic_revision' || key === 'room_meta' || key.startsWith('member_role_'))) {
+      chatRoomEntryListeners.forEach((listener) => listener(roomId));
+    }
+  });
+  engine.setOnChatRoomEntriesSyncedListener((roomId) => {
+    chatRoomEntryListeners.forEach((listener) => listener(roomId));
+  });
   engine.setOnChatRoomNotifyBlockListener((event) => {
     const sdk = loadSdk();
     if (sdk && event.operateType === sdk.RCIMIWChatRoomMemberOperateType.Blocked) {
@@ -574,6 +584,11 @@ export function subscribeRongChatRoomMessages(listener: ChatRoomMessageListener)
 export function subscribeRongChatRoomMembers(listener: ChatRoomMemberListener) {
   chatRoomMemberListeners.add(listener);
   return () => chatRoomMemberListeners.delete(listener);
+}
+
+export function subscribeRongChatRoomEntries(listener: (roomId: string) => void) {
+  chatRoomEntryListeners.add(listener);
+  return () => { chatRoomEntryListeners.delete(listener); };
 }
 
 export function isRongCloudConnected() {

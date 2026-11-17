@@ -28,6 +28,7 @@ type RoomMessage = {
   avatar?: string;
   text: string;
   imageUrl?: string;
+  orderInviteId?: string;
   sentAt: number;
 };
 
@@ -87,16 +88,28 @@ function installRoomListeners() {
 
 // PC 端语聊房会发 RC:ImgMsg（融云 ImageMessage，imageUri 在 remote 上），
 // 只认 text 会把图片消息整个丢弃，这里按 SDK 枚举识别图片类型
-function normalizeRoomMessage(message: RCIMIWMessage): RoomMessage | null {
+export function normalizeRoomMessage(message: RCIMIWMessage): RoomMessage | null {
   const sdk = loadSdk();
   const sdkMessage = message as RCIMIWTextMessage & RongSdkMessage;
   const isImage = sdk != null && sdkMessage.messageType === sdk.RCIMIWMessageType.IMAGE;
   const text = sdkMessage.text ?? "";
+  const parseObject = (value: unknown): Record<string, unknown> => {
+    if (typeof value === 'string') {
+      try { return JSON.parse(value) as Record<string, unknown>; } catch { return {}; }
+    }
+    return value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  };
+  const fields = { ...parseObject(sdkMessage.rawData), ...parseObject(sdkMessage.fields) };
+  const name = String(fields.msgType || fields.name || sdkMessage.name || sdkMessage.identifier || sdkMessage.messageIdentifier || '');
+  const payload = { ...fields, ...parseObject(fields.msgFields), ...parseObject(fields.data), ...parseObject(sdkMessage.data) };
+  const textInvite = /^【代客下单】(\d+)(?:\||$)/.exec(text)?.[1];
+  const candidate = name === 'ROOM_ORDER_INVITE' || payload.commandName === 'ROOM_ORDER_INVITE' ? String(payload.inviteId || '') : textInvite;
+  const orderInviteId = candidate && /^\d+$/.test(candidate) ? candidate : undefined;
   // App 端发送的图片会把发送方的 localPath 带进消息体，接收方必须优先 remote；
   // 聊天室不会回显自己发的消息，这里再按 direction 兜底区分本地/远端优先级
   const isMine = sdk != null && message.direction === sdk.RCIMIWMessageDirection.SEND;
   const imageUrl = pickRongImageUrl(sdkMessage, isMine);
-  if (!text && !(isImage && imageUrl)) return null;
+  if (!text && !(isImage && imageUrl) && !orderInviteId) return null;
   const messageId = String(message.messageUId || message.messageId || message.sentTime);
   const nickname = message.userInfo?.name;
   if (!nickname) {
@@ -112,7 +125,8 @@ function normalizeRoomMessage(message: RCIMIWMessage): RoomMessage | null {
     userId: message.senderUserId,
     nickname,
     avatar: message.userInfo?.portrait,
-    text,
+    text: orderInviteId ? '代客下单邀请' : text,
+    ...(orderInviteId ? { orderInviteId } : {}),
     ...(isImage && imageUrl ? { imageUrl } : {}),
     sentAt: message.sentTime || Date.now(),
   };

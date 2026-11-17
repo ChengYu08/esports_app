@@ -13,6 +13,46 @@ export interface ClubChannelNode {
   nodeType: ClubChannelNodeType;
   nodeName: string;
   sort: number;
+  room?: ChannelRoom | null;
+}
+
+export interface ChannelRoom {
+  id: string | number;
+  roomVersion: string | number;
+  roomName?: string;
+  roomType?: string;
+  creatorUserId?: string | number;
+  channelId?: string | number;
+  clubId?: string | number;
+  rongChatroomId?: string;
+  rtcChannelName?: string;
+  micMode?: "FREE" | "QUEUE";
+  micCount?: number;
+  backgroundUrl?: string;
+  accessType?: string;
+  notice?: string;
+}
+
+export interface ChannelOrderInvite {
+  inviteId: string | number;
+  inviteNo?: string;
+  creatorUserId: string | number;
+  creatorNickname?: string;
+  buyerUserId: string | number;
+  buyerNickname?: string;
+  inviteStatus?: string;
+  totalAmount?: string | number;
+}
+
+export interface ChannelMicState {
+  roomId: string;
+  roomVersion: string | number;
+  stateVersion: number;
+  micCount: number;
+  micMode: "FREE" | "QUEUE";
+  queueLimit: number;
+  seats: { seatNo: number; userId: string; micId: string; muted: boolean }[];
+  queue: { userId: string; entryId: string; state: string; offerSeatNo?: number; offerId?: string }[];
 }
 
 /** 俱乐部频道目录（对齐 PC 端 ClubChannel / 后端 ChannelVO，字段本身为驼峰、ID 为字符串） */
@@ -30,7 +70,7 @@ export interface ClubChannel {
   micCountDefault?: number | null;
   /** 新入队人数上限 */
   micQueueLimit?: number | null;
-  /** 已按 sort、id 排序的两层节点；房间当前配置（node.room）本阶段不消费，暂不展开 */
+  /** 已按 sort、id 排序的两层节点及房间配置 */
   nodes: ClubChannelNode[];
 }
 
@@ -41,6 +81,7 @@ type ApiChannelNode = {
   nodeType: string;
   nodeName?: string | null;
   sort?: number | null;
+  room?: ChannelRoom | null;
 };
 
 type ApiClubChannel = {
@@ -65,8 +106,74 @@ function mapChannelNode(node: ApiChannelNode): ClubChannelNode {
     nodeType: node.nodeType === "ROOM" ? "ROOM" : "GROUP",
     nodeName: node.nodeName ?? "",
     sort: node.sort ?? 0,
+    room: node.room ?? null,
   };
 }
+
+/** 按分类及房间顺序获取默认入房候选。 */
+export function getChannelRoomCandidates(channel: ClubChannel): ChannelRoom[] {
+  const nodes = channel.nodes;
+  return nodes
+    .filter((node) => node.nodeType === "GROUP")
+    .slice()
+    .sort((a, b) => a.sort - b.sort)
+    .flatMap((group) => nodes
+      .filter((node) => node.nodeType === "ROOM" && node.parentId === group.id && node.room)
+      .slice()
+      .sort((a, b) => a.sort - b.sort)
+      .map((node) => node.room as ChannelRoom));
+}
+
+async function channelPost<T>(path: string, token: string, action: object): Promise<T> {
+  const response = await apiClient<ApiEnvelope<T>>(path, {
+    method: "POST",
+    token,
+    body: { action },
+  });
+  if (response.code !== "SUCCESS" || response.data == null) {
+    throw new Error(response.info || "频道请求失败，请稍后重试");
+  }
+  return response.data;
+}
+
+export const channelRoomApi = {
+  async orderInvite(inviteId: string, token: string) {
+    const response = await apiClient<ApiEnvelope<ChannelOrderInvite>>(`/client/v1/room-order/invites/${encodeURIComponent(inviteId)}`, { method: "GET", token });
+    if (response.code !== "SUCCESS" || !response.data) {
+      throw new Error(response.info || "发单通知加载失败");
+    }
+    return response.data;
+  },
+  async stats(clubId: string) {
+    const response = await apiClient<ApiEnvelope<{ rooms: { roomId: string; roomVersion: string | number | null; onlineCount: number | null }[] }>>(`/client/v1/channel/stats?clubId=${encodeURIComponent(clubId)}`, { method: "GET" });
+    if (response.code !== "SUCCESS") {
+      throw new Error(response.info || "房间人数加载失败");
+    }
+    return response.data;
+  },
+  async orderInvites(roomId: string, token: string) {
+    const response = await apiClient<ApiEnvelope<ChannelOrderInvite[]>>(`/client/v1/room-order/rooms/${encodeURIComponent(roomId)}/invites?limit=50`, { method: "GET", token });
+    if (response.code !== "SUCCESS") {
+      throw new Error(response.info || "发单通知加载失败");
+    }
+    return response.data ?? [];
+  },
+  preflight(roomId: string, requestId: string, token: string, password?: string) {
+    return channelPost<ChannelRoom>("/client/v1/channel/rooms/preflight", token, { roomId, requestId, password });
+  },
+  join(roomId: string, requestId: string, token: string, password?: string) {
+    return channelPost<ChannelRoom>("/client/v1/channel/rooms/join", token, { roomId, requestId, password });
+  },
+  micState(roomId: string, token: string) {
+    return channelPost<ChannelMicState>("/client/v1/channelRoom/mic/state", token, { roomId });
+  },
+  members(roomId: string, token: string) {
+    return channelPost<{ userId: string; nickname?: string; headImage?: string }[]>("/client/v1/channel/rooms/members", token, { roomId });
+  },
+  operateMic(roomId: string, roomVersion: string | number, token: string, action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string }) {
+    return channelPost<ChannelMicState>("/client/v1/channelRoom/mic", token, { ...action, roomId, roomVersion });
+  },
+};
 
 /**
  * 查询俱乐部频道公开目录（对齐 PC 端 useClubChannel.directory，公开接口不鉴权）。
