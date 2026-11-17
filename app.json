@@ -54,6 +54,7 @@
         }
       ],
       "./plugins/withNodeCommandUtf8",
+      "./plugins/withAndroidOverridePathCheck",
       "./plugins/withAndroidReleaseBuild",
       "./plugins/withPushyDeepLink",
       "./plugins/withPzOneClickLibs",
