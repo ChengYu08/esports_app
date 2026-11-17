@@ -33,7 +33,6 @@ import {
   type MatchGame,
 } from "@/features/match/api/match.types";
 import { LightGameOptionChip } from "@/features/match/components/LightGameOptionChip";
-import { LightOptionChip } from "@/features/match/components/LightOptionChip";
 import { MatchLinearGradient } from "@/features/match/components/MatchLinearGradient";
 import { openAuditionRoom } from "@/features/match/enter-audition-room";
 import { isExistingDispatchConflictMessage } from "@/features/match/existing-dispatch-hint";
@@ -57,6 +56,7 @@ import type { VoiceRoomDetail } from "@/features/voice-room/voice-room.types";
 import { getDDinProStyle } from "@/shared/theme/typography";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
+import { LightOptionChip } from "@/shared/ui/LightOptionChip";
 import { showToast } from "@/shared/ui/app-toast";
 
 const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");

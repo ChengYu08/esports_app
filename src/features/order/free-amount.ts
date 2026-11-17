@@ -57,17 +57,20 @@ export function sanitizeHoursText(raw: string) {
 
 type FreePriceSource = Pick<
   OrderItemModel,
-  "quantity" | "unitPrice" | "totalPrice"
+  "quantity" | "unitPrice" | "totalPrice" | "surchargeAmount"
 >;
 
 /** 钻石/时长：优先单价，缺省用总价除以订单时长 */
 export function computeFreeUnitPrice(order: FreePriceSource) {
   const orderHours = Math.max(FREE_STEP, Number(order.quantity) || 1);
+  const total = Number(order.totalPrice);
+  if ((order.surchargeAmount ?? 0) > 0 && Number.isFinite(total) && total > 0) {
+    return total / orderHours;
+  }
   const unit = Number(order.unitPrice);
   if (Number.isFinite(unit) && unit > 0) {
     return unit;
   }
-  const total = Number(order.totalPrice);
   if (Number.isFinite(total) && total > 0) {
     return total / orderHours;
   }

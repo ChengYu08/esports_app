@@ -42,13 +42,27 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchCompanionTags, type CompanionTag } from "../api/home.api";
-import type { ClubDetailGame, Companion, CompanionFilters, GameKey } from "../api/home.types";
+import type {
+  ClubDetail,
+  ClubDetailGame,
+  Companion,
+  CompanionFilters,
+  GameKey,
+} from "../api/home.types";
+import {
+  createClubGameFilters,
+  hasActiveClubGameFilters,
+  resetClubGameFilters,
+  type ClubGameFilters,
+} from "../club-game-filters";
 import {
   useClubCompanions,
   useClubDetail,
   useClubGameModes,
   usePriceList,
 } from "../hooks/use-home-data";
+import { createPagerSelection } from "@/shared/ui/pager-selection";
+import PagerView from "react-native-pager-view";
 
 // 切图资源（新设计稿：俱乐部主页 455-68151 / 490-84520 / 557-88105）
 const bgClubImage = require("../../../../assets/home/bg-club.webp");
@@ -120,6 +134,9 @@ function needsExpandForSelection(options: FilterPillOption[]): boolean {
 }
 
 const memberKeyExtractor = (member: Companion) => String(member.profileId);
+
+/** 新游戏初始筛选（模块级复用，只读不改，重置时才生成新对象） */
+const INITIAL_GAME_FILTERS = createClubGameFilters();
 
 type ClubMemberRowProps = {
   item: Companion;
@@ -194,6 +211,115 @@ const ClubMemberRow = memo(function ClubMemberRow({
   (previous.voicePlayingUrl === previous.item.voiceUrl) ===
     (next.voicePlayingUrl === next.item.voiceUrl));
 
+/** 单个游戏的成员列表面板：pager 里一页一个游戏，各自独立分页查询与滚动位置 */
+const ClubMemberPane = memo(function ClubMemberPane({
+  club,
+  game,
+  filters,
+  fromClubUserId,
+  fromSearchPage,
+  voicePlayingUrl,
+  onToggleVoice,
+  bottomInset,
+}: {
+  club: ClubDetail;
+  game: ClubDetailGame;
+  filters: ClubGameFilters;
+  fromClubUserId?: string;
+  fromSearchPage: boolean;
+  voicePlayingUrl: string | null;
+  onToggleVoice: (url: string) => void;
+  bottomInset: number;
+}) {
+  const gameId = String(game.id);
+  const companionFilters = useMemo<CompanionFilters>(
+    () => ({
+      clubId: club.id,
+      gameId,
+      priceSort: filters.priceSort,
+      sex: filters.sex,
+      gameStatus: filters.gameStatus,
+      // 空闲中/游戏中都必须在线：离线用户的 gameStatus 不可信（可能残留为 1），
+      // 只传 gameStatus 会把离线数据混进状态筛选；离线用户仅在状态不限时展示。
+      onlineOnly: filters.gameStatus !== undefined ? true : undefined,
+      gameModeId: filters.gameModeId,
+      gameLevelId: filters.gameLevelId,
+      tagId: filters.tagId,
+    }),
+    [club.id, gameId, filters],
+  );
+  const companionsQuery = useClubCompanions(companionFilters);
+  const members = useMemo(
+    () => companionsQuery.data?.pages.flatMap((page) => page.items) ?? [],
+    [companionsQuery.data],
+  );
+  const loadMoreMembers = useCallback(() => {
+    if (companionsQuery.hasNextPage && !companionsQuery.isFetching) {
+      companionsQuery.fetchNextPage();
+    }
+  }, [companionsQuery]);
+  const renderMember = useCallback(
+    ({ item }: { item: Companion }) => (
+      <ClubMemberRow
+        item={item}
+        clubId={club.id}
+        fromClubUserId={fromClubUserId}
+        fromSearchPage={fromSearchPage}
+        gameName={game.name}
+        gameIconUrl={game.iconUrl}
+        voicePlayingUrl={voicePlayingUrl}
+        onToggleVoice={onToggleVoice}
+      />
+    ),
+    [
+      club.id,
+      fromClubUserId,
+      fromSearchPage,
+      game.name,
+      game.iconUrl,
+      voicePlayingUrl,
+      onToggleVoice,
+    ],
+  );
+  return (
+    <FlatList
+      data={members}
+      keyExtractor={memberKeyExtractor}
+      renderItem={renderMember}
+      onEndReached={loadMoreMembers}
+      onEndReachedThreshold={0.4}
+      ItemSeparatorComponent={MemberCardSeparator}
+      initialNumToRender={5}
+      maxToRenderPerBatch={5}
+      windowSize={5}
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={[
+        styles.listContent,
+        { paddingBottom: 92 + bottomInset },
+      ]}
+      style={styles.listScroll}
+      ListEmptyComponent={
+        companionsQuery.isLoading ? (
+          <ClubDetailMemberSkeletonList />
+        ) : (
+          <EmptyState message="暂无大神" style={styles.memberEmpty} />
+        )
+      }
+      ListFooterComponent={
+        members.length > 0 ? (
+          <PaginationFooter
+            loading={companionsQuery.isFetchingNextPage}
+            hasMore={companionsQuery.hasNextPage}
+            pageCount={companionsQuery.data?.pages.length}
+            failed={companionsQuery.isFetchNextPageError}
+            onRetry={companionsQuery.fetchNextPage}
+          />
+        ) : null
+      }
+    />
+  );
+});
+
 export default function ClubDetailScreen() {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
@@ -256,14 +382,13 @@ export default function ClubDetailScreen() {
     }
   }, [accessToken, queryClient]);
 
-  const [priceSort, setPriceSort] =
-    useState<CompanionFilters["priceSort"]>("DEFAULT");
-  const [selectedSex, setSelectedSex] = useState<CompanionFilters["sex"]>();
-  const [selectedStatus, setSelectedStatus] =
-    useState<CompanionFilters["gameStatus"]>();
-  const [selectedMode, setSelectedMode] = useState<number>();
-  const [selectedLevel, setSelectedLevel] = useState<number>();
-  const [selectedTag, setSelectedTag] = useState<number>();
+  // 每个游戏独立记忆筛选，滑走再滑回来不丢状态（对齐订单页 scopeFilters 口径）
+  const [filtersByGame, setFiltersByGame] = useState<Record<string, ClubGameFilters>>(
+    {},
+  );
+  const changeGameFilters = useCallback((gameId: string, next: ClubGameFilters) => {
+    setFiltersByGame((current) => ({ ...current, [gameId]: next }));
+  }, []);
   const clubQuery = useClubDetail(id);
   const club = clubQuery.data;
   // 简介真实行数：仅当测量结果对应当前简介时有效，否则视为未测量
@@ -290,50 +415,21 @@ export default function ClubDetailScreen() {
   const priceConfigQuery = usePriceList(club?.pageConfigGroupId);
   const games = useMemo(() => club?.games ?? [], [club?.games]);
   const selectedGame = game || String(games[0]?.id ?? "");
-  const selectedGameInfo = games.find(
-    (item) => String(item.id) === selectedGame,
-  );
+  const activeGameIndex = games.findIndex((item) => String(item.id) === selectedGame);
+  // 当前游戏的筛选（未操作过的游戏回落到初始筛选）
+  const activeFilters = filtersByGame[selectedGame] ?? INITIAL_GAME_FILTERS;
   const modesQuery = useClubGameModes(selectedGame, club?.id);
-  // 等级列表依赖已选模式（接口按 gameModeId 查询），且需要登录态
+  // 等级列表依赖当前游戏已选模式（接口按 gameModeId 查询），且需要登录态
   const levelsQuery = useQuery({
-    queryKey: ["club-game-levels", selectedMode, accessToken],
+    queryKey: ["club-game-levels", activeFilters.gameModeId, accessToken],
     queryFn: ({ signal }) =>
-      fetchClubGameLevels(String(selectedMode), accessToken as string, signal),
-    enabled: Boolean(selectedMode && accessToken),
+      fetchClubGameLevels(
+        String(activeFilters.gameModeId),
+        accessToken as string,
+        signal,
+      ),
+    enabled: Boolean(activeFilters.gameModeId && accessToken),
   });
-  const companionFilters = useMemo<CompanionFilters | null>(
-    () =>
-      club && selectedGame
-        ? {
-            clubId: club.id,
-            gameId: selectedGame,
-            priceSort,
-            sex: selectedSex,
-            gameStatus: selectedStatus,
-            // 空闲中/游戏中都必须在线：离线用户的 gameStatus 不可信（可能残留为 1），
-            // 只传 gameStatus 会把离线数据混进状态筛选；离线用户仅在状态不限时展示。
-            onlineOnly: selectedStatus !== undefined ? true : undefined,
-            gameModeId: selectedMode,
-            gameLevelId: selectedLevel,
-            tagId: selectedTag,
-          }
-        : null,
-    [
-      club,
-      priceSort,
-      selectedGame,
-      selectedLevel,
-      selectedMode,
-      selectedSex,
-      selectedStatus,
-      selectedTag,
-    ],
-  );
-  const companionsQuery = useClubCompanions(companionFilters);
-  const members = useMemo(
-    () => companionsQuery.data?.pages.flatMap((page) => page.items) ?? [],
-    [companionsQuery.data],
-  );
   const voicePlayer = useVoicePlayer();
   const focused = useIsFocused();
   const stopVoice = voicePlayer.stop;
@@ -344,7 +440,6 @@ export default function ClubDetailScreen() {
       stopVoice();
     }
   }, [focused, stopVoice]);
-  const clubId = club?.id ?? "";
   const quickMatchClub = useMemo(
     () => (club ? { id: club.id, name: club.name } : { id: "", name: "" }),
     [club],
@@ -391,34 +486,6 @@ export default function ClubDetailScreen() {
     windowHeight,
   ]);
 
-  const renderMember = useCallback(
-    ({ item }: { item: Companion }) => (
-      <ClubMemberRow
-        item={item}
-        clubId={clubId}
-        fromClubUserId={fromClubUserId}
-        fromSearchPage={fromSearchPage}
-        gameName={selectedGameInfo?.name}
-        gameIconUrl={selectedGameInfo?.iconUrl}
-        voicePlayingUrl={voicePlayer.playingUrl}
-        onToggleVoice={voicePlayer.toggle}
-      />
-    ),
-    [
-      clubId,
-      fromClubUserId,
-      fromSearchPage,
-      selectedGameInfo?.iconUrl,
-      selectedGameInfo?.name,
-      voicePlayer.playingUrl,
-      voicePlayer.toggle,
-    ],
-  );
-  const loadMoreMembers = useCallback(() => {
-    if (companionsQuery.hasNextPage && !companionsQuery.isFetching) {
-      companionsQuery.fetchNextPage();
-    }
-  }, [companionsQuery]);
   function openFilterSheet() {
     if (isFilterSheetVisible) {
       return;
@@ -465,23 +532,56 @@ export default function ClubDetailScreen() {
   }
 
   function handleResetFilters() {
-    setPriceSort("DEFAULT");
-    setSelectedSex(undefined);
-    setSelectedStatus(undefined);
-    setSelectedMode(undefined);
-    setSelectedLevel(undefined);
-    setSelectedTag(undefined);
+    changeGameFilters(selectedGame, resetClubGameFilters());
   }
 
+  // 已访问游戏保留挂载状态（列表滚动位置/筛选不丢），相邻游戏提前挂载以支持跟手滑动
+  const [mountedGames, setMountedGames] = useState<Record<string, boolean>>({});
   const selectGame = useCallback((nextGameId: string) => {
+    setMountedGames((current) =>
+      current[nextGameId] ? current : { ...current, [nextGameId]: true },
+    );
     setGame(nextGameId);
-    // 切换游戏后模式/等级需要重新选择
-    setSelectedMode(undefined);
-    setSelectedLevel(undefined);
   }, []);
+  const shouldMountGame = useCallback(
+    (gameId: string) => {
+      const index = games.findIndex((item) => String(item.id) === gameId);
+      return (
+        Boolean(mountedGames[gameId]) ||
+        (index >= 0 && Math.abs(index - activeGameIndex) <= 1)
+      );
+    },
+    [games, mountedGames, activeGameIndex],
+  );
+  const pagerRef = useRef<PagerView>(null);
+  const pagerIndexRef = useRef(0);
+  const [pagerSelection] = useState(createPagerSelection);
+  // 点击游戏页签 → pager 跟随切页（request 屏蔽切页过程中的原生回写）
+  useEffect(() => {
+    if (activeGameIndex < 0 || pagerIndexRef.current === activeGameIndex) {
+      return;
+    }
+    pagerIndexRef.current = activeGameIndex;
+    pagerSelection.request(activeGameIndex);
+    pagerRef.current?.setPage(activeGameIndex);
+  }, [activeGameIndex, pagerSelection]);
+  const onPageSelected = useCallback(
+    (event: { nativeEvent: { position: number } }) => {
+      const index = event.nativeEvent.position;
+      if (!pagerSelection.select(index)) {
+        return;
+      }
+      pagerIndexRef.current = index;
+      const item = games[index];
+      if (item) {
+        selectGame(String(item.id));
+      }
+    },
+    [pagerSelection, games, selectGame],
+  );
   const renderTag = useCallback(
     ({ item: tag }: { item: CompanionTag }) => {
-      const selected = selectedTag === tag.id;
+      const selected = activeFilters.tagId === tag.id;
       return (
         <Pressable
           accessibilityRole="button"
@@ -491,7 +591,12 @@ export default function ClubDetailScreen() {
             styles.filterTagChip,
             selected && styles.filterTagChipSelected,
           ]}
-          onPress={() => setSelectedTag(selected ? undefined : tag.id)}
+          onPress={() =>
+            changeGameFilters(selectedGame, {
+              ...activeFilters,
+              tagId: selected ? undefined : tag.id,
+            })
+          }
         >
           <Text
             numberOfLines={1}
@@ -505,131 +610,160 @@ export default function ClubDetailScreen() {
         </Pressable>
       );
     },
-    [selectedTag],
+    [activeFilters, changeGameFilters, selectedGame],
   );
   // 是否存在生效中的筛选项：筛选按钮据此显示红色/深色（与面板是否展开无关）
-  const hasActiveFilters =
-    priceSort !== "DEFAULT" ||
-    selectedSex !== undefined ||
-    selectedStatus !== undefined ||
-    selectedMode !== undefined ||
-    selectedLevel !== undefined ||
-    selectedTag !== undefined;
-  // 聚合筛选面板各分区选项（选中立即生效，列表在面板背后实时重查；引用稳定性交给 React Compiler 自动记忆化）
+  const hasActiveFilters = hasActiveClubGameFilters(activeFilters);
+  // 聚合筛选面板各分区选项（读写当前游戏的筛选记忆；引用稳定性交给 React Compiler 自动记忆化）
   const sexOptions: FilterPillOption[] = [
     {
       key: "all",
       label: "不限",
-      selected: selectedSex === undefined,
-      onPress: () => setSelectedSex(undefined),
+      selected: activeFilters.sex === undefined,
+      onPress: () =>
+        changeGameFilters(selectedGame, { ...activeFilters, sex: undefined }),
     },
     {
       key: "male",
       label: "男",
-      selected: selectedSex === 1,
-      onPress: () => setSelectedSex(1),
+      selected: activeFilters.sex === 1,
+      onPress: () =>
+        changeGameFilters(selectedGame, { ...activeFilters, sex: 1 }),
     },
     {
       key: "female",
       label: "女",
-      selected: selectedSex === 2,
-      onPress: () => setSelectedSex(2),
+      selected: activeFilters.sex === 2,
+      onPress: () =>
+        changeGameFilters(selectedGame, { ...activeFilters, sex: 2 }),
     },
   ];
   const statusOptions: FilterPillOption[] = [
     {
       key: "all",
       label: "不限",
-      selected: selectedStatus === undefined,
-      onPress: () => setSelectedStatus(undefined),
+      selected: activeFilters.gameStatus === undefined,
+      onPress: () =>
+        changeGameFilters(selectedGame, {
+          ...activeFilters,
+          gameStatus: undefined,
+        }),
     },
     {
       key: "idle",
       label: "空闲中",
-      selected: selectedStatus === 0,
-      onPress: () => setSelectedStatus(0),
+      selected: activeFilters.gameStatus === 0,
+      onPress: () =>
+        changeGameFilters(selectedGame, { ...activeFilters, gameStatus: 0 }),
     },
     {
       key: "playing",
       label: "游戏中",
-      selected: selectedStatus === 1,
-      onPress: () => setSelectedStatus(1),
+      selected: activeFilters.gameStatus === 1,
+      onPress: () =>
+        changeGameFilters(selectedGame, { ...activeFilters, gameStatus: 1 }),
     },
   ];
   const priceOptions: FilterPillOption[] = [
     {
       key: "default",
       label: "默认排序",
-      selected: priceSort === "DEFAULT",
-      onPress: () => setPriceSort("DEFAULT"),
+      selected: activeFilters.priceSort === "DEFAULT",
+      onPress: () =>
+        changeGameFilters(selectedGame, {
+          ...activeFilters,
+          priceSort: "DEFAULT",
+        }),
     },
     {
       key: "asc",
       label: "从低到高",
-      selected: priceSort === "ASC",
-      onPress: () => setPriceSort("ASC"),
+      selected: activeFilters.priceSort === "ASC",
+      onPress: () =>
+        changeGameFilters(selectedGame, { ...activeFilters, priceSort: "ASC" }),
     },
     {
       key: "desc",
       label: "从高到低",
-      selected: priceSort === "DESC",
-      onPress: () => setPriceSort("DESC"),
+      selected: activeFilters.priceSort === "DESC",
+      onPress: () =>
+        changeGameFilters(selectedGame, {
+          ...activeFilters,
+          priceSort: "DESC",
+        }),
     },
   ];
   const modeOptions: FilterPillOption[] = [
     {
       key: "all",
       label: "不限",
-      selected: selectedMode === undefined,
-      onPress: () => {
-        setSelectedMode(undefined);
-        setSelectedLevel(undefined);
-      },
+      selected: activeFilters.gameModeId === undefined,
+      onPress: () =>
+        changeGameFilters(selectedGame, {
+          ...activeFilters,
+          gameModeId: undefined,
+          gameLevelId: undefined,
+        }),
     },
     ...(modesQuery.data ?? []).map((mode) => ({
       key: String(mode.id),
       label: mode.modeName,
-      selected: selectedMode === mode.id,
-      onPress: () => {
-        setSelectedMode(mode.id);
-        // 模式变化后等级需重新选择
-        setSelectedLevel(undefined);
-      },
+      selected: activeFilters.gameModeId === mode.id,
+      onPress: () =>
+        changeGameFilters(selectedGame, {
+          ...activeFilters,
+          gameModeId: mode.id,
+          // 模式变化后等级需重新选择
+          gameLevelId: undefined,
+        }),
     })),
   ];
   const levelOptions: FilterPillOption[] =
-    !selectedMode || !accessToken
+    !activeFilters.gameModeId || !accessToken
       ? []
       : [
           {
             key: "all",
             label: "不限",
-            selected: selectedLevel === undefined,
-            onPress: () => setSelectedLevel(undefined),
+            selected: activeFilters.gameLevelId === undefined,
+            onPress: () =>
+              changeGameFilters(selectedGame, {
+                ...activeFilters,
+                gameLevelId: undefined,
+              }),
           },
           ...(levelsQuery.data ?? []).map((level) => ({
             key: String(level.id),
             label: level.name,
-            selected: selectedLevel === Number(level.id),
-            onPress: () => setSelectedLevel(Number(level.id)),
+            selected: activeFilters.gameLevelId === Number(level.id),
+            onPress: () =>
+              changeGameFilters(selectedGame, {
+                ...activeFilters,
+                gameLevelId: Number(level.id),
+              }),
           })),
         ];
   const tagOptions: FilterPillOption[] = [
     {
       key: "all",
       label: "不限",
-      selected: selectedTag === undefined,
-      onPress: () => setSelectedTag(undefined),
+      selected: activeFilters.tagId === undefined,
+      onPress: () =>
+        changeGameFilters(selectedGame, {
+          ...activeFilters,
+          tagId: undefined,
+        }),
     },
     ...(tagsQuery.data ?? []).map((tag) => ({
       key: String(tag.id),
       label: tag.name,
-      selected: selectedTag === tag.id,
-      onPress: () => setSelectedTag(tag.id),
+      selected: activeFilters.tagId === tag.id,
+      onPress: () =>
+        changeGameFilters(selectedGame, { ...activeFilters, tagId: tag.id }),
     })),
   ];
   // 等级区提示：未选模式 / 未登录时替代选项行展示
-  const levelHint = !selectedMode
+  const levelHint = !activeFilters.gameModeId
     ? "请先选择「模式」后再选择等级"
     : !accessToken
       ? "登录后可选择等级"
@@ -804,7 +938,8 @@ export default function ClubDetailScreen() {
       </View>
       {/* 游戏页签 */}
       <ClubGameTabBar games={games} selectedGame={selectedGame} onSelect={selectGame} />
-      {/* 成员列表面板（白色圆角容器：固定筛选栏 + 卡片列表，筛选栏不随列表滚动） */}
+      {/* 成员列表面板（白色圆角容器：固定筛选栏 + 成员 pager，筛选栏不随列表滚动，
+          列表区左右滑动切换游戏页签，与顶部游戏页签双向同步） */}
       <View style={styles.listWrap} onLayout={handleListWrapLayout}>
         <View style={styles.filterBar}>
           <FlatList
@@ -833,41 +968,36 @@ export default function ClubDetailScreen() {
             />
           </Pressable>
         </View>
-        <FlatList
-          data={members}
-          keyExtractor={memberKeyExtractor}
-          renderItem={renderMember}
-          onEndReached={loadMoreMembers}
-          onEndReachedThreshold={0.4}
-          ItemSeparatorComponent={MemberCardSeparator}
-          initialNumToRender={5}
-          maxToRenderPerBatch={5}
-          windowSize={5}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={[
-            styles.listContent,
-            { paddingBottom: 92 + insets.bottom },
-          ]}
-          style={styles.listScroll}
-          ListEmptyComponent={
-            companionsQuery.isLoading ? (
-              <ClubDetailMemberSkeletonList />
-            ) : (
-              <EmptyState message="暂无大神" style={styles.memberEmpty} />
-            )
-          }
-          ListFooterComponent={
-            members.length > 0 ? (
-              <PaginationFooter
-                loading={companionsQuery.isFetchingNextPage}
-                hasMore={companionsQuery.hasNextPage}
-                pageCount={companionsQuery.data?.pages.length}
-                failed={companionsQuery.isFetchNextPageError}
-                onRetry={companionsQuery.fetchNextPage}
-              />
-            ) : null
-          }
-        />
+        {games.length === 0 ? (
+          <EmptyState message="暂无大神" style={styles.memberEmpty} />
+        ) : (
+          <PagerView
+            ref={pagerRef}
+            style={styles.memberPager}
+            initialPage={Math.max(activeGameIndex, 0)}
+            onPageSelected={onPageSelected}
+          >
+            {games.map((item) => {
+              const gameId = String(item.id);
+              return (
+                <View key={gameId} style={styles.memberPane} collapsable={false}>
+                  {shouldMountGame(gameId) ? (
+                    <ClubMemberPane
+                      club={club}
+                      game={item}
+                      filters={filtersByGame[gameId] ?? INITIAL_GAME_FILTERS}
+                      fromClubUserId={fromClubUserId}
+                      fromSearchPage={fromSearchPage}
+                      voicePlayingUrl={voicePlayer.playingUrl}
+                      onToggleVoice={voicePlayer.toggle}
+                      bottomInset={insets.bottom}
+                    />
+                  ) : null}
+                </View>
+              );
+            })}
+          </PagerView>
+        )}
       </View>
       {/* 筛选底部弹窗（聚合面板：左分类栏 + 右选项区 + 重置/确定） */}
       <Modal
@@ -1158,32 +1288,61 @@ const ClubGameTabBar = memo(function ClubGameTabBar({
   selectedGame: string;
   onSelect: (gameId: string) => void;
 }) {
-  const renderItem = useCallback(
-    ({ item }: { item: ClubDetailGame }) => (
-      <GameTab
-        gameId={String(item.id)}
-        label={item.name}
-        iconUrl={item.iconUrl}
-        active={selectedGame === String(item.id)}
-        onSelect={onSelect}
-      />
-    ),
-    [onSelect, selectedGame],
-  );
+  const scrollRef = useRef<ScrollView>(null);
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const [contentWidth, setContentWidth] = useState(0);
+  const [layouts, setLayouts] = useState<Record<string, { left: number; width: number }>>({});
+  const onBarLayout = useCallback((event: LayoutChangeEvent) => {
+    setViewportWidth(event.nativeEvent.layout.width);
+  }, []);
+  const onContentSizeChange = useCallback((width: number) => {
+    setContentWidth((current) => (current === width ? current : width));
+  }, []);
+  const onTabLayout = useCallback((gameId: string, event: LayoutChangeEvent) => {
+    const { x, width } = event.nativeEvent.layout;
+    setLayouts((current) =>
+      current[gameId]?.left === x && current[gameId]?.width === width
+        ? current
+        : { ...current, [gameId]: { left: x, width } },
+    );
+  }, []);
+  // 选中页签滚向可视区中间，两端夹紧；内容比视口窄时无需滚动（对齐订单页顶部 tab 手感）
+  useEffect(() => {
+    const layout = layouts[selectedGame];
+    if (!layout || viewportWidth <= 0 || contentWidth <= 0) {
+      return;
+    }
+    const center = layout.left + layout.width / 2;
+    const maxScroll = Math.max(0, contentWidth - viewportWidth);
+    const target = Math.max(0, Math.min(maxScroll, center - viewportWidth / 2));
+    scrollRef.current?.scrollTo({ x: target, animated: true });
+  }, [selectedGame, layouts, viewportWidth, contentWidth]);
 
   return (
     <View style={styles.gameTabBar}>
-      <FlatList
+      <ScrollView
+        ref={scrollRef}
         horizontal
-        data={games}
-        keyExtractor={(item) => String(item.id)}
-        renderItem={renderItem}
         showsHorizontalScrollIndicator={false}
+        onLayout={onBarLayout}
+        onContentSizeChange={onContentSizeChange}
         contentContainerStyle={styles.gameTabBarContent}
-        initialNumToRender={8}
-        maxToRenderPerBatch={8}
-        windowSize={5}
-      />
+      >
+        {games.map((item) => {
+          const gameId = String(item.id);
+          return (
+            <View key={gameId} onLayout={(event) => onTabLayout(gameId, event)}>
+              <GameTab
+                gameId={gameId}
+                label={item.name}
+                iconUrl={item.iconUrl}
+                active={selectedGame === gameId}
+                onSelect={onSelect}
+              />
+            </View>
+          );
+        })}
+      </ScrollView>
     </View>
   );
 });
@@ -1647,6 +1806,9 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     overflow: "hidden",
   },
+  // 成员 pager：一页一个游戏的成员列表
+  memberPager: { flex: 1 },
+  memberPane: { flex: 1 },
   listScroll: { flex: 1 },
   listContent: { minHeight: "100%" },
   // 固定筛选栏：左侧俱乐部标签 chips 横向滚动 + 右侧筛选展开按钮（设计稿 98-62854）

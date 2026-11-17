@@ -109,6 +109,8 @@ export type QuickMatchRequestDetail = {
   /** MATCHING / ORDERED / CANCELLED / EXPIRED */
   status?: string;
   expireTime?: string;
+  createTime?: string;
+  surchargeAmount?: number;
   publishType?: "BUYER" | "RECEPTION" | string;
   buyerUserId?: string;
   buyerNickname?: string;

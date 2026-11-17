@@ -49,6 +49,14 @@ describe("ensureRealNameBeforeVoiceRoomEnter", () => {
     expect(mocks.push).toHaveBeenCalledWith("/real-name-verification");
   });
 
+  it("考核入口的实名提示居中并在成功后返回", async () => {
+    const flow = ensureRealNameBeforeVoiceRoomEnter({ returnAfterSuccess: true });
+    expect(useAppConfirm.getState().options?.messageAlign).toBe("center");
+    useAppConfirm.getState().settle(true);
+    await expect(flow).resolves.toBe(false);
+    expect(mocks.push).toHaveBeenCalledWith({ pathname: "/real-name-verification", params: { returnAfterSuccess: "1" } });
+  });
+
   it("未实名取消后不跳转并返回 false", async () => {
     const flow = ensureRealNameBeforeVoiceRoomEnter();
     await vi.waitFor(() => {

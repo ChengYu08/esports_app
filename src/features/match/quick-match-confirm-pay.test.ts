@@ -48,6 +48,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     requestNo: "QM1",
     token: "token",
     grabIds: ["g1", "g2"],
+    surchargeAmount: 10,
     balance: 200,
     selectionMatchesSnapshot: vi.fn(() => true),
     onSelectionChanged: vi.fn(),
@@ -77,7 +78,7 @@ describe("confirmQuickMatchPay", () => {
 
     const result = await confirmQuickMatchPay(initialState(), deps);
 
-    expect(mocks.selectAndCreateOrder).toHaveBeenCalledWith("QM1", ["g1", "g2"], "token");
+    expect(mocks.selectAndCreateOrder).toHaveBeenCalledWith("QM1", ["g1", "g2"], "token", 10);
     expect(deps.onOrdersCreated).toHaveBeenCalledTimes(1);
     expect(mocks.batchPayQuickMatch).toHaveBeenCalledWith("QM1", "token");
     expect(deps.onPaid).toHaveBeenCalledWith(CREATED_ORDERS);
