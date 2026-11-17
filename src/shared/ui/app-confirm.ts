@@ -3,6 +3,8 @@ import { create } from "zustand";
 export type AppConfirmOptions = {
   title?: string;
   message: string;
+  messageAlign?: "left" | "center";
+  maxWidth?: number;
   confirmText?: string;
   cancelText?: string;
 };

@@ -16,8 +16,9 @@ import { refreshDispatchAfterGrabAttempt, refreshDispatchDetail } from "@/featur
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { actionNotice } from "@/shared/ui/action-notice/action-notice-store";
 import { ensureRealNameBeforeVoiceRoomEnter, promptSelfRealNameIfNeeded } from "@/features/voice-room/ensure-real-name-before-enter";
-import { exitVoiceRoom } from "@/features/voice-room/exit-voice-room";
+import { exitOccupiedVoiceRoom } from "@/features/voice-room/exit-voice-room";
 import { navigateToVoiceRoom } from "@/features/voice-room/navigate-voice-room";
+import { ensureVoiceDevice, getOccupiedVoiceRoom } from "@/features/voice-room/voice-room-device";
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
 import type { VoiceRoomDetail } from "@/features/voice-room/voice-room.types";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
@@ -139,7 +140,7 @@ async function leaveExpectedRoom(
   target: { id: string; roomVersion: string },
   token: string,
 ) {
-  const latestCurrent = await voiceRoomApi.getJoinedRoom(token);
+  const latestCurrent = await getOccupiedVoiceRoom(token);
   if (isSameRoom(latestCurrent, target)) return;
   if (!latestCurrent) return;
   if (
@@ -157,7 +158,7 @@ async function leaveExpectedRoom(
 
   const sessionRoom = useVoiceRoomSessionStore.getState().activeRoom;
   const userId = String(useAuthStore.getState().user?.id || "");
-  await exitVoiceRoom(
+  await exitOccupiedVoiceRoom(
     {
       roomId: latestId,
       roomVersion: latestCurrent.roomVersion ?? sessionRoom?.roomVersion ?? "1",
@@ -168,7 +169,7 @@ async function leaveExpectedRoom(
     token,
   );
 
-  const remained = await voiceRoomApi.getJoinedRoom(token);
+  const remained = await getOccupiedVoiceRoom(token);
   if (remained && !isSameRoom(remained, target)) {
     throw new Error("暂时无法退出当前语聊房，请稍后重试");
   }
@@ -230,7 +231,7 @@ export async function grabQuickMatchAndEnterAudition(
         id: targetId,
         roomVersion: String(target.roomVersion ?? request.roomVersion ?? ""),
       };
-      const joined = await voiceRoomApi.getJoinedRoom(accessToken);
+      const joined = await getOccupiedVoiceRoom(accessToken);
       if (joined && !isSameRoom(joined, targetRef)) {
         if (!(await canSwitchFromCurrentRoom(joined, accessToken))) {
           return { status: "cancelled" };
@@ -253,6 +254,7 @@ export async function grabQuickMatchAndEnterAudition(
 
     showToast("抢单成功，正在进入试音房…");
     const room = await switchToAuditionRoom(detail, confirmedCurrent, accessToken);
+    await ensureVoiceDevice(accessToken, { id: room.id, roomVersion: room.roomVersion });
     const roomParams = room.roomVersion
       ? { id: room.id, v: room.roomVersion }
       : { id: room.id };

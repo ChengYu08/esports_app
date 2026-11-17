@@ -371,6 +371,7 @@ function ActionButton({
         accessibilityRole="button"
         accessibilityState={{ disabled, busy: disabled }}
         disabled={disabled}
+        hitSlop={6}
         onPress={onPress}
         style={({ pressed }) => pressed && styles.buttonPressed}
       >
@@ -394,6 +395,8 @@ function ActionButton({
       accessibilityRole="button"
       accessibilityState={{ disabled, busy: disabled }}
       disabled={disabled}
+      // 按钮本体仅 26 高，热区向外扩 6px 便于点中，视觉不变
+      hitSlop={6}
       onPress={onPress}
       style={({ pressed }) => [
         styles.secondaryButton,

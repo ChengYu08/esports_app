@@ -1,19 +1,20 @@
+import { ensureVoiceDevice } from '@/features/voice-room/voice-room-device';
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { useAuthStore } from "@esports/auth";
 import {
   ChevronRight16Regular,
   ChevronRight20Regular,
   Dismiss24Regular,
+  Wallet16Regular,
 } from "@fluentui/react-native-icons";
-import { Image, type ImageSource } from "expo-image";
-import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
-import * as MediaLibrary from "expo-media-library";
-import { router, useFocusEffect } from "expo-router";
+import { Image } from "expo-image";
+import { LinearGradient } from "expo-linear-gradient";
+import { router, useFocusEffect, type Href } from "expo-router";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -23,11 +24,11 @@ import {
 import { showToast } from "@/shared/ui/app-toast";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { logger } from "@/core/logging/logger";
 import { clientAuthApi } from "@/features/auth/client-auth.api";
 import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
 import { resolveMineMenuKeys, type MineMenuKey } from "@/features/mine/mine-menu";
 import { calculateAge } from "@/features/mine/profile-utils";
+import { useSaveQrCode } from "@/features/mine/hooks/use-save-qr-code";
 import { useCustomerServiceEntry } from "@/features/mine/hooks/use-customer-service-entry";
 import { useUserFollowCount } from "@/features/mine/hooks/use-user-follow";
 import {
@@ -42,13 +43,13 @@ import { navigateToVoiceRoom } from "@/features/voice-room/navigate-voice-room";
 import { requireLogin } from "@/shared/navigation/require-login";
 
 const avatar = require("../../../../assets/mine/mine-avatar.png");
+const diamondIcon = require("../../../../assets/images/my-diamonds-coin.png");
 const heroBackground = require("../../../../assets/mine/mine-hero-bg.webp");
 const menuClubIcon = require("../../../../assets/svgs/mine-menu-club.svg");
 const settingsIcon = require("../../../../assets/svgs/mine-settings.svg");
 const clubFlag = require("../../../../assets/svgs/mine-club-flag.svg");
 const maleIcon = require("../../../../assets/svgs/gender-male.svg");
 const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
-const companionEntryQrCode = require("../../../../assets/coms/qrcode-pws.webp");
 const clubEntryQrCode = require("../../../../assets/coms/qrcode-jlb.webp");
 const menuRoomIcon = require("../../../../assets/svgs/mine-menu-room.svg");
 const menuCompanionIcon = require("../../../../assets/svgs/mine-menu-companion.svg");
@@ -75,7 +76,6 @@ export default function MineScreen() {
   const { data: followCount, refetch: refetchFollowCount } = useUserFollowCount(
     user?.id,
   );
-  const [qrCodeVisible, setQrCodeVisible] = useState(false);
   const [clubQrCodeVisible, setClubQrCodeVisible] = useState(false);
   const [clubAdminModalVisible, setClubAdminModalVisible] = useState(false);
   const [openingVoiceRoom, setOpeningVoiceRoom] = useState(false);
@@ -87,16 +87,26 @@ export default function MineScreen() {
   useFocusEffect(
     useCallback(() => {
       void refetchFollowCount();
-      if (!accessToken || !userId) return;
+      if (!accessToken || !userId) {
+        return;
+      }
       const requestedUserId = userId;
+      let active = true;
+      let sequence = 0;
       // 资料走 login/info：昵称、头像、性别、生日、俱乐部等在资料编辑后回首页保持最新。
-      void clientAuthApi
+      const refreshProfile = () => {
+        const current = ++sequence;
+        clientAuthApi
         .fetchCurrentUser(accessToken)
         .then((profile) => {
+          if (!active || current !== sequence) {
+            return;
+          }
           useAuthStore.setState((state) => {
             // 切换账号后丢弃旧账号的迟到结果，防止覆盖新用户。
-            if (!state.user || state.user.id !== String(profile.id))
+            if (!state.user || state.accessToken !== accessToken || state.user.id !== requestedUserId || state.user.id !== String(profile.id)) {
               return state;
+            }
             const nextUser = {
               ...state.user,
               nickname: profile.nickname ?? state.user.nickname,
@@ -106,7 +116,7 @@ export default function MineScreen() {
               signature: profile.signature ?? state.user.signature,
               isRealName: profile.isRealName ?? state.user.isRealName,
               realName: profile.realName ?? state.user.realName,
-              clubInfo: profile.clubInfo === undefined ? state.user.clubInfo : profile.clubInfo,
+              clubInfo: profile.clubInfo ?? null,
               positions: profile.positions ?? state.user.positions,
               sidebarMenus: profile.sidebarMenus ?? state.user.sidebarMenus,
             };
@@ -116,6 +126,18 @@ export default function MineScreen() {
           });
         })
         .catch(() => undefined);
+      };
+      refreshProfile();
+      const subscription = AppState.addEventListener("change", (state) => {
+        if (state === "active") {
+          refreshProfile();
+        }
+      });
+      const timer = setInterval(() => {
+        if (AppState.currentState === "active") {
+          refreshProfile();
+        }
+      }, 30000);
       // 余额单独走 pay/starBalance，与充值模块同源，不依赖 login/info 的余额字段。
       void fetchStarBalance(accessToken)
         .then((balance) => {
@@ -130,6 +152,11 @@ export default function MineScreen() {
           });
         })
         .catch(() => undefined);
+      return () => {
+        active = false;
+        clearInterval(timer);
+        subscription.remove();
+      };
     }, [refetchFollowCount, accessToken, userId]),
   );
 
@@ -153,18 +180,27 @@ export default function MineScreen() {
       },
     });
   };
-  const openStarRecharge = () => {
-    if (!requireLogin()) return;
+  const openWalletDetails = () => {
+    if (!requireLogin()) {
+      return;
+    }
     router.push("/my-diamonds");
+  };
+  const openStarRecharge = () => {
+    if (!requireLogin()) {
+      return;
+    }
+    router.push("/star-recharge");
   };
   const openMyRoom = async () => {
     if (!requireLogin() || !accessToken || openingVoiceRoom) return;
     if (!(await ensureRealNameBeforeVoiceRoomEnter())) return;
     setOpeningVoiceRoom(true);
     try {
-      let room = await voiceRoomApi
-        .getJoinedRoom(accessToken)
-        .catch(() => null);
+      let room = await ensureVoiceDevice(accessToken);
+      if (!room) {
+        room = await voiceRoomApi.getJoinedRoom(accessToken);
+      }
       if (!resolveVoiceRoomId(room))
         room = await voiceRoomApi.createRoom("我的语聊房", accessToken);
       const roomId = resolveVoiceRoomId(room);
@@ -224,7 +260,7 @@ export default function MineScreen() {
           key,
           title: "成为陪玩",
           icon: menuIcon(menuCompanionIcon),
-          onPress: () => setQrCodeVisible(true),
+          onPress: () => router.push("/become-playmate" as Href),
         };
       case "PLAYMATE_MANAGE":
         return {
@@ -298,11 +334,12 @@ export default function MineScreen() {
               { paddingTop: insets.top, height: 44 + insets.top },
             ]}
           >
+            {/* 右上角齿轮：已登录进入基础设置，未登录先引导登录 */}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={user ? "编辑资料" : "登录 / 注册"}
+              accessibilityLabel={user ? "基础设置" : "登录 / 注册"}
               hitSlop={8}
-              onPress={() => router.push(user ? "/edit-profile" : "/login")}
+              onPress={() => router.push(user ? "/basic-settings" : "/login")}
               style={styles.toolbarButton}
             >
               <Image source={settingsIcon} style={styles.toolbarIcon} />
@@ -369,15 +406,6 @@ export default function MineScreen() {
           </View>
           <View style={styles.stats}>
             <Pressable
-              accessibilityRole="link"
-              accessibilityLabel="钻石余额，点击充值"
-              onPress={openStarRecharge}
-              style={styles.stat}
-            >
-              <Text style={styles.statValue}>{user?.starBalance ?? "--"}</Text>
-              <Text style={styles.statLabel}>钻石</Text>
-            </Pressable>
-            <Pressable
               accessibilityRole="button"
               accessibilityLabel="关注列表"
               onPress={() => openRelations("following")}
@@ -401,16 +429,52 @@ export default function MineScreen() {
             </Pressable>
           </View>
         </View>
+        <View style={styles.walletCard}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="查看钱包明细"
+            onPress={openWalletDetails}
+            style={({ pressed }) => pressed && styles.buttonPressed}
+          >
+            <LinearGradient
+              colors={["#FFE5EA", "#FFFCFD"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.walletHeader}
+            >
+              <View style={styles.walletHeaderTitle}>
+                <Wallet16Regular color="#0D0D0F" width={16} height={16} />
+                <Text style={styles.walletTitle}>我的钱包</Text>
+              </View>
+              <View style={styles.walletDetails}>
+                <Text style={styles.walletDetailsText}>明细</Text>
+                <ChevronRight20Regular color="#979799" width={20} height={20} />
+              </View>
+            </LinearGradient>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="钻石充值"
+            onPress={openStarRecharge}
+            style={({ pressed }) => [styles.walletBody, pressed && styles.buttonPressed]}
+          >
+            <View style={styles.walletBalanceRow}>
+              <Text numberOfLines={1} style={styles.walletBalance}>
+                {user?.starBalance ?? "--"}
+              </Text>
+              <Image source={diamondIcon} contentFit="contain" style={styles.walletDiamond} />
+            </View>
+            <View style={styles.rechargeButton}>
+              <Text style={styles.rechargeText}>充值</Text>
+            </View>
+          </Pressable>
+        </View>
         <View style={styles.menuCard}>
           {menuItems.map(({ key, ...item }) => (
             <MenuRow key={key} {...item} />
           ))}
         </View>
       </ScrollView>
-      <CompanionQrModal
-        visible={qrCodeVisible}
-        onClose={() => setQrCodeVisible(false)}
-      />
       <ClubQrModal
         visible={clubQrCodeVisible}
         onClose={() => setClubQrCodeVisible(false)}
@@ -421,42 +485,6 @@ export default function MineScreen() {
       />
     </View>
   );
-}
-
-/** 保存二维码原图到系统相册：直接从图片资源取像素，不截屏，避免弹层内截图失败或糊图 */
-function useSaveQrCode(source: ImageSource) {
-  const [saving, setSaving] = useState(false);
-
-  const save = async () => {
-    if (saving) {
-      return;
-    }
-    setSaving(true);
-    try {
-      // Android 10 起写入相册不需要存储权限，只有 iOS 和更老系统要申请
-      if (Platform.OS !== "android" || Number(Platform.Version) < 30) {
-        const permission = await MediaLibrary.requestPermissionsAsync(true);
-        if (!permission.granted) {
-          showToast("请在系统设置中允许盼之电竞访问相册");
-          return;
-        }
-      }
-      const image = await Image.loadAsync(source);
-      const rendered = await ImageManipulator.manipulate(image).renderAsync();
-      const { uri } = await rendered.saveAsync({ format: SaveFormat.PNG });
-      await MediaLibrary.Asset.create(uri);
-      showToast("已保存到相册");
-    } catch (error) {
-      logger.warn("save qrcode failed", {
-        reason: error instanceof Error ? error.message : String(error),
-      });
-      showToast("保存失败，请稍后重试");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return { saving, save };
 }
 
 function ClubQrModal({
@@ -493,70 +521,6 @@ function ClubQrModal({
                 accessibilityLabel="俱乐部入驻二维码"
                 contentFit="contain"
                 source={clubEntryQrCode}
-                style={styles.qrEntryCode}
-              />
-            </View>
-          </View>
-          <View style={styles.qrEntryActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="保存二维码"
-              accessibilityState={{ disabled: saving, busy: saving }}
-              disabled={saving}
-              onPress={save}
-              style={({ pressed }) => [
-                styles.qrSaveButton,
-                pressed && styles.buttonPressed,
-                saving && styles.qrSaveButtonDisabled,
-              ]}
-            >
-              {saving ? (
-                <ActivityIndicator color="#FE1F4C" size="small" />
-              ) : (
-                <Text style={styles.qrSaveText}>保存二维码</Text>
-              )}
-            </Pressable>
-          </View>
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
-function CompanionQrModal({
-  visible,
-  onClose,
-}: {
-  visible: boolean;
-  onClose: () => void;
-}) {
-  const { saving, save } = useSaveQrCode(companionEntryQrCode);
-
-  return (
-    <Modal
-      animationType="fade"
-      transparent
-      visible={visible}
-      onRequestClose={onClose}
-    >
-      <View style={styles.qrModalBackdrop}>
-        <Pressable
-          accessibilityLabel="关闭成为陪玩师弹窗"
-          onPress={onClose}
-          style={StyleSheet.absoluteFill}
-        />
-        {/* 设计稿 571-59485：295 宽白卡，标题+说明+120 二维码+单个保存按钮，无关闭叉号 */}
-        <View accessibilityViewIsModal style={styles.qrEntryCard}>
-          <View style={styles.qrEntryContent}>
-            <Text style={styles.qrEntryTitle}>成为陪玩师</Text>
-            <Text style={styles.qrEntryBody}>
-              加入盼之电竞自营俱乐部，赚取丰厚报酬
-            </Text>
-            <View style={styles.qrEntryImageWrap}>
-              <Image
-                accessibilityLabel="成为陪玩师二维码"
-                contentFit="contain"
-                source={companionEntryQrCode}
                 style={styles.qrEntryCode}
               />
             </View>
@@ -769,6 +733,44 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
   },
+  walletCard: {
+    marginHorizontal: 12,
+    marginBottom: 8,
+    borderRadius: 12,
+    backgroundColor: "#FFFFFF",
+    overflow: "hidden",
+  },
+  walletHeader: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  walletHeaderTitle: { flexDirection: "row", alignItems: "center", gap: 4 },
+  walletTitle: { color: "#0D0D0F", fontSize: 14, lineHeight: 22, fontWeight: "400" },
+  walletDetails: { flexDirection: "row", alignItems: "center" },
+  walletDetailsText: { color: "#656566", fontSize: 14, lineHeight: 22 },
+  walletBody: {
+    padding: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  walletBalanceRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 4 },
+  walletBalance: { flexShrink: 1, color: "#FE1F4C", fontSize: 24, lineHeight: 32, fontWeight: "600" },
+  walletDiamond: { width: 16, height: 16 },
+  rechargeButton: {
+    minWidth: 52,
+    height: 32,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FE1F4C",
+  },
+  rechargeText: { color: "#FFFFFF", fontSize: 14, lineHeight: 22, fontWeight: "600" },
   menuCard: {
     marginHorizontal: 12,
     marginTop: 0,

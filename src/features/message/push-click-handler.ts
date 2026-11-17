@@ -1,5 +1,6 @@
 import { NativeModules, Platform } from "react-native";
 import { router } from "expo-router";
+import ExpoAppToolkit from "../../../modules/expo-app-toolkit";
 
 import {
   getSystemConversationTitle,
@@ -9,7 +10,7 @@ import {
 /**
  * 系统推送点击后的路由跳转。
  * iOS：原生层将 targetId 存入 UserDefaults，JS 启动时读取并清除。
- * Android：原生层将 pushData JSON 存入 SharedPreferences，JS 启动时读取并清除。
+ * Android：原生层暂存通知点击，应用启动后进入首页。
  */
 
 export type PendingPushClick = {
@@ -39,16 +40,8 @@ async function handlePendingPushClickIos(): Promise<void> {
 
 /** Android：从 SharedPreferences 读取待处理的推送点击 */
 async function handlePendingPushClickAndroid(): Promise<void> {
-  const raw = await NativeModules.RongCloudPushModule?.getPendingPushClick?.();
-  if (!raw) return;
-  await NativeModules.RongCloudPushModule?.clearPendingPushClick?.().catch(
-    () => undefined,
-  );
-  try {
-    const data = JSON.parse(raw) as Partial<PendingPushClick>;
-    navigateToPushTarget(data.targetId ?? "", data.conversationType ?? "");
-  } catch {
-    // JSON 解析失败时静默忽略
+  if (ExpoAppToolkit?.consumeRongPushClick?.()) {
+    router.replace("/(tabs)");
   }
 }
 

@@ -53,9 +53,19 @@ export type OrderNotifyCardMessage = {
   id: string;
   kind: "orderNotify";
   title: string;
+  /** 说明段落（考核取消等卡片在标题下方展示的整段说明） */
+  desc?: string;
+  /** 详情块表头（考核取消卡片：游戏名称-考核模式） */
+  cardTitle?: string;
   orderId?: string;
   orderNo?: string;
   gameName?: string;
+  /** 游戏图标（考核取消卡片「游戏」行展示） */
+  gameIconUrl?: string;
+  /** 等级名称（考核取消卡片展示） */
+  levelName?: string;
+  /** 考核人数（考核取消卡片「考核人数」行展示） */
+  examPersonCount?: number;
   serviceDesc?: string;
   numDesc?: string;
   totalPriceDesc?: string;
@@ -241,9 +251,14 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
       id,
       kind: "orderNotify",
       title: `${Number(payload.surchargeAmount || 0) > 0 ? "【加价单】" : ""}${String(payload.title || "订单状态通知")}`,
+      desc: payload.desc == null ? undefined : String(payload.desc),
+      cardTitle: payload.cardTitle == null ? undefined : String(payload.cardTitle),
       orderId: payload.orderId == null ? undefined : String(payload.orderId),
       orderNo: payload.orderNo == null ? undefined : String(payload.orderNo),
       gameName: payload.gameName == null ? undefined : String(payload.gameName),
+      gameIconUrl: payload.gameIconUrl == null ? undefined : String(payload.gameIconUrl),
+      levelName: payload.levelName == null ? undefined : String(payload.levelName),
+      examPersonCount: payload.examPersonCount == null ? undefined : Number(payload.examPersonCount),
       serviceDesc: payload.serviceDesc == null ? undefined : String(payload.serviceDesc),
       numDesc: payload.numDesc == null ? undefined : String(payload.numDesc),
       totalPriceDesc: payload.totalPriceDesc == null ? undefined : String(payload.totalPriceDesc),

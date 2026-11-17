@@ -4,6 +4,8 @@ import { messageStore } from "@/features/message/message-store";
 import { sendRongText } from "@/features/message/rongcloud-im";
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
 import { navigateToVoiceRoom } from "@/features/voice-room/navigate-voice-room";
+import { checkVoiceOccupancy, ensureVoiceDevice } from '@/features/voice-room/voice-room-device';
+import type { VoiceRoomDetail } from '@/features/voice-room/voice-room.types';
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
 
@@ -54,7 +56,11 @@ export async function afterQuickMatchPaidOpenRoom(options: {
   }
   try {
     const user = useAuthStore.getState().user;
-    let room = await voiceRoomApi.getJoinedRoom(options.token);
+    const occupancy = await checkVoiceOccupancy(options.token);
+    if (useAuthStore.getState().accessToken !== options.token) {
+      return;
+    }
+    let room: VoiceRoomDetail | null | undefined = occupancy.room;
     // 频道房不能复用为老板的订单房，保留支付通知但不发送频道房邀请。
     if (room?.roomType === "CHANNEL") {
       showToast("自动创建语聊房失败，请先退出当前频道语聊房。");
@@ -83,6 +89,7 @@ export async function afterQuickMatchPaidOpenRoom(options: {
     } else if (ids.length) {
       failed = true;
     }
+    await ensureVoiceDevice(options.token, { id: roomId, roomVersion: version });
     navigateToVoiceRoom({ id: roomId, v: version });
     if (failed) {
       showToast("部分邀请未发送成功，请在语聊房中手动邀请陪玩");

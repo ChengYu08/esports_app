@@ -28,10 +28,15 @@ import Animated, {
   runOnJS,
   useAnimatedScrollHandler,
   useAnimatedStyle,
+  useEvent,
   useSharedValue,
   type SharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import PagerView from "react-native-pager-view";
+import { createHorizontalSwipeLock } from "@/shared/ui/horizontal-swipe-lock";
+import { HorizontalSwipePriorityContext, useHorizontalSwipePriority } from "@/shared/ui/HorizontalSwipePriority";
+import { createPagerSelection } from "@/shared/ui/pager-selection";
 
 import {
   getFirstProfileGameId,
@@ -90,16 +95,25 @@ const idleStatusIcon = require("../../../../assets/svgs/club-status-idle.svg");
 const playingStatusIcon = require("../../../../assets/svgs/club-status-playing.svg");
 const NAV_BAR_CONTENT_HEIGHT = 44;
 const PROFILE_IDENTITY_TOP_GAP = 12;
+// 共享头部的标签行高度（styles.tabsBar），用于头部塌陷位移与列表内容 padding 的计算
+const PROFILE_TABS_BAR_HEIGHT = 48;
 type ProfileTab = "技能" | "评价";
+const PROFILE_TABS: ProfileTab[] = ["技能", "评价"];
 type ProfileListItem = { key: string; content: ReactElement };
 
 const profileKeyExtractor = (item: ProfileListItem) => item.key;
 const profileRenderItem = ({ item }: { item: ProfileListItem }) => item.content;
 
+const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
+
 // 阈值淡入淡出的 animated 样式：每个使用处独立一份（不共享同一 animated style 对象）。
+// 技能/评价两页各有自己的滚动进度，按 pager 当前进度在两份进度间插值，
+// 横滑切换时导航栏渐隐跟着"正在进入的那一页"平滑过渡，不会突跳。
 // inverse=true 用于列表内标签行：封面未布局时默认头部淡入值恒为 0，其反向值恒为 1。
 function useHeaderFade(
-  scrollY: SharedValue<number>,
+  scrollSkill: SharedValue<number>,
+  scrollReview: SharedValue<number>,
+  pagerProgress: SharedValue<number>,
   coverHeight: number,
   topInset: number,
   inverse: boolean,
@@ -109,14 +123,25 @@ function useHeaderFade(
       return { opacity: inverse ? 1 : 0 };
     }
     const fadeStart = coverHeight - topInset - NAV_BAR_CONTENT_HEIGHT;
-    const progress = interpolate(
-      scrollY.value,
+    const skillProgress = interpolate(
+      scrollSkill.value,
       [fadeStart - 1, fadeStart],
       [0, 1],
       Extrapolation.CLAMP,
     );
+    const reviewProgress = interpolate(
+      scrollReview.value,
+      [fadeStart - 1, fadeStart],
+      [0, 1],
+      Extrapolation.CLAMP,
+    );
+    const progress = interpolate(
+      pagerProgress.value,
+      [0, 1],
+      [skillProgress, reviewProgress],
+    );
     return { opacity: inverse ? 1 - progress : progress };
-  }, [coverHeight, inverse, scrollY, topInset]);
+  }, [coverHeight, inverse, pagerProgress, scrollReview, scrollSkill, topInset]);
 }
 
 export default function ProfileScreen() {
@@ -145,39 +170,99 @@ export default function ProfileScreen() {
   const accessToken = useAuthStore((state) => state.accessToken);
   const [tab, setTab] = useState<ProfileTab>("技能");
   const [coverHeight, setCoverHeight] = useState(0);
-  const [compactActive, setCompactActive] = useState(false);
+  // 技能/评价两页各有独立的滚动位置与紧凑头部翻转状态，pager 每页一份互不干扰
+  const [skillCompactActive, setSkillCompactActive] = useState(false);
+  const [reviewCompactActive, setReviewCompactActive] = useState(false);
   const [navBgShown, setNavBgShown] = useState(false);
+  const compactActive = tab === "技能" ? skillCompactActive : reviewCompactActive;
   // 滚动偏移与「上次阈值翻转结果」放 UI 线程共享值：每帧只在工作线程比对，
   // 仅跨越阈值时才回 JS 线程 setState 一次（原先每帧经原生驱动回调 JS listener）
-  const scrollY = useSharedValue(0);
-  const compactFlipped = useSharedValue(false);
+  const skillScrollY = useSharedValue(0);
+  const reviewScrollY = useSharedValue(0);
+  const skillCompactFlipped = useSharedValue(false);
+  const reviewCompactFlipped = useSharedValue(false);
   // 紧凑头部切换阈值：列表内标签行（两侧圆角的技能/评价栏）与固定标签行对齐时立刻切换。
   // 用 1px 行程做阶跃淡入淡出，达到阈值即默认头部马上隐藏、紧凑头部马上出现，
   // 不做渐变过渡（渐变会在两头部间产生同屏叠显）。封面未布局完成前不淡入，防止闪现。
   const fadeStart = coverHeight - insets.top - NAV_BAR_CONTENT_HEIGHT;
-  const handleCompactFlip = useCallback((active: boolean) => {
-    setCompactActive(active);
+  const handleCompactFlip = useCallback((page: ProfileTab, active: boolean) => {
+    if (page === "技能") {
+      setSkillCompactActive(active);
+    } else {
+      setReviewCompactActive(active);
+    }
     // 导航栏封面副本懒挂载：首次翻过阈值才挂载，之后常驻避免来回挂卸
     if (active) {
       setNavBgShown(true);
     }
   }, []);
-  const handleScroll = useAnimatedScrollHandler(
+  const handleSkillScroll = useAnimatedScrollHandler(
     (event) => {
-      scrollY.value = event.contentOffset.y;
+      skillScrollY.value = event.contentOffset.y;
       const active = event.contentOffset.y >= fadeStart;
-      if (active !== compactFlipped.value) {
-        compactFlipped.value = active;
-        runOnJS(handleCompactFlip)(active);
+      if (active !== skillCompactFlipped.value) {
+        skillCompactFlipped.value = active;
+        runOnJS(handleCompactFlip)("技能", active);
       }
     },
-    [compactFlipped, fadeStart, handleCompactFlip, scrollY],
+    [fadeStart, handleCompactFlip, skillCompactFlipped, skillScrollY],
+  );
+  const handleReviewScroll = useAnimatedScrollHandler(
+    (event) => {
+      reviewScrollY.value = event.contentOffset.y;
+      const active = event.contentOffset.y >= fadeStart;
+      if (active !== reviewCompactFlipped.value) {
+        reviewCompactFlipped.value = active;
+        runOnJS(handleCompactFlip)("评价", active);
+      }
+    },
+    [fadeStart, handleCompactFlip, reviewCompactFlipped, reviewScrollY],
+  );
+  // 顶部标签 ↔ pager 双向同步：点击标签 setPage，滑动结束回写标签。
+  const pagerProgress = useSharedValue(0);
+  const onPageScroll = useEvent<{ eventName: string; position: number; offset: number }>((event) => {
+    "worklet";
+    if (event.eventName.endsWith("onPageScroll")) {
+      pagerProgress.value = event.position + event.offset;
+    }
+  }, ["onPageScroll"]);
+  const pagerRef = useRef<PagerView>(null);
+  const pagerIndexRef = useRef(0);
+  const [pagerSelection] = useState(createPagerSelection);
+  const setPagerEnabled = useCallback((enabled: boolean) => {
+    pagerRef.current?.setScrollEnabled(enabled);
+  }, []);
+  const [swipeLock] = useState(createHorizontalSwipeLock);
+  const setSwipeLocked = useCallback((owner: symbol, acquire: boolean) => {
+    const changed = acquire ? swipeLock.acquire(owner) : swipeLock.release(owner);
+    if (changed) {
+      setPagerEnabled(!acquire);
+    }
+  }, [setPagerEnabled, swipeLock]);
+  const activeTabIndex = tab === "技能" ? 0 : 1;
+  useEffect(() => {
+    if (pagerIndexRef.current === activeTabIndex) {
+      return;
+    }
+    pagerIndexRef.current = activeTabIndex;
+    pagerSelection.request(activeTabIndex);
+    pagerRef.current?.setPage(activeTabIndex);
+  }, [activeTabIndex, pagerSelection]);
+  const onPageSelected = useCallback(
+    (event: { nativeEvent: { position: number } }) => {
+      const index = event.nativeEvent.position;
+      if (!pagerSelection.select(index)) {
+        return;
+      }
+      pagerIndexRef.current = index;
+      setTab(PROFILE_TABS[index] ?? "技能");
+    },
+    [pagerSelection],
   );
   const [selectedGameId, setSelectedGameId] = useState("");
   const [orderCard, setOrderCard] = useState<ProfileSkillCard | null>(null);
   const [reorderActive, setReorderActive] = useState(false);
   const reorderHandled = useRef(false);
-  const [paymentError, setPaymentError] = useState<string | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<{
     orderId: number;
     total: number;
@@ -217,11 +302,10 @@ export default function ProfileScreen() {
       : null,
     focused,
   );
-  // 评价按陪玩师整体拉取（全部游戏），不做游戏分类过滤
+  // 评价按陪玩师整体拉取（全部游戏），不做游戏分类过滤；
+  // 评价页在 pager 中与技能页相邻预挂载，不再按 tab 门控，滑过去时内容已就绪
   const reviewQuery = useProfileReviews(
-    tab === "评价" && routeParams
-      ? { companionUserId: routeParams.userId }
-      : null,
+    routeParams ? { companionUserId: routeParams.userId } : null,
     focused,
   );
   const gameDetailLoading = gameDetailQuery.isLoading;
@@ -234,7 +318,9 @@ export default function ProfileScreen() {
   const reviewItems = reviewQuery.data?.items;
   const refetchReviews = reviewQuery.refetch;
   const localProfile = useMemo(() => toLocalProfile(user), [user]);
-  const profile = detail ?? localProfile;
+  const profile = useMemo(() => isMine && detail
+    ? { ...detail, clubId: localProfile.clubId, clubName: localProfile.clubName, logoUrl: localProfile.logoUrl }
+    : detail ?? localProfile, [detail, isMine, localProfile]);
   const measureCover = useCallback((height: number) => {
     setCoverHeight((prev) => (Math.abs(height - prev) > 1 ? height : prev));
   }, []);
@@ -433,79 +519,55 @@ export default function ProfileScreen() {
     route.reorderService,
   ]);
   const navbarBgFadeStyle = useHeaderFade(
-    scrollY,
+    skillScrollY,
+    reviewScrollY,
+    pagerProgress,
     coverHeight,
     insets.top,
     false,
   );
   const compactIdentityFadeStyle = useHeaderFade(
-    scrollY,
+    skillScrollY,
+    reviewScrollY,
+    pagerProgress,
     coverHeight,
     insets.top,
     false,
   );
   const navTabsFadeStyle = useHeaderFade(
-    scrollY,
+    skillScrollY,
+    reviewScrollY,
+    pagerProgress,
     coverHeight,
     insets.top,
     false,
   );
   // 默认头部中的标签栏:紧凑头部淡入时反向淡出
   const listTabsInverseFadeStyle = useHeaderFade(
-    scrollY,
+    skillScrollY,
+    reviewScrollY,
+    pagerProgress,
     coverHeight,
     insets.top,
     true,
   );
 
-  // 列表项拆成独立 memo：item 对象引用跨无关 state 变化保持稳定，FlatList cell 才能整体 bail out。
-  // 旧写法一整个 useMemo，compactActive/playingVoiceUrl/blacklistStatus 任一变化都会整份重建所有 item。
-  const coverItem = useMemo<ProfileListItem>(
-    () => ({
-      key: "profile-cover",
-      content: (
-        <ProfileCover
-          topInset={insets.top}
-          profile={profile}
-          coverImageSource={coverImageSource}
-          isMine={isMine}
-          isBlacklisted={
-            !isMine &&
-            blacklistStatus.userId === String(profile.userId) &&
-            blacklistStatus.isBlacklisted
-          }
-          onSelectRelation={openProfileRelation}
-          onMeasure={measureCover}
-        />
-      ),
-    }),
-    [
-      insets.top,
-      profile,
-      coverImageSource,
-      isMine,
-      blacklistStatus,
-      openProfileRelation,
-      measureCover,
-    ],
-  );
-
-  const tabsItem = useMemo<ProfileListItem>(
-    () => ({
-      key: "profile-tabs",
-      content: (
-        <View style={styles.tabsBackdrop}>
-          <Animated.View
-            pointerEvents={compactActive ? "none" : "box-none"}
-            style={[styles.tabsBar, listTabsInverseFadeStyle]}
-          >
-            <ProfileTabs tab={tab} onSelect={setTab} />
-          </Animated.View>
-        </View>
-      ),
-    }),
-    [compactActive, listTabsInverseFadeStyle, tab],
-  );
+  // 共享头部（封面 + 技能/评价标签行）的塌陷位移：取当前页滚动量（夹在 0 与头部总高之间），
+  // 横滑时按 pager 进度在两页滚动量间插值，两页内容从同一份头部下方滑过，不再是两份封面对切
+  const headerTranslateStyle = useAnimatedStyle(() => {
+    if (coverHeight === 0) {
+      return { transform: [{ translateY: 0 }] };
+    }
+    const headerHeight = coverHeight + PROFILE_TABS_BAR_HEIGHT;
+    const skillOffset = Math.min(Math.max(skillScrollY.value, 0), headerHeight);
+    const reviewOffset = Math.min(Math.max(reviewScrollY.value, 0), headerHeight);
+    const offset = interpolate(
+      pagerProgress.value,
+      [0, 1],
+      [skillOffset, reviewOffset],
+    );
+    return { transform: [{ translateY: -offset }] };
+  }, [coverHeight, pagerProgress, reviewScrollY, skillScrollY]);
 
   const skillItems = useMemo<ProfileListItem[]>(() => {
     if (games.length === 0) {
@@ -679,14 +741,9 @@ export default function ProfileScreen() {
     }));
   }, [reviewLoading, reviewError, reviewItems, refetchReviews]);
 
-  const profileListItems = useMemo<ProfileListItem[]>(
-    () => [
-      coverItem,
-      tabsItem,
-      ...(tab === "技能" ? skillItems : reviewListItems),
-    ],
-    [coverItem, tabsItem, skillItems, reviewListItems, tab],
-  );
+  // 两个 pager 页只承载标签下方的内容；封面与标签行是共享头部，不随页面横滑复制
+  const skillPageItems = skillItems;
+  const reviewPageItems = reviewListItems;
 
   if (routeParams && (detailQuery.isLoading || (!focused && !detail))) {
     return (
@@ -726,6 +783,85 @@ export default function ProfileScreen() {
   return (
     <View style={styles.screen}>
       <StatusBar style="light" />
+      {/* 技能/评价两页左右滑动切换：pager 全屏铺开，每页只放标签下方的内容 */}
+      <HorizontalSwipePriorityContext.Provider value={setSwipeLocked}>
+        <AnimatedPagerView
+          ref={pagerRef}
+          style={styles.scrollView}
+          initialPage={0}
+          onPageScroll={onPageScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>}
+          onPageScrollStateChanged={(event) => {
+            if (event.nativeEvent.pageScrollState === "dragging") {
+              pagerSelection.beginDrag();
+            }
+          }}
+          onPageSelected={onPageSelected as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageSelected"]>}
+        >
+          <View style={styles.pane} collapsable={false}>
+            <Animated.FlatList
+              style={styles.scrollView}
+              data={skillPageItems}
+              keyExtractor={profileKeyExtractor}
+              renderItem={profileRenderItem}
+              initialNumToRender={6}
+              maxToRenderPerBatch={5}
+              windowSize={5}
+              onScroll={handleSkillScroll}
+              scrollEventThrottle={16}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{
+                flexGrow: 1,
+                paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
+                paddingBottom: 88 + insets.bottom,
+              }}
+            />
+          </View>
+          <View style={styles.pane} collapsable={false}>
+            <Animated.FlatList
+              style={styles.scrollView}
+              data={reviewPageItems}
+              keyExtractor={profileKeyExtractor}
+              renderItem={profileRenderItem}
+              initialNumToRender={6}
+              maxToRenderPerBatch={5}
+              windowSize={5}
+              onScroll={handleReviewScroll}
+              scrollEventThrottle={16}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{
+                flexGrow: 1,
+                paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
+                paddingBottom: 88 + insets.bottom,
+              }}
+            />
+          </View>
+        </AnimatedPagerView>
+      </HorizontalSwipePriorityContext.Provider>
+      {/* 共享头部：封面 + 技能/评价标签行，悬浮在 pager 之上；
+          随当前页滚动整体上移塌陷，横滑时按 pager 进度在两页滚动量间插值 */}
+      <Animated.View style={[styles.profileHeader, headerTranslateStyle]} pointerEvents="box-none">
+        <ProfileCover
+          topInset={insets.top}
+          profile={profile}
+          coverImageSource={coverImageSource}
+          isMine={isMine}
+          isBlacklisted={
+            !isMine &&
+            blacklistStatus.userId === String(profile.userId) &&
+            blacklistStatus.isBlacklisted
+          }
+          onSelectRelation={openProfileRelation}
+          onMeasure={measureCover}
+        />
+        <View style={styles.tabsBackdrop} pointerEvents="box-none">
+          <Animated.View
+            pointerEvents={compactActive ? "none" : "box-none"}
+            style={[styles.tabsBar, listTabsInverseFadeStyle]}
+          >
+            <ProfileTabs tab={tab} onSelect={setTab} />
+          </Animated.View>
+        </View>
+      </Animated.View>
       <Animated.View
         style={[
           styles.navbarOverlay,
@@ -808,22 +944,6 @@ export default function ProfileScreen() {
           <ProfileTabs tab={tab} onSelect={setTab} />
         </Animated.View>
       </Animated.View>
-      <Animated.FlatList
-        style={styles.scrollView}
-        data={profileListItems}
-        keyExtractor={profileKeyExtractor}
-        renderItem={profileRenderItem}
-        initialNumToRender={6}
-        maxToRenderPerBatch={5}
-        windowSize={5}
-        onScroll={handleScroll}
-        scrollEventThrottle={16}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{
-          flexGrow: 1,
-          paddingBottom: 88 + insets.bottom,
-        }}
-      />
       <View
         style={[
           styles.actionBar,
@@ -963,7 +1083,6 @@ export default function ProfileScreen() {
           onOrderCreated={(order) => {
             setOrderCard(null);
             setReorderActive(false);
-            setPaymentError(null);
             setPaymentOrder(order);
             setPaymentSheetVisible(true);
           }}
@@ -992,7 +1111,6 @@ export default function ProfileScreen() {
             const accessToken = useAuthStore.getState().accessToken;
             setPaymentSheetVisible(false);
             setPaymentOrder(null);
-            setPaymentError(null);
             void invalidateOrderQueries(paidOrderId);
             void afterOrderPaidOpenChat({
               companionUserIds: [companionUserId],
@@ -1006,15 +1124,8 @@ export default function ProfileScreen() {
               },
             });
           }}
-          onPaymentFailed={(message) => setPaymentError(message)}
         />
       ) : null}
-      <AppPrompt
-        visible={Boolean(paymentError)}
-        title="支付失败"
-        message={paymentError ?? ""}
-        onConfirm={() => setPaymentError(null)}
-      />
     </View>
   );
 }
@@ -1307,6 +1418,8 @@ const GameSelector = memo(function GameSelector({
   selectedGameId: string;
   onSelect: (gameId: string) => void;
 }) {
+  // 游戏行横滑期间锁定外层 pager，避免滑到行边缘时误切技能/评价
+  const swipePriority = useHorizontalSwipePriority();
   const renderItem = useCallback(
     ({ item }: { item: ProfileGame }) => (
       <ProfileGameTag
@@ -1322,6 +1435,7 @@ const GameSelector = memo(function GameSelector({
   return (
     <FlatList
       horizontal
+      {...swipePriority}
       data={games}
       keyExtractor={profileGameKey}
       renderItem={renderItem}
@@ -1802,6 +1916,15 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   scrollView: { flex: 1, backgroundColor: "#fff" },
+  // 技能/评价 pager：每页一张与页面等高的独立滚动列表
+  pane: { flex: 1 },
+  // 共享头部（封面 + 技能/评价标签行）：悬浮在 pager 之上，随当前页滚动整体上移塌陷
+  profileHeader: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+  },
   coverShade: {
     ...StyleSheet.absoluteFill,
     backgroundColor: "rgba(24,35,47,0.52)",

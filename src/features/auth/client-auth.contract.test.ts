@@ -86,3 +86,19 @@ describe("client auth contract unwrap", () => {
     ]);
   });
 });
+
+it("续期传递原业务会话，定时检查使用当前 token", async () => {
+  const requests: unknown[] = [];
+  const api = createClientAuthContract(async (path, options) => {
+    requests.push({ path, options });
+    return { success: true, code: "SUCCESS", info: "成功", data: { token: "old-session" } as never };
+  });
+  await api.exchangeIdToken("refreshed-id-token", "ONE_CLICK_LOGIN", "old-session");
+  await api.checkSession("old-session");
+  expect(requests).toEqual([
+    { path: "/client/v1/user/public/login/idtoken", options: { method: "POST", body: { action: {
+      idToken: "refreshed-id-token", registerWay: "ONE_CLICK_LOGIN", previousToken: "old-session",
+    } } } },
+    { path: "/client/v1/user/session/check", options: { method: "POST", token: "old-session" } },
+  ]);
+});
