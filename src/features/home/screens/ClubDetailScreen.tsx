@@ -6,7 +6,8 @@ import { fetchClubGameLevels } from "@/features/match/api/match.api";
 import { ClubQuickMatchSheet } from "@/features/match/components/ClubQuickMatchSheet";
 import { tryRestoreActiveMatch } from "@/features/match/hooks/use-quick-match-session";
 import { useCustomerServiceEntry } from "@/features/mine/hooks/use-customer-service-entry";
-import { useCustomerDispatch } from "@/features/voice-room/use-customer-dispatch";
+import { useClubChannelDirectory } from "@/features/channel/hooks/use-club-channel";
+import { requireLogin } from "@/shared/navigation/require-login";
 import { useVoicePlayer } from "@/shared/audio/use-voice-player";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
 import { showToast } from "@/shared/ui/app-toast";
@@ -22,7 +23,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { router, useIsFocused, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -68,8 +69,6 @@ import PagerView from "react-native-pager-view";
 const bgClubImage = require("../../../../assets/home/bg-club.webp");
 // 设计稿导航栏内容行高度 44（不含状态栏，状态栏高度由安全区 insets 提供）
 const NAV_BAR_CONTENT_HEIGHT = 44;
-const tabCornerLeftIcon = require("../../../../assets/svgs/tab-corner-left.svg");
-const tabCornerRightIcon = require("../../../../assets/svgs/tab-corner.svg");
 const filterListIcon = require("../../../../assets/svgs/icon-filter-list.svg");
 const filterListDefaultIcon = require("../../../../assets/svgs/icon-filter-list-default.svg");
 const filterExpandArrowIcon = require("../../../../assets/svgs/filter-expand-arrow.svg");
@@ -103,6 +102,9 @@ const COLORS = {
   redAccent: "#FE1F4C",
   railBg: "#F5F6F7",
   borderLight: "#EBEBEB",
+  // L1 菜单/游戏筛选 pill 色板（设计稿 2931-109592）
+  gameTabBg: "#F5F6F7",
+  gameTabActiveBg: "#FFE5EB",
 } as const;
 
 /** 聚合筛选面板左侧分类栏（顺序对齐设计稿 581-63648） */
@@ -360,8 +362,6 @@ export default function ClubDetailScreen() {
   const queryClient = useQueryClient();
   const checkingActiveRef = useRef(false);
   const { openCustomerService } = useCustomerServiceEntry();
-  // 俱乐部「接待派单」流程（创建/切换语聊房并自动呼叫接待）
-  const { dispatch: dispatchReception } = useCustomerDispatch();
 
   /** 有进行中派单则恢复匹配中页；返回 true 表示已跳转 */
   const restoreActiveOrContinue = useCallback(async (): Promise<boolean> => {
@@ -391,15 +391,51 @@ export default function ClubDetailScreen() {
   }, []);
   const clubQuery = useClubDetail(id);
   const club = clubQuery.data;
+  // 频道目录：非 null 即开通了频道大厅（控制「频道大厅」Tab 与「派单大厅」按钮展示，对齐 PC 端 hasChannelLobby）
+  const channelDirectoryQuery = useClubChannelDirectory(club?.id);
+  const clubChannel = channelDirectoryQuery.data;
+  const hasChannelLobby = Boolean(clubChannel);
+  // 频道大厅进入意图：用 ref 暂存（不进 useFocusEffect 依赖，避免跳登录页转场期间回调重跑把意图清掉）；
+  // 登录成功返回本页后自动续做（对齐 PC 端 waitingForLogin）
+  const pendingChannelEntryRef = useRef(false);
+  /** 直接进入频道大厅首页（跳独立页面，带频道上下文供后续接入） */
+  const enterChannelLobby = useCallback(() => {
+    if (!club || !clubChannel) {
+      return;
+    }
+    router.push({
+      pathname: "/club/channel-lobby",
+      params: {
+        clubId: club.id,
+        channelId: clubChannel.id,
+        channelName: clubChannel.channelName,
+      },
+    });
+  }, [club, clubChannel]);
+  /** 频道大厅统一入口（「频道大厅」Tab 与「派单大厅」按钮共用）：先校验登录，未登录唤起登录页 */
+  const openChannelLobby = useCallback(() => {
+    if (!requireLogin()) {
+      pendingChannelEntryRef.current = true;
+      return;
+    }
+    enterChannelLobby();
+  }, [enterChannelLobby]);
+  // 从登录页返回本页时检查意图：登录成功则直接进入频道大厅，取消登录则清除意图
+  useFocusEffect(
+    useCallback(() => {
+      if (!pendingChannelEntryRef.current) {
+        return;
+      }
+      pendingChannelEntryRef.current = false;
+      const { accessToken, user } = useAuthStore.getState();
+      if (accessToken && user) {
+        enterChannelLobby();
+      }
+    }, [enterChannelLobby]),
+  );
   // 简介真实行数：仅当测量结果对应当前简介时有效，否则视为未测量
   const introLineCount =
     introMeasured.intro === club?.intro ? introMeasured.count : 0;
-
-  const handleReceptionPress = useCallback(async () => {
-    const restored = await restoreActiveOrContinue();
-    if (restored) return;
-    void dispatchReception({ clubId: club?.id });
-  }, [club?.id, dispatchReception, restoreActiveOrContinue]);
 
   const handleQuickMatchPress = useCallback(async () => {
     const restored = await restoreActiveOrContinue();
@@ -936,11 +972,16 @@ export default function ClubDetailScreen() {
           ) : null}
         </View>
       </View>
-      {/* 游戏页签 */}
-      <ClubGameTabBar games={games} selectedGame={selectedGame} onSelect={selectGame} />
-      {/* 成员列表面板（白色圆角容器：固定筛选栏 + 成员 pager，筛选栏不随列表滚动，
-          列表区左右滑动切换游戏页签，与顶部游戏页签双向同步） */}
+      {/* 成员列表面板（白色圆角容器：L1 菜单 + 游戏筛选 + 固定筛选栏 + 成员 pager，筛选栏不随列表滚动，
+          列表区左右滑动切换游戏页签，与游戏筛选行双向同步） */}
       <View style={styles.listWrap} onLayout={handleListWrapLayout}>
+        {/* L1 菜单常驻展示；「频道大厅」仅开通频道的俱乐部显示 */}
+        <ClubMainTabs
+          showChannel={hasChannelLobby}
+          onChannelPress={openChannelLobby}
+        />
+        {/* 游戏筛选 pill 行 */}
+        <ClubGameTabBar games={games} selectedGame={selectedGame} onSelect={selectGame} />
         <View style={styles.filterBar}>
           <FlatList
             horizontal
@@ -1165,7 +1206,7 @@ export default function ClubDetailScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-      {/* 底部操作栏：价目表 + 接待派单 + 一键匹配 */}
+      {/* 底部操作栏：价目表 + 派单大厅（开通频道时） + 一键匹配 */}
       <View
         style={[
           styles.bottomBar,
@@ -1191,14 +1232,12 @@ export default function ClubDetailScreen() {
         >
           <Text style={styles.priceButtonText}>价目表</Text>
         </Pressable>
-        <Pressable
-          style={styles.matchButton}
-          onPress={() => {
-            void handleReceptionPress();
-          }}
-        >
-          <Text style={styles.matchButtonText}>接待派单</Text>
-        </Pressable>
+        {/* 派单大厅：仅开通频道大厅的俱乐部展示（未开通时隐藏） */}
+        {hasChannelLobby ? (
+          <Pressable style={styles.matchButton} onPress={openChannelLobby}>
+            <Text style={styles.matchButtonText}>派单大厅</Text>
+          </Pressable>
+        ) : null}
         <Pressable
           style={styles.matchButton}
           onPress={() => {
@@ -1223,7 +1262,38 @@ export default function ClubDetailScreen() {
   );
 }
 
-/** 游戏页签：选中为白色圆角块 + 右侧反转角标，未选中透明白字 */
+/** L1 菜单：大神陪玩 / 频道大厅（设计稿 2931-109592；频道大厅仅在俱乐部开通频道时展示） */
+const ClubMainTabs = memo(function ClubMainTabs({
+  showChannel,
+  onChannelPress,
+}: {
+  showChannel: boolean;
+  onChannelPress: () => void;
+}) {
+  return (
+    <View style={styles.mainTabBar}>
+      <View style={styles.mainTab}>
+        <Text style={styles.mainTabTextActive}>大神陪玩</Text>
+        <View style={styles.mainTabIndicatorWrap} pointerEvents="none">
+          <View style={styles.mainTabIndicator} />
+        </View>
+      </View>
+      {showChannel ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="频道大厅"
+          hitSlop={8}
+          style={styles.mainTab}
+          onPress={onChannelPress}
+        >
+          <Text style={styles.mainTabText}>频道大厅</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+});
+
+/** 游戏筛选 pill：选中为品牌浅底红边，未选中浅灰底（设计稿 2931-109592） */
 const GameTab = memo(function GameTab({
   gameId,
   label,
@@ -1241,40 +1311,22 @@ const GameTab = memo(function GameTab({
     <Pressable
       accessibilityLabel={label}
       accessibilityState={{ selected: active }}
-      style={styles.gameTab}
+      style={[styles.gameTab, active && styles.gameTabActive]}
       onPress={() => onSelect(gameId)}
     >
-      <View
-        style={[styles.gameTabContent, active && styles.gameTabContentActive]}
-      >
-        <View style={styles.gameTabIcon}>
-          {iconUrl ? (
-            <CachedImage
-              source={{ uri: iconUrl }}
-              style={styles.gameTabIconImage}
-            />
-          ) : (
-            <View style={styles.gameTabIconFallback} />
-          )}
-        </View>
-        <Text style={[styles.gameTabText, active && styles.gameTabTextActive]}>
-          {label}
-        </Text>
+      <View style={styles.gameTabIcon}>
+        {iconUrl ? (
+          <CachedImage
+            source={{ uri: iconUrl }}
+            style={styles.gameTabIconImage}
+          />
+        ) : (
+          <View style={styles.gameTabIconFallback} />
+        )}
       </View>
-      {active ? (
-        <>
-          <Image
-            source={tabCornerLeftIcon}
-            style={[styles.gameTabCorner, styles.gameTabCornerLeft]}
-            pointerEvents="none"
-          />
-          <Image
-            source={tabCornerRightIcon}
-            style={[styles.gameTabCorner, styles.gameTabCornerRight]}
-            pointerEvents="none"
-          />
-        </>
-      ) : null}
+      <Text numberOfLines={1} style={styles.gameTabText}>
+        {label}
+      </Text>
     </Pressable>
   );
 });
@@ -1730,32 +1782,70 @@ const styles = StyleSheet.create({
   introToggleIconExpanded: {
     transform: [{ rotate: "180deg" }],
   },
-  // 游戏页签
-  gameTabBar: {
+  // L1 菜单（大神陪玩 / 频道大厅，设计稿 2931-109592）
+  mainTabBar: {
     flexDirection: "row",
-    alignItems: "flex-end",
+    alignItems: "center",
+    gap: 24,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  mainTab: {
+    alignItems: "center",
+    paddingVertical: 4,
+  },
+  mainTabText: {
+    color: COLORS.textSecondary,
+    fontFamily: SYSTEM_FONT,
+    fontSize: 14,
+    lineHeight: 22,
+    fontWeight: "400",
+  },
+  mainTabTextActive: {
+    color: COLORS.textDark,
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: "bold",
+  },
+  // 指示条包裹层：绝对定位铺满 tab 底部并水平居中红条，不占布局空间
+  mainTabIndicatorWrap: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: "center",
+  },
+  mainTabIndicator: {
+    width: 12,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: COLORS.brand,
+  },
+  // 游戏筛选 pill 行
+  gameTabBar: {
+    flexGrow: 0,
   },
   gameTabBarContent: {
     flexDirection: "row",
-    alignItems: "flex-end",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
   },
+  // 常驻 1px 透明边框，选中态切换边框色时不产生 2px 尺寸跳动
   gameTab: {
-    alignItems: "flex-end",
-  },
-  gameTabContent: {
-    position: "relative",
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderTopLeftRadius: 12,
-    borderTopRightRadius: 12,
+    padding: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "transparent",
+    backgroundColor: COLORS.gameTabBg,
   },
-  gameTabContentActive: {
-    backgroundColor: COLORS.white,
-    borderTopLeftRadius: 12,
-    borderTopRightRadius: 12,
+  gameTabActive: {
+    borderColor: COLORS.brand,
+    backgroundColor: COLORS.gameTabActiveBg,
   },
   gameTabIcon: {
     width: 16,
@@ -1772,38 +1862,22 @@ const styles = StyleSheet.create({
     width: 16,
     height: 16,
     borderRadius: 3,
-    backgroundColor: "rgba(255, 255, 255, 0.25)",
+    backgroundColor: "#D9D9D9",
   },
   gameTabText: {
     flexShrink: 0,
-    color: COLORS.white,
+    color: COLORS.textDark,
     fontFamily: SYSTEM_FONT,
     fontSize: 12,
     lineHeight: 18,
     fontWeight: "400",
   },
-  gameTabTextActive: {
-    color: COLORS.textTitle,
-    fontWeight: "500",
-  },
-  gameTabCorner: {
-    position: "absolute",
-    bottom: 0,
-    width: 12,
-    height: 12,
-  },
-  gameTabCornerLeft: {
-    left: -12,
-  },
-  gameTabCornerRight: {
-    right: -12,
-  },
-  // 成员列表面板（白色圆角容器，筛选栏固定在面板顶部不随列表滚动）
+  // 成员列表面板（白色圆角容器，L1 菜单与筛选栏固定在面板顶部不随列表滚动）
   listWrap: {
     flex: 1,
     backgroundColor: COLORS.white,
+    borderTopLeftRadius: 12,
     borderTopRightRadius: 12,
-    paddingTop: 6,
     overflow: "hidden",
   },
   // 成员 pager：一页一个游戏的成员列表
