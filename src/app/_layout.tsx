@@ -48,6 +48,7 @@ import { leaveVoiceRtc } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
 import { ActionNoticeHost } from "@/shared/ui/action-notice";
 import { AppConfirmHost } from "@/shared/ui/AppConfirmHost";
+import { AppToastHost } from "@/shared/ui/AppToastHost";
 
 import { StartupSplash } from "@/shared/ui/StartupSplash";
 
@@ -93,6 +94,7 @@ export default function RootLayout() {
   const accessToken = useAuthStore((state) => state.accessToken);
   const initializeMessages = useMessageStore((state) => state.initialize);
   const resetMessages = useMessageStore((state) => state.reset);
+  const messageConnectionState = useMessageStore((state) => state.connectionState);
 
   useEffect(() => {
     // 全局「未进行实名认证」拦截：接口 info 精确命中时引导跳实名认证页
@@ -147,7 +149,6 @@ export default function RootLayout() {
       if (lastInitToken.current === accessToken) return;
       lastInitToken.current = accessToken;
       void initializeMessages(accessToken);
-      void handlePendingPushClick();
     } else if (privacyReady) {
       lastInitToken.current = null;
       void resetMessages();
@@ -159,6 +160,23 @@ export default function RootLayout() {
     privacyReady,
     resetMessages,
   ]);
+
+  useEffect(() => {
+    if (!privacyAccepted || !privacyReady || !sessionReady || !splashReady || (!fontsLoaded && !fontError)) {
+      return;
+    }
+    if (Platform.OS !== "android") {
+      if (accessToken && messageConnectionState === "ready") {
+        handlePendingPushClick().catch(() => undefined);
+      }
+      return;
+    }
+    const subscription = ExpoAppToolkit?.addListener("onRongPushClick", () => {
+      handlePendingPushClick().catch(() => undefined);
+    });
+    handlePendingPushClick().catch(() => undefined);
+    return () => subscription?.remove();
+  }, [accessToken, privacyAccepted, privacyReady, sessionReady, splashReady, fontsLoaded, fontError, messageConnectionState]);
 
   useEffect(() => {
     if (accessToken) return;
@@ -261,6 +279,7 @@ export default function RootLayout() {
         <GestureHandlerRootView style={{ flex: 1 }}>
           <KeyboardProvider>
             <RootSiblingParent>
+              <AppToastHost />
               <StatusBar style="dark" />
               {privacyAccepted ? (
                 <PushyUpdateHost>
@@ -282,6 +301,7 @@ export default function RootLayout() {
                     />
                     <Stack.Screen
                       name="image-preview"
+                      dangerouslySingular
                       options={{ headerShown: false }}
                     />
                     <Stack.Screen name="basic-settings" />

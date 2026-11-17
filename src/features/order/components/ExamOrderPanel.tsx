@@ -103,7 +103,7 @@ export function ExamOrderPanel({ role, active, filter, onFilterChange, gameIcons
     );
   };
   return <View style={styles.container}><FlatList data={items} keyExtractor={(item) => String(item.id)} renderItem={render} contentContainerStyle={{ paddingBottom: insets.bottom + 90, flexGrow: 1 }} refreshControl={<RefreshControl refreshing={orders.isRefetching} onRefresh={orders.refetch} />} onEndReached={() => { if (orders.hasNextPage && !orders.isFetchingNextPage) { orders.fetchNextPage(); } }} onEndReachedThreshold={0.4} ListFooterComponent={items.length > 0 && !orders.hasNextPage && !orders.isFetchingNextPage ? <Text style={styles.endText}>没有更多啦～</Text> : null} ListEmptyComponent={listEmpty} />
-  {pay && token ? <StarPaymentSheet visible token={token} order={{ orderId: pay.id, total: Number(pay.totalPrice) || 0 }} onClose={() => { setPay(null); showToast("请在支付截止前完成支付"); }} onPaid={() => { refreshExamOrderAfterAction(pay.id, token); setPay(null); showToast("支付成功"); }} onPaymentFailed={showToast} /> : null}
+  {pay && token ? <StarPaymentSheet visible token={token} order={{ orderId: pay.id, total: Number(pay.totalPrice) || 0 }} onClose={() => { setPay(null); showToast("请在支付截止前完成支付"); }} onPaid={() => { refreshExamOrderAfterAction(pay.id, token); setPay(null); showToast("支付成功"); }} /> : null}
   {complete ? <ExamResultSheet visible busy={busy} onClose={() => { if (!busy) { setComplete(null); } }} onSubmit={submitResult} /> : null}
   </View>;
 }

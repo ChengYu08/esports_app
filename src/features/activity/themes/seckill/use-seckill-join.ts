@@ -1,6 +1,7 @@
 import { useAuthStore } from "@esports/auth";
+import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { ApiError } from "@/core/network/api-client";
 import type { ComputedActivityResult } from "@/features/activity/activity-status";
@@ -17,7 +18,15 @@ import {
   ensureRealNameBeforeVoiceRoomEnter,
   promptSelfRealNameIfNeeded,
 } from "@/features/voice-room/ensure-real-name-before-enter";
+import { exitVoiceRoom } from "@/features/voice-room/exit-voice-room";
+import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
+import {
+  resolveVoiceRoomId,
+  voiceRoomApi,
+} from "@/features/voice-room/voice-room.api";
+import type { VoiceRoomDetail } from "@/features/voice-room/voice-room.types";
 import { requireLogin } from "@/shared/navigation/require-login";
+import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showToast } from "@/shared/ui/app-toast";
 
 /** 恢复进匹配中页（对齐 useRestoreActiveMatch 参数） */
@@ -37,8 +46,128 @@ function goMatchingFromActive(active: QuickMatchRequestDetail) {
   });
 }
 
+function isSeckillActiveMatching(
+  active: QuickMatchRequestDetail | null | undefined,
+  activityCode: string,
+): active is QuickMatchRequestDetail {
+  if (!active || !isQuickMatchActive(active)) {
+    return false;
+  }
+  if (active.publishSource !== "ACTIVITY") {
+    return false;
+  }
+  return active.activityCode === activityCode;
+}
+
+/** 对齐 PC：频道房不按「房主关闭」文案处理 */
+function isPersonalRoomOwner(current: VoiceRoomDetail, selfId: string): boolean {
+  return (
+    current.roomType !== "CHANNEL" &&
+    String(current.creatorUserId ?? "") === selfId
+  );
+}
+
+function confirmSeckillRoomSwitch(current: VoiceRoomDetail): Promise<boolean> {
+  const selfId = String(useAuthStore.getState().user?.id || "");
+  const owner = isPersonalRoomOwner(current, selfId);
+
+  return useAppConfirm.getState().confirm({
+    title: "切换语聊房",
+    message: owner
+      ? "参与活动将关闭你创建的语聊房，房内其他成员也将退出，是否继续？"
+      : "参与活动将退出当前语聊房，并进入试音房，是否继续？",
+    cancelText: "取消",
+    confirmText: "继续",
+  });
+}
+
 /**
- * 秒杀活动参与：防重 → 登录 → 实名 → 发布派单 → 进试音房（含已有派单冲突恢复）。
+ * 参与秒杀 / 恢复进试音房前：若已在语聊房则确认并 exit（对齐 PC seckill dispatch）。
+ * @returns true 可继续发布/进房；false 已取消或退房失败
+ */
+export async function leaveCurrentRoomIfNeeded(token: string): Promise<boolean> {
+  let joined: VoiceRoomDetail | null;
+  try {
+    joined = await voiceRoomApi.getJoinedRoom(token);
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "查询语聊房状态失败，请重试";
+    showToast(message);
+    return false;
+  }
+
+  if (!joined) {
+    return true;
+  }
+
+  const joinedId = resolveVoiceRoomId(joined);
+  if (!joinedId) {
+    return true;
+  }
+
+  const selfId = String(useAuthStore.getState().user?.id || "");
+  if (String(joined.serviceUserId ?? "") === selfId) {
+    showToast("你正在当前房间接待，请先结束当前接待后再参与活动");
+    return false;
+  }
+
+  if (!(await confirmSeckillRoomSwitch(joined))) {
+    return false;
+  }
+
+  const sessionRoom = useVoiceRoomSessionStore.getState().activeRoom;
+  try {
+    await exitVoiceRoom(
+      {
+        roomId: joinedId,
+        roomVersion: joined.roomVersion ?? sessionRoom?.roomVersion ?? "1",
+        creatorUserId: joined.creatorUserId ?? sessionRoom?.creatorUserId,
+        rongChatroomId: joined.rongChatroomId ?? sessionRoom?.rongChatroomId,
+      },
+      selfId,
+      token,
+    );
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : "暂时无法退出当前语聊房，请稍后重试";
+    showToast(message);
+    return false;
+  }
+
+  const remained = await voiceRoomApi.getJoinedRoom(token).catch(() => null);
+  const remainedId = resolveVoiceRoomId(remained);
+  if (remained && remainedId && remainedId === joinedId) {
+    showToast("暂时无法退出当前语聊房，请稍后重试");
+    return false;
+  }
+
+  return true;
+}
+
+async function resumeFromActive(active: QuickMatchRequestDetail, token: string) {
+  if (active.needVoice === false) {
+    goMatchingFromActive(active);
+    return;
+  }
+  if (!(await leaveCurrentRoomIfNeeded(token))) {
+    return;
+  }
+  const entered = await openAuditionRoom(active.requestNo, token, {
+    expireTime: active.expireTime || undefined,
+  });
+  if (!entered) {
+    goMatchingFromActive(active);
+  }
+}
+
+export const seckillActiveMatchQueryKey = (activityCode: string) =>
+  ["activity", "seckill", "active-match", activityCode] as const;
+
+/**
+ * 秒杀活动参与：防重 → 登录 → 实名 →（确认退房）→ 发布派单 → 进试音房（含已有派单冲突恢复）。
+ * 进入页时查询进行中活动派单，命中则展示「排单中」并可恢复进房。
  */
 export function useSeckillJoin(
   detail: ActivityDetail,
@@ -46,9 +175,46 @@ export function useSeckillJoin(
 ) {
   const token = useAuthStore((state) => state.accessToken);
   const [publishing, setPublishing] = useState(false);
+  const [resuming, setResuming] = useState(false);
+
+  const activeQuery = useQuery({
+    queryKey: [...seckillActiveMatchQueryKey(detail.activityCode), token ?? ""],
+    queryFn: ({ signal }) => {
+      if (!token) {
+        return Promise.resolve(null);
+      }
+      return fetchActiveQuickMatch(token, signal);
+    },
+    enabled: Boolean(token),
+    // 覆盖全局 30s staleTime：参与后再次进入必须重拉，避免沿用首次进入的 null 缓存。
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+
+  const activeMatch = useMemo(() => {
+    const active = activeQuery.data ?? null;
+    return isSeckillActiveMatching(active, detail.activityCode) ? active : null;
+  }, [activeQuery.data, detail.activityCode]);
+
+  const isMatching = Boolean(activeMatch);
+
+  const handleResumeMatching = useCallback(async () => {
+    if (!activeMatch || !token || resuming) {
+      return;
+    }
+    setResuming(true);
+    try {
+      await resumeFromActive(activeMatch, token);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "进入排单失败，请重试";
+      showToast(message);
+    } finally {
+      setResuming(false);
+    }
+  }, [activeMatch, resuming, token]);
 
   const handleJoin = useCallback(async () => {
-    if (!computed || publishing) {
+    if (!computed || publishing || isMatching) {
       return;
     }
     if (computed.status !== "ACTIVE") {
@@ -61,9 +227,14 @@ export function useSeckillJoin(
     if (!(await ensureRealNameBeforeVoiceRoomEnter())) {
       return;
     }
+    if (!(await leaveCurrentRoomIfNeeded(token))) {
+      return;
+    }
     setPublishing(true);
     try {
       const result = await publishActivity(detail.activityId, token);
+      // 清掉进页时可能缓存的 null，再次进入活动页才能命中「派单中」。
+      void activeQuery.refetch();
       // roomId 为空时 openAuditionRoom 内部走 ensure 兜底分支。
       await openAuditionRoom(result.requestNo, token, {
         expireTime: result.expireTime || undefined,
@@ -82,16 +253,8 @@ export function useSeckillJoin(
         try {
           const active = await fetchActiveQuickMatch(token);
           if (active && isQuickMatchActive(active)) {
-            if (active.needVoice === false) {
-              goMatchingFromActive(active);
-              return;
-            }
-            const entered = await openAuditionRoom(active.requestNo, token, {
-              expireTime: active.expireTime || undefined,
-            });
-            if (!entered) {
-              goMatchingFromActive(active);
-            }
+            await resumeFromActive(active, token);
+            void activeQuery.refetch();
             return;
           }
         } catch {
@@ -102,9 +265,17 @@ export function useSeckillJoin(
     } finally {
       setPublishing(false);
     }
-  }, [computed, detail.activityId, publishing, token]);
+  }, [activeQuery, computed, detail.activityId, isMatching, publishing, token]);
 
-  const joinable = computed?.status === "ACTIVE" && !publishing;
+  const joinable = computed?.status === "ACTIVE" && !publishing && !isMatching;
 
-  return { publishing, joinable, handleJoin };
+  return {
+    publishing,
+    joinable,
+    handleJoin,
+    isMatching,
+    activeMatch,
+    resuming,
+    handleResumeMatching,
+  };
 }

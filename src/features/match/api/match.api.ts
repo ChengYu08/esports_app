@@ -87,6 +87,8 @@ type ApiRequestDetail = {
   remark?: string;
   status?: string;
   expireTime?: string;
+  createTime?: string;
+  surchargeAmount?: number | string;
   publishType?: string;
   buyerUserId?: number | string;
   buyerNickname?: string;
@@ -216,6 +218,8 @@ function mapRequestDetail(item: ApiRequestDetail | null | undefined): QuickMatch
     remark: item.remark,
     status: item.status,
     expireTime: item.expireTime,
+    createTime: item.createTime,
+    surchargeAmount: toOptionalNumber(item.surchargeAmount),
     publishType: item.publishType,
     buyerUserId: toOptionalString(item.buyerUserId),
     buyerNickname: item.buyerNickname,
@@ -447,6 +451,24 @@ export async function fetchQuickMatchGrabList(
   return (list ?? []).map(mapGrabItem);
 }
 
+export async function raiseQuickMatchPrice(
+  requestNo: string,
+  surchargeAmount: number,
+  requestIdempotencyKey: string,
+  token: string,
+): Promise<QuickMatchRequestDetail> {
+  const response = await apiClient<ApiEnvelope<ApiRequestDetail>>("/client/v1/quickMatch/raisePrice", {
+    method: "POST",
+    token,
+    body: { action: { requestNo, surchargeAmount, requestIdempotencyKey } },
+  });
+  const detail = mapRequestDetail(requireSuccess(response, "加价失败，请重试"));
+  if (!detail) {
+    throw new Error("加价结果无效，请刷新后重试");
+  }
+  return detail;
+}
+
 export async function cancelQuickMatch(requestNo: string, token: string): Promise<void> {
   const response = await apiClient<ApiEnvelope<unknown>>("/client/v1/quickMatch/cancel", {
     method: "POST",
@@ -460,6 +482,7 @@ export async function selectAndCreateOrder(
   requestNo: string,
   grabIds: string[],
   token: string,
+  surchargeAmount = 0,
 ): Promise<QuickMatchCreatedOrders> {
   // 活动归属由后端按 requestNo 反查，请求不携带活动 ID。
   const response = await apiClient<ApiEnvelope<ApiCreatedOrders>>(
@@ -471,6 +494,7 @@ export async function selectAndCreateOrder(
         action: {
           requestNo,
           grabIds,
+          surchargeAmount,
         },
       },
     },

@@ -12,6 +12,7 @@ import { router, useFocusEffect, type Href } from "expo-router";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Modal,
   Pressable,
   ScrollView,
@@ -85,16 +86,26 @@ export default function MineScreen() {
   useFocusEffect(
     useCallback(() => {
       void refetchFollowCount();
-      if (!accessToken || !userId) return;
+      if (!accessToken || !userId) {
+        return;
+      }
       const requestedUserId = userId;
+      let active = true;
+      let sequence = 0;
       // 资料走 login/info：昵称、头像、性别、生日、俱乐部等在资料编辑后回首页保持最新。
-      void clientAuthApi
+      const refreshProfile = () => {
+        const current = ++sequence;
+        clientAuthApi
         .fetchCurrentUser(accessToken)
         .then((profile) => {
+          if (!active || current !== sequence) {
+            return;
+          }
           useAuthStore.setState((state) => {
             // 切换账号后丢弃旧账号的迟到结果，防止覆盖新用户。
-            if (!state.user || state.user.id !== String(profile.id))
+            if (!state.user || state.accessToken !== accessToken || state.user.id !== requestedUserId || state.user.id !== String(profile.id)) {
               return state;
+            }
             const nextUser = {
               ...state.user,
               nickname: profile.nickname ?? state.user.nickname,
@@ -104,7 +115,7 @@ export default function MineScreen() {
               signature: profile.signature ?? state.user.signature,
               isRealName: profile.isRealName ?? state.user.isRealName,
               realName: profile.realName ?? state.user.realName,
-              clubInfo: profile.clubInfo === undefined ? state.user.clubInfo : profile.clubInfo,
+              clubInfo: profile.clubInfo ?? null,
               positions: profile.positions ?? state.user.positions,
               sidebarMenus: profile.sidebarMenus ?? state.user.sidebarMenus,
             };
@@ -114,6 +125,18 @@ export default function MineScreen() {
           });
         })
         .catch(() => undefined);
+      };
+      refreshProfile();
+      const subscription = AppState.addEventListener("change", (state) => {
+        if (state === "active") {
+          refreshProfile();
+        }
+      });
+      const timer = setInterval(() => {
+        if (AppState.currentState === "active") {
+          refreshProfile();
+        }
+      }, 30000);
       // 余额单独走 pay/starBalance，与充值模块同源，不依赖 login/info 的余额字段。
       void fetchStarBalance(accessToken)
         .then((balance) => {
@@ -128,6 +151,11 @@ export default function MineScreen() {
           });
         })
         .catch(() => undefined);
+      return () => {
+        active = false;
+        clearInterval(timer);
+        subscription.remove();
+      };
     }, [refetchFollowCount, accessToken, userId]),
   );
 

@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+/* global __dirname */
 const root = path.resolve(__dirname, '..');
 const isWin = process.platform === 'win32';
 
@@ -296,7 +297,7 @@ const buildEnv = {
 };
 console.log(`Building with environment: ${envPreset.label} (${envPreset.file})`);
 for (const key of Object.keys(envFileVars)) {
-  console.log(`  ${key}=${envFileVars[key]}`);
+  console.log(`  ${key}=${envFileVars[key] ? '(set)' : '(empty)'}`);
 }
 const useBun =
   fs.existsSync(path.join(root, 'bun.lock')) || fs.existsSync(path.join(root, 'bun.lockb'));

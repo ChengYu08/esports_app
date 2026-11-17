@@ -9,6 +9,8 @@ const {
 
 const TAG = 'with-rongcloud-push';
 const RONG_PUSH_VERSION = '5.34.2';
+const MI_PUSH_APP_ID = process.env.EXPO_PUBLIC_MI_PUSH_APP_ID ?? '';
+const MI_PUSH_APP_KEY = process.env.EXPO_PUBLIC_MI_PUSH_APP_KEY ?? '';
 
 const VENDOR_REPOS = [
   '        // RongCloud Push 2.0 vendor repositories',
@@ -19,12 +21,13 @@ const VENDOR_REPOS = [
 // 已移除 meizu:5.34.2：其 AAR manifest 是 READ_PHONE_STATE 的唯一来源，
 // 且魅族凭证长期为空、厂商通道实际未生效；Flyme 设备回落 RongPush 兜底通道。
 const VENDOR_PROPS = [
-  ['MI_PUSH_APPID', process.env.MI_PUSH_APPID ?? ''],
-  ['MI_PUSH_APPKEY', process.env.MI_PUSH_APPKEY ?? ''],
-  ['OPPO_APPKEY', process.env.OPPO_APPKEY ?? ''],
-  ['OPPO_APPSECRET', process.env.OPPO_APPSECRET ?? ''],
-  ['VIVO_APPID', process.env.VIVO_APPID ?? ''],
-  ['VIVO_APPKEY', process.env.VIVO_APPKEY ?? ''],
+  ['MI_PUSH_APPID', MI_PUSH_APP_ID],
+  ['MI_PUSH_APPKEY', MI_PUSH_APP_KEY],
+  // 与 JS env.ts 共用 EXPO_PUBLIC_* 名称，避免原生与 JS 两套配置漂移。
+  ['OPPO_APPKEY', process.env.EXPO_PUBLIC_OPPO_PUSH_APP_KEY ?? ''],
+  ['OPPO_APPSECRET', process.env.EXPO_PUBLIC_OPPO_PUSH_APP_SECRET ?? ''],
+  ['VIVO_APPID', process.env.EXPO_PUBLIC_VIVO_PUSH_APP_ID ?? ''],
+  ['VIVO_APPKEY', process.env.EXPO_PUBLIC_VIVO_PUSH_APP_KEY ?? ''],
   ['HONOR_APPID', process.env.HONOR_APPID ?? ''],
 ];
 
@@ -66,7 +69,9 @@ function withRongCloudPush(config) {
     if (mod.modResults.language !== 'groovy') {
       throw new Error(`${TAG} requires Groovy project/build.gradle.`);
     }
-    if (mod.modResults.contents.includes('developer.huawei.com/repo')) return mod;
+    // 哨兵必须用融云仓库 URL：Expo withMod 后注册先执行，withHuaweiPush
+    // 会先把 developer.huawei.com/repo 写进 buildscript，若用该串当哨兵会误跳过 allprojects 注入。
+    if (mod.modResults.contents.includes('maven.rongcloud.cn')) return mod;
     // vendor 仓库必须插到 allprojects 内部的 repositories 块里：
     // Gradle 9 已移除项目级裸 maven() 方法，插在 allprojects { 正下方会构建失败
     const next = mod.modResults.contents.replace(
@@ -82,11 +87,24 @@ function withRongCloudPush(config) {
 
   // 2. Add vendor push credentials to gradle.properties
   config = withGradleProperties(config, (mod) => {
+    if (!MI_PUSH_APP_ID || !MI_PUSH_APP_KEY) {
+      console.warn(
+        `[${TAG}] 缺少 EXPO_PUBLIC_MI_PUSH_APP_ID 或 EXPO_PUBLIC_MI_PUSH_APP_KEY，小米推送暂不可用。请检查当前环境配置。`,
+      );
+    }
+    if (!process.env.EXPO_PUBLIC_OPPO_PUSH_APP_KEY || !process.env.EXPO_PUBLIC_OPPO_PUSH_APP_SECRET) {
+      console.warn(
+        `[${TAG}] 缺少 EXPO_PUBLIC_OPPO_PUSH_APP_KEY 或 EXPO_PUBLIC_OPPO_PUSH_APP_SECRET，OPPO 推送暂不可用。请检查当前环境配置。`,
+      );
+    }
+    if (!process.env.EXPO_PUBLIC_VIVO_PUSH_APP_ID || !process.env.EXPO_PUBLIC_VIVO_PUSH_APP_KEY) {
+      console.warn(`[${TAG}] 缺少 vivo 推送 AppID 或 AppKey，vivo 推送暂不可用。`);
+    }
     const properties = mod.modResults;
     VENDOR_PROPS.forEach(([key, value]) => {
       const existing = properties.find((item) => item.type === 'property' && item.key === key);
       if (existing) {
-        if (existing.value !== value && value) existing.value = value;
+        if (existing.value !== value) existing.value = value;
       } else {
         properties.push({ type: 'property', key, value });
       }

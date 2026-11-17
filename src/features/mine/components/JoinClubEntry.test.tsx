@@ -38,6 +38,20 @@ describe("加入俱乐部入口", () => {
     act(() => { renderer = create(<JoinClubEntry />); });
     expect(renderer!.root.findByProps({ accessibilityRole: "button" }).props.accessibilityLabel).toBe("申请待审核");
   });
+  it("历史申请已通过但当前没有俱乐部时恢复初始入口", () => {
+    mock.application = { status: "APPROVED" };
+    act(() => { renderer = create(<JoinClubEntry />); });
+    expect(renderer!.root.findByProps({ accessibilityRole: "button" }).props.accessibilityLabel).toBe("加入俱乐部");
+  });
+  it("待审核和被拒绝使用不同颜色", () => {
+    mock.application = { status: "PENDING" };
+    act(() => { renderer = create(<JoinClubEntry />); });
+    const pendingStyle = renderer!.root.findByProps({ accessibilityRole: "button" }).props.style;
+    mock.application = { status: "REJECTED" };
+    act(() => { renderer!.update(<JoinClubEntry />); });
+    const rejectedStyle = renderer!.root.findByProps({ accessibilityRole: "button" }).props.style;
+    expect(pendingStyle[1].backgroundColor).not.toBe(rejectedStyle[2].backgroundColor);
+  });
   it("已有俱乐部时隐藏入口", () => {
     mock.state.user.clubInfo = { id: 9 };
     act(() => { renderer = create(<JoinClubEntry />); });

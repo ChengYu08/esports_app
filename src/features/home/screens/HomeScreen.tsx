@@ -33,6 +33,11 @@ import {
   hasHomePopupShownThisSession,
   markHomePopupShownThisSession,
 } from "@/features/home/home-popup-session";
+import {
+  markStartupDialogActive,
+  markStartupDialogDone,
+  useStartupDialogGate,
+} from "@/features/startup-dialog/startup-dialog-gate";
 import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -157,6 +162,9 @@ export default function HomeScreen() {
   const banners = useHomeBanners(topTab, focused);
   const homePopupQuery = useHomePopup(topTab === "home" && focused);
   const [homePopupVisible, setHomePopupVisible] = useState(false);
+  const canPresentHomePopup = useStartupDialogGate((state) =>
+    state.canPresent("homePopup"),
+  );
   const bannerSlots = useMemo(() => banners.data ?? [], [banners.data]);
   const homePopup = homePopupQuery.data ?? null;
 
@@ -170,12 +178,17 @@ export default function HomeScreen() {
     if (!homePopup || homePopup.items.length === 0) {
       return;
     }
+    if (!canPresentHomePopup) {
+      return;
+    }
+    markStartupDialogActive("homePopup");
     setHomePopupVisible(true);
-  }, [focused, homePopup, topTab]);
+  }, [canPresentHomePopup, focused, homePopup, topTab]);
 
   const dismissHomePopup = useCallback(() => {
     markHomePopupShownThisSession();
     setHomePopupVisible(false);
+    markStartupDialogDone("homePopup");
   }, []);
 
   // 用拖拽/惯性的起止事件跟踪任一游戏页列表滚动，滚动期间暂停头部轮播；
