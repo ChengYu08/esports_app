@@ -6,6 +6,7 @@ import { messageStore } from "@/features/message/message-store";
 import { leaveVoiceRtc } from "@/features/voice-room/voice-room-rtc";
 import { leaveVoiceChatRoom } from "@/features/voice-room/voice-room-rongcloud";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
+import { leaveVoiceBeforeLogout } from "@/features/voice-room/voice-room-device";
 
 import { clientAuthApi } from "./client-auth.api";
 import { clearAuthSession } from "./session-persistence";
@@ -35,6 +36,9 @@ export function getLogoutConfirmMessage(
 export async function signOut(): Promise<void> {
   const token = useAuthStore.getState().accessToken;
   try {
+    if (token) {
+      await leaveVoiceBeforeLogout(token).catch(() => undefined);
+    }
     const { activeRoom, joiningRoom, clearActiveRoom } =
       useVoiceRoomSessionStore.getState();
     clearActiveRoom();

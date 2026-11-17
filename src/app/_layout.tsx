@@ -45,6 +45,7 @@ import { D_DIN_PRO_FONTS } from "@/shared/theme/typography";
 import { VoiceRoomKickListener } from "@/features/voice-room/components/VoiceRoomKickListener";
 import { VoiceRoomMiniPlayer } from "@/features/voice-room/components/VoiceRoomMiniPlayer";
 import { VoiceRoomJoinedSyncHost } from "@/features/voice-room/use-sync-joined-voice-room";
+import { checkVoiceDeviceRelease } from "@/features/voice-room/voice-room-device";
 import { leaveVoiceChatRoom } from "@/features/voice-room/voice-room-rongcloud";
 import { leaveVoiceRtc } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
@@ -63,6 +64,7 @@ function requestNotificationPermissionIfNeeded() {
 }
 
 const STARTUP_TIMEOUT_MS = 8000;
+const SESSION_CHECK_INTERVAL_MS = 60_000;
 
 function withStartupTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
   return new Promise((resolve) => {
@@ -183,35 +185,45 @@ export default function RootLayout() {
     if (!accessToken) {
       return;
     }
-    const check = createSessionCheck(clientAuthApi.checkSession, () => useAuthStore.getState().accessToken);
+    const check = createSessionCheck(async (token) => {
+      const status = await clientAuthApi.checkSession(token);
+      if (useAuthStore.getState().accessToken === token && status.voiceReleaseRequired) {
+        await checkVoiceDeviceRelease(token, true);
+      }
+    }, () => useAuthStore.getState().accessToken);
     check().catch(() => undefined);
-    const interval = setInterval(check, 15_000);
+    const interval = setInterval(() => {
+      if (AppState.currentState === "active") {
+        check().catch(() => undefined);
+      }
+    }, SESSION_CHECK_INTERVAL_MS);
     const stop = subscribeRongConnectionStatus((signal) => {
       if (signal === "terminal") {
         check().catch(() => undefined);
       }
     });
-    return () => {
-      clearInterval(interval);
-      stop();
-    };
-  }, [accessToken]);
-
-  useEffect(() => {
     // 回前台时确认融云长连接：后台挂起/互踢断开后 SDK 未必自动恢复，
     // 以登录态为前提触发一次幂等重连（实际已连接时 initialize 会直接跳过）
     const subscription = AppState.addEventListener("change", (appState) => {
-      if (appState !== "active") return;
+      if (appState !== "active") {
+        return;
+      }
       const token = useAuthStore.getState().accessToken;
-      if (!token) return;
-      clientAuthApi.checkSession(token).then(() => {
-        if (useAuthStore.getState().accessToken === token) {
+      if (!token) {
+        return;
+      }
+      check().then((valid) => {
+        if (valid && useAuthStore.getState().accessToken === token) {
           messageStore.getState().initialize(token).catch(() => undefined);
         }
       }).catch(() => undefined);
     });
-    return () => subscription.remove();
-  }, []);
+    return () => {
+      clearInterval(interval);
+      stop();
+      subscription.remove();
+    };
+  }, [accessToken]);
 
   useEffect(() => {
     let active = true;

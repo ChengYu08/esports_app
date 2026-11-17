@@ -1,3 +1,4 @@
+import { checkVoiceDeviceRelease, confirmVoiceDevice } from './voice-room-device';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import { useUserProfileStore, type CachedUserProfile } from "@/features/auth/user-profile-store";
@@ -401,6 +402,11 @@ export function useVoiceRoomRtc(options: UseVoiceRoomRtcOptions) {
           channelName,
           uid: Number(rtc.uid || rtc.agoraUid || currentUser?.id || 0),
           callbacks: {
+            onConnectionRejected: () => {
+              checkVoiceDeviceRelease(accessToken, true).catch((cause) => {
+                console.warn('[voice-room] 切换设备后的本地清理失败', cause);
+              });
+            },
             onUserJoined: (uid) => ensureRtcMember(uid),
             onUserOffline: (uid) =>
               setMembers((items) =>
@@ -486,6 +492,11 @@ export function useVoiceRoomRtc(options: UseVoiceRoomRtcOptions) {
         });
         if (!isCurrentJoin()) { await cleanupCancelledJoin(); return; }
         if (!rtcJoined) throw new Error("当前设备的语音服务不可用");
+        await confirmVoiceDevice(accessToken, roomId, prepared.roomVersion);
+        if (!isCurrentJoin()) {
+          await cleanupCancelledJoin();
+          return;
+        }
         if (!useVoiceRoomSessionStore.getState().completeRoomJoin(joining)) return;
         getVoiceRtcRemoteUserIds().forEach(ensureRtcMember);
         setRtcReadyRoomId(roomId);

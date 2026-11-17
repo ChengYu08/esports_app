@@ -26,7 +26,7 @@ import {
 import { quickMatchGamesQueryKey } from "@/features/match/hooks/use-match-form";
 import { useQuickMatchEndSignals } from "@/features/match/quick-match-end-signals";
 import { parseServerDateTime } from "@/shared/time/server-date";
-import { exitVoiceRoom } from "@/features/voice-room/exit-voice-room";
+import { exitOccupiedVoiceRoom } from "@/features/voice-room/exit-voice-room";
 import { resolveVoiceRoomId } from "@/features/voice-room/voice-room.api";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
 
@@ -154,7 +154,9 @@ async function closeAuditionRoomIfNeeded(
     activeRoom?.scene === "audition" && activeRoom.matchRequestNo === requestNo
       ? activeRoom
       : null;
-  if (!needVoice && !auditionFromSession) return;
+  if (!needVoice && !auditionFromSession) {
+    return;
+  }
 
   let roomToExit: {
     roomId: string;
@@ -173,7 +175,9 @@ async function closeAuditionRoomIfNeeded(
   if (!roomToExit) {
     const room = await ensureAuditionRoom(requestNo, token);
     const roomId = resolveVoiceRoomId(room) || room.id;
-    if (!roomId) return;
+    if (!roomId) {
+      return;
+    }
     roomToExit = {
       roomId,
       roomVersion: room.roomVersion ?? "1",
@@ -181,7 +185,7 @@ async function closeAuditionRoomIfNeeded(
     };
   }
 
-  await exitVoiceRoom(roomToExit, userId, token);
+  await exitOccupiedVoiceRoom(roomToExit, userId, token);
 }
 
 /** 匹配中页：按路由 requestNo 轮询抢单列表 */

@@ -1,3 +1,4 @@
+import { ensureVoiceDevice } from '@/features/voice-room/voice-room-device';
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { useAuthStore } from "@esports/auth";
 import {
@@ -173,9 +174,10 @@ export default function MineScreen() {
     if (!(await ensureRealNameBeforeVoiceRoomEnter())) return;
     setOpeningVoiceRoom(true);
     try {
-      let room = await voiceRoomApi
-        .getJoinedRoom(accessToken)
-        .catch(() => null);
+      let room = await ensureVoiceDevice(accessToken);
+      if (!room) {
+        room = await voiceRoomApi.getJoinedRoom(accessToken);
+      }
       if (!resolveVoiceRoomId(room))
         room = await voiceRoomApi.createRoom("我的语聊房", accessToken);
       const roomId = resolveVoiceRoomId(room);

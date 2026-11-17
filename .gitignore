@@ -78,3 +78,5 @@ modules/*/android/.gradle/
 
 *.sql
 pzds_ali_h5_one_key.sql
+
+.idea
