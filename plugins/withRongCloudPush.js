@@ -28,7 +28,7 @@ const VENDOR_PROPS = [
   ['OPPO_APPSECRET', process.env.EXPO_PUBLIC_OPPO_PUSH_APP_SECRET ?? ''],
   ['VIVO_APPID', process.env.EXPO_PUBLIC_VIVO_PUSH_APP_ID ?? ''],
   ['VIVO_APPKEY', process.env.EXPO_PUBLIC_VIVO_PUSH_APP_KEY ?? ''],
-  ['HONOR_APPID', process.env.HONOR_APPID ?? ''],
+  // HONOR_APPID 由 withHonorPush 从 mcs-services.json 统一写入。
 ];
 
 const APP_GRADLE_SNIPPET = `
