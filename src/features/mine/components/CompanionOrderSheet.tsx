@@ -34,7 +34,7 @@ import {
   requiresRealNameVerification,
   requiresSelfRealNameVerification,
 } from "@/features/mine/order-real-name";
-import { addSurcharge, isValidSurcharge } from "@/features/order/surcharge";
+import { addSurcharge, filterSurchargeInput, isValidSurcharge } from "@/features/order/surcharge";
 import { calculateAge } from "@/features/mine/profile-utils";
 import { getDDinProStyle } from "@/shared/theme/typography";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
@@ -433,7 +433,7 @@ export function CompanionOrderSheet({
                     placeholderTextColor="#CACACC"
                     keyboardType="decimal-pad"
                     value={surcharge}
-                    onChangeText={setSurcharge}
+                    onChangeText={(value) => setSurcharge(filterSurchargeInput(value))}
                     style={styles.remarkInput}
                     cursorColor="#FE1F4C"
                   />

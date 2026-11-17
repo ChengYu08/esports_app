@@ -32,7 +32,7 @@ import { MatchPaySheet } from "@/features/match/components/MatchPaySheet";
 import { MatchingGrabListView } from "@/features/match/components/MatchingGrabListView";
 import { MatchingWaitingView } from "@/features/match/components/MatchingWaitingView";
 import { useQuickMatchSession } from "@/features/match/hooks/use-quick-match-session";
-import { isValidSurcharge } from "@/features/order/surcharge";
+import { filterSurchargeInput, isValidSurcharge } from "@/features/order/surcharge";
 import { afterOrderPaidOpenChat, afterQuickMatchPaidOpenRoom } from "@/features/order/notify-order-paid";
 import { parseServerDateTime } from "@/shared/time/server-date";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
@@ -382,7 +382,7 @@ export default function MatchMatchingScreen({
               editable={!raisingPrice}
               value={surchargeDraft}
               onChangeText={(value) => {
-                setSurchargeDraft(value);
+                setSurchargeDraft(filterSurchargeInput(value));
                 setSurchargeError("");
               }}
               placeholder="输入10～1000000钻石数量"
