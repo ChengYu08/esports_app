@@ -379,6 +379,19 @@ describe('message store', () => {
     expect(store.getState().messagesByPeerId['42']).toEqual([sentMessage]);
   });
 
+  it('重试主动私聊消息时保留推送配置，自动消息不启用', async () => {
+    const sendText = vi.fn().mockRejectedValueOnce(new Error('network')).mockResolvedValue(sentMessage);
+    const store = createMessageStore(makeAdapter({ sendText }));
+    await store.getState().initialize('token');
+    await store.getState().sendText('42', 'hello', true);
+    const failed = store.getState().messagesByPeerId['42'][0];
+    await store.getState().retryMessage('42', failed.clientId || '');
+    await store.getState().sendText('43', '订单通知');
+    expect(sendText).toHaveBeenNthCalledWith(1, '42', 'hello', true);
+    expect(sendText).toHaveBeenNthCalledWith(2, '42', 'hello', true);
+    expect(sendText).toHaveBeenNthCalledWith(3, '43', '订单通知', undefined);
+  });
+
   it('increments unread for inactive incoming messages and clears it for active peers', async () => {
     let receiveConversation: ((value: MessageConversation) => void) | undefined;
     let receiveMessage: ((peerId: string, message: ManagedMessage, value: MessageConversation) => void) | undefined;

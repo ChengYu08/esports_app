@@ -1192,7 +1192,7 @@ export default function VoiceRoomScreen() {
         showToast("消息服务未连接，请稍后再试");
         return false;
       }
-      await state.sendText(peerId, inviteLink);
+      await state.sendText(peerId, inviteLink, true);
       // sendText 内部 catch 错误后通过 set() 更新 store，必须重新 getState() 才能读到最新 lastError
       const failed = messageStore.getState().lastError;
       if (failed) {

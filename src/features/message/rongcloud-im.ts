@@ -18,6 +18,7 @@ import { KNOWN_RONG_COMMAND_NAMES } from './rongcloud-commands';
 import { fetchRongHistoryMessages } from './rong-history';
 import { sendRongMessage } from './send-rong-message';
 import { isGifImage } from '@/shared/media-picker/image-compat';
+import { createPrivateChatPushOptions } from './vendor-push-config';
 
 export type RongConversation = MessageConversation;
 export type RongTextMessage = ManagedMessage;
@@ -873,11 +874,14 @@ function requireConnected() {
   return engine;
 }
 
-export async function sendRongText(targetId: string, text: string): Promise<ManagedMessage> {
+export async function sendRongText(targetId: string, text: string, useChatPush = false): Promise<ManagedMessage> {
   const sdk = loadSdk();
   if (!sdk) throw new Error('当前版本暂不支持即时消息');
   const currentEngine = requireConnected();
   const message = await currentEngine.createTextMessage(sdk.RCIMIWConversationType.PRIVATE, getRongConversationTargetId(targetId), '', text);
+  if (useChatPush) {
+    message.pushOptions = createPrivateChatPushOptions();
+  }
   const sent = await sendRongMessage(currentEngine, message);
   const managed = toManagedMessage(sent);
   if (!managed) {
@@ -886,7 +890,7 @@ export async function sendRongText(targetId: string, text: string): Promise<Mana
   return { ...managed, isMine: true };
 }
 
-export async function sendRongImage(targetId: string, path: string): Promise<ManagedMessage> {
+export async function sendRongImage(targetId: string, path: string, useChatPush = false): Promise<ManagedMessage> {
   const sdk = loadSdk();
   if (!sdk) throw new Error('当前版本暂不支持即时消息');
   const currentEngine = requireConnected();
@@ -894,6 +898,9 @@ export async function sendRongImage(targetId: string, path: string): Promise<Man
   // remote 后用 sendMessage 直发（与语聊房、PC 端 Web SDK 行为一致）
   const imageUrl = await uploadChatImageForIm(businessToken, path);
   const message = await currentEngine.createImageMessage(sdk.RCIMIWConversationType.PRIVATE, getRongConversationTargetId(targetId), '', path);
+  if (useChatPush) {
+    message.pushOptions = createPrivateChatPushOptions();
+  }
   message.remote = imageUrl;
   // 安卓 SDK 对 ImageMessage 一律解码重编码成 JPEG，GIF 会变单帧；original=true 走
   // isFull 路径按原文件拷贝上传（缩略图仍由 SDK 生成），动图才能保留动画
