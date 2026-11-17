@@ -1,4 +1,4 @@
-import Animated, { useEvent, useSharedValue } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useEvent, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { createHorizontalSwipeLock } from "@/shared/ui/horizontal-swipe-lock";
 import { createPagerSelection } from "@/shared/ui/pager-selection";
 import { HOME_TABS } from "@/features/home/home-tabs";
@@ -9,12 +9,11 @@ import GodListScreen from "@/features/god/screens/GodListScreen";
 import RankingScreen from "@/features/ranking/screens/RankingScreen";
 import { RankingBackground } from "@/features/ranking/components/RankingBackground";
 import type { GameKey, HomeTab } from "@/features/home/api/home.types";
-import { ClubCard } from "@/features/home/components/ClubCard";
+import { HomeClubsPage } from "@/features/home/components/HomeClubsPage";
 import {
   beginClubListScroll,
   CLUB_LIST_SCROLL_SETTLE_MS,
   initialClubListScrollState,
-  markClubListEndReached,
   settleClubListScroll,
 } from "@/features/home/club-list-scroll";
 import { HomeHeader, HomeTopBar } from "@/features/home/components/HomeHeader";
@@ -26,7 +25,6 @@ import type { RankingFilters } from "@/features/ranking/api/ranking.types";
 import { HomePopupModal } from "@/features/home/components/HomePopupModal";
 import {
   useHomeBanners,
-  useHomeClubs,
   useHomeGameCategories,
   useHomeGames,
   useHomePopup,
@@ -40,16 +38,12 @@ import {
   markStartupDialogDone,
   useStartupDialogGate,
 } from "@/features/startup-dialog/startup-dialog-gate";
-import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
-import { useIsOffline } from "@/shared/hooks/use-is-offline";
-import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  FlatList,
-  RefreshControl,
   StyleSheet,
   View,
+  type LayoutChangeEvent,
 } from "react-native";
 import { showToast, toastDurations } from "@/shared/ui/app-toast";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -61,7 +55,6 @@ const RANKING_GRADIENT_BODY = 188;
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
-  const offline = useIsOffline();
   const focused = useIsFocused();
   const { reviewerApplied, ticketSubmitted } = useLocalSearchParams<{
     reviewerApplied?: string;
@@ -88,6 +81,33 @@ export default function HomeScreen() {
       setPagerEnabled(!acquire);
     }
   }, [setPagerEnabled, swipeLock]);
+  // 首页 pane 内的游戏 pager：横滑俱乐部列表跟手切换游戏筛选
+  const gamesPagerRef = useRef<PagerView>(null);
+  const gamesPagerIndexRef = useRef(0);
+  const [gamesPagerSelection] = useState(createPagerSelection);
+  const gamesPagerProgress = useSharedValue(0);
+  const onGamesPageScroll = useEvent<{ eventName: string; position: number; offset: number }>((event) => {
+    "worklet";
+    if (event.eventName.endsWith("onPageScroll")) {
+      gamesPagerProgress.value = event.position + event.offset;
+    }
+  }, ["onPageScroll"]);
+  const [gamesSwipeLock] = useState(createHorizontalSwipeLock);
+  const setGamesPagerScrollEnabled = useCallback((enabled: boolean) => {
+    gamesPagerRef.current?.setScrollEnabled(enabled);
+  }, []);
+  const setGamesPagerLocked = useCallback((owner: symbol, acquire: boolean) => {
+    const changed = acquire ? gamesSwipeLock.acquire(owner) : gamesSwipeLock.release(owner);
+    if (changed) {
+      setGamesPagerScrollEnabled(!acquire);
+    }
+  }, [gamesSwipeLock, setGamesPagerScrollEnabled]);
+  // 首页 pane 内的横滑内容（banner/品类行/游戏 chips）同时锁内外两个 pager，
+  // 避免滑筛选栏到边缘时误切游戏页或顶部 tab
+  const setHomePagersLocked = useCallback((owner: symbol, acquire: boolean) => {
+    setSwipeLocked(owner, acquire);
+    setGamesPagerLocked(owner, acquire);
+  }, [setSwipeLocked, setGamesPagerLocked]);
   const [rankingEntry, setRankingEntry] = useState(0);
   const [refreshingHome, setRefreshingHome] = useState(false);
   const [rankingInitialFilters, setRankingInitialFilters] = useState<RankingFilters>(DEFAULT_RANKING_FILTERS);
@@ -116,6 +136,8 @@ export default function HomeScreen() {
   );
   const [game, setGame] = useState<GameKey>("");
   const [category, setCategory] = useState("");
+  // 已访问游戏保留挂载状态（列表滚动位置/分页不丢），相邻游戏提前挂载以支持跟手滑动
+  const [mountedGames, setMountedGames] = useState<Record<string, boolean>>({});
   const games = useHomeGames(topTab === "home" && focused);
   const categories = useHomeGameCategories(topTab === "home" && focused);
   const { refetch: refetchGames } = games;
@@ -143,14 +165,6 @@ export default function HomeScreen() {
   const canPresentHomePopup = useStartupDialogGate((state) =>
     state.canPresent("homePopup"),
   );
-  const clubs = useHomeClubs(
-    topTab,
-    {
-      gameId: selectedGame || undefined,
-      gameCategoryId: selectedCategory || undefined,
-    },
-    focused,
-  );
   const bannerSlots = useMemo(() => banners.data ?? [], [banners.data]);
   const homePopup = homePopupQuery.data ?? null;
 
@@ -177,14 +191,11 @@ export default function HomeScreen() {
     markStartupDialogDone("homePopup");
   }, []);
 
-  // 用拖拽/惯性的起止事件跟踪列表滚动，不在逐帧 onScroll 里做 JS 状态更新。
+  // 用拖拽/惯性的起止事件跟踪任一游戏页列表滚动，滚动期间暂停头部轮播；
+  // 触底分页挂起由各游戏页内部处理，这里只负责共享的轮播暂停。
   const scrollStateRef = useRef(initialClubListScrollState);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [carouselPaused, setCarouselPaused] = useState(false);
-  const clubsRef = useRef(clubs);
-  useEffect(() => {
-    clubsRef.current = clubs;
-  });
   const markListScrollActive = useCallback(() => {
     if (settleTimer.current !== null) {
       clearTimeout(settleTimer.current);
@@ -196,31 +207,23 @@ export default function HomeScreen() {
       setCarouselPaused(true);
     }
   }, []);
-  const flushPendingEndReached = useCallback(() => {
-    const { pendingEndReached } = scrollStateRef.current;
-    scrollStateRef.current = settleClubListScroll(scrollStateRef.current);
-    setCarouselPaused(false);
-    const current = clubsRef.current;
-    if (pendingEndReached && current.hasNextPage && !current.isFetching) {
-      current.fetchNextPage();
-    }
-  }, []);
   const scheduleListScrollSettle = useCallback(() => {
     if (settleTimer.current !== null) {
       clearTimeout(settleTimer.current);
     }
     settleTimer.current = setTimeout(() => {
       settleTimer.current = null;
-      flushPendingEndReached();
+      scrollStateRef.current = settleClubListScroll(scrollStateRef.current);
+      setCarouselPaused(false);
     }, CLUB_LIST_SCROLL_SETTLE_MS);
-  }, [flushPendingEndReached]);
-  // 切走频道/失焦会中断惯性滚动事件流，滚动标志可能永远停在 true（轮播暂停、分页挂起失效），事件侧兜底复位。
+  }, []);
+  // 切走频道/失焦会中断惯性滚动事件流，滚动标志可能永远停在 true（轮播暂停失效），事件侧兜底复位。
   const resetListScrollState = useCallback(() => {
     if (settleTimer.current !== null) {
       clearTimeout(settleTimer.current);
       settleTimer.current = null;
     }
-    if (scrollStateRef.current.scrolling || scrollStateRef.current.pendingEndReached) {
+    if (scrollStateRef.current.scrolling) {
       scrollStateRef.current = initialClubListScrollState;
       setCarouselPaused(false);
     }
@@ -240,6 +243,41 @@ export default function HomeScreen() {
       };
     }, [resetListScrollState]),
   );
+  // 共享头部（banner/精选/品类/游戏筛选行）塌陷位移：取当前游戏页滚动量（夹在头部总高内），
+  // 横滑游戏时按 pager 进度在相邻两页滚动量间插值，两页内容从同一份头部下方滑过。
+  // 各页滚动偏移用 state 数组保存（React Compiler 会冻结 ref 内容，禁止原地扩容）
+  const [gamesScrollValues, setGamesScrollValues] = useState<SharedValue<number>[]>([]);
+  const registerGamesScrollValue = useCallback((pageIndex: number, scrollY: SharedValue<number>) => {
+    setGamesScrollValues((current) => {
+      if (current[pageIndex] === scrollY) {
+        return current;
+      }
+      const next = current.slice();
+      next[pageIndex] = scrollY;
+      return next;
+    });
+  }, []);
+  const [homeHeaderHeight, setHomeHeaderHeight] = useState(0);
+  const handleHomeHeaderLayout = useCallback((event: LayoutChangeEvent) => {
+    const height = event.nativeEvent.layout.height;
+    setHomeHeaderHeight((prev) => (Math.abs(height - prev) > 1 ? height : prev));
+  }, []);
+  const homeHeaderTranslateStyle = useAnimatedStyle(() => {
+    if (homeHeaderHeight <= 0) {
+      return { transform: [{ translateY: 0 }] };
+    }
+    const progress = gamesPagerProgress.value;
+    const index = Math.floor(progress);
+    const fraction = progress - index;
+    const clampOffset = (value: number) =>
+      Math.min(Math.max(value, 0), homeHeaderHeight);
+    const valueA = gamesScrollValues[index];
+    const valueB = gamesScrollValues[index + 1];
+    const offsetA = valueA ? clampOffset(valueA.value) : 0;
+    const offsetB = valueB ? clampOffset(valueB.value) : offsetA;
+    const offset = offsetA + (offsetB - offsetA) * fraction;
+    return { transform: [{ translateY: -offset }] };
+  }, [gamesPagerProgress, gamesScrollValues, homeHeaderHeight]);
 
   useFocusEffect(
     useCallback(() => {
@@ -268,10 +306,6 @@ export default function HomeScreen() {
     }, [reviewerApplied, ticketSubmitted]),
   );
 
-  const clubItems = useMemo(
-    () => clubs.data?.pages.flatMap((page) => page.items) ?? [],
-    [clubs.data],
-  );
   const selectTopTab = useCallback((tab: HomeTab) => {
     resetListScrollState();
     setTopTab(tab);
@@ -282,7 +316,56 @@ export default function HomeScreen() {
   const selectCategory = useCallback((id: string) => {
     setCategory(id);
     setGame("");
+    // 品类切换后游戏列表整体重建：清空游戏页挂载记录与滚动偏移注册，pager 按 key 重建回到「全部」页
+    setMountedGames({});
+    setGamesScrollValues([]);
+    gamesPagerIndexRef.current = 0;
   }, []);
+  // 游戏 pager 页（「全部」+ 各游戏），与游戏筛选行一一对应
+  const gamePagerItems = useMemo(
+    () => [{ key: "" }, ...categoryGames.map((item) => ({ key: String(item.id) }))],
+    [categoryGames],
+  );
+  const activeGameIndex = gamePagerItems.findIndex((item) => item.key === selectedGame);
+  const selectGame = useCallback((nextGameKey: string) => {
+    setMountedGames((current) =>
+      current[nextGameKey] ? current : { ...current, [nextGameKey]: true },
+    );
+    setGame(nextGameKey);
+  }, []);
+  const shouldMountGame = useCallback(
+    (gameKey: string) => {
+      const index = gamePagerItems.findIndex((item) => item.key === gameKey);
+      return (
+        Boolean(mountedGames[gameKey]) ||
+        (index >= 0 && Math.abs(index - activeGameIndex) <= 1)
+      );
+    },
+    [gamePagerItems, mountedGames, activeGameIndex],
+  );
+  // 点击游戏筛选行 → pager 跟随切页（request 屏蔽切页过程中的原生回写）
+  useEffect(() => {
+    if (activeGameIndex < 0 || gamesPagerIndexRef.current === activeGameIndex) {
+      return;
+    }
+    gamesPagerIndexRef.current = activeGameIndex;
+    gamesPagerSelection.request(activeGameIndex);
+    gamesPagerRef.current?.setPage(activeGameIndex);
+  }, [activeGameIndex, gamesPagerSelection]);
+  const onGamesPageSelected = useCallback(
+    (event: { nativeEvent: { position: number } }) => {
+      const index = event.nativeEvent.position;
+      if (!gamesPagerSelection.select(index)) {
+        return;
+      }
+      gamesPagerIndexRef.current = index;
+      const item = gamePagerItems[index];
+      if (item) {
+        selectGame(item.key);
+      }
+    },
+    [gamesPagerSelection, gamePagerItems, selectGame],
+  );
   const openWeeklyRanking = useCallback(() => {
     setRankingInitialFilters({ boardCode: "ORDER_RECEIVE", rankType: "WEEKLY", gameId: "0" });
     // 推荐卡每次进入均定位周榜，普通顶部频道切换继续保留原有筛选状态。
@@ -292,11 +375,11 @@ export default function HomeScreen() {
   const retryFilters = useCallback(async () => {
     await Promise.all([refetchGames(), refetchCategories()]);
   }, [refetchGames, refetchCategories]);
-  const refreshHome = async () => {
+  // 下拉刷新只刷新共享数据（banner/品类/游戏/精选）；各游戏页的俱乐部列表由页面自己刷新
+  const refreshShared = useCallback(async () => {
     setRefreshingHome(true);
     try {
       await Promise.all([
-        clubs.refetch(),
         games.refetch(),
         categories.refetch(),
         banners.refetch(),
@@ -307,70 +390,8 @@ export default function HomeScreen() {
     } finally {
       setRefreshingHome(false);
     }
-  };
-  const loadMoreClubs = () => {
-    if (!clubs.hasNextPage || clubs.isFetching) {
-      return;
-    }
-    // 惯性滚动中触底先挂起，滚动稳定后补发，避免分页数据落地时整页重渲染与滚动抢主线程。
-    if (scrollStateRef.current.scrolling) {
-      scrollStateRef.current = markClubListEndReached(scrollStateRef.current);
-      return;
-    }
-    clubs.fetchNextPage();
-  };
-  const renderClub = useCallback(
-    ({ item }: { item: (typeof clubItems)[number] }) => (
-      <ClubCard club={item} />
-    ),
-    [],
-  );
-  const header = useMemo(
-    () => (
-      <View style={styles.homeHeader}>
-        <HomeHeader
-          tab={topTab}
-          game={selectedGame}
-          games={categoryGames}
-          categories={categories.data ?? []}
-          category={selectedCategory}
-          onCategoryChange={selectCategory}
-          filterError={games.isError || categories.isError}
-          onRetryFilters={retryFilters}
-          bannerSlots={bannerSlots}
-          highlights={<HomeHighlights state={highlights} paused={carouselPaused} onOpenRanking={openWeeklyRanking} />}
-          onTabChange={selectTopTab}
-          onGameChange={setGame}
-          carouselPaused={carouselPaused}
-        />
-      </View>
-    ),
-    [
-      topTab,
-      selectedGame,
-      categoryGames,
-      categories.data,
-      selectedCategory,
-      selectCategory,
-      games.isError,
-      categories.isError,
-      retryFilters,
-      bannerSlots,
-      selectTopTab,
-      carouselPaused,
-      highlights,
-      openWeeklyRanking,
-    ],
-  );
+  }, [banners, categories, games, highlights]);
   const isHomeLoading = games.isLoading || categories.isLoading;
-
-  // 列表兜底态：首屏失败或断网未加载出走失败/无网络态，否则走空态
-  const clubsFallbackKind =
-    clubs.isError || (offline && clubs.data === undefined)
-      ? offline
-        ? "offline"
-        : "loadFailed"
-      : "empty";
 
   return (
     <View
@@ -414,65 +435,73 @@ export default function HomeScreen() {
                   {isHomeLoading ? (
                     <HomeSkeleton bottomPadding={100 + insets.bottom} />
                   ) : (
-                    <FlatList
-                      style={styles.clubList}
-                      data={clubItems}
-                      keyExtractor={(item) => item.id}
-                      renderItem={renderClub}
-                      ListHeaderComponent={header}
-                      contentContainerStyle={{
-                        flexGrow: 1,
-                        backgroundColor: "#fff",
-                        paddingBottom: 100 + insets.bottom,
-                      }}
-                      refreshControl={
-                        <RefreshControl
-                          refreshing={
-                            refreshingHome ||
-                            (clubs.isRefetching && !clubs.isFetchingNextPage) ||
-                            games.isRefetching ||
-                            categories.isRefetching ||
-                            banners.isRefetching ||
-                            highlights.ranking.isRefetching ||
-                            highlights.clubs.isRefetching
-                          }
-                          onRefresh={refreshHome}
-                          tintColor="#FE1F4C"
+                    <View style={styles.homePane}>
+                      <HorizontalSwipePriorityContext.Provider value={setHomePagersLocked}>
+                        <AnimatedPagerView
+                          ref={gamesPagerRef}
+                          key={selectedCategory}
+                          style={styles.gamesPager}
+                          initialPage={0}
+                          onPageScroll={onGamesPageScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>}
+                          onPageScrollStateChanged={(event) => {
+                            if (event.nativeEvent.pageScrollState === "dragging") {
+                              gamesPagerSelection.beginDrag();
+                            }
+                          }}
+                          onPageSelected={onGamesPageSelected}
+                        >
+                          {gamePagerItems.map((item, index) => (
+                            <View key={item.key || "all"} style={styles.gamesPane} collapsable={false}>
+                              {shouldMountGame(item.key) ? (
+                                <HomeClubsPage
+                                  pageIndex={index}
+                                  gameKey={item.key}
+                                  gameCategoryId={selectedCategory}
+                                  topTab={topTab}
+                                  focused={focused}
+                                  bottomInset={insets.bottom}
+                                  headerHeight={homeHeaderHeight}
+                                  sharedRefreshing={
+                                    refreshingHome ||
+                                    games.isRefetching ||
+                                    categories.isRefetching ||
+                                    banners.isRefetching ||
+                                    highlights.ranking.isRefetching ||
+                                    highlights.clubs.isRefetching
+                                  }
+                                  onRefreshShared={refreshShared}
+                                  onScrollActive={markListScrollActive}
+                                  onScrollSettled={scheduleListScrollSettle}
+                                  registerScrollValue={registerGamesScrollValue}
+                                />
+                              ) : null}
+                            </View>
+                          ))}
+                        </AnimatedPagerView>
+                      </HorizontalSwipePriorityContext.Provider>
+                      {/* 共享头部：横滑游戏列表时保持不动（跟随当前页滚动塌陷），列表从其下方滑过 */}
+                      <Animated.View
+                        style={[styles.homeHeader, homeHeaderTranslateStyle]}
+                        onLayout={handleHomeHeaderLayout}
+                        pointerEvents="box-none"
+                      >
+                        <HomeHeader
+                          tab="home"
+                          game={selectedGame}
+                          games={categoryGames}
+                          categories={categories.data ?? []}
+                          category={selectedCategory}
+                          onCategoryChange={selectCategory}
+                          filterError={games.isError || categories.isError}
+                          onRetryFilters={retryFilters}
+                          bannerSlots={bannerSlots}
+                          highlights={<HomeHighlights state={highlights} paused={carouselPaused} onOpenRanking={openWeeklyRanking} />}
+                          onTabChange={selectTopTab}
+                          onGameChange={selectGame}
+                          carouselPaused={carouselPaused}
                         />
-                      }
-                      onEndReached={loadMoreClubs}
-                      onEndReachedThreshold={0.3}
-                      windowSize={7}
-                      maxToRenderPerBatch={6}
-                      updateCellsBatchingPeriod={50}
-                      initialNumToRender={8}
-                      onScrollBeginDrag={markListScrollActive}
-                      onScrollEndDrag={scheduleListScrollSettle}
-                      onMomentumScrollBegin={markListScrollActive}
-                      onMomentumScrollEnd={scheduleListScrollSettle}
-                      ListEmptyComponent={
-                        clubs.isLoading ? (
-                          <LoadingState />
-                        ) : (
-                          <ListFallbackState
-                            kind={clubsFallbackKind}
-                            message={clubsFallbackKind === "empty" ? "暂无俱乐部" : undefined}
-                            onRetry={clubs.refetch}
-                          />
-                        )
-                      }
-                      ListFooterComponent={
-                        clubItems.length > 0 ? (
-                          <PaginationFooter
-                            loading={clubs.isFetchingNextPage}
-                            hasMore={clubs.hasNextPage}
-                            pageCount={clubs.data?.pages.length}
-                            failed={clubs.isFetchNextPageError}
-                            onRetry={clubs.fetchNextPage}
-                          />
-                        ) : null
-                      }
-                    />
+                      </Animated.View>
+                    </View>
                   )}
                 </>
               )}
@@ -501,8 +530,17 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, width: "100%", backgroundColor: "#F5F6F7" },
-  homeHeader: { backgroundColor: "#F5F6F7" },
-  clubList: { backgroundColor: "#F5F6F7" },
+  // 首页 pane：游戏 pager 铺满，共享头部悬浮其上
+  homePane: { flex: 1 },
+  gamesPager: { flex: 1 },
+  gamesPane: { flex: 1 },
+  homeHeader: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: "#F5F6F7",
+  },
   paneContainer: { flex: 1 },
   pane: { flex: 1 },
   emptyCourt: {

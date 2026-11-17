@@ -15,7 +15,7 @@ import { HomeBannerSections } from "./HomeBannerSections";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 
 const allGamesIcon = require("../../../../assets/svgs/god-all-games.svg");
@@ -97,7 +97,7 @@ type HomeGameTabItem = {
 
 const homeGameTabKey = (item: HomeGameTabItem) => item.id || "all";
 
-/** 游戏行横向虚拟化：游戏数量增长后只渲染窗口内的 tab */
+/** 游戏行横向虚拟化：游戏数量增长后只渲染窗口内的 tab；选中变化时自动滚到可视区中间（两端夹紧） */
 const HomeGameTabBar = memo(function HomeGameTabBar({
   items,
   activeKey,
@@ -108,6 +108,26 @@ const HomeGameTabBar = memo(function HomeGameTabBar({
   onSelect: (gameKey: GameKey) => void;
 }) {
   const swipePriority = useHorizontalSwipePriority();
+  const listRef = useRef<FlatList<HomeGameTabItem>>(null);
+  // 选中游戏滚向可视区中间（viewPosition 0.5，两端自动夹紧）。
+  // 用 scrollToIndex 而非手测布局：选中项落在虚拟化窗口外时也能正确滚到居中
+  useEffect(() => {
+    const index = items.findIndex((item) => item.id === activeKey);
+    if (index < 0) {
+      return;
+    }
+    listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+  }, [activeKey, items]);
+  // 选中项在已测量区域外时 scrollToIndex 会失败，按平均宽度估算位置兜底
+  const onScrollToIndexFailed = useCallback(
+    (info: { index: number; averageItemLength: number }) => {
+      listRef.current?.scrollToOffset({
+        offset: Math.max(0, info.index * info.averageItemLength),
+        animated: true,
+      });
+    },
+    [],
+  );
   const renderItem = useCallback(
     ({ item }: { item: HomeGameTabItem }) => (
       <HomeGameTab
@@ -123,11 +143,13 @@ const HomeGameTabBar = memo(function HomeGameTabBar({
   );
   return (
     <FlatList
+      ref={listRef}
       horizontal
       {...swipePriority}
       data={items}
       keyExtractor={homeGameTabKey}
       renderItem={renderItem}
+      onScrollToIndexFailed={onScrollToIndexFailed}
       showsHorizontalScrollIndicator={false}
       style={styles.gameTabs}
       contentContainerStyle={styles.gameTabsContent}
