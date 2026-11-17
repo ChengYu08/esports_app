@@ -1095,6 +1095,7 @@ export function ChatConversation({
                 onChangeText={setNoteDraft}
                 placeholder="请输入备注"
                 placeholderTextColor="#CCCCCC"
+                cursorColor="#FE1F4C"
                 style={styles.noteInput}
                 value={noteDraft}
               />
@@ -1319,6 +1320,7 @@ const ChatComposer = memo(function ChatComposer({
               placeholder="发个消息吧～"
               placeholderTextColor="#CCCCCC"
               returnKeyType="send"
+              cursorColor="#FE1F4C"
               style={[styles.input, { height: inputContentHeight }]}
               submitBehavior="submit"
               value={draft}
@@ -1386,6 +1388,7 @@ const ChatComposer = memo(function ChatComposer({
             onFocus={() => setEmojiPickerOpen(false)}
             placeholder="输入消息"
             placeholderTextColor="#CCCCCC"
+            cursorColor="#FE1F4C"
             style={[styles.input, { height: inputContentHeight }]}
             value={draft}
           />

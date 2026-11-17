@@ -67,7 +67,7 @@ export const HighlightedInput = forwardRef<TextInput, HighlightedInputProps>(
           multiline={multiline}
           scrollEnabled={resolvedScroll}
           selectionColor="#0D0D0F"
-          cursorColor="#0D0D0F"
+          cursorColor="#FE1F4C"
           style={[styles.input, style, showHighlightOverlay && styles.transparentInput]}
           {...rest}
         />

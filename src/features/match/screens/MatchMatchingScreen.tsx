@@ -386,6 +386,7 @@ export default function MatchMatchingScreen({
                 setSurchargeError("");
               }}
               placeholder="输入10～1000000钻石数量"
+              cursorColor="#FE1F4C"
               style={styles.surchargeInput}
             />
             <Text style={styles.dialogHint}>加价金额按每位陪玩分别计算，最多两位小数</Text>

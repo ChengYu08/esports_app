@@ -102,7 +102,7 @@ export default function ExamApplyScreen() {
       </View>
       <View style={styles.search}>
         <Image source={examSearchIcon} style={styles.searchIcon} />
-        <TextInput value={keyword} onChangeText={setKeyword} placeholder="搜索考官昵称或ID" placeholderTextColor="#CCCCCC" style={styles.searchInput} />
+        <TextInput value={keyword} onChangeText={setKeyword} placeholder="搜索考官昵称或ID" placeholderTextColor="#CCCCCC" cursorColor="#FE1F4C" style={styles.searchInput} />
       </View>
       <FlatList
         data={examiners}

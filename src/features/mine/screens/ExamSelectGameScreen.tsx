@@ -69,7 +69,7 @@ export default function ExamSelectGameScreen() {
   };
   return <View style={styles.screen}>
     <ScreenHeader title="选择游戏" titleStyle={styles.headerTitle} onBack={() => router.back()} style={{ paddingTop: insets.top, height: insets.top + 44 }} />
-    <View style={styles.searchWrap}><View style={styles.search}><Search20Regular color="#999" width={20} height={20} /><TextInput value={keyword} onChangeText={setKeyword} placeholder="请输入俱乐部名称" placeholderTextColor="#CCCCCC" style={styles.input} clearButtonMode="while-editing" /></View></View>
+    <View style={styles.searchWrap}><View style={styles.search}><Search20Regular color="#999" width={20} height={20} /><TextInput value={keyword} onChangeText={setKeyword} placeholder="请输入俱乐部名称" placeholderTextColor="#CCCCCC" cursorColor="#FE1F4C" style={styles.input} clearButtonMode="while-editing" /></View></View>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}>
       {isLoading ? <ActivityIndicator color="#FE1F4C" /> : error ? <Pressable onPress={() => refetch()}><Text style={styles.empty}>加载失败，点击重试</Text></Pressable> : clubs.length === 0 ? <Text style={styles.empty}>{keyword.trim() ? "未找到匹配的俱乐部" : "暂无招募中的俱乐部"}</Text> : clubs.map((club) => <View key={String(club.clubId)} style={styles.club}>
         <View style={styles.clubHeader}><Image source={club.logoUrl ? { uri: club.logoUrl } : undefined} style={styles.logo} /><View><Text style={styles.clubName}>{renderClubName(club.clubName ?? "")}</Text><View style={styles.members}><People12Regular color="#656566" width={12} height={12} /><Text style={styles.memberText}>{club.memberCount ?? 0}</Text></View></View></View>

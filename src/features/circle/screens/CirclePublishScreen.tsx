@@ -500,6 +500,7 @@ export default function CirclePublishScreen() {
             onChangeText={setTitle}
             placeholder="添加标题"
             placeholderTextColor="#CACACC"
+            cursorColor="#FE1F4C"
             style={styles.titleInput}
             maxLength={20}
             returnKeyType="done"

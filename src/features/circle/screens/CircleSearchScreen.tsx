@@ -220,6 +220,7 @@ export default function CircleSearchScreen() {
             onChangeText={setInput}
             placeholder="搜索盼友圈内容"
             placeholderTextColor="#CACACC"
+            cursorColor="#FE1F4C"
             style={styles.searchInput}
             maxLength={100}
             returnKeyType="search"
