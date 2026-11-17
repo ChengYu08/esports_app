@@ -1,8 +1,9 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useAuthStore } from "@esports/auth";
 import { useIsFocused } from "expo-router";
 
 import type { ProfileDetail } from "@/features/mine/api/profile.types";
+import type { CircleFeedPage } from "@/features/circle/circle.api";
 import {
   fetchUserFollowCount,
   fetchUserFollowPage,
@@ -120,6 +121,19 @@ export function useToggleUserFollow() {
           };
         },
       );
+      queryClient.setQueriesData<InfiniteData<CircleFeedPage>>(
+        { queryKey: ["circle-feed"] },
+        (data) => data && ({
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            list: page.list.map((post) => post.authorId === params.followUserId
+              ? { ...post, followed: state.followed }
+              : post),
+          })),
+        }),
+      );
+      void queryClient.invalidateQueries({ queryKey: ["circle-feed", "follow"] });
       // 关注/粉丝列表强依赖关注状态（取关需移出行、回关需回显），
       // 且全局 staleTime 30s 会挡住 tab 切换/返回时的自然重拉，必须显式失效
       void queryClient.invalidateQueries({ queryKey: ["user-follow-page"] });
