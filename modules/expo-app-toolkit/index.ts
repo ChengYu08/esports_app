@@ -13,6 +13,8 @@ declare class ExpoAppToolkitModule extends NativeModule<ExpoAppToolkitEvents> {
   markPrivacyConsentAccepted(): void;
   /** 读取并清除待处理的融云通知点击 */
   consumeRongPushClick(): boolean;
+  /** 清除融云离线推送通知，不修改应用内未读数 */
+  clearRongPushNotifications?(): Promise<void>;
 }
 
 // Expo Go / 未重新 prebuild 的构建中不存在，保持 nullable 由调用方回退
