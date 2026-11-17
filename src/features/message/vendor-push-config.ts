@@ -7,7 +7,7 @@ export function createPrivateChatPushOptions(): RCIMIWMessagePushOptions {
   const { RCIMIWVIVOPushType } = require('@rongcloud/react-native-im-wrapper') as typeof import('@rongcloud/react-native-im-wrapper');
   return {
     androidPushOptions: {
-      channelIdMi: '166163',
+      // channelIdMi: '166163',
       channelIdOPPO: 'push_oplus_category_service',
       pushTypeVIVO: RCIMIWVIVOPushType.SYSTEM,
       categoryVivo: 'IM',
