@@ -249,7 +249,7 @@ export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSett
       contentStyle={styles.sheet}
     >
       {prefs ? (
-        <View style={[styles.container, { maxHeight: windowHeight * 0.85, paddingBottom: insets.bottom + 8 }]}>
+        <View style={[styles.container, { maxHeight: windowHeight * 0.85 }]}>
           {/* 下拉气泡展开时拦截面板其余区域的点击，点外部收起气泡 */}
           {openDropdown ? (
             <Pressable accessibilityLabel="收起设备选择" style={styles.dropdownBackdrop} onPress={() => setOpenDropdown(null)} />
@@ -313,7 +313,7 @@ export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSett
             </View>
           </View>
 
-          <View style={styles.buttonRow}>
+          <View style={[styles.buttonRow, { paddingBottom: 16 + insets.bottom, marginTop: 16 }]}>
             <Pressable accessibilityLabel="取消" onPress={revertToSnapshot} style={[styles.button, styles.cancelButton]}>
               <Text style={styles.cancelText}>取消</Text>
             </Pressable>
@@ -344,7 +344,12 @@ const styles = StyleSheet.create({
     position: "relative",
   },
   dropdownBackdrop: {
-    ...StyleSheet.absoluteFillObject,
+    // RN 0.86 已移除 StyleSheet.absoluteFillObject，直接展开等价的四边绝对定位属性
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     zIndex: 1,
   },
   titleRow: {
@@ -489,9 +494,12 @@ const styles = StyleSheet.create({
   buttonRow: {
     flexDirection: "row",
     gap: 12,
+    // Figma 按钮区 padding "8px 16px 0px"：白区内按钮上方留 8pt 内边距
     paddingHorizontal: 16,
     paddingTop: 8,
-    backgroundColor: "#F5F6F7",
+    // 与上方内容的灰色间隔必须用 marginTop（背景外），padding 会被白底盖住
+    marginTop: 16,
+    backgroundColor: "#FFFFFF",
     zIndex: 2,
   },
   button: {

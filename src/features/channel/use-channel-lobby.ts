@@ -13,7 +13,7 @@ import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from "@/features/voice
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 
-import { channelRoomApi, fetchClubChannelDirectory, getChannelRoomCandidates, type ChannelMicState, type ChannelOrderInvite, type ChannelRoom } from "./api/channel.api";
+import { channelRoomApi, fetchClubChannelDirectory, getChannelRoomCandidates, type ChannelMicState, type ChannelOrderInvite, type ChannelRoom, type ChannelRoomPermissions } from "./api/channel.api";
 import { fetchChannelMemberRoles } from "./channel-member-roles";
 import { acceptChannelMicState } from "./channel-seat-state";
 
@@ -55,6 +55,11 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
   const [busy, setBusy] = useState(true);
   const [revision, setRevision] = useState(0);
   const [password, setPassword] = useState<string | undefined>();
+  // 房间列表切房目标：非空时进入流程只尝试该房间，不找替补（对齐 PC 端手动进房）
+  const [targetRoomId, setTargetRoomId] = useState<string | undefined>();
+  // 本人房内操作权限：来自 /rooms/permissions 实时查岗位表，进房/切房/房间事件刷新时重取，
+  // 后台中途提权后下一次刷新即生效（KV 岗位标签仅做展示，不承担权限判定）
+  const [permissions, setPermissions] = useState<ChannelRoomPermissions | null>(null);
   const activeRef = useRef(true);
   const operationRef = useRef(false);
 
@@ -84,11 +89,23 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
         if (!directory || directory.id !== channelId || !directory.enabled) {
           throw new Error("频道未开放");
         }
+        // 指定切房目标时只尝试该房间，不找替补（对齐 PC 端 enter 手动进房）
+        const targetNode = targetRoomId
+          ? directory.nodes.find((node) => node.nodeType === "ROOM" && node.roomId === targetRoomId && node.room)
+          : undefined;
+        if (targetRoomId && !targetNode) {
+          throw new Error("房间已下架，请选择其他房间");
+        }
+        const candidates = targetNode ? [targetNode.room as ChannelRoom] : getChannelRoomCandidates(directory);
         const joined = await voiceRoomApi.getJoinedRoom(token);
-        const candidates = getChannelRoomCandidates(directory);
-        const joinedId = resolveVoiceRoomId(joined) || "";
+        let joinedId = resolveVoiceRoomId(joined) || "";
         if (initialRoom && initialRoom.roomId !== joinedId) {
           throw new Error("当前语聊房状态正在同步，请稍后重试");
+        }
+        // 切房时服务端在房与目标不一致：先退掉残留的在房（switchRoom 已清理本地连接），失败不阻断进入
+        if (targetRoomId && joinedId && joinedId !== targetRoomId) {
+          await voiceRoomApi.leave(joinedId, joined?.roomVersion ?? "", token).catch(() => {});
+          joinedId = "";
         }
         if (joinedId && !candidates.some((item) => String(item.id) === joinedId)) {
           throw new Error("请先退出当前语聊房再进入频道");
@@ -125,7 +142,7 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
           }
         }
         if (!prepared) {
-          throw new Error(candidates.length ? "频道人数已满，请联系客服" : "频道暂无房间，请联系俱乐部");
+          throw new Error(!candidates.length ? "频道暂无房间，请联系俱乐部" : targetRoomId ? "房间人数已满，请联系客服" : "频道人数已满，请联系客服");
         }
         if (!prepared.rongChatroomId || prepared.roomType !== "CHANNEL" || String(prepared.channelId) !== channelId) {
           throw new Error("频道房间信息不完整，请稍后重试");
@@ -157,6 +174,13 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
         if (!rtcJoined || !valid() || !useVoiceRoomSessionStore.getState().completeRoomJoin(session)) {
           throw new Error("语音频道连接失败");
         }
+        // 切房进入新房间：清掉上一房间的消息/麦位/在房等，避免旧数据串房，等待新房间数据刷新
+        setMessages([]);
+        setMic(null);
+        setMembers([]);
+        setOrders([]);
+        setOnlineCount(null);
+        setSpeaking([]);
         setRoom(prepared);
       } catch (cause) {
         if (session) {
@@ -186,7 +210,7 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
     }
     enter();
     return () => { cancelled = true; activeRef.current = false; };
-  }, [clubId, channelId, token, user?.id, revision, password]);
+  }, [clubId, channelId, token, user?.id, revision, password, targetRoomId]);
 
   useEffect(() => {
     if (!room || !token || !room.rongChatroomId) {
@@ -207,11 +231,12 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
       }
       refreshing = true;
       try {
-        const [snapshot, memberSnapshot, roles, stats] = await Promise.all([
+        const [snapshot, memberSnapshot, roles, stats, roomPermissions] = await Promise.all([
           channelRoomApi.micState(roomId, accessToken),
           voiceRoomApi.getRoomMembers(roomId, roomVersion, accessToken).catch(() => null),
           fetchChannelMemberRoles(chatroomId).catch(() => ({} as Awaited<ReturnType<typeof fetchChannelMemberRoles>>)),
           clubId ? channelRoomApi.stats(clubId).catch(() => null) : Promise.resolve(null),
+          channelRoomApi.permissions(roomId, accessToken).catch(() => null),
         ]);
         const roomMembers = memberSnapshot?.members ?? [];
         const ids = [...new Set([...roomMembers.map((member) => String(member.userId)), ...snapshot.seats.map((seat) => String(seat.userId))])];
@@ -225,6 +250,10 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
         const count = stats?.rooms.find((item) => String(item.roomId) === roomId && String(item.roomVersion) === String(roomVersion))?.onlineCount;
         if (count != null) {
           setOnlineCount(count);
+        }
+        // 拉取成功才覆盖：失败保留上次权限展示，由后续刷新重试
+        if (roomPermissions) {
+          setPermissions(roomPermissions);
         }
         setMembers(ids.map((id) => {
           const member = roomMembers.find((item) => String(item.userId) === id);
@@ -307,7 +336,7 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
     return () => { active = false; clearInterval(timer); };
   }, [messages, token, user?.id]);
 
-  const operate = useCallback(async (action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string }) => {
+  const operate = useCallback(async (action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string; userId?: string }) => {
     if (!room || !token || operationRef.current) {
       return;
     }
@@ -353,6 +382,43 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
       }
     }
   }, [room, token]);
+
+  // 房间列表切房：预检目标房通过后才退当前房（对齐 PC 端「预检不退出原房」，密码错/需密码不打断在房状态以外的本地状态）；
+  // 密码房由屏幕的输密弹窗先行校验后带密码调用（password 非空），此处预检失败若仍是密码类（如密码刚被改）
+  // 则放行到进入流程由屏幕的简易输密 UI 兜底承接；其余失败留在当前房
+  const switchRoom = useCallback(async (target: ChannelRoom, password?: string) => {
+    const roomId = String(target.id);
+    if (!clubId || !channelId || !token || busy) {
+      return;
+    }
+    if (room && String(room.id) === roomId) {
+      return;
+    }
+    try {
+      await channelRoomApi.preflight(roomId, randomUUID(), token, password);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "进入房间失败";
+      if (!message.includes("密码")) {
+        setError(message);
+        return;
+      }
+    }
+    if (room) {
+      // 服务端退房失败不阻断切房：本地连接必须清干净，残留的在房由进入流程重试退出
+      muteVoiceRtc(true);
+      await Promise.allSettled([
+        voiceRoomApi.leave(String(room.id), room.roomVersion, token),
+        leaveVoiceRtc(),
+        room.rongChatroomId ? leaveVoiceChatRoom(room.rongChatroomId) : Promise.resolve(),
+      ]);
+      useVoiceRoomSessionStore.getState().clearActiveRoom(String(room.id));
+    }
+    setPassword(password);
+    setTargetRoomId(roomId);
+    setRoom(null);
+    setBusy(true);
+    setRevision((value) => value + 1);
+  }, [busy, clubId, channelId, room, token]);
 
   // 发送文字消息：与语聊房同链路——先本地回显，再融云聊天室直发（PC 端 sendRoomMessage 同一通道）
   const sendMessage = useCallback(async (text: string) => {
@@ -401,7 +467,7 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
     }
   }, [room, token, user]);
 
-  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, operate, leave, sendMessage, sendImage, submitPassword: (value: string) => { setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1) };
+  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, operate, leave, switchRoom, sendMessage, sendImage, submitPassword: (value: string) => { setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1) };
 }
 
 function joinedIdSafe(room: ChannelRoom, activeRoom: ActiveVoiceRoom | null) {

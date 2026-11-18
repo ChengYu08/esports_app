@@ -55,6 +55,18 @@ export interface ChannelMicState {
   queue: { userId: string; entryId: string; state: string; offerSeatNo?: number; offerId?: string }[];
 }
 
+/** 当前用户在频道房的操作权限（后端实时查 club_position，进房时取即为最新，对齐 PC 端 ChannelRoomPermissions） */
+export interface ChannelRoomPermissions {
+  /** 房间管理：踢出成员、强制下麦、麦位审批（会长/语聊接待） */
+  canManageRoom: boolean;
+  /** 移动成员到其他房间（会长/语聊接待/管理） */
+  canMoveMembers: boolean;
+  /** 麦位申请审批 */
+  canApproveMic: boolean;
+  /** 派单（仅语聊接待） */
+  canDispatchOrder: boolean;
+}
+
 /** 俱乐部频道目录（对齐 PC 端 ClubChannel / 后端 ChannelVO，字段本身为驼峰、ID 为字符串） */
 export interface ClubChannel {
   id: string;
@@ -168,11 +180,25 @@ export const channelRoomApi = {
     return channelPost<ChannelMicState>("/client/v1/channelRoom/mic/state", token, { roomId });
   },
   members(roomId: string, token: string) {
-    // 对齐 PC 端 ChannelMember：sex 用于性别图标；birth 当前接口未下发，后端补字段后年龄即自动展示
+    // 对齐 PC 端 ChannelMember：sex 用于性别图标，birth（yyyy-MM-dd）由前端按当前日期算年龄展示
     return channelPost<{ userId: string; nickname?: string; headImage?: string; sex?: number | null; birth?: string | null }[]>("/client/v1/channel/rooms/members", token, { roomId });
   },
-  operateMic(roomId: string, roomVersion: string | number, token: string, action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string }) {
+  /** 当前用户在目标频道房的操作权限（对齐 PC 端 useClubChannel.permissions，实时查岗位表） */
+  permissions(roomId: string, token: string) {
+    return channelPost<ChannelRoomPermissions>("/client/v1/channel/rooms/permissions", token, { roomId });
+  },
+  operateMic(roomId: string, roomVersion: string | number, token: string, action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string; userId?: string }) {
     return channelPost<ChannelMicState>("/client/v1/channelRoom/mic", token, { ...action, roomId, roomVersion });
+  },
+  /** 管理员踢出房间成员（对齐 PC 端 useChannelRoom.kickOut）；成功时后端可能不返回 data */
+  async kickOut(roomId: string, roomVersion: string | number, token: string, userId: string) {
+    const response = await apiClient<ApiEnvelope<unknown>>(
+      `/client/v1/channelRoom/${encodeURIComponent(roomId)}/kickOut`,
+      { method: "POST", token, body: { action: { roomVersion, userId } } },
+    );
+    if (response.code !== "SUCCESS") {
+      throw new Error(response.info || "踢出失败，请稍后重试");
+    }
   },
 };
 

@@ -7,11 +7,13 @@ import type { ChannelMicState } from "../api/channel.api";
 
 type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string };
 
-export const ChannelSeats = memo(function ChannelSeats({ state, members, speaking, onSeatPress }: {
+export const ChannelSeats = memo(function ChannelSeats({ state, members, speaking, onSeatPress, onMemberPress }: {
   state: ChannelMicState;
   members: Member[];
   speaking: string[];
   onSeatPress: (seatNo: number) => void;
+  /** 点击已上麦成员：弹成员信息卡（空位仍走 onSeatPress 上麦） */
+  onMemberPress?: (member: { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; micId?: string }) => void;
 }) {
   return (
     <View style={styles.grid}>
@@ -22,7 +24,18 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
         const reserved = state.queue.some((entry) => entry.state === "WAIT_CONFIRM" && entry.offerSeatNo === number);
         const enabled = !seat && !reserved && state.micMode === "FREE";
         return (
-          <Pressable key={number} style={styles.slot} disabled={!enabled} onPress={() => onSeatPress(number)}>
+          <Pressable
+            key={number}
+            style={styles.slot}
+            disabled={!enabled && !seat}
+            onPress={() => {
+              if (seat) {
+                onMemberPress?.({ userId: String(seat.userId), nickname: member?.nickname, headImage: member?.headImage, roleName: member?.roleName, roleCode: member?.roleCode, micId: seat.micId });
+                return;
+              }
+              onSeatPress(number);
+            }}
+          >
             <View style={styles.avatarWrap}>
               {seat ? (
                 <>
