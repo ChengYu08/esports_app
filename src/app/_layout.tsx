@@ -221,7 +221,8 @@ export default function RootLayout() {
       }
     });
     // 回前台时确认融云长连接：后台挂起/互踢断开后 SDK 未必自动恢复，
-    // 以登录态为前提触发一次幂等重连（实际已连接时 initialize 会直接跳过）
+    // 以登录态为前提触发一次幂等重连（实际已连接时 initialize 会直接跳过）。
+    // 先重置自动重连退避：后台待久了自动重连可能已耗尽，唤醒后要重新获得完整机会
     const subscription = AppState.addEventListener("change", (appState) => {
       if (appState !== "active") {
         return;
@@ -232,6 +233,8 @@ export default function RootLayout() {
       }
       check().then((valid) => {
         if (valid && useAuthStore.getState().accessToken === token) {
+          // 先重置自动重连退避：后台待久了自动重连可能已耗尽，唤醒后要重新获得完整机会
+          messageStore.getState().resetReconnectBackoff();
           messageStore.getState().initialize(token).catch(() => undefined);
         }
       }).catch(() => undefined);
