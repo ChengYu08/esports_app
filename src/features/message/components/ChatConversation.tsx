@@ -644,6 +644,18 @@ export function ChatConversation({
     openConversation,
   ]);
 
+  // 进入聊天页时 IM 停在未启动/错误态（后台唤醒后自动重连已耗尽、或首连尚未触发）：
+  // 先清退避计数再主动触发一次幂等重连，避免用户停在聊天页永远等不到恢复
+  useEffect(() => {
+    if (!accessToken || !conversationId || isSelfConversation) return;
+    const state = messageStore.getState();
+    if (state.connectionState !== "idle" && state.connectionState !== "error") {
+      return;
+    }
+    state.resetReconnectBackoff();
+    void state.refreshConversations(accessToken);
+  }, [accessToken, conversationId, isSelfConversation]);
+
   // 进入聊天页时 IM 尚未 ready：openConversation 只记账不拉历史，
   // 连接就绪后在这里补开一次；ensureConversationHistory 内部按历史记录存在性判重，
   // 嵌套打开同一会话的各层共用一次拉取，不重复请求。
