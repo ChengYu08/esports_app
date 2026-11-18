@@ -159,16 +159,18 @@ export function VoiceRoomMemberSheet({
   });
 
   const serviceItems: ServiceListItem[] = [];
-  for (const query of gameDetailQueries) {
-    const detail = query.data;
-    if (!detail) continue;
-    for (const card of detail.skillCards) {
-      serviceItems.push({
-        card,
-        gameName: detail.gameName,
-        gameId: detail.gameId,
-        gameIconUrl: detail.iconUrl,
-      });
+  if (!isSelf && Platform.OS !== "ios") {
+    for (const query of gameDetailQueries) {
+      const detail = query.data;
+      if (!detail) continue;
+      for (const card of detail.skillCards) {
+        serviceItems.push({
+          card,
+          gameName: detail.gameName,
+          gameId: detail.gameId,
+          gameIconUrl: detail.iconUrl,
+        });
+      }
     }
   }
 
@@ -579,17 +581,22 @@ function MemberServiceCard({
           ) : (
             <Image source={diamondIcon} style={styles.gameLogo} />
           )}
-          <Text numberOfLines={1} style={styles.serviceName}>
-            {`${gameName}-${card.modeName}-${card.levelName}`}
-          </Text>
-        </View>
-        <View style={styles.serviceMeta}>
-          <Text style={styles.price}>{card.price}</Text>
-          <Image source={diamondIcon} style={styles.diamond} />
-          <Text style={styles.metaText}>{`订单${card.orderCount}`}</Text>
-          {card.goodRate !== null && card.goodRate !== undefined ? (
-            <Text style={styles.metaText}>{`${card.goodRate}%好评`}</Text>
-          ) : null}
+          <View>
+            <Text numberOfLines={1} style={styles.serviceGameTitle}>
+              {gameName}
+            </Text>
+            <Text numberOfLines={1} style={styles.serviceName}>
+              {`${card.modeName}-${card.levelName}`}
+            </Text>
+            <View style={styles.serviceMeta}>
+              <Text style={styles.price}>{card.price}</Text>
+              <Text style={styles.gameUnit}>钻石</Text>
+              <Text style={styles.metaText}>{`订单${card.orderCount}`}</Text>
+              {card.goodRate !== null && card.goodRate !== undefined ? (
+                <Text style={styles.metaText}>{`${card.goodRate}%好评`}</Text>
+              ) : null}
+            </View>
+          </View>
         </View>
       </View>
       <Pressable
@@ -717,11 +724,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
   },
-  gameLogo: { width: 20, height: 20, borderRadius: 2 },
-  serviceName: {
+  gameLogo: { width: 50, height: 50, borderRadius: 2 },
+  serviceGameTitle: {
     color: "#0A0A0A",
     fontSize: 14,
-    fontWeight: "400",
+    fontWeight: "500",
+  },
+  serviceName: {
+    color: "#323442",
+    fontSize: 10,
     flexShrink: 1,
   },
   serviceMeta: { flexDirection: "row", alignItems: "center", gap: 7 },
@@ -731,7 +742,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontWeight: "600",
   },
-  diamond: { width: 15, height: 12.8, borderRadius: 4 },
+  gameUnit: { fontSize: 11, fontWeight: "400", color: "#979799" },
   metaText: {
     color: "#979799",
     fontSize: 11,

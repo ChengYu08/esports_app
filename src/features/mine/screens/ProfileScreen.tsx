@@ -1,5 +1,11 @@
 import { JoinClubEntry } from "@/features/mine/components/JoinClubEntry";
 import { CachedImage } from "@/shared/ui/CachedImage";
+import { createHorizontalSwipeLock } from "@/shared/ui/horizontal-swipe-lock";
+import {
+  HorizontalSwipePriorityContext,
+  useHorizontalSwipePriority,
+} from "@/shared/ui/HorizontalSwipePriority";
+import { createPagerSelection } from "@/shared/ui/pager-selection";
 import { useAuthStore } from "@esports/auth";
 import {
   ChevronLeft24Regular,
@@ -29,6 +35,7 @@ import {
   Text,
   View,
 } from "react-native";
+import PagerView from "react-native-pager-view";
 import Animated, {
   Extrapolation,
   interpolate,
@@ -40,16 +47,12 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import PagerView from "react-native-pager-view";
-import { createHorizontalSwipeLock } from "@/shared/ui/horizontal-swipe-lock";
-import { HorizontalSwipePriorityContext, useHorizontalSwipePriority } from "@/shared/ui/HorizontalSwipePriority";
-import { createPagerSelection } from "@/shared/ui/pager-selection";
 
 import { useQueryClient } from "@tanstack/react-query";
 
-import { deleteMyCircleVideo } from "@/features/circle/circle.api";
-import type { ProfileCirclePost } from "@/features/circle/circle.api";
 import { formatCircleCount } from "@/features/circle/circle-data";
+import type { ProfileCirclePost } from "@/features/circle/circle.api";
+import { deleteMyCircleVideo } from "@/features/circle/circle.api";
 import { CircleCommentHeartIcon } from "@/features/circle/components/CircleActionIcons";
 import { useCircleBlockedUserIds } from "@/features/circle/use-circle-blocked-users";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
@@ -166,7 +169,15 @@ function useHeaderFade(
       [skillProgress, reviewProgress, circleProgress],
     );
     return { opacity: inverse ? 1 - progress : progress };
-  }, [coverHeight, inverse, pagerProgress, scrollCircle, scrollReview, scrollSkill, topInset]);
+  }, [
+    coverHeight,
+    inverse,
+    pagerProgress,
+    scrollCircle,
+    scrollReview,
+    scrollSkill,
+    topInset,
+  ]);
 }
 
 export default function ProfileScreen() {
@@ -194,7 +205,8 @@ export default function ProfileScreen() {
   // 视为「hook 被当普通值引用」而放弃优化整个组件
   const accessToken = useAuthStore((state) => state.accessToken);
   const blockedUserIds = useCircleBlockedUserIds();
-  const isProfileBlocked = !isMine && blockedUserIds?.has(routeParams?.userId ?? "") === true;
+  const isProfileBlocked =
+    !isMine && blockedUserIds?.has(routeParams?.userId ?? "") === true;
   const [tab, setTab] = useState<ProfileTab>("技能");
   const [coverHeight, setCoverHeight] = useState(0);
   // 各内容页独立记录滚动位置与紧凑头部状态。
@@ -202,11 +214,12 @@ export default function ProfileScreen() {
   const [reviewCompactActive, setReviewCompactActive] = useState(false);
   const [circleCompactActive, setCircleCompactActive] = useState(false);
   const [navBgShown, setNavBgShown] = useState(false);
-  const compactActive = tab === "技能"
-    ? skillCompactActive
-    : tab === "评价"
-      ? reviewCompactActive
-      : circleCompactActive;
+  const compactActive =
+    tab === "技能"
+      ? skillCompactActive
+      : tab === "评价"
+        ? reviewCompactActive
+        : circleCompactActive;
   // 滚动偏移与「上次阈值翻转结果」放 UI 线程共享值：每帧只在工作线程比对，
   // 仅跨越阈值时才回 JS 线程 setState 一次（原先每帧经原生驱动回调 JS listener）
   const skillScrollY = useSharedValue(0);
@@ -267,12 +280,19 @@ export default function ProfileScreen() {
   );
   // 顶部标签 ↔ pager 双向同步：点击标签 setPage，滑动结束回写标签。
   const pagerProgress = useSharedValue(0);
-  const onPageScroll = useEvent<{ eventName: string; position: number; offset: number }>((event) => {
-    "worklet";
-    if (event.eventName.endsWith("onPageScroll")) {
-      pagerProgress.value = event.position + event.offset;
-    }
-  }, ["onPageScroll"]);
+  const onPageScroll = useEvent<{
+    eventName: string;
+    position: number;
+    offset: number;
+  }>(
+    (event) => {
+      "worklet";
+      if (event.eventName.endsWith("onPageScroll")) {
+        pagerProgress.value = event.position + event.offset;
+      }
+    },
+    ["onPageScroll"],
+  );
   const pagerRef = useRef<PagerView>(null);
   const pagerIndexRef = useRef(0);
   const [pagerSelection] = useState(createPagerSelection);
@@ -280,12 +300,17 @@ export default function ProfileScreen() {
     pagerRef.current?.setScrollEnabled(enabled);
   }, []);
   const [swipeLock] = useState(createHorizontalSwipeLock);
-  const setSwipeLocked = useCallback((owner: symbol, acquire: boolean) => {
-    const changed = acquire ? swipeLock.acquire(owner) : swipeLock.release(owner);
-    if (changed) {
-      setPagerEnabled(!acquire);
-    }
-  }, [setPagerEnabled, swipeLock]);
+  const setSwipeLocked = useCallback(
+    (owner: symbol, acquire: boolean) => {
+      const changed = acquire
+        ? swipeLock.acquire(owner)
+        : swipeLock.release(owner);
+      if (changed) {
+        setPagerEnabled(!acquire);
+      }
+    },
+    [setPagerEnabled, swipeLock],
+  );
   const activeTabIndex = PROFILE_TABS.indexOf(tab);
   useEffect(() => {
     if (pagerIndexRef.current === activeTabIndex) {
@@ -321,7 +346,8 @@ export default function ProfileScreen() {
     post: ProfileCirclePost;
     rect: { x: number; y: number; width: number; height: number };
   } | null>(null);
-  const [circleDeletePost, setCircleDeletePost] = useState<ProfileCirclePost | null>(null);
+  const [circleDeletePost, setCircleDeletePost] =
+    useState<ProfileCirclePost | null>(null);
   const [circleDeleting, setCircleDeleting] = useState(false);
   const [blacklistStatus, setBlacklistStatus] = useState({
     userId: "",
@@ -363,11 +389,16 @@ export default function ProfileScreen() {
   );
   // 盼友圈仅在选中 tab 时拉取，避免无谓请求
   const circleQuery = useProfileCirclePosts(
-    tab === "盼友圈" && routeParams && blockedUserIds !== null && !isProfileBlocked
+    tab === "盼友圈" &&
+      routeParams &&
+      blockedUserIds !== null &&
+      !isProfileBlocked
       ? {
           userId: routeParams.userId,
           isMine,
-          token: user?.id ? useAuthStore.getState().accessToken ?? undefined : undefined,
+          token: user?.id
+            ? (useAuthStore.getState().accessToken ?? undefined)
+            : undefined,
         }
       : null,
     focused,
@@ -382,12 +413,14 @@ export default function ProfileScreen() {
   const reviewItems = reviewQuery.data?.items;
   const refetchReviews = reviewQuery.refetch;
   const circlePosts = useMemo(
-    () => blockedUserIds === null || isProfileBlocked
-      ? []
-      : circleQuery.data?.pages.flatMap((page) => page.list) ?? [],
+    () =>
+      blockedUserIds === null || isProfileBlocked
+        ? []
+        : (circleQuery.data?.pages.flatMap((page) => page.list) ?? []),
     [circleQuery.data, blockedUserIds, isProfileBlocked],
   );
-  const circleLoading = blockedUserIds === null || (!isProfileBlocked && circleQuery.isLoading);
+  const circleLoading =
+    blockedUserIds === null || (!isProfileBlocked && circleQuery.isLoading);
   const circleError = !isProfileBlocked && circleQuery.isError;
   const circleHasMore = circleQuery.hasNextPage;
   const circleIsFetchingNextPage = circleQuery.isFetchingNextPage;
@@ -450,9 +483,18 @@ export default function ProfileScreen() {
     }
   }, [circleDeletePost, circleDeleting, queryClient]);
   const localProfile = useMemo(() => toLocalProfile(user), [user]);
-  const profile = useMemo(() => isMine && detail
-    ? { ...detail, clubId: localProfile.clubId, clubName: localProfile.clubName, logoUrl: localProfile.logoUrl }
-    : detail ?? localProfile, [detail, isMine, localProfile]);
+  const profile = useMemo(
+    () =>
+      isMine && detail
+        ? {
+            ...detail,
+            clubId: localProfile.clubId,
+            clubName: localProfile.clubName,
+            logoUrl: localProfile.logoUrl,
+          }
+        : (detail ?? localProfile),
+    [detail, isMine, localProfile],
+  );
   const measureCover = useCallback((height: number) => {
     setCoverHeight((prev) => (Math.abs(height - prev) > 1 ? height : prev));
   }, []);
@@ -695,8 +737,14 @@ export default function ProfileScreen() {
     }
     const headerHeight = coverHeight + PROFILE_TABS_BAR_HEIGHT;
     const skillOffset = Math.min(Math.max(skillScrollY.value, 0), headerHeight);
-    const reviewOffset = Math.min(Math.max(reviewScrollY.value, 0), headerHeight);
-    const circleOffset = Math.min(Math.max(circleScrollY.value, 0), headerHeight);
+    const reviewOffset = Math.min(
+      Math.max(reviewScrollY.value, 0),
+      headerHeight,
+    );
+    const circleOffset = Math.min(
+      Math.max(circleScrollY.value, 0),
+      headerHeight,
+    );
     const offset = interpolate(
       pagerProgress.value,
       [0, 1, 2],
@@ -797,6 +845,7 @@ export default function ProfileScreen() {
               <ServiceCard
                 card={card}
                 iconUrl={gameDetail.iconUrl ?? null}
+                gameName={gameDetail.gameName}
                 first={index === 0}
                 orderDisabled={gameDetailStale}
                 onOrder={openOrder}
@@ -999,13 +1048,21 @@ export default function ProfileScreen() {
           ref={pagerRef}
           style={styles.scrollView}
           initialPage={0}
-          onPageScroll={onPageScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>}
+          onPageScroll={
+            onPageScroll as unknown as NonNullable<
+              React.ComponentProps<typeof PagerView>["onPageScroll"]
+            >
+          }
           onPageScrollStateChanged={(event) => {
             if (event.nativeEvent.pageScrollState === "dragging") {
               pagerSelection.beginDrag();
             }
           }}
-          onPageSelected={onPageSelected as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageSelected"]>}
+          onPageSelected={
+            onPageSelected as unknown as NonNullable<
+              React.ComponentProps<typeof PagerView>["onPageSelected"]
+            >
+          }
         >
           <View style={styles.pane} collapsable={false}>
             <Animated.FlatList
@@ -1068,7 +1125,10 @@ export default function ProfileScreen() {
       </HorizontalSwipePriorityContext.Provider>
       {/* 共享头部：封面 + 技能/评价标签行，悬浮在 pager 之上；
           随当前页滚动整体上移塌陷，横滑时按 pager 进度在两页滚动量间插值 */}
-      <Animated.View style={[styles.profileHeader, headerTranslateStyle]} pointerEvents="box-none">
+      <Animated.View
+        style={[styles.profileHeader, headerTranslateStyle]}
+        pointerEvents="box-none"
+      >
         <ProfileCover
           topInset={insets.top}
           profile={profile}
@@ -1797,12 +1857,14 @@ function ImageGallery({ images }: { images: string[] }) {
 const ServiceCard = memo(function ServiceCard({
   card,
   iconUrl,
+  gameName,
   first,
   orderDisabled,
   onOrder,
 }: {
   card: ProfileSkillCard;
   iconUrl: string | null;
+  gameName: string;
   first: boolean;
   orderDisabled: boolean;
   onOrder: (card: ProfileSkillCard) => void;
@@ -1816,19 +1878,24 @@ const ServiceCard = memo(function ServiceCard({
           ) : (
             <Image source={diamondIcon} style={styles.gameLogo} />
           )}
-          <Text numberOfLines={1} style={styles.serviceName}>
-            {card.modeName}-{card.levelName}
-          </Text>
-        </View>
-
-        <View style={styles.serviceMeta}>
-          <Text style={styles.price}>{card.price}</Text>
-          {/* <Text style={styles.diamond}>◇</Text> */}
-          <Image source={diamondIcon} style={styles.gameUnit} />
-          <Text style={styles.metaText}>销量 {card.orderCount}</Text>
-          {card.goodRate !== null && card.goodRate !== undefined ? (
-            <Text style={styles.metaText}>{card.goodRate}%好评</Text>
-          ) : null}
+          <View>
+            <Text numberOfLines={1} style={styles.serviceGameTitle}>
+              {gameName}
+            </Text>
+            <Text numberOfLines={1} style={styles.serviceName}>
+              {card.modeName}-{card.levelName}
+            </Text>
+            <View style={styles.serviceMeta}>
+              <Text style={styles.price}>{card.price}</Text>
+              {/* <Text style={styles.diamond}>◇</Text> */}
+              {/* <Image source={diamondIcon} style={styles.gameUnit} /> */}
+              <Text style={styles.gameUnit}>钻石</Text>
+              <Text style={styles.metaText}>销量 {card.orderCount}</Text>
+              {card.goodRate !== null && card.goodRate !== undefined ? (
+                <Text style={styles.metaText}>{card.goodRate}%好评</Text>
+              ) : null}
+            </View>
+          </View>
         </View>
       </View>
       <Pressable
@@ -2016,7 +2083,9 @@ const MAX_COVER_ASPECT = 4 / 3;
 const DEFAULT_COVER_ASPECT = 4 / 3;
 const CIRCLE_GRID_GAP = 8;
 const CIRCLE_GRID_PADDING = 8;
-const CIRCLE_CARD_WIDTH = (Dimensions.get("window").width - CIRCLE_GRID_PADDING * 2 - CIRCLE_GRID_GAP) / 2;
+const CIRCLE_CARD_WIDTH =
+  (Dimensions.get("window").width - CIRCLE_GRID_PADDING * 2 - CIRCLE_GRID_GAP) /
+  2;
 const CIRCLE_DELETE_POPOVER_WIDTH = 96;
 const CIRCLE_DELETE_POPOVER_HEIGHT = 44;
 
@@ -2137,14 +2206,22 @@ const ProfileCircleCard = memo(function ProfileCircleCard({
               return;
             }
             const aspect = source.width / source.height;
-            const next = Math.min(Math.max(aspect, MIN_COVER_ASPECT), MAX_COVER_ASPECT);
+            const next = Math.min(
+              Math.max(aspect, MIN_COVER_ASPECT),
+              MAX_COVER_ASPECT,
+            );
             if (Math.abs(next - coverAspect) > 0.01) {
               setCoverAspect(next);
             }
           }}
         />
         {statusBadge ? (
-          <View style={[circleStyles.statusBadge, { backgroundColor: statusBadge.bg }]}>
+          <View
+            style={[
+              circleStyles.statusBadge,
+              { backgroundColor: statusBadge.bg },
+            ]}
+          >
             <Text style={circleStyles.statusText}>{statusBadge.label}</Text>
           </View>
         ) : null}
@@ -2160,8 +2237,13 @@ const ProfileCircleCard = memo(function ProfileCircleCard({
         </Text>
         <View style={circleStyles.metaRow}>
           <View style={circleStyles.likeRow}>
-            <CircleCommentHeartIcon filled={post.liked} color={post.liked ? "#FE1F4C" : "#656566"} />
-            <Text style={circleStyles.likeCount}>{formatCircleCount(post.likeCount)}</Text>
+            <CircleCommentHeartIcon
+              filled={post.liked}
+              color={post.liked ? "#FE1F4C" : "#656566"}
+            />
+            <Text style={circleStyles.likeCount}>
+              {formatCircleCount(post.likeCount)}
+            </Text>
           </View>
           <Text style={circleStyles.publishTime}>{post.publishedAt}</Text>
         </View>
@@ -2203,12 +2285,24 @@ function ProfileCircleGrid({
     <View style={circleStyles.grid}>
       <View style={circleStyles.column}>
         {leftColumn.map((post) => (
-          <ProfileCircleCard key={post.id} post={post} isMine={isMine} onPress={onPress} onLongPress={onLongPress} />
+          <ProfileCircleCard
+            key={post.id}
+            post={post}
+            isMine={isMine}
+            onPress={onPress}
+            onLongPress={onLongPress}
+          />
         ))}
       </View>
       <View style={circleStyles.column}>
         {rightColumn.map((post) => (
-          <ProfileCircleCard key={post.id} post={post} isMine={isMine} onPress={onPress} onLongPress={onLongPress} />
+          <ProfileCircleCard
+            key={post.id}
+            post={post}
+            isMine={isMine}
+            onPress={onPress}
+            onLongPress={onLongPress}
+          />
         ))}
       </View>
       {hasMore ? (
@@ -2799,8 +2893,8 @@ const styles = StyleSheet.create({
     borderColor: "#FE4267",
     backgroundColor: "#FFF5F7",
   },
-  gameLogo: { width: 20, height: 20, borderRadius: 2 },
-  gameUnit: { width: 15, height: 12.8, borderRadius: 4 },
+  gameLogo: { width: 50, height: 50, borderRadius: 2 },
+  gameUnit: { fontSize: 11, fontWeight: 400, color: "#979799" },
   gameTagIcon: { width: 20, height: 20, borderRadius: 4 },
   gameText: {
     color: "#656566",
@@ -2913,10 +3007,14 @@ const styles = StyleSheet.create({
     gap: 6,
     marginRight: 12,
   },
-  serviceName: {
+  serviceGameTitle: {
     color: "#0A0A0A",
     fontSize: 14,
-    fontWeight: "400",
+    fontWeight: "500",
+  },
+  serviceName: {
+    color: "#323442",
+    fontSize: 10,
   },
   serviceMeta: { flexDirection: "row", alignItems: "center", gap: 7 },
   price: {
