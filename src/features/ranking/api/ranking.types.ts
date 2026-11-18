@@ -23,3 +23,9 @@ export type MyRanking = {
   rankNo: number | null;
   metricValue: number;
 };
+
+export type LastWeekRanking = {
+  weekStart: string;
+  weekEnd: string;
+  boards: Record<RankingBoard, RankingItem[]>;
+};

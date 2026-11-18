@@ -21,6 +21,7 @@ import {
 } from "../api/ranking.contract";
 import type { RankingBoard, RankingFilters, RankingItem } from "../api/ranking.types";
 import { MyRankingCard } from "../components/MyRankingCard";
+import { LastWeekPodium } from "../components/LastWeekPodium";
 import { RankingBackground } from "../components/RankingBackground";
 import { RankingBoardTabs } from "../components/RankingBoardTabs";
 import { RankingCard } from "../components/RankingCard";
@@ -54,7 +55,7 @@ export default function RankingScreen({
   const [filters, setFilters] = useState(initialFilters);
   const [rulesVisible, setRulesVisible] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const { top, games, myRank, user, isAuthenticated } = useRankingData(
+  const { top, games, myRank, lastWeek, user, isAuthenticated } = useRankingData(
     filters,
     active && focused,
   );
@@ -122,6 +123,7 @@ export default function RankingScreen({
     try {
       await Promise.all([
         top.refetch(),
+        lastWeek.refetch(),
         ...(board.hasGame ? [games.refetch()] : []),
         ...(isAuthenticated ? [myRank.refetch()] : []),
       ]);
@@ -181,6 +183,7 @@ export default function RankingScreen({
         <RankingBoardTabs value={filters.boardCode} onChange={changeBoard} />
       </View>
       <RankingTitle board={filters.boardCode} />
+      <LastWeekPodium data={lastWeek.data} board={filters.boardCode} loading={lastWeek.isPending} error={lastWeek.isError || lastWeek.fetchStatus === "paused"} onRetry={lastWeek.refetch} onViewProfile={viewProfile} />
       <View style={styles.panel}>
         <LinearGradient
           colors={["rgba(255,255,255,0.6)", "#FFFFFF", "#FFFFFF"]}
@@ -389,7 +392,6 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 12,
     borderTopWidth: 1,
     borderTopColor: "#FFFFFF",
-    backgroundColor: "#FFFFFF",
   },
   controls: { paddingTop: 4 },
   periodRow: {

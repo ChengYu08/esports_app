@@ -31,8 +31,7 @@ function JoinClubContent() {
   const { refetch } = stateQuery;
   useClubJoinRefresh(refetch);
   const pending = stateQuery.data?.status === "PENDING";
-  const approved = stateQuery.data?.status === "APPROVED";
-  const eligible = Boolean(token && user?.id && !user.clubInfo?.id && user.isRealName === 1 && stateQuery.isSuccess && !stateQuery.isFetching && !pending && !approved);
+  const eligible = Boolean(token && user?.id && !user.clubInfo?.id && user.isRealName === 1 && stateQuery.isSuccess && !stateQuery.isFetching && !pending);
   const clubsQuery = useInfiniteQuery({
     queryKey: ["club-join", "clubs", keyword],
     queryFn: ({ pageParam, signal }) => fetchJoinClubs(pageParam, keyword, signal),
@@ -108,11 +107,6 @@ function JoinClubContent() {
         <View style={styles.center}><Text style={styles.notice}>申请状态加载失败</Text><Pressable onPress={() => refetch()}><Text style={styles.link}>点击重试</Text></Pressable></View>
       ) : user.clubInfo?.id ? (
         <Text style={styles.notice}>您已加入俱乐部</Text>
-      ) : approved ? (
-        <View style={styles.card}>
-          <Text style={styles.title}>申请已通过</Text>
-          <Text style={styles.description}>正在同步俱乐部信息，请稍后返回个人主页查看。</Text>
-        </View>
       ) : pending ? (
         <View style={styles.card}>
           <Text style={styles.title}>申请待审核</Text>
@@ -128,7 +122,7 @@ function JoinClubContent() {
       ) : (
         <>
           <View style={styles.searchRow}>
-            <TextInput accessibilityLabel="搜索俱乐部" value={search} onChangeText={setSearch} onSubmitEditing={searchClubs} editable={!busy} placeholder="请输入俱乐部名称" maxLength={50} returnKeyType="search" style={styles.input} />
+            <TextInput accessibilityLabel="搜索俱乐部" value={search} onChangeText={setSearch} onSubmitEditing={searchClubs} editable={!busy} placeholder="请输入俱乐部名称" maxLength={50} returnKeyType="search" cursorColor="#FE1F4C" style={styles.input} />
             <Pressable accessibilityRole="button" onPress={searchClubs} style={styles.searchButton}><Text style={styles.link}>搜索</Text></Pressable>
           </View>
           {stateQuery.data?.status === "REJECTED" ? <Text style={styles.rejected}>上次申请被拒绝，可重新提交申请</Text> : null}

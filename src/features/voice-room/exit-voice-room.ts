@@ -1,4 +1,5 @@
 import { ApiError } from '@/core/network/api-client';
+import { useAuthStore } from '@esports/auth';
 
 import { voiceRoomApi } from './voice-room.api';
 import { leaveVoiceRtc } from './voice-room-rtc';
@@ -33,11 +34,7 @@ function delay(ms: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
-async function requestExit(room: RoomToExit, isOwner: boolean, accessToken: string) {
-  const requestExitHttp = () =>
-    isOwner
-      ? voiceRoomApi.destroy(room.roomId, room.roomVersion, accessToken)
-      : voiceRoomApi.leave(room.roomId, room.roomVersion, accessToken);
+async function requestExit(requestExitHttp: () => Promise<unknown>) {
   try {
     await requestExitHttp();
     return;
@@ -59,15 +56,37 @@ async function requestExit(room: RoomToExit, isOwner: boolean, accessToken: stri
   }
 }
 
-export async function exitVoiceRoom(room: RoomToExit, userId: string, accessToken: string) {
-  if (String(room.creatorUserId ?? '') === userId) {
+/** 房内普通退出保留当前设备授权，迟到的旧端退出不能关闭新端正在使用的房间。 */
+export function exitVoiceRoom(room: RoomToExit, userId: string, accessToken: string) {
+  return exitRoom(room, userId, accessToken, false);
+}
+
+/** 已明确确认跨房，允许退出另一设备占用的原实例。 */
+export function exitOccupiedVoiceRoom(room: RoomToExit, userId: string, accessToken: string) {
+  return exitRoom(room, userId, accessToken, true);
+}
+
+async function exitRoom(room: RoomToExit, userId: string, accessToken: string, acrossDevices: boolean) {
+  const expected = useVoiceRoomSessionStore.getState();
+  const owner = String(room.creatorUserId ?? '') === userId;
+  if (owner) {
     // 先打标再请求：destroy 引发的融云销毁事件可能先于 HTTP 响应到达
     markVoiceRoomIntentionalExit(room);
-    await requestExit(room, true, accessToken);
-  } else {
-    await requestExit(room, false, accessToken);
   }
+  await requestExit(() => {
+    if (acrossDevices) {
+      return voiceRoomApi.leaveSession(room.roomId, room.roomVersion, accessToken);
+    }
+    return owner ? voiceRoomApi.destroy(room.roomId, room.roomVersion, accessToken)
+      : voiceRoomApi.leave(room.roomId, room.roomVersion, accessToken);
+  });
 
+  const current = useVoiceRoomSessionStore.getState();
+  if (useAuthStore.getState().accessToken !== accessToken
+      || (current.activeRoom && current.activeRoom !== expected.activeRoom)
+      || (current.joiningRoom && current.joiningRoom !== expected.joiningRoom)) {
+    return;
+  }
   // HTTP 已确认离房（或房间实例已不存在）后，尽力清理两个 SDK，单个失败不阻塞另一个。
   const results = await Promise.allSettled([
     leaveVoiceRtc(),
@@ -76,5 +95,11 @@ export async function exitVoiceRoom(room: RoomToExit, userId: string, accessToke
   results.forEach((result) => {
     if (result.status === 'rejected') console.warn('[voice-room] exit cleanup failed', result.reason);
   });
-  useVoiceRoomSessionStore.getState().clearActiveRoom(room.roomId);
+  const latest = useVoiceRoomSessionStore.getState();
+  if (useAuthStore.getState().accessToken !== accessToken
+      || (latest.activeRoom && latest.activeRoom !== expected.activeRoom)
+      || (latest.joiningRoom && latest.joiningRoom !== expected.joiningRoom)) {
+    return;
+  }
+  latest.clearActiveRoom(room.roomId);
 }

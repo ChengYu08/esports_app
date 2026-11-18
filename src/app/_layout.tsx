@@ -1,3 +1,5 @@
+import { createSessionCheck } from "@/features/auth/session-monitor";
+import { subscribeRongConnectionStatus } from "@/features/message/rongcloud-im";
 import { handlePendingPushClick } from "@/features/message/push-click-handler";
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
@@ -43,11 +45,13 @@ import { D_DIN_PRO_FONTS } from "@/shared/theme/typography";
 import { VoiceRoomKickListener } from "@/features/voice-room/components/VoiceRoomKickListener";
 import { VoiceRoomMiniPlayer } from "@/features/voice-room/components/VoiceRoomMiniPlayer";
 import { VoiceRoomJoinedSyncHost } from "@/features/voice-room/use-sync-joined-voice-room";
+import { checkVoiceDeviceRelease } from "@/features/voice-room/voice-room-device";
 import { leaveVoiceChatRoom } from "@/features/voice-room/voice-room-rongcloud";
 import { leaveVoiceRtc } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
 import { ActionNoticeHost } from "@/shared/ui/action-notice";
 import { AppConfirmHost } from "@/shared/ui/AppConfirmHost";
+import { AppToastHost } from "@/shared/ui/AppToastHost";
 
 import { StartupSplash } from "@/shared/ui/StartupSplash";
 
@@ -61,6 +65,7 @@ function requestNotificationPermissionIfNeeded() {
 }
 
 const STARTUP_TIMEOUT_MS = 8000;
+const SESSION_CHECK_INTERVAL_MS = 60_000;
 
 function withStartupTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
   return new Promise((resolve) => {
@@ -93,6 +98,7 @@ export default function RootLayout() {
   const accessToken = useAuthStore((state) => state.accessToken);
   const initializeMessages = useMessageStore((state) => state.initialize);
   const resetMessages = useMessageStore((state) => state.reset);
+  const messageConnectionState = useMessageStore((state) => state.connectionState);
 
   useEffect(() => {
     // 全局「未进行实名认证」拦截：接口 info 精确命中时引导跳实名认证页
@@ -147,7 +153,6 @@ export default function RootLayout() {
       if (lastInitToken.current === accessToken) return;
       lastInitToken.current = accessToken;
       void initializeMessages(accessToken);
-      void handlePendingPushClick();
     } else if (privacyReady) {
       lastInitToken.current = null;
       void resetMessages();
@@ -159,6 +164,23 @@ export default function RootLayout() {
     privacyReady,
     resetMessages,
   ]);
+
+  useEffect(() => {
+    if (!privacyAccepted || !privacyReady || !sessionReady || !splashReady || (!fontsLoaded && !fontError)) {
+      return;
+    }
+    if (Platform.OS !== "android") {
+      if (accessToken && messageConnectionState === "ready") {
+        handlePendingPushClick().catch(() => undefined);
+      }
+      return;
+    }
+    const subscription = ExpoAppToolkit?.addListener("onRongPushClick", () => {
+      handlePendingPushClick().catch(() => undefined);
+    });
+    handlePendingPushClick().catch(() => undefined);
+    return () => subscription?.remove();
+  }, [accessToken, privacyAccepted, privacyReady, sessionReady, splashReady, fontsLoaded, fontError, messageConnectionState]);
 
   useEffect(() => {
     if (accessToken) return;
@@ -178,16 +200,48 @@ export default function RootLayout() {
   }, [accessToken]);
 
   useEffect(() => {
+    if (!accessToken) {
+      return;
+    }
+    const check = createSessionCheck(async (token) => {
+      const status = await clientAuthApi.checkSession(token);
+      if (useAuthStore.getState().accessToken === token && status.voiceReleaseRequired) {
+        await checkVoiceDeviceRelease(token, true);
+      }
+    }, () => useAuthStore.getState().accessToken);
+    check().catch(() => undefined);
+    const interval = setInterval(() => {
+      if (AppState.currentState === "active") {
+        check().catch(() => undefined);
+      }
+    }, SESSION_CHECK_INTERVAL_MS);
+    const stop = subscribeRongConnectionStatus((signal) => {
+      if (signal === "terminal") {
+        check().catch(() => undefined);
+      }
+    });
     // 回前台时确认融云长连接：后台挂起/互踢断开后 SDK 未必自动恢复，
     // 以登录态为前提触发一次幂等重连（实际已连接时 initialize 会直接跳过）
     const subscription = AppState.addEventListener("change", (appState) => {
-      if (appState !== "active") return;
+      if (appState !== "active") {
+        return;
+      }
       const token = useAuthStore.getState().accessToken;
-      if (!token) return;
-      void messageStore.getState().initialize(token);
+      if (!token) {
+        return;
+      }
+      check().then((valid) => {
+        if (valid && useAuthStore.getState().accessToken === token) {
+          messageStore.getState().initialize(token).catch(() => undefined);
+        }
+      }).catch(() => undefined);
     });
-    return () => subscription.remove();
-  }, []);
+    return () => {
+      clearInterval(interval);
+      stop();
+      subscription.remove();
+    };
+  }, [accessToken]);
 
   useEffect(() => {
     let active = true;
@@ -261,6 +315,7 @@ export default function RootLayout() {
         <GestureHandlerRootView style={{ flex: 1 }}>
           <KeyboardProvider>
             <RootSiblingParent>
+              <AppToastHost />
               <StatusBar style="dark" />
               {privacyAccepted ? (
                 <PushyUpdateHost>
@@ -282,6 +337,7 @@ export default function RootLayout() {
                     />
                     <Stack.Screen
                       name="image-preview"
+                      dangerouslySingular
                       options={{ headerShown: false }}
                     />
                     <Stack.Screen name="basic-settings" />

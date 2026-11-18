@@ -134,6 +134,9 @@ export function OrderDetailInfoBlocks({
             label="个数"
             value={`x ${order.quantity}`}
           />
+          {(order.surchargeAmount ?? 0) > 0 ? (
+            <OrderDetailInfoRow acceptStyle={scope === "accept"} label="加价" value={`${order.surchargeAmount}钻石`} />
+          ) : null}
           <OrderDetailInfoRow
             acceptStyle={scope === "accept"}
             label={freeSummary ? `原${amountLabel}` : amountLabel}

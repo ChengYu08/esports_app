@@ -6,6 +6,7 @@ import { registerActionCommandHandlers } from "@/features/message/action-command
 import { subscribeRongCommands } from "@/features/message/rongcloud-im";
 import { registerReceptionCommandHandlers } from "@/features/voice-room/reception-command-handlers";
 import { registerVoiceRoomKickCommandHandlers } from "@/features/voice-room/register-voice-room-kick-command-handlers";
+import { registerVoiceDeviceCommandHandlers } from "@/features/voice-room/register-voice-device-command-handlers";
 
 import { dispatchRongCommand } from "./rong-command-registry";
 
@@ -15,6 +16,7 @@ export function RongCommandHost() {
       registerActionCommandHandlers(),
       registerReceptionCommandHandlers(),
       registerVoiceRoomKickCommandHandlers(),
+      registerVoiceDeviceCommandHandlers(),
     ];
     const stop = subscribeRongCommands((command) => {
       logger.info("rong_command.received", {

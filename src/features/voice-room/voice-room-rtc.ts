@@ -11,11 +11,13 @@ export type VoiceRtcCallbacks = {
   onUserMuted?: (uid: string, muted: boolean) => void;
   onRemoteAudioActive?: (uid: string) => void;
   onSpeakingChanged?: (uids: string[]) => void;
+  onConnectionRejected?: () => void;
 };
 
 /** joinChannel 被拒：用户仍在频道内（须等 Disconnected 后再 join） */
 const ERR_JOIN_CHANNEL_REJECTED = -17;
 const LEAVE_DISCONNECT_TIMEOUT_MS = 3000;
+const JOIN_CONNECT_TIMEOUT_MS = 15_000;
 
 let engine: IRtcEngine | null = null;
 let handler: IRtcEngineEventHandler | null = null;
@@ -109,7 +111,8 @@ async function joinVoiceRtcLocked(options: {
   const appId = options.appId || env.agoraAppId;
   const agora = loadAgora(appId);
   if (!agora) return false;
-  if (engine && activeChannelName === options.channelName) {
+  if (engine && activeChannelName === options.channelName
+      && engine.getConnectionState() === agora.ConnectionStateType.ConnectionStateConnected) {
     activeCallbacks = options.callbacks;
     return true;
   }
@@ -127,7 +130,7 @@ async function createEngineAndJoin(
     callbacks?: VoiceRtcCallbacks;
   },
   allowRetryOnRejected: boolean,
-) {
+): Promise<boolean> {
   if (!engine) engine = agora.createAgoraRtcEngine();
   activeCallbacks = options.callbacks;
   useVoiceRoomSessionStore.getState().setMicrophoneMuted(true);
@@ -138,7 +141,14 @@ async function createEngineAndJoin(
   engine.setAudioScenario(agora.AudioScenarioType.AudioScenarioChatroom);
   engine.enableAudio();
   engine.setEnableSpeakerphone(true);
+  const current = engine;
+  let finishJoin!: (error?: Error) => void;
   handler = {
+    onJoinChannelSuccess: (connection) => {
+      if (engine === current && connection.channelId === options.channelName && connection.localUid === options.uid) {
+        finishJoin();
+      }
+    },
     onUserJoined: (_connection, uid) => {
       const userId = String(uid);
       remoteUserIds.add(userId);
@@ -162,23 +172,63 @@ async function createEngineAndJoin(
           .map((speaker) => String(speaker.uid)),
       );
     },
-    onConnectionStateChanged: (_connection, state) => {
-      if (isDisconnectedState(state, agora)) notifyDisconnected();
+    onConnectionStateChanged: (_connection, state, reason) => {
+      if (engine !== current) {
+        return;
+      }
+      if (isDisconnectedState(state, agora)) {
+        notifyDisconnected();
+        finishJoin(new Error(`语音连接失败（${reason}）`));
+      }
+      if (reason === agora.ConnectionChangedReasonType.ConnectionChangedSameUidLogin
+          || reason === agora.ConnectionChangedReasonType.ConnectionChangedBannedByServer
+          || reason === agora.ConnectionChangedReasonType.ConnectionChangedRejectedByServer) {
+        activeCallbacks?.onConnectionRejected?.();
+      }
     },
   };
-  engine.registerEventHandler(handler);
-  engine.enableAudioVolumeIndication(200, 3, true);
-  const result = engine.joinChannel(options.token, options.channelName, options.uid, {
-    autoSubscribeAudio: true,
-    publishMicrophoneTrack: false,
-    clientRoleType: agora.ClientRoleType.ClientRoleBroadcaster,
+  const joinHandler = handler;
+  let result = 0;
+  const joined = new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => finishJoin(new Error('语音连接超时，请重试')), JOIN_CONNECT_TIMEOUT_MS);
+    finishJoin = (error) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      if (error) {
+        reject(error);
+      } else {
+        resolve();
+      }
+    };
+    try {
+      current.registerEventHandler(joinHandler);
+      current.enableAudioVolumeIndication(200, 3, true);
+      result = current.joinChannel(options.token, options.channelName, options.uid, {
+        autoSubscribeAudio: true,
+        publishMicrophoneTrack: false,
+        clientRoleType: agora.ClientRoleType.ClientRoleBroadcaster,
+      });
+      if (result !== 0) {
+        finishJoin(new Error(`声网进房失败（${result}）`));
+      }
+    } catch (error) {
+      finishJoin(error instanceof Error ? error : new Error('声网进房失败'));
+    }
   });
-  if (result === ERR_JOIN_CHANNEL_REJECTED && allowRetryOnRejected) {
-    // 仍被判定在频道内：完整离开并等到 Disconnected 后再试一次
+  try {
+    // 返回0只代表请求已受理，实际接入成功后才允许上层确认业务归属。
+    await joined;
+  } catch (error) {
     await leaveVoiceRtcLocked();
-    return createEngineAndJoin(agora, appId, options, false);
+    if (result === ERR_JOIN_CHANNEL_REJECTED && allowRetryOnRejected) {
+      return createEngineAndJoin(agora, appId, options, false);
+    }
+    throw error;
   }
-  if (result !== 0) throw new Error(`声网进房失败（${result}）`);
   activeChannelName = options.channelName;
   void startVoiceRoomBackground(false);
   return true;
