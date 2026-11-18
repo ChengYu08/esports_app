@@ -168,7 +168,8 @@ export const channelRoomApi = {
     return channelPost<ChannelMicState>("/client/v1/channelRoom/mic/state", token, { roomId });
   },
   members(roomId: string, token: string) {
-    return channelPost<{ userId: string; nickname?: string; headImage?: string }[]>("/client/v1/channel/rooms/members", token, { roomId });
+    // 对齐 PC 端 ChannelMember：sex 用于性别图标；birth 当前接口未下发，后端补字段后年龄即自动展示
+    return channelPost<{ userId: string; nickname?: string; headImage?: string; sex?: number | null; birth?: string | null }[]>("/client/v1/channel/rooms/members", token, { roomId });
   },
   operateMic(roomId: string, roomVersion: string | number, token: string, action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string }) {
     return channelPost<ChannelMicState>("/client/v1/channelRoom/mic", token, { ...action, roomId, roomVersion });

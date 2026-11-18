@@ -19,9 +19,9 @@ import { convertToJpeg } from "@/shared/media-picker/image-compat";
 import { beginMediaPick } from "@/shared/media-picker/media-picker-session";
 import { showToast } from "@/shared/ui/app-toast";
 
-const emojiIcon = require("../../../../assets/svgs/chat-emoji.svg");
-const photoIcon = require("../../../../assets/svgs/chat-photo.svg");
-const sendIcon = require("../../../../assets/svgs/chat-send.svg");
+const emojiIcon = require("../../../assets/svgs/chat-emoji.svg");
+const photoIcon = require("../../../assets/svgs/chat-photo.svg");
+const sendIcon = require("../../../assets/svgs/chat-send.svg");
 
 /** 与 ChatScreen 聊天图片一致：单次最多选 10 张 */
 const IMAGE_MAX = 10;
@@ -45,7 +45,7 @@ const slotHeightForKeyboard = (
   return keyboardHeight;
 };
 
-type VoiceRoomCommentPanelProps = {
+type RoomCommentPanelProps = {
   bottomInset: number;
   /** 输入草稿由父级持有：面板随键盘收起卸载后，再次打开时草稿不丢失 */
   draft: string;
@@ -56,15 +56,19 @@ type VoiceRoomCommentPanelProps = {
   onClose: () => void;
 };
 
-/** Figma 550:124041「评论-键盘拉起」：输入框聚焦弹起键盘时出现在键盘上方的白色输入面板 */
-export function VoiceRoomCommentPanel({
+/**
+ * 房间内通用评论输入面板（Figma 550:124041「评论-键盘拉起」）：
+ * 输入框聚焦弹起键盘时出现在键盘上方的白色输入面板，含表情/图片/发送。
+ * 语聊房、频道大厅等房间类页面共用，发送逻辑由宿主通过回调注入
+ */
+export function RoomCommentPanel({
   bottomInset,
   draft,
   onDraftChange,
   onSendText,
   onSendImage,
   onClose,
-}: VoiceRoomCommentPanelProps) {
+}: RoomCommentPanelProps) {
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const inputRef = useRef<TextInput>(null);
   // 键盘可见状态用 RN 键盘事件维护：keyboard-controller 的 useKeyboardState

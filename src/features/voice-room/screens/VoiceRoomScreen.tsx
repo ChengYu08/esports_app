@@ -33,6 +33,7 @@ import {
   View,
 } from "react-native";
 import { showToast } from "@/shared/ui/app-toast";
+import { RoomCommentPanel } from "@/shared/ui/RoomCommentPanel";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAppConfirm } from "@/shared/ui/app-confirm";
@@ -40,7 +41,6 @@ import { getConversationAvatarUri } from "@/features/message/message-avatar";
 import type { MessageListItemModel } from "@/features/message/message.types";
 
 import { VoiceRoomBackground, VOICE_ROOM_BG_BASE } from "../components/VoiceRoomBackground";
-import { VoiceRoomCommentPanel } from "../components/VoiceRoomCommentPanel";
 import { ChatSheet, type ChatSheetConversation } from "../components/ChatSheet";
 import { VoiceRoomConversationsSheet } from "../components/VoiceRoomConversationsSheet";
 import { VoiceRoomExitDialog } from "../components/VoiceRoomExitDialog";
@@ -1311,7 +1311,7 @@ export default function VoiceRoomScreen() {
           />
         ) : null}
         {commentOpen ? (
-          <VoiceRoomCommentPanel
+          <RoomCommentPanel
             bottomInset={insets.bottom}
             draft={commentDraft}
             onDraftChange={setCommentDraft}

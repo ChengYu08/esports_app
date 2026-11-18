@@ -2,18 +2,21 @@ import { Dismiss24Regular, Gift20Regular, ChevronRight16Regular } from "@fluentu
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, BackHandler, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "@esports/auth";
 
 import { MicToggleIcon } from "../components/MicToggleIcon";
 import { MoreMenuIcon } from "../components/MoreMenuIcon";
 import { ShareCircleIcon, MinimizeIcon } from "../components/NavbarIcons";
+import { ChannelVoiceSettingsSheet } from "../components/ChannelVoiceSettingsSheet";
+import { RoomMemberListSheet } from "../components/RoomMemberListSheet";
 import { ChannelSeats } from "../components/ChannelSeats";
 import { fetchClubDetail } from "@/features/home/api/home.api";
 import { useChannelLobby } from "../use-channel-lobby";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
+import { RoomCommentPanel } from "@/shared/ui/RoomCommentPanel";
 
 export default function ChannelLobbyScreen() {
   const insets = useSafeAreaInsets();
@@ -25,9 +28,15 @@ export default function ChannelLobbyScreen() {
     queryFn: ({ signal }) => fetchClubDetail(String(clubId), signal),
     enabled: Boolean(clubId),
   });
-  const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, operate, leave, submitPassword, retry } = useChannelLobby(clubId, channelId);
+  const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, operate, leave, sendMessage, sendImage, submitPassword, retry } = useChannelLobby(clubId, channelId);
   const [tab, setTab] = useState<"chat" | "orders">("chat");
+  const [membersSheetVisible, setMembersSheetVisible] = useState(false);
   const [passwordInput, setPasswordInput] = useState("");
+  // 底部聊天面板：与语聊房一致，点击「聊聊」拉起；草稿由屏幕层持有，键盘收起面板卸载后不丢失
+  const [commentOpen, setCommentOpen] = useState(false);
+  const [commentDraft, setCommentDraft] = useState("");
+  // 语音设置面板：底部「更多」按钮拉起（音量/设备/降噪）
+  const [voiceSettingsVisible, setVoiceSettingsVisible] = useState(false);
   const listRef = useRef<FlatList<VoiceRoomMessage>>(null);
   const nearBottom = useRef(true);
   const queueEntry = mic?.queue.find((item) => String(item.userId) === String(user?.id));
@@ -44,6 +53,13 @@ export default function ChannelLobbyScreen() {
   }
   useEffect(() => {
     const listener = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (commentOpen) {
+        // 聊天面板展开时返回键先收面板，不能退出房间。本屏监听每次渲染重挂、
+        // 恒排在 RN 返回键分发栈顶，面板自身的返回拦截到不了，必须在这里代为处理
+        Keyboard.dismiss();
+        closeComment();
+        return true;
+      }
       close();
       return true;
     });
@@ -51,6 +67,17 @@ export default function ChannelLobbyScreen() {
   });
   function pressSeat(seatNo: number) {
     operate({ type: "UP", seatNo });
+  }
+
+  // 关闭聊天面板：面板内部随键盘收起自行回调，这里只负责状态复位。
+  // useCallback 固定引用，避免面板键盘监听 effect 随父级渲染反复解绑重挂
+  const closeComment = useCallback(() => {
+    setCommentOpen(false);
+  }, []);
+  // 点面板外部：先收键盘（触发面板内部键盘事件联动），再确定性关闭
+  function dismissCommentFromOutside() {
+    Keyboard.dismiss();
+    closeComment();
   }
 
   return (
@@ -61,12 +88,12 @@ export default function ChannelLobbyScreen() {
           <Image source={clubQuery.data?.logoUrl ? { uri: clubQuery.data.logoUrl } : require("../../../../assets/images/channel/club-icon.png")} style={styles.clubIcon} contentFit="cover" />
           <View style={styles.titleText}>
             <View style={styles.titleRow}><Text style={styles.title} numberOfLines={1}>{room?.roomName || "派单大厅"}</Text><Text style={styles.visibility}>{room?.accessType === "PASSWORD" ? "密码" : "公开"}</Text></View>
-            <View style={styles.subtitle}>
+            <Pressable accessibilityLabel="查看在房人员" onPress={() => setMembersSheetVisible(true)} style={styles.subtitle}>
               <Text style={styles.subtitleText}>{mic?.micMode === "QUEUE" ? "麦序模式" : "自由模式"}</Text>
               <View style={styles.subtitleDivider} />
               <Text style={styles.subtitleText}>{onlineCount == null ? "--" : onlineCount} 人在房</Text>
               <ChevronRight16Regular color="rgba(255,255,255,0.6)" />
-            </View>
+            </Pressable>
           </View>
         </View>
         <View style={styles.navActions}>
@@ -91,16 +118,31 @@ export default function ChannelLobbyScreen() {
           ) : <FlatList style={styles.messages} data={visibleOrders} keyExtractor={(item) => String(item.inviteId)} ListEmptyComponent={<Text style={styles.empty}>暂无发单通知</Text>} renderItem={({ item }) => <View style={styles.notice}><Text style={styles.noticeTitle}>发单通知</Text><Text style={styles.messageText}>{item.creatorNickname || "接待"} 向 {item.buyerNickname || "老板"} 发起订单</Text><Text style={styles.messageText}>订单金额：{item.totalAmount ?? "--"}</Text><Text style={styles.messageName}>{item.inviteStatus || ""}</Text></View>} />}
           {error || (tab === "orders" && orderError) ? <Text style={styles.error}>{error || orderError}</Text> : null}
           <View style={styles.capsules}>{mic?.micMode === "QUEUE" && queueEntry ? <Text style={styles.capsule}>排队中 {mic.queue.length}</Text> : null}<Text style={styles.capsule}>房间列表</Text></View>
-          <View style={[styles.toolbar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-            <View style={styles.composer}><Text style={styles.composerText}>聊聊</Text></View><View style={styles.tool}><Gift20Regular color="#fff" /></View><View style={styles.tool}><MicToggleIcon size={20} color="#fff" /></View><View style={styles.tool}><MoreMenuIcon size={20} color="#fff" /></View>
-            <Pressable style={styles.up} onPress={() => {
-              const seat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
-              if (seat) { operate({ type: "DOWN", micId: seat.micId }); }
-              else if (queueEntry?.state === "WAIT_CONFIRM") { operate({ type: "CONFIRM", entryId: queueEntry.entryId, offerId: queueEntry.offerId }); }
-              else if (queueEntry) { operate({ type: "CANCEL", entryId: queueEntry.entryId }); }
-              else { operate({ type: "UP" }); }
-            }}><Text style={styles.upText}>{mic?.seats.some((item) => String(item.userId) === String(user?.id)) ? "下麦" : queueEntry?.state === "WAIT_CONFIRM" ? "确认上麦" : queueEntry ? "取消排队" : "上麦"}</Text></Pressable>
-          </View>
+          {/* 聊天面板展开时覆盖其余区域的点击捕获层：点外部收起键盘并关闭面板（与语聊房一致） */}
+          {commentOpen ? <Pressable accessibilityLabel="关闭聊天面板" style={styles.commentBackdrop} onPress={dismissCommentFromOutside} /> : null}
+          {commentOpen ? (
+            <RoomCommentPanel
+              bottomInset={insets.bottom}
+              draft={commentDraft}
+              onDraftChange={setCommentDraft}
+              onSendText={sendMessage}
+              onSendImage={sendImage}
+              onClose={closeComment}
+            />
+          ) : (
+            <View style={[styles.toolbar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+              <Pressable accessibilityLabel="打开聊天输入" style={styles.composer} onPress={() => setCommentOpen(true)}><Text style={styles.composerText}>聊聊</Text></Pressable><View style={styles.tool}><Gift20Regular color="#fff" /></View><View style={styles.tool}><MicToggleIcon size={20} color="#fff" /></View><Pressable accessibilityLabel="更多设置" style={styles.tool} onPress={() => setVoiceSettingsVisible(true)}><MoreMenuIcon size={20} color="#fff" /></Pressable>
+              <Pressable style={styles.up} onPress={() => {
+                const seat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
+                if (seat) { operate({ type: "DOWN", micId: seat.micId }); }
+                else if (queueEntry?.state === "WAIT_CONFIRM") { operate({ type: "CONFIRM", entryId: queueEntry.entryId, offerId: queueEntry.offerId }); }
+                else if (queueEntry) { operate({ type: "CANCEL", entryId: queueEntry.entryId }); }
+                else { operate({ type: "UP" }); }
+              }}><Text style={styles.upText}>{mic?.seats.some((item) => String(item.userId) === String(user?.id)) ? "下麦" : queueEntry?.state === "WAIT_CONFIRM" ? "确认上麦" : queueEntry ? "取消排队" : "上麦"}</Text></Pressable>
+            </View>
+          )}
+          <RoomMemberListSheet visible={membersSheetVisible} roomId={room?.id ? String(room.id) : undefined} onlineCount={onlineCount} members={members} onClose={() => setMembersSheetVisible(false)} />
+          <ChannelVoiceSettingsSheet visible={voiceSettingsVisible} onClose={() => setVoiceSettingsVisible(false)} />
         </>
       )}
     </View>
@@ -121,5 +163,6 @@ const styles = StyleSheet.create({
   message: { flexDirection: "row", gap: 8, paddingVertical: 6 }, messageAvatar: { width: 36, height: 36, borderRadius: 18 }, messageBody: { flex: 1, gap: 2 }, messageName: { color: "#fff", fontSize: 12, lineHeight: 18 }, bubble: { backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 8, paddingVertical: 6, paddingHorizontal: 8 }, empty: { color: "rgba(255,255,255,0.6)", textAlign: "center", marginTop: 32 },
   messageImage: { width: 80, height: 73, borderRadius: 8 },
   error: { color: "#FF943D", paddingHorizontal: 16, fontSize: 12 }, capsules: { paddingHorizontal: 16, paddingVertical: 4, flexDirection: "row", gap: 8 }, capsule: { color: "#fff", borderWidth: 1, borderColor: "rgba(255,255,255,0.3)", borderRadius: 20, overflow: "hidden", paddingHorizontal: 8, paddingVertical: 4, fontSize: 12 },
+  commentBackdrop: StyleSheet.absoluteFill,
   toolbar: { paddingHorizontal: 16, paddingTop: 12, flexDirection: "row", alignItems: "center", gap: 8 }, composer: { flex: 1, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.08)", justifyContent: "center", paddingHorizontal: 12 }, composerText: { color: "#979799", fontSize: 14 }, tool: { width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.08)", alignItems: "center", justifyContent: "center" }, up: { width: 72, height: 36, borderRadius: 18, backgroundColor: "#FE1F4C", alignItems: "center", justifyContent: "center" }, upText: { color: "#fff", fontSize: 12, fontWeight: "500" },
 });

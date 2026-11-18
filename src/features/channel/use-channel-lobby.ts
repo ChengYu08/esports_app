@@ -1,20 +1,31 @@
 import { useAuthStore } from "@esports/auth";
 import { randomUUID } from "expo-crypto";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
 
 import { useUserProfileStore } from "@/features/auth/user-profile-store";
+import { uploadChatImage } from "@/features/message/chat-image-upload";
 import { initializeRongCloud, subscribeRongChatRoomEntries } from "@/features/message/rongcloud-im";
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
-import { joinVoiceChatRoom, leaveVoiceChatRoom, getVoiceChatHistory, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
+import { setCachedVoiceChatMessages } from "@/features/voice-room/voice-room-message-cache";
+import { joinVoiceChatRoom, leaveVoiceChatRoom, getVoiceChatHistory, sendVoiceChatImage, sendVoiceChatMessage, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
 import { joinVoiceRtc, leaveVoiceRtc, muteVoiceRtc } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from "@/features/voice-room/voice-room-session";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
+import { useAppConfirm } from "@/shared/ui/app-confirm";
 
 import { channelRoomApi, fetchClubChannelDirectory, getChannelRoomCandidates, type ChannelMicState, type ChannelOrderInvite, type ChannelRoom } from "./api/channel.api";
 import { fetchChannelMemberRoles } from "./channel-member-roles";
 import { acceptChannelMicState } from "./channel-seat-state";
 
-type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string };
+type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; roleWeight: number };
+
+/** 融云消息 user 字段携带的发送人信息，接收端靠它展示昵称头像 */
+function chatSender(user: { id?: string | number; nickname?: string; headImage?: string } | null | undefined) {
+  if (!user?.id) {
+    return undefined;
+  }
+  return { userId: String(user.id), nickname: user.nickname, headImage: user.headImage };
+}
 
 export function useChannelLobby(clubId?: string, channelId?: string) {
   const token = useAuthStore((state) => state.accessToken);
@@ -22,7 +33,20 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
   const [room, setRoom] = useState<ChannelRoom | null>(null);
   const [mic, setMic] = useState<ChannelMicState | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
-  const [messages, setMessages] = useState<VoiceRoomMessage[]>([]);
+  const [messages, setMessagesState] = useState<VoiceRoomMessage[]>([]);
+  // 消息状态镜像进会话级缓存：发送回执按 localId 查缓存替换本地回显，
+  // 不同步的话自己发的消息会一直停留在客户端临时 id 上（对齐语聊房 useVoiceRoomMessages）
+  const messagesRoomRef = useRef<string | undefined>(undefined);
+  const setMessages = useCallback((update: SetStateAction<VoiceRoomMessage[]>) => {
+    setMessagesState((prev) => {
+      const next = typeof update === "function" ? update(prev) : update;
+      const target = messagesRoomRef.current;
+      if (target) {
+        setCachedVoiceChatMessages(target, next);
+      }
+      return next;
+    });
+  }, []);
   const [orders, setOrders] = useState<ChannelOrderInvite[]>([]);
   const [onlineCount, setOnlineCount] = useState<number | null>(null);
   const [speaking, setSpeaking] = useState<string[]>([]);
@@ -171,6 +195,7 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
     let active = true;
     const roomId = String(room.id);
     const chatroomId = room.rongChatroomId;
+    messagesRoomRef.current = chatroomId;
     const roomVersion = room.roomVersion;
     const accessToken = token;
     let refreshing = false;
@@ -204,7 +229,7 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
         setMembers(ids.map((id) => {
           const member = roomMembers.find((item) => String(item.userId) === id);
           const role = roles[id];
-          return { userId: id, nickname: profiles[id]?.nickname || member?.nickname, headImage: profiles[id]?.headImage || member?.avatar, roleName: role?.name, roleCode: role?.code };
+          return { userId: id, nickname: profiles[id]?.nickname || member?.nickname, headImage: profiles[id]?.headImage || member?.avatar, roleName: role?.name, roleCode: role?.code, roleWeight: role?.weight ?? 0 };
         }));
       } catch (cause) {
         if (active) {
@@ -243,7 +268,8 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
     const stopMembers = subscribeVoiceChatMembers((id) => { if (id === chatroomId) { refresh(); } });
     const unsubscribe = subscribeVoiceChatMessages((targetId, message) => {
       if (targetId === chatroomId) {
-        setMessages((items) => [...items.filter((item) => item.id !== message.id), { ...message, kind: "chat" as const }].slice(-200));
+        // localId 一并去重：自己发送的消息回执到达时替换掉本地回显，避免重复
+        setMessages((items) => [...items.filter((item) => item.id !== message.id && item.id !== message.localId), { ...message, kind: "chat" as const }].slice(-200));
       }
     });
     getVoiceChatHistory(chatroomId).then((history) => {
@@ -251,7 +277,7 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
         setMessages((items) => [...new Map([...history.map((item) => ({ ...item, kind: "chat" as const })), ...items].map((item) => [item.id, item])).values()].sort((a, b) => a.sentAt - b.sentAt).slice(-200));
       }
     }).catch(() => {});
-    return () => { active = false; stopEntries(); stopMembers(); unsubscribe(); };
+    return () => { active = false; messagesRoomRef.current = undefined; stopEntries(); stopMembers(); unsubscribe(); };
   }, [room, token, clubId]);
 
   useEffect(() => {
@@ -328,7 +354,54 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
     }
   }, [room, token]);
 
-  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, operate, leave, submitPassword: (value: string) => { setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1) };
+  // 发送文字消息：与语聊房同链路——先本地回显，再融云聊天室直发（PC 端 sendRoomMessage 同一通道）
+  const sendMessage = useCallback(async (text: string) => {
+    const value = text.trim();
+    if (!value || !room?.rongChatroomId || !token || !user?.id) {
+      return;
+    }
+    const local: VoiceRoomMessage = {
+      id: `local-${Date.now()}`,
+      userId: String(user.id),
+      nickname: user.nickname || "我",
+      avatar: user.headImage,
+      text: value,
+      sentAt: Date.now(),
+      kind: "chat",
+    };
+    setMessages((items) => [...items, local].slice(-200));
+    try {
+      await sendVoiceChatMessage(room.rongChatroomId, value, chatSender(user), local.id);
+    } catch {
+      await useAppConfirm.getState().confirm({ title: "发送失败", message: "请稍后重试" });
+    }
+  }, [room, token, user]);
+
+  // 发送图片消息：先上传自家 OSS 拿公网地址，再预置到消息 remote 直发（融云私有存储 URL 对端访问会 401）
+  const sendImage = useCallback(async (imageUri: string) => {
+    if (!room?.rongChatroomId || !token || !user?.id) {
+      return;
+    }
+    const local: VoiceRoomMessage = {
+      id: `local-${Date.now()}`,
+      userId: String(user.id),
+      nickname: user.nickname || "我",
+      avatar: user.headImage,
+      text: "",
+      imageUrl: imageUri,
+      sentAt: Date.now(),
+      kind: "chat",
+    };
+    setMessages((items) => [...items, local].slice(-200));
+    try {
+      const imageUrl = await uploadChatImage(token, imageUri);
+      await sendVoiceChatImage(room.rongChatroomId, imageUri, imageUrl, chatSender(user), local.id);
+    } catch {
+      await useAppConfirm.getState().confirm({ title: "发送失败", message: "图片发送失败，请稍后重试" });
+    }
+  }, [room, token, user]);
+
+  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, operate, leave, sendMessage, sendImage, submitPassword: (value: string) => { setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1) };
 }
 
 function joinedIdSafe(room: ChannelRoom, activeRoom: ActiveVoiceRoom | null) {

@@ -3,6 +3,12 @@ import type { IRtcEngine, IRtcEngineEventHandler } from 'react-native-agora';
 
 import { env } from '@/core/config/env';
 import { startVoiceRoomBackground, stopVoiceRoomBackground, updateVoiceRoomMicrophone } from './voice-room-background';
+import {
+  clampMicVolume,
+  clampPlaybackVolume,
+  loadVoiceAudioPrefs,
+  type VoiceAudioPrefs,
+} from './voice-room-audio-settings';
 import { useVoiceRoomSessionStore } from './voice-room-session';
 
 export type VoiceRtcCallbacks = {
@@ -87,6 +93,58 @@ function waitUntilDisconnected(
 
 export function isVoiceRtcAvailable() {
   return Boolean(loadAgora());
+}
+
+/**
+ * 语音个人设置应用（音量/降噪/输出路由）。与 PC 端 useRtc 语义一致：
+ * 引擎未就绪时调用只返回 false，由进房成功后的 applyVoiceAudioPrefs 兜底生效。
+ */
+function withVoiceRtcEngine(action: (engine: IRtcEngine, agora: NonNullable<ReturnType<typeof loadAgora>>) => number): boolean {
+  const agora = loadAgora();
+  if (!engine || !agora) return false;
+  try {
+    return action(engine, agora) === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** 设置麦克风采集音量（0-100，影响远端听到的响度），返回钳制后的值 */
+export function setVoiceMicVolume(volume: number) {
+  const normalized = clampMicVolume(volume);
+  const ok = withVoiceRtcEngine((rtc) => rtc.adjustRecordingSignalVolume(normalized));
+  return ok ? normalized : -1;
+}
+
+/** 设置扬声器播放音量（0-400，100 为原始音量），返回钳制后的值 */
+export function setVoicePlaybackVolume(volume: number) {
+  const normalized = clampPlaybackVolume(volume);
+  const ok = withVoiceRtcEngine((rtc) => rtc.adjustPlaybackSignalVolume(normalized));
+  return ok ? normalized : -1;
+}
+
+/** 开关 AI 降噪（平衡模式） */
+export function setVoiceNoiseSuppression(enabled: boolean) {
+  return withVoiceRtcEngine((rtc, agora) => rtc.setAINSMode(enabled, agora.AudioAinsMode.AinsModeBalanced));
+}
+
+/** 切换音频输出路由：true=手机外放扬声器，false=听筒/耳机（系统路由） */
+export function setVoiceSpeakerphone(enabled: boolean) {
+  return withVoiceRtcEngine((rtc) => rtc.setEnableSpeakerphone(enabled));
+}
+
+/**
+ * 把本地语音偏好应用到当前引擎；引擎未就绪时静默跳过。
+ * 进房成功后调用，使「未上麦时仅保存偏好，进房后自动生效」成立。
+ */
+export async function applyVoiceAudioPrefs(): Promise<VoiceAudioPrefs | null> {
+  const prefs = await loadVoiceAudioPrefs();
+  if (!engine) return null;
+  setVoiceMicVolume(prefs.micVolume);
+  setVoicePlaybackVolume(prefs.playbackVolume);
+  setVoiceNoiseSuppression(prefs.noiseSuppression);
+  setVoiceSpeakerphone(prefs.speakerphone);
+  return prefs;
 }
 
 export async function joinVoiceRtc(options: {
@@ -180,6 +238,8 @@ async function createEngineAndJoin(
   }
   if (result !== 0) throw new Error(`声网进房失败（${result}）`);
   activeChannelName = options.channelName;
+  // 本地保存的音量/降噪/路由偏好进房后自动生效（面板里改设置也是实时生效）
+  void applyVoiceAudioPrefs().catch(() => {});
   void startVoiceRoomBackground(false);
   return true;
 }
@@ -205,7 +265,16 @@ export function muteVoiceRtc(muted: boolean) {
   if (result !== 0) return result;
   const muteResult = engine.muteLocalAudioStream(muted);
   if (muteResult === 0) {
-    if (!muted) engine.setEnableSpeakerphone(true);
+    if (!muted) {
+      // 开麦后恢复音频路由：默认外放扬声器（避免 iOS 被 SDK 压到听筒），
+      // 但用户在语音设置里明确选过「耳机/听筒」时尊重其偏好。
+      // 走带守卫的 setVoiceSpeakerphone：异步回来时可能已退房（engine 置空）
+      void loadVoiceAudioPrefs()
+        .then((prefs) => {
+          setVoiceSpeakerphone(prefs.speakerphone);
+        })
+        .catch(() => {});
+    }
     useVoiceRoomSessionStore.getState().setMicrophoneMuted(muted);
     void startVoiceRoomBackground(!muted);
     void updateVoiceRoomMicrophone(!muted);
