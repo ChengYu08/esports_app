@@ -2,7 +2,6 @@ import { Dismiss24Regular, ChevronRight16Regular } from "@fluentui/react-native-
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
-import { router } from "expo-router";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -34,11 +33,15 @@ type Props = {
   /** 在房人数（房间统计口径），标题展示优先用它 */
   onlineCount: number | null;
   members: Member[];
+  /** 行点击：交由父级关闭弹层后弹成员信息卡（iOS 无法叠加两个原生 Modal） */
+  onMemberPress?: (member: { userId: string; nickname?: string; headImage?: string }) => void;
+  /** 弹层退场动画结束后的回调：父级在此时挂下一个弹窗 */
+  onExited?: () => void;
   onClose: () => void;
 };
 
 /** 频道大厅「在房人员」底部弹层（对齐设计稿 3141:154585：白色面板 + 标题 + 成员列表） */
-export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onClose }: Props) {
+export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onMemberPress, onExited, onClose }: Props) {
   const insets = useSafeAreaInsets();
   const viewerId = useAuthStore((state) => state.user?.id);
   const token = useAuthStore((state) => state.accessToken);
@@ -63,7 +66,7 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onC
   const titleCount = onlineCount ?? members.length;
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} contentStyle={styles.sheet} backdropStyle={styles.backdrop}>
+    <BottomSheet visible={visible} onClose={onClose} onExited={onExited} contentStyle={styles.sheet} backdropStyle={styles.backdrop}>
       <View style={[styles.container, { paddingBottom: insets.bottom + 8 }]}>
         <View style={styles.titleRow}>
           <Text style={styles.title}>在房人员 {titleCount}</Text>
@@ -85,9 +88,8 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onC
               <Pressable
                 accessibilityLabel={`查看成员 ${item.nickname || item.userId}`}
                 onPress={() => {
-                  // 行点击跳个人主页，复用语聊房成员卡的主页链路
-                  onClose();
-                  router.push({ pathname: "/profile", params: { userId: item.userId } });
+                  // 行点击不再跳主页：交给父级收起弹层后弹成员信息卡
+                  onMemberPress?.({ userId: item.userId, nickname: item.nickname, headImage: item.headImage });
                 }}
                 style={styles.row}
               >

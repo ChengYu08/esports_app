@@ -1,5 +1,6 @@
 import { useAuthStore } from "@esports/auth";
 import { randomUUID } from "expo-crypto";
+import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
 
 import { useUserProfileStore } from "@/features/auth/user-profile-store";
@@ -211,6 +212,34 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
     enter();
     return () => { cancelled = true; activeRef.current = false; };
   }, [clubId, channelId, token, user?.id, revision, password, targetRoomId]);
+
+  const currentRoomId = room?.id != null ? String(room.id) : undefined;
+  const currentRoomVersion = room?.roomVersion != null ? String(room.roomVersion) : undefined;
+  useFocusEffect(useCallback(() => {
+    if (!clubId || !currentRoomId || !currentRoomVersion) {
+      return;
+    }
+    let active = true;
+    fetchClubChannelDirectory(clubId).then((directory) => {
+      if (!active || !directory) {
+        return;
+      }
+      const updated = getChannelRoomCandidates(directory).find((item) => String(item.id) === currentRoomId && String(item.roomVersion) === currentRoomVersion);
+      if (!updated) {
+        return;
+      }
+      setRoom((current) => {
+        if (!current || String(current.id) !== currentRoomId || String(current.roomVersion) !== currentRoomVersion) {
+          return current;
+        }
+        if (current.roomName === updated.roomName && current.notice === updated.notice && current.accessType === updated.accessType && current.backgroundUrl === updated.backgroundUrl && current.micMode === updated.micMode && current.micCount === updated.micCount) {
+          return current;
+        }
+        return { ...current, roomName: updated.roomName, notice: updated.notice, accessType: updated.accessType, backgroundUrl: updated.backgroundUrl, micMode: updated.micMode, micCount: updated.micCount };
+      });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [clubId, currentRoomId, currentRoomVersion]));
 
   useEffect(() => {
     if (!room || !token || !room.rongChatroomId) {

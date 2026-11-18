@@ -72,6 +72,8 @@ export default function ChannelLobbyScreen() {
   const [voiceSettingsVisible, setVoiceSettingsVisible] = useState(false);
   // 成员信息卡：点击麦位头像/消息头像/发单通知弹居中弹窗
   const [profileMember, setProfileMember] = useState<MemberProfileCardMember | null>(null);
+  // 在房人员弹层点了某成员：弹层收场后再弹成员信息卡（iOS 无法叠加两个原生 Modal）
+  const [pendingMember, setPendingMember] = useState<MemberProfileCardMember | null>(null);
   const listRef = useRef<FlatList<VoiceRoomMessage>>(null);
   const nearBottom = useRef(true);
   const queueEntry = mic?.queue.find((item) => String(item.userId) === String(user?.id));
@@ -150,6 +152,14 @@ export default function ChannelLobbyScreen() {
     }
     if (pendingRoom) {
       confirmEnterRoom();
+    }
+  }
+
+  // 在房人员弹层完全收场后弹成员信息卡（同房间列表的弹窗排队策略）
+  function handleMembersSheetExited() {
+    if (pendingMember) {
+      setProfileMember(pendingMember);
+      setPendingMember(null);
     }
   }
 
@@ -236,8 +246,7 @@ export default function ChannelLobbyScreen() {
           <View style={styles.capsules}>
             {isAdminRole ? (
               <>
-                {/* 代客派单：交互后续接派单面板，先占位 */}
-                <LobbyCapsule icon={dispatchIcon} label="代客派单" accessibilityLabel="代客派单" />
+                <LobbyCapsule icon={dispatchIcon} label="代客派单" accessibilityLabel="代客派单" onPress={() => router.push({ pathname: "/club/channel-dispatch", params: { roomId: String(room.id) } })} />
                 {/* 连麦管理：交互后续接连麦审批面板，先占位；人数为当前排队长度 */}
                 <LobbyCapsule icon={micCapsuleIcon} label={`连麦管理 ${queueCount}`} accessibilityLabel="连麦管理" />
               </>
@@ -270,7 +279,18 @@ export default function ChannelLobbyScreen() {
               }}><Text style={styles.upText}>{mic?.seats.some((item) => String(item.userId) === String(user?.id)) ? "下麦" : queueEntry?.state === "WAIT_CONFIRM" ? "确认上麦" : queueEntry ? "取消排队" : "上麦"}</Text></Pressable>
             </View>
           )}
-          <RoomMemberListSheet visible={membersSheetVisible} roomId={room?.id ? String(room.id) : undefined} onlineCount={onlineCount} members={members} onClose={() => setMembersSheetVisible(false)} />
+          <RoomMemberListSheet
+            visible={membersSheetVisible}
+            roomId={room?.id ? String(room.id) : undefined}
+            onlineCount={onlineCount}
+            members={members}
+            onMemberPress={(member) => {
+              setMembersSheetVisible(false);
+              setPendingMember({ userId: member.userId, nickname: member.nickname, avatar: member.headImage });
+            }}
+            onExited={handleMembersSheetExited}
+            onClose={() => setMembersSheetVisible(false)}
+          />
           <ChannelVoiceSettingsSheet visible={voiceSettingsVisible} onClose={() => setVoiceSettingsVisible(false)} />
         </>
       )}
@@ -280,6 +300,7 @@ export default function ChannelLobbyScreen() {
         roomId={room?.id ? String(room.id) : undefined}
         roomVersion={room?.roomVersion}
         permissions={permissions}
+        micState={mic}
         operate={operate}
         onClose={() => setProfileMember(null)}
       />

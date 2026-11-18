@@ -26,7 +26,7 @@ import { showToast } from "@/shared/ui/app-toast";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { useAuthStore } from "@esports/auth";
 
-import { channelRoomApi, type ChannelRoomPermissions } from "../api/channel.api";
+import { channelRoomApi, type ChannelMicState, type ChannelRoomPermissions } from "../api/channel.api";
 
 const diamondIcon = require("../../../../assets/message/order-assistant-coin-3f6fcf.webp");
 
@@ -68,16 +68,18 @@ type MemberProfileCardProps = {
   roomVersion?: string | number;
   /** 房内操作权限（后端 /rooms/permissions 实时口径）：canManageRoom 出踢出/强下麦，canMoveMembers 出移动 */
   permissions?: ChannelRoomPermissions | null;
+  /** 大厅麦位实时快照：判定目标成员是否在麦（消息/发单入口点击不带 micId，须查此快照） */
+  micState?: ChannelMicState | null;
   /** 麦位操作（复用大厅 operate，强制下麦用），由父级注入 */
   operate?: (action: { type: string; micId?: string; userId?: string }) => Promise<void>;
   onClose: () => void;
 };
 
-/** 管理操作按钮（踢出/移动/强制下麦） */
-function AdminActionButton({ label, onPress }: { label: string; onPress: () => void }) {
+/** 管理操作按钮（踢出/移动/强制下麦）；disabled 时文字置灰且不可点击 */
+function AdminActionButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.adminButton}>
-      <Text style={styles.adminButtonText}>{label}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} style={styles.adminButton}>
+      <Text style={[styles.adminButtonText, disabled && styles.adminButtonTextDisabled]}>{label}</Text>
     </Pressable>
   );
 }
@@ -89,7 +91,7 @@ function AdminActionButton({ label, onPress }: { label: string; onPress: () => v
  * - 普通用户看陪玩师（有在售服务）：主页+下单（下单走主页内正常下单流程）
  * - 普通用户看非陪玩师：仅主页
  */
-export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, operate, onClose }: MemberProfileCardProps) {
+export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, micState, operate, onClose }: MemberProfileCardProps) {
   const user = useAuthStore((state) => state.user);
   const [lastMember, setLastMember] = useState(member);
   // 渲染期同步：关闭退场/重新打开期间保留最后一次内容
@@ -100,6 +102,10 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
 
   const targetUserId = current?.userId ?? "";
   const active = Boolean(member);
+  // 目标成员实时麦位（对齐 PC 端 ChannelMemberCard 的 mic.state.seats 查找）：
+  // 席位点击带入的 micId 仅作兜底，消息/发单入口统一以麦位快照判定是否在麦
+  const targetSeat = micState?.seats.find((seat) => String(seat.userId) === String(targetUserId));
+  const targetMicId = targetSeat?.micId ?? current?.micId;
   // 权限以后端实时接口为准（会长/语聊接待为管理岗），不再用前端岗位集合判定
   const isAdmin = Boolean(permissions?.canManageRoom);
   const canMoveMembers = Boolean(permissions?.canMoveMembers);
@@ -205,20 +211,25 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
 
   function forceDownMic() {
     const target = current;
-    if (!target?.micId || !operate) {
+    const micId = targetMicId;
+    if (!target || !operate) {
+      return;
+    }
+    if (!micId) {
       showToast("该成员当前不在麦上");
       return;
     }
+    // 确认文案对齐 PC 端 useChannelMic.kickDown：告知后果，避免误操作
     void useAppConfirm.getState().confirm({
       title: "强制下麦",
-      message: `确认将 ${detail?.nickname || target.nickname || "该成员"} 强制下麦？`,
+      message: `确认将 ${detail?.nickname || target.nickname || "该成员"} 踢下麦？对方仍可收听并重新排队。`,
       confirmText: "强制下麦",
     }).then((confirmed) => {
       if (!confirmed || !operate) {
         return;
       }
       setBusy(true);
-      operate({ type: "KICK", micId: target.micId, userId: target.userId })
+      operate({ type: "KICK", micId, userId: target.userId })
         .then(() => {
           showToast("已强制下麦");
           onClose();
@@ -237,9 +248,10 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
     if (!target || !token || !roomId || !roomVersion) {
       return;
     }
+    // 确认文案对齐 PC 端 ChannelMemberCard.kickOut：明确 60 分钟禁入规则，避免误操作
     void useAppConfirm.getState().confirm({
       title: "踢出成员",
-      message: `确认将 ${detail?.nickname || target.nickname || "该成员"} 踢出房间？`,
+      message: "移出当前房间后，该成员 60 分钟内不能重新进入；房间关闭并重新开启后可以进入。确定继续吗？",
       confirmText: "确认踢出",
     }).then((confirmed) => {
       if (!confirmed) {
@@ -363,7 +375,8 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                   {isAdmin && canMoveMembers ? <View style={styles.adminDivider} /> : null}
                   {canMoveMembers ? <AdminActionButton label="移动" onPress={moveMember} /> : null}
                   {isAdmin && canMoveMembers ? <View style={styles.adminDivider} /> : null}
-                  {isAdmin ? <AdminActionButton label="强制下麦" onPress={forceDownMic} /> : null}
+                  {/* 强制下麦：目标未上麦时置灰不可点（对齐需求，PC 端为隐藏按钮） */}
+                  {isAdmin ? <AdminActionButton label="强制下麦" disabled={!targetMicId} onPress={forceDownMic} /> : null}
                 </View>
               ) : null}
 
@@ -591,6 +604,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 22,
     fontWeight: "500",
+  },
+  adminButtonTextDisabled: {
+    color: "#979799",
   },
   adminDivider: {
     width: StyleSheet.hairlineWidth,

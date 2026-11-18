@@ -2,8 +2,11 @@ import { Dismiss16Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { router, usePathname } from "expo-router";
-import { useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { useMemo, useState } from "react";
+import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, { clamp, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "@esports/auth";
 
 import { fetchClubDetail } from "@/features/home/api/home.api";
@@ -14,25 +17,34 @@ import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-sessi
 
 const fallbackClubIcon = require("../../../../assets/images/channel/club-icon.png");
 
-/** 频道房最小化胶囊的隐藏页面：频道大厅本身、语聊房与全屏覆盖页（对齐语聊房悬浮球隐藏逻辑） */
+/** 频道房最小化胶囊的隐藏页面：频道大厅及其二级页（房间管理/代客派单）、语聊房与全屏覆盖页（对齐悬浮球隐藏逻辑） */
 const MINI_BAR_HIDDEN_PATH_PREFIXES = [
   "/club/channel-lobby",
+  "/club/channel-room-management",
+  "/club/channel-dispatch",
   "/voice-room/",
   "/image-preview",
 ] as const;
 
 /** 与语聊房悬浮球同款默认悬浮位：距屏幕底 204（Figma 2364:96434 体系），贴右缘留 12 间距 */
 const MINI_BAR_BOTTOM = 204;
+/** logo 32 + 上下 padding 4 → 胶囊高 40 */
+const BAR_HEIGHT = 40;
+/** 拖动吸附时距屏幕左右边缘的间距 */
+const EDGE_MARGIN = 12;
 
 /**
  * 频道房最小化悬浮胶囊（对齐设计稿 3308-139616）：白底圆角 50 描边灰，
  * 左侧俱乐部 logo + 房间名/俱乐部名，右侧关闭=退出房间。
- * 点胶囊回频道大厅（音频会话由全局 session 保持，与语聊房最小化同一交互）。
+ * 点胶囊回频道大厅（音频会话由全局 session 保持，与语聊房最小化同一交互）；
+ * 可整体拖动，松手按当前位置就近吸附屏幕左右边缘。
  */
 export function ChannelMiniBar() {
   const pathname = usePathname();
   const token = useAuthStore((state) => state.accessToken);
   const room = useVoiceRoomSessionStore((state) => state.activeRoom);
+  const insets = useSafeAreaInsets();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   // 退出请求进行中：防重复点击（服务端退房失败要留在房间并提示）
   const [leaving, setLeaving] = useState(false);
   const isChannelRoom = room?.roomType === "CHANNEL";
@@ -45,6 +57,49 @@ export function ChannelMiniBar() {
     staleTime: 60_000,
   });
 
+  // 拖动位移（对齐悬浮球：基准位 + 位移 clamp，胶囊隐藏期间组件保持挂载，位置不丢）。
+  // 横向基准贴右缘（right: 12），translateX 0 = 右缘，负值向左移；纵向基准距底 204
+  const barWidth = useSharedValue(0);
+  const offsetX = useSharedValue(0);
+  const offsetY = useSharedValue(0);
+  const dragStartX = useSharedValue(0);
+  const dragStartY = useSharedValue(0);
+
+  const defaultY = Math.max(insets.top, screenHeight - MINI_BAR_BOTTOM - BAR_HEIGHT);
+  const minY = insets.top - defaultY;
+  const maxY = Math.max(0, screenHeight - insets.bottom - BAR_HEIGHT - defaultY);
+
+  // 只挂 Pan 手势（阈值 6px）：未达阈值时原生点击照常落到 Pressable（打开/退出），拖动时手势接管并取消按压。
+  // 注意：手势回调是 UI 线程 worklet，不能调用 JS 侧闭包函数，可拖区间表达式须内联（sharedValue.get 与数值捕获合法）
+  const gesture = useMemo(() => {
+    return Gesture.Pan()
+      .minDistance(6)
+      .maxPointers(1)
+      .onStart(() => {
+        dragStartX.set(offsetX.get());
+        dragStartY.set(offsetY.get());
+      })
+      .onUpdate((event) => {
+        const shift = Math.max(0, screenWidth - EDGE_MARGIN * 2 - barWidth.get());
+        offsetX.set(clamp(dragStartX.get() + event.translationX, -shift, 0));
+        offsetY.set(clamp(dragStartY.get() + event.translationY, minY, maxY));
+      })
+      .onEnd((event) => {
+        const shift = Math.max(0, screenWidth - EDGE_MARGIN * 2 - barWidth.get());
+        // 松手按当前位置就近吸附左/右边缘（中点为界），纵向留在拖动位置
+        const currentX = clamp(dragStartX.get() + event.translationX, -shift, 0);
+        offsetX.value = withSpring(currentX <= -shift / 2 ? -shift : 0);
+        offsetY.value = withSpring(clamp(dragStartY.get() + event.translationY, minY, maxY));
+      });
+  }, [barWidth, dragStartX, dragStartY, maxY, minY, offsetX, offsetY, screenHeight, screenWidth]);
+
+  const positionStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: clamp(offsetX.get(), -Math.max(0, screenWidth - EDGE_MARGIN * 2 - barWidth.get()), 0) },
+      { translateY: defaultY + clamp(offsetY.get(), minY, maxY) },
+    ],
+  }));
+
   if (!isChannelRoom || !room || hidden) {
     return null;
   }
@@ -53,7 +108,7 @@ export function ChannelMiniBar() {
   function openRoom() {
     router.push({
       pathname: "/club/channel-lobby",
-      params: { clubId: String(room?.clubId), channelId: String(room?.channelId), channelName: room?.roomName },
+      params: { clubId: String(room?.clubId), channelId: String(room?.channelId), channelName: room.roomName },
     });
   }
 
@@ -88,33 +143,37 @@ export function ChannelMiniBar() {
 
   return (
     <View pointerEvents="box-none" style={styles.overlay}>
-      <Pressable
-        accessible
-        accessibilityRole="button"
-        accessibilityLabel={`返回${room.roomName || "频道大厅"}`}
-        accessibilityHint="语音连接保持中，点击展开频道大厅"
-        onPress={openRoom}
-        style={styles.bar}
-      >
-        <Image
-          source={clubQuery.data?.logoUrl ? { uri: clubQuery.data.logoUrl } : fallbackClubIcon}
-          style={styles.logo}
-          contentFit="cover"
-        />
-        <View style={styles.copy}>
-          <Text numberOfLines={1} style={styles.roomName}>{room.roomName || "频道大厅"}</Text>
-          {clubQuery.data?.name ? <Text numberOfLines={1} style={styles.clubName}>{clubQuery.data.name}</Text> : null}
-        </View>
-        <Pressable
-          accessibilityLabel="退出频道房"
-          accessibilityState={{ busy: leaving }}
-          onPress={leaving ? undefined : leaveRoom}
-          style={styles.close}
-          hitSlop={8}
-        >
-          <Dismiss16Regular color="#7F7F80" />
-        </Pressable>
-      </Pressable>
+      <GestureDetector gesture={gesture}>
+        <Animated.View onLayout={(event) => { barWidth.set(event.nativeEvent.layout.width); }} style={[styles.bar, positionStyle]}>
+          <Pressable
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={`返回${room.roomName || "频道大厅"}`}
+            accessibilityHint="语音连接保持中，点击展开频道大厅，可拖动吸附屏幕左右边缘"
+            onPress={openRoom}
+            style={styles.barInner}
+          >
+            <Image
+              source={clubQuery.data?.logoUrl ? { uri: clubQuery.data.logoUrl } : fallbackClubIcon}
+              style={styles.logo}
+              contentFit="cover"
+            />
+            <View style={styles.copy}>
+              <Text numberOfLines={1} style={styles.roomName}>{room.roomName || "频道大厅"}</Text>
+              {clubQuery.data?.name ? <Text numberOfLines={1} style={styles.clubName}>{clubQuery.data.name}</Text> : null}
+            </View>
+            <Pressable
+              accessibilityLabel="退出频道房"
+              accessibilityState={{ busy: leaving }}
+              onPress={leaving ? undefined : leaveRoom}
+              style={styles.close}
+              hitSlop={8}
+            >
+              <Dismiss16Regular color="#7F7F80" />
+            </Pressable>
+          </Pressable>
+        </Animated.View>
+      </GestureDetector>
     </View>
   );
 }
@@ -123,12 +182,19 @@ const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, zIndex: 100 },
   bar: {
     position: "absolute",
-    right: 12,
-    bottom: MINI_BAR_BOTTOM,
+    top: 0,
+    right: EDGE_MARGIN,
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  // 设计稿 3308-139616：padding 4px 8px 4px 4px，gap 12，白底圆角 50 描边 0.5 灰
+  barInner: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    // 设计稿 3308-139616：padding 4px 8px 4px 4px，logo 32 → 胶囊高 40
     paddingVertical: 4,
     paddingRight: 8,
     paddingLeft: 4,
@@ -136,11 +202,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderWidth: 0.5,
     borderColor: "#CECECE",
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 10,
-    elevation: 8,
+    minHeight: BAR_HEIGHT,
   },
   logo: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#F5F6F7" },
   copy: { maxWidth: 150, gap: 2, justifyContent: "center" },

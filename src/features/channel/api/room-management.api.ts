@@ -16,7 +16,7 @@ async function request<T>(path: string, token: string, body: object): Promise<T>
 export const roomManagementApi = {
   config: (roomId: string, token: string) => request<RoomConfig>("/config/get", token, { action: { roomId } }),
   save: (roomId: string, token: string, patch: object) => request<void>("/config/save", token, { action: { ...patch, roomId } }),
-  blacklist: (roomId: string, token: string, page: number) => request<Page<RoomMember>>("/blacklist/list", token, { page, pageSize: 20, action: { roomId } }),
+  blacklist: (roomId: string, token: string, page: number, userId = "") => request<Page<RoomMember>>("/blacklist/list", token, { page, pageSize: 20, action: { roomId, ...(userId ? { userId } : {}) } }),
   addBlacklist: (roomId: string, token: string, userId: string) => request<void>("/blacklist/add", token, { action: { roomId, userId } }),
   removeBlacklist: (token: string, id: string) => request<void>("/blacklist/remove", token, { action: { id } }),
   candidates: (roomId: string, token: string) => request<RoomMember[]>("/move/candidates", token, { action: { roomId } }),
