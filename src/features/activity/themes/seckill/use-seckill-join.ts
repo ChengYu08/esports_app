@@ -1,6 +1,6 @@
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 
 import { ApiError } from "@/core/network/api-client";
@@ -29,6 +29,14 @@ import { requireLogin } from "@/shared/navigation/require-login";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showToast } from "@/shared/ui/app-toast";
 
+/** 与后端 BussinessException info 精确一致（禁止包含匹配） */
+const THREE_ELEMENT_REQUIRED_MESSAGE = "未完成三要素认证";
+const FACE_VERIFY_REQUIRED_MESSAGE = "未完成人脸认证";
+const REAL_PERSON_VERIFY_TITLE = "需实人认证";
+const REAL_PERSON_VERIFY_MESSAGE = "参与活动前请先完成实人认证";
+const CANCEL_TEXT = "取消";
+const GO_VERIFY_TEXT = "去认证";
+
 /** 恢复进匹配中页（对齐 useRestoreActiveMatch 参数） */
 function goMatchingFromActive(active: QuickMatchRequestDetail) {
   router.replace({
@@ -44,6 +52,45 @@ function goMatchingFromActive(active: QuickMatchRequestDetail) {
         : {}),
     },
   });
+}
+
+/** 弹「需实人认证」确认；确认后执行跳转。 */
+async function confirmGoRealPersonVerify(onConfirm: () => void): Promise<void> {
+  const goVerify = await useAppConfirm.getState().confirm({
+    title: REAL_PERSON_VERIFY_TITLE,
+    message: REAL_PERSON_VERIFY_MESSAGE,
+    cancelText: CANCEL_TEXT,
+    confirmText: GO_VERIFY_TEXT,
+  });
+  if (goVerify) {
+    onConfirm();
+  }
+}
+
+/**
+ * 处理活动参与的三要素/人脸缺口（纯未实名交给 promptSelfRealNameIfNeeded）。
+ * @returns true 已处理（调用方勿再 Toast）
+ */
+async function handleActivityRealPersonVerifyGap(message: string): Promise<boolean> {
+  // 三要素缺口：确认后进实名页，成功后由实名页 continueToFace 续人脸。
+  if (message === THREE_ELEMENT_REQUIRED_MESSAGE) {
+    await confirmGoRealPersonVerify(() => {
+      router.push({
+        pathname: "/real-name-verification",
+        params: { continueToFace: "1" },
+      });
+    });
+    return true;
+  }
+  // 仅缺人脸：确认后直接进人脸认证页。
+  if (message === FACE_VERIFY_REQUIRED_MESSAGE) {
+    await confirmGoRealPersonVerify(() => {
+      // typedRoutes 生成滞后时 /face-verification 可能尚未入库，运行时路由文件已存在
+      router.push("/face-verification" as Href);
+    });
+    return true;
+  }
+  return false;
 }
 
 function isSeckillActiveMatching(
@@ -246,6 +293,9 @@ export function useSeckillJoin(
       }
       const message = error instanceof Error ? error.message : "参与活动失败，请重试";
       if (await promptSelfRealNameIfNeeded(message)) {
+        return;
+      }
+      if (await handleActivityRealPersonVerifyGap(message)) {
         return;
       }
       // 已有未过期派单：查 active → ensure 进试音房；进房失败再回退匹配中页。
