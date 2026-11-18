@@ -1,4 +1,5 @@
 import { useAuthStore } from "@esports/auth";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
@@ -38,7 +39,7 @@ import { parseServerDateTime } from "@/shared/time/server-date";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { showToast } from "@/shared/ui/app-toast";
 
-const remindedRequests = new Set<string>();
+const reminderTimes = new Map<string, number>();
 
 const bgPublishDark = require("../../../../assets/images/bg_publish_dark.webp");
 
@@ -68,6 +69,7 @@ export default function MatchMatchingScreen({
   const [surchargeVisible, setSurchargeVisible] = useState(false);
   const [surchargeDraft, setSurchargeDraft] = useState("10");
   const [surchargeError, setSurchargeError] = useState("");
+  const [reminderPreference, setReminderPreference] = useState<{ userId: string; disabled: boolean } | null>(null);
   const [raisingPrice, setRaisingPrice] = useState(false);
   const surchargeBusyRef = useRef(false);
   const surchargeKey = useRef("");
@@ -107,25 +109,61 @@ export default function MatchMatchingScreen({
     && !session.detail.activityCode && !session.orderPending);
   const currentSurcharge = session.detail?.surchargeAmount ?? 0;
 
+  useEffect(() => {
+    if (!userId) {
+      return;
+    }
+    let active = true;
+    const id = String(userId);
+    AsyncStorage.getItem(`quick-match-surcharge-reminder-disabled:${id}`).then((value) => {
+      if (active) {
+        setReminderPreference({ userId: id, disabled: value === "1" });
+      }
+    }).catch(() => {
+      if (active) {
+        setReminderPreference({ userId: id, disabled: false });
+      }
+    });
+    return () => { active = false; };
+  }, [userId]);
+
+  const closeSurcharge = useCallback(() => {
+    reminderTimes.set(`${userId}:${requestNo}`, Date.now());
+    setSurchargeVisible(false);
+  }, [requestNo, userId]);
+
+  const disableSurchargeReminder = async () => {
+    if (!userId) {
+      return;
+    }
+    try {
+      await AsyncStorage.setItem(`quick-match-surcharge-reminder-disabled:${userId}`, "1");
+      setReminderPreference({ userId: String(userId), disabled: true });
+      setSurchargeVisible(false);
+    } catch {
+      showToast("保存提醒设置失败，请重试");
+    }
+  };
+
   const openSurcharge = useCallback(() => {
-    remindedRequests.add(`${userId}:${requestNo}`);
     surchargeKey.current = Crypto.randomUUID();
     setSurchargeDraft("10");
     setSurchargeError("");
     setSurchargeVisible(true);
-  }, [requestNo, userId]);
+  }, []);
 
   useEffect(() => {
-    if (!canRaisePrice || hasCandidates || payVisible || surchargeVisible || session.submitting || remindedRequests.has(`${userId}:${requestNo}`)) {
+    if (!canRaisePrice || reminderPreference?.userId !== String(userId) || reminderPreference.disabled || hasCandidates || payVisible || surchargeVisible || session.submitting) {
       return;
     }
     const created = parseServerDateTime(session.detail?.createTime);
     if (!Number.isFinite(created)) {
       return;
     }
-    const timer = setTimeout(openSurcharge, Math.max(0, created + 15000 - Date.now()));
+    const lastTime = reminderTimes.get(`${userId}:${requestNo}`) ?? created;
+    const timer = setTimeout(openSurcharge, Math.max(0, lastTime + 15000 - Date.now()));
     return () => clearTimeout(timer);
-  }, [canRaisePrice, hasCandidates, openSurcharge, payVisible, requestNo, session.detail?.createTime, session.submitting, surchargeVisible, userId]);
+  }, [canRaisePrice, hasCandidates, openSurcharge, payVisible, reminderPreference, requestNo, session.detail?.createTime, session.submitting, surchargeVisible, userId]);
 
   async function confirmSurcharge() {
     if (!token || !canRaisePrice || surchargeBusyRef.current) {
@@ -141,7 +179,7 @@ export default function MatchMatchingScreen({
     try {
       const detail = await raiseQuickMatchPrice(requestNo, Number(surchargeDraft), surchargeKey.current, token);
       session.updateDetail(detail);
-      setSurchargeVisible(false);
+      closeSurcharge();
       showToast("加价成功");
     } catch (error) {
       setSurchargeError(error instanceof Error ? error.message : "加价失败，请重试");
@@ -371,7 +409,7 @@ export default function MatchMatchingScreen({
         onPaid={handlePaid}
       />
 
-      <Modal transparent visible={surchargeVisible && canRaisePrice && !payVisible} animationType="fade" onRequestClose={() => { if (!raisingPrice) { setSurchargeVisible(false); } }}>
+      <Modal transparent visible={surchargeVisible && canRaisePrice && !payVisible} animationType="fade" onRequestClose={() => { if (!raisingPrice) { closeSurcharge(); } }}>
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={styles.modalBackdrop}>
           <View style={styles.surchargeDialog}>
             <Text style={styles.dialogTitle}>订单加价</Text>
@@ -391,8 +429,11 @@ export default function MatchMatchingScreen({
             />
             <Text style={styles.dialogHint}>加价金额按每位陪玩分别计算，最多两位小数</Text>
             {surchargeError ? <Text accessibilityRole="alert" style={styles.surchargeError}>{surchargeError}</Text> : null}
+            <Pressable accessibilityRole="button" disabled={raisingPrice} onPress={disableSurchargeReminder}>
+              <Text style={styles.dialogHint}>不再提示</Text>
+            </Pressable>
             <View style={styles.dialogActions}>
-              <Pressable disabled={raisingPrice} onPress={() => setSurchargeVisible(false)} style={styles.dialogAction}><Text>取消</Text></Pressable>
+              <Pressable disabled={raisingPrice} onPress={closeSurcharge} style={styles.dialogAction}><Text>取消</Text></Pressable>
               <Pressable disabled={raisingPrice} onPress={confirmSurcharge} style={[styles.dialogAction, styles.dialogConfirm]}><Text style={styles.surchargeButtonText}>{raisingPrice ? "加价中..." : "确认加价"}</Text></Pressable>
             </View>
           </View>
