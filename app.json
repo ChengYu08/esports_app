@@ -2,7 +2,7 @@
   "expo": {
     "name": "盼之电竞",
     "slug": "esportsapp",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "portrait",
     "scheme": "esportsapp",
     "userInterfaceStyle": "light",
@@ -54,12 +54,15 @@
         }
       ],
       "./plugins/withNodeCommandUtf8",
+      "./plugins/withAndroidOverridePathCheck",
       "./plugins/withAndroidReleaseBuild",
       "./plugins/withPushyDeepLink",
       "./plugins/withPzOneClickLibs",
       "./plugins/withAliFaceVerifyLibs",
       "./plugins/withVoiceRoomBackground",
       "./plugins/withRongCloudPush",
+      "./plugins/withHonorPush",
+      "./plugins/withHuaweiPush",
       "./plugins/withRongCloudAndroidInit",
       "./plugins/withRongCloudAndroidPushClick",
       "./plugins/withRongCloudIosPush",
@@ -68,7 +71,7 @@
         {
           "photosPermission": "允许盼之电竞访问你的照片，用于选择头像及上传图片。",
           "savePhotosPermission": "允许盼之电竞保存图片到你的相册。",
-          "granularPermissions": ["photo"]
+          "granularPermissions": ["photo", "video"]
         }
       ]
     ],

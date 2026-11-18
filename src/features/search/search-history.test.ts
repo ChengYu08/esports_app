@@ -39,11 +39,13 @@ describe("search history", () => {
     expect(parseSearchHistory(JSON.stringify(revisited))).toEqual(revisited);
   });
 
-  it("keeps users with the same nickname distinct and limits history to ten", () => {
+  it("dedupes history by keyword text and limits history to ten", () => {
+    // 同名用户再次搜索视为同一关键词，只留最新一条（头像/实体跟随最近一次搜索）
     const first = { keyword: user.nickname, avatarUrl: user.headImage, entityId: "1" };
     const second = { keyword: user.nickname, avatarUrl: "https://example.com/other.png", entityId: "2" };
     const sameName = addSearchHistoryEntry([first], second);
-    expect(parseSearchHistory(JSON.stringify(sameName))).toEqual([second, first]);
+    expect(sameName).toEqual([second]);
+    expect(parseSearchHistory(JSON.stringify(sameName))).toEqual([second]);
 
     const history = Array.from({ length: 10 }, (_, i) => ({ keyword: String(i) }));
     expect(addSearchHistoryEntry(history, { keyword: "new" })).toEqual([{ keyword: "new" }, ...history.slice(0, 9)]);
@@ -63,13 +65,15 @@ describe("search history", () => {
     expect(getSearchHistoryEntry(user.nickname, [user, other], String(other.userId)).avatarUrl).toBe(other.headImage);
   });
 
-  it("keeps clubs and companions with the same ID in their own categories", () => {
+  it("dedupes the same keyword across categories and keeps the latest record", () => {
+    // 同一文案先搜俱乐部再搜陪玩师：只留陪玩师一条，重新搜俱乐部再翻转回来
     const clubEntry: SearchHistoryEntry = { keyword: "同名", entityId: "123", category: "club", avatarUrl: club.coverUrl };
     const userEntry: SearchHistoryEntry = { keyword: "同名", entityId: "123", category: "user", avatarUrl: user.headImage };
     const history = addSearchHistoryEntry([clubEntry], userEntry);
-    expect(parseSearchHistory(JSON.stringify(history))).toEqual([userEntry, clubEntry]);
+    expect(history).toEqual([userEntry]);
+    expect(parseSearchHistory(JSON.stringify(history))).toEqual([userEntry]);
     const revisited = addSearchHistoryEntry(history, clubEntry);
-    expect(revisited).toEqual([clubEntry, userEntry]);
+    expect(revisited).toEqual([clubEntry]);
   });
 
   it("records a broad keyword once across categories", () => {

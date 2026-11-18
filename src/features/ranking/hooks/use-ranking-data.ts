@@ -17,6 +17,11 @@ export function useRankingData(filters: RankingFilters, active = true) {
     queryFn: ({ signal }) => fetchGames(signal),
     enabled: active && filters.boardCode !== "GOD",
   });
+  const lastWeek = useQuery({
+    queryKey: ["ranking", "last-week"],
+    queryFn: ({ signal }) => rankingApi.fetchLastWeek(signal),
+    enabled: active,
+  });
   const top = useQuery({
     queryKey: ["ranking", "top", params],
     queryFn: ({ signal }) => rankingApi.fetchTop(params, signal),
@@ -31,5 +36,5 @@ export function useRankingData(filters: RankingFilters, active = true) {
     retry: false,
   });
 
-  return { games, top, myRank, user, isAuthenticated };
+  return { games, top, myRank, lastWeek, user, isAuthenticated };
 }

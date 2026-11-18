@@ -33,7 +33,6 @@ import {
   type MatchGame,
 } from "@/features/match/api/match.types";
 import { LightGameOptionChip } from "@/features/match/components/LightGameOptionChip";
-import { LightOptionChip } from "@/features/match/components/LightOptionChip";
 import { MatchLinearGradient } from "@/features/match/components/MatchLinearGradient";
 import { openAuditionRoom } from "@/features/match/enter-audition-room";
 import { isExistingDispatchConflictMessage } from "@/features/match/existing-dispatch-hint";
@@ -48,15 +47,16 @@ import {
   ensureRealNameBeforeVoiceRoomEnter,
   promptSelfRealNameIfNeeded,
 } from "@/features/voice-room/ensure-real-name-before-enter";
-import { exitVoiceRoom } from "@/features/voice-room/exit-voice-room";
+import { exitOccupiedVoiceRoom } from "@/features/voice-room/exit-voice-room";
+import { getOccupiedVoiceRoom } from "@/features/voice-room/voice-room-device";
 import {
   resolveVoiceRoomId,
-  voiceRoomApi,
 } from "@/features/voice-room/voice-room.api";
 import type { VoiceRoomDetail } from "@/features/voice-room/voice-room.types";
 import { getDDinProStyle } from "@/shared/theme/typography";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
+import { LightOptionChip } from "@/shared/ui/LightOptionChip";
 import { showToast } from "@/shared/ui/app-toast";
 
 const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
@@ -331,7 +331,7 @@ export function ClubQuickMatchSheet({
       joinedRoomRef.current = null;
       const joinedRoomId = joinedRoom ? resolveVoiceRoomId(joinedRoom) : null;
       if (!isReception && needVoice && joinedRoom && joinedRoomId && user?.id) {
-        await exitVoiceRoom(
+        await exitOccupiedVoiceRoom(
           {
             roomId: joinedRoomId,
             roomVersion: joinedRoom.roomVersion ?? "1",
@@ -460,7 +460,7 @@ export function ClubQuickMatchSheet({
     if (checkingJoinedRoomRef.current || submitting) return;
     checkingJoinedRoomRef.current = true;
     try {
-      const joined = await voiceRoomApi.getJoinedRoom(form.token);
+      const joined = await getOccupiedVoiceRoom(form.token);
       const joinedId = resolveVoiceRoomId(joined);
       if (joined && joinedId) {
         joinedRoomRef.current = joined;
@@ -497,7 +497,7 @@ export function ClubQuickMatchSheet({
             inline
             visible={exitRoomPromptVisible}
             title="提示"
-            message="您当前正在语音房中，发布试音需求将退出或解散当前房间，是否继续？"
+            message="发布试音需求将退出或关闭当前语聊房及原设备语音，房主关闭时其他成员也将退出，然后在本设备开启新的试音房，是否继续？"
             confirmText="继续"
             cancelText="取消"
             onCancel={() => {

@@ -24,6 +24,7 @@ import {
   submitRealNameVerification,
 } from "@/features/mine/real-name-session";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
+import { showGlobalToast } from "@/shared/ui/app-toast";
 import { colors } from "@/shared/theme/tokens";
 
 const backIcon = require("../../../../assets/svgs/icon-back.svg");
@@ -41,7 +42,10 @@ function shouldContinueToFace(value: string | string[] | undefined): boolean {
 
 export function RealNameVerificationScreen() {
   const insets = useSafeAreaInsets();
-  const { continueToFace } = useLocalSearchParams<{ continueToFace?: string }>();
+  const { continueToFace, returnAfterSuccess } = useLocalSearchParams<{
+    continueToFace?: string;
+    returnAfterSuccess?: string;
+  }>();
   const continueFace = shouldContinueToFace(continueToFace);
   const token = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
@@ -123,7 +127,12 @@ export function RealNameVerificationScreen() {
         router.replace("/face-verification");
         return;
       }
-      setPhase("success");
+      if (returnAfterSuccess === "1" && router.canGoBack()) {
+        router.back();
+      } else {
+        setPhase("success");
+      }
+      showGlobalToast("实名认证成功");
     } catch (error) {
       setFailureMessage(realNameFailureMessage(error));
       setPhase("failure");

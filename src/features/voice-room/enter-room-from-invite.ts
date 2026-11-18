@@ -1,3 +1,4 @@
+import { ensureVoiceDevice, getOccupiedVoiceRoom } from './voice-room-device';
 /**
  * 私信语聊房邀请卡进房：始终查 joined/current；同 roomId 直进；其他房确认后 exit 再进。
  */
@@ -7,7 +8,7 @@ import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showToast } from "@/shared/ui/app-toast";
 
 import { ensureRealNameBeforeVoiceRoomEnter, promptSelfRealNameIfNeeded } from "./ensure-real-name-before-enter";
-import { exitVoiceRoom } from "./exit-voice-room";
+import { exitOccupiedVoiceRoom } from "./exit-voice-room";
 import { navigateToVoiceRoom } from "./navigate-voice-room";
 import { useVoiceRoomSessionStore } from "./voice-room-session";
 import { resolveVoiceRoomId, voiceRoomApi } from "./voice-room.api";
@@ -57,7 +58,7 @@ async function leaveCurrentForInvite(
   targetRoomId: string,
   token: string,
 ) {
-  const latestCurrent = await voiceRoomApi.getJoinedRoom(token);
+  const latestCurrent = await getOccupiedVoiceRoom(token);
   if (isSameRoomId(latestCurrent, targetRoomId)) return;
   if (!latestCurrent) return;
 
@@ -69,7 +70,7 @@ async function leaveCurrentForInvite(
 
   const sessionRoom = useVoiceRoomSessionStore.getState().activeRoom;
   const userId = String(useAuthStore.getState().user?.id || "");
-  await exitVoiceRoom(
+  await exitOccupiedVoiceRoom(
     {
       roomId: latestId,
       roomVersion: latestCurrent.roomVersion ?? sessionRoom?.roomVersion ?? "1",
@@ -81,7 +82,7 @@ async function leaveCurrentForInvite(
     token,
   );
 
-  const remained = await voiceRoomApi.getJoinedRoom(token);
+  const remained = await getOccupiedVoiceRoom(token);
   if (remained && !isSameRoomId(remained, targetRoomId)) {
     throw new Error("暂时无法退出当前语聊房，请稍后重试");
   }
@@ -113,6 +114,7 @@ export async function enterRoomFromInvite(
       return { status: "failed", message: "房间信息不完整" };
     }
 
+    let targetVersion = roomVersion;
     try {
       const detail = await voiceRoomApi.getDetail(roomId, accessToken);
       // roomStatus：1 开启，0 关闭（对齐 PC）
@@ -120,6 +122,7 @@ export async function enterRoomFromInvite(
         showToast("语聊房已关闭");
         return { status: "failed", message: "语聊房已关闭" };
       }
+      targetVersion = String(detail.roomVersion);
       // 对齐 PC：链接 v 与当前实例不一致则邀请已失效
       if (
         roomVersion &&
@@ -151,7 +154,12 @@ export async function enterRoomFromInvite(
 
     let joined: VoiceRoomDetail | null;
     try {
-      joined = await voiceRoomApi.getJoinedRoom(accessToken);
+      joined = await getOccupiedVoiceRoom(accessToken);
+      if (!joined || isSameRoomId(joined, roomId)) {
+        await ensureVoiceDevice(accessToken, { id: roomId, roomVersion: targetVersion });
+        navigateToInviteRoom(roomId, targetVersion);
+        return { status: "entered" };
+      }
     } catch (error) {
       const message =
         error instanceof Error
@@ -159,11 +167,6 @@ export async function enterRoomFromInvite(
           : "查询语聊房状态失败，请重试";
       showToast(message);
       return { status: "failed", message };
-    }
-
-    if (!joined || isSameRoomId(joined, roomId)) {
-      navigateToInviteRoom(roomId, roomVersion);
-      return { status: "entered" };
     }
 
     if (!canSwitchFromCurrentRoom(joined)) {
@@ -175,7 +178,8 @@ export async function enterRoomFromInvite(
 
     try {
       await leaveCurrentForInvite(joined, roomId, accessToken);
-      navigateToInviteRoom(roomId, roomVersion);
+      await ensureVoiceDevice(accessToken, { id: roomId, roomVersion: targetVersion });
+      navigateToInviteRoom(roomId, targetVersion);
       return { status: "entered" };
     } catch (error) {
       const message =

@@ -9,8 +9,8 @@ export type ManagedMessage = ChatMessage & {
   /** 融云离线补偿（offline=true）补回来的消息，已读状态以服务端会话快照为准 */
   receivedOffline?: boolean;
   retryPayload?:
-    | { kind: "text"; text: string }
-    | { kind: "image"; path: string };
+    | { kind: "text"; text: string; useChatPush?: boolean }
+    | { kind: "image"; path: string; useChatPush?: boolean };
   mediaSource?: unknown;
 };
 

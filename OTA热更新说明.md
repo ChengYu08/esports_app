@@ -134,11 +134,15 @@ trigger = (配置合法) && (远端 version > RN_BUNDLE_VERSION)
 ```bash
 # 示例：按团队习惯调整路径与参数
 pushy uploadApk <你的release.apk>   # 若本次还涉及原生基线变更，需先上传基线
-pushy bundle --platform android     # 或团队惯用的打包命令
+npm run build:ppk                   # 只构建：固定 minify=false + 最终 JS 危险语法检查
 pushy publish <path-to.ppk> --platform android
 ```
 
 具体命令以当前环境安装的 `react-native-update-cli` / `pushy` 帮助为准；**中国区用 Pushy，不要混用 Cresc**。
+
+本项目本地 PPK 统一使用 `npm run build:ppk`（测试接口加 `-- --env test`），不再直接运行默认 `pushy bundle`。该入口不改业务版号、不上传、不绑定基线；发布命令需另行明确授权。默认不依赖历史 Hermes base，保留本地 PPK、source map 与构建记录。原因、危险 async 箭头函数检查及环境要求见 [Pushy 打包说明](./OTA热更新Pushy打包说明.md#52-本地打包固定-minifyfalse)。
+
+上传后，先在目标 Release 基线上扫码更新、彻底结束进程再启动，验证一键/密码/验证码登录，再执行基线绑定和远端门禁调整。
 
 3. `update.json` 中的 `android.appKey` 须与 Pushy 控制台该应用一致。
 

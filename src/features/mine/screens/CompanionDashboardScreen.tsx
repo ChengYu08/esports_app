@@ -149,12 +149,20 @@ export default function CompanionDashboardScreen() {
             <Text style={styles.statValue}>
               {wallet.isError ? "--" : format(wallet.data?.withdrawablePan, 2)}
             </Text>
-            <Text style={[styles.statCaption, styles.balanceCaption]}>
-              累积已收入
-              <Text style={styles.captionValue}>
-                {wallet.isError ? "--" : format(wallet.data?.totalIncomePan, 2)}
+            <View style={styles.balanceRow}>
+              <Text style={styles.statCaption}>
+                待结算竹子
+                <Text style={styles.captionValue}>
+                  {wallet.isError ? "--" : format(wallet.data?.pendingPan, 2)}
+                </Text>
               </Text>
-            </Text>
+              <Text style={styles.statCaption}>
+                累积已收入
+                <Text style={styles.captionValue}>
+                  {wallet.isError ? "--" : format(wallet.data?.totalIncomePan, 2)}
+                </Text>
+              </Text>
+            </View>
             {wallet.isError ? (
               <TextAction
                 title="加载失败，点击重试"
@@ -172,7 +180,7 @@ export default function CompanionDashboardScreen() {
                 title="订单中心"
                 onPress={() =>
                   router.push({
-                    pathname: "/(tabs)/order",
+                    pathname: "/order/list",
                     params: { scope: "accept" },
                   })
                 }
@@ -573,7 +581,7 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   statCaption: { fontSize: 12, lineHeight: 18, color: "#808080" },
-  balanceCaption: { marginTop: 4 },
+  balanceRow: { marginTop: 4, flexDirection: "row", flexWrap: "wrap", columnGap: 16 },
   captionValue: { color: "#0A0A0A", fontWeight: "500" },
   captionRow: { marginTop: 4, flexDirection: "row", gap: 8 },
   textAction: {

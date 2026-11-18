@@ -7,6 +7,9 @@ export type ClientApiResponse<T> = {
 
 export type ClientLoginResult = { token: string; register: boolean };
 
+/** 当前会话的语音释放状态。 */
+export type ClientSessionStatus = { voiceReleaseRequired: boolean };
+
 export type ClientUserInfo = {
   id: number;
   nickname: string;
@@ -82,12 +85,50 @@ export function requireData<T>(response: ClientApiResponse<T>): T {
   return data;
 }
 
+const SESSION_CHECK_MIN_INTERVAL_MS = 5_000;
+
 export function createClientAuthContract(requester: AuthRequester) {
+  let sessionCheckRequest: { token: string; task: Promise<ClientSessionStatus> } | null = null;
+  let lastSessionCheck: { token: string; startedAt: number } | null = null;
   return {
-    async exchangeIdToken(idToken: string, registerWay = 'SMS_CODE') {
+    async exchangeIdToken(idToken: string, registerWay = 'SMS_CODE', previousToken?: string) {
       return requireData(await requester<ClientLoginResult>('/client/v1/user/public/login/idtoken', {
-        method: 'POST', body: { action: { idToken, registerWay } },
+        method: 'POST', body: { action: { idToken, registerWay, ...(previousToken ? { previousToken } : {}) } },
       }));
+    },
+    checkSession(token: string): Promise<ClientSessionStatus> {
+      if (sessionCheckRequest?.token === token) {
+        return sessionCheckRequest.task;
+      }
+      const now = Date.now();
+      const startedAt = lastSessionCheck?.token === token
+        ? Math.max(now, lastSessionCheck.startedAt + SESSION_CHECK_MIN_INTERVAL_MS) : now;
+      const reservation = { token, startedAt };
+      lastSessionCheck = reservation;
+      const task = (async () => {
+        if (startedAt > now) {
+          await new Promise(resolve => setTimeout(resolve, startedAt - now));
+        }
+        if (lastSessionCheck !== reservation) {
+          throw new Error('登录状态已变化，请重试');
+        }
+        reservation.startedAt = Date.now();
+        return requester<ClientSessionStatus>('/client/v1/user/session/check', {
+          method: 'POST', token,
+        });
+      })().then(response => {
+        const status = requireData(response);
+        if (typeof status.voiceReleaseRequired !== 'boolean') {
+          throw new Error('会话检查响应缺少语音释放状态');
+        }
+        return status;
+      }).finally(() => {
+        if (sessionCheckRequest?.task === task) {
+          sessionCheckRequest = null;
+        }
+      });
+      sessionCheckRequest = { token, task };
+      return task;
     },
     async fetchCurrentUser(token: string) {
       return requireData(await requester<ClientUserInfo>('/client/v1/user/login/info', {

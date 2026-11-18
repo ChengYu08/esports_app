@@ -1,3 +1,4 @@
+import { sendRongMessage } from '@/features/message/send-rong-message';
 import type { RCIMIWEngine, RCIMIWMessage, RCIMIWTextMessage } from '@rongcloud/react-native-im-wrapper';
 import { logger } from '@/core/logging/logger';
 import { pickRongImageUrl, type RongSdkMessage } from '@/features/message/chat-message';
@@ -11,16 +12,21 @@ import {
   subscribeRongConnectionStatus,
 } from '@/features/message/rongcloud-im';
 
-import { appendCachedVoiceChatMessage, clearVoiceChatMessageCache } from './voice-room-message-cache';
+import { appendCachedVoiceChatMessage, clearVoiceChatMessageCache, confirmCachedVoiceChatMessage } from './voice-room-message-cache';
 
 /** 进房不拉本地历史（对齐 PC count:-1）；历史统一走 getChatRoomMessages 云端接口 */
 const JOIN_CHATROOM_MESSAGE_COUNT = -1;
 /** 云端历史单页上限（融云约束 0 < count ≤ 50） */
 const CHATROOM_HISTORY_PAGE_SIZE = 50;
+/** SDK 退出回调等待上限，超时交由设备释放流程重试。 */
+const CHATROOM_LEAVE_TIMEOUT_MS = 10_000;
+/** 已不在聊天室或聊天室不存在，均视为已完成退出。 */
+const CHATROOM_ABSENT_CODES = new Set([23406, 23410]);
 
 type RongSdk = typeof import('@rongcloud/react-native-im-wrapper');
 type RoomMessage = {
   id: string;
+  localId?: string;
   userId?: string;
   nickname?: string;
   avatar?: string;
@@ -125,11 +131,27 @@ export async function joinVoiceChatRoom(accessToken: string, chatroomId: string)
   installRoomListeners();
   const sdk = loadSdk();
   const code = await new Promise<number>((resolve, reject) => {
-    void engine.joinChatRoom(chatroomId, JOIN_CHATROOM_MESSAGE_COUNT, false, {
-      onChatRoomJoined: (result) => result === 0 ? resolve(result) : reject(new Error(`加入语聊房失败（${result}）`)),
-    }).then((result) => {
-      if (result !== 0) reject(new Error(`加入语聊房失败（${result}）`));
-    }).catch(reject);
+    let settled = false;
+    const finish = (error?: Error) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      if (error) {
+        reject(error);
+      } else {
+        resolve(0);
+      }
+    };
+    const timer = setTimeout(() => finish(new Error('加入语聊房超时，请检查网络后重试')), 15_000);
+    Promise.resolve().then(() => engine.joinChatRoom(chatroomId, JOIN_CHATROOM_MESSAGE_COUNT, false, {
+      onChatRoomJoined: (result) => finish(result === 0 ? undefined : new Error(`加入语聊房失败（${result}）`)),
+    })).then((result) => {
+      if (result !== 0) {
+        finish(new Error(`加入语聊房失败（${result}）`));
+      }
+    }).catch((error: unknown) => finish(error instanceof Error ? error : new Error('加入语聊房失败')));
   });
   if (code !== 0) throw new Error(`加入语聊房失败（${code}）`);
   joinedChatroomIds.add(chatroomId);
@@ -144,7 +166,33 @@ export async function leaveVoiceChatRoom(chatroomId: string) {
   bufferedMemberActions.delete(chatroomId);
   // 真正退房才清消息缓存；最小化只卸载屏组件、不退房，记录保留供重进恢复
   clearVoiceChatMessageCache(chatroomId);
-  if (engine) await engine.leaveChatRoom(chatroomId);
+  if (!engine) {
+    return;
+  }
+  // Promise 返回0只表示调用已受理；实际退出必须等待 onChatRoomLeft。
+  await new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => finish(new Error('退出语聊房超时，请稍后重试')), CHATROOM_LEAVE_TIMEOUT_MS);
+    function finish(error?: unknown) {
+      clearTimeout(timeout);
+      if (error) {
+        reject(error);
+      } else {
+        resolve();
+      }
+    }
+    function complete(code: number) {
+      if (code === 0 || CHATROOM_ABSENT_CODES.has(code)) {
+        finish();
+      } else {
+        finish(new Error(`退出语聊房失败（${code}）`));
+      }
+    }
+    engine.leaveChatRoom(chatroomId, { onChatRoomLeft: complete }).then((code) => {
+      if (code !== 0) {
+        complete(code);
+      }
+    }).catch(finish);
+  });
 }
 
 export async function getVoiceChatHistory(chatroomId: string) {
@@ -159,19 +207,30 @@ export async function getVoiceChatHistory(chatroomId: string) {
     });
     return [];
   }
+  return fetchVoiceChatHistory(engine, chatroomId, sdk.RCIMIWTimeOrder.BEFORE);
+}
+
+/** 限时读取 SDK 历史；引擎参数也允许离线回归验证原生回调缺失。 */
+export function fetchVoiceChatHistory(
+  engine: Pick<RCIMIWEngine, 'getChatRoomMessages'>,
+  chatroomId: string,
+  timeOrder: Parameters<RCIMIWEngine['getChatRoomMessages']>[2],
+) {
   logger.info('voice_room.history_fetch_start', { chatroomId, count: CHATROOM_HISTORY_PAGE_SIZE });
   return new Promise<RoomMessage[]>((resolve, reject) => {
     let settled = false;
     const finish = (messages: RoomMessage[] | Error) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       if (messages instanceof Error) reject(messages);
       else resolve(messages);
     };
-    void engine.getChatRoomMessages(
+    const timer = setTimeout(() => finish(new Error('聊天室历史消息加载超时，请稍后重试')), 15_000);
+    Promise.resolve().then(() => engine.getChatRoomMessages(
       chatroomId,
       0,
-      sdk.RCIMIWTimeOrder.BEFORE,
+      timeOrder,
       CHATROOM_HISTORY_PAGE_SIZE,
       {
         onSuccess: (messages) => {
@@ -192,7 +251,7 @@ export async function getVoiceChatHistory(chatroomId: string) {
           finish(new Error(`聊天室历史消息拉取失败（${code}）`));
         },
       },
-    ).then((code) => {
+    )).then((code) => {
       if (code !== 0) {
         logger.warn('voice_room.history_fetch_invoke_failed', { chatroomId, code });
         finish(new Error(`聊天室历史消息拉取失败（${code}）`));
@@ -207,10 +266,33 @@ export async function getVoiceChatHistory(chatroomId: string) {
   });
 }
 
+/** SDK 返回 0 仅代表调用成功，正式消息 ID 必须等发送回执后才能获得。 */
+export async function sendVoiceChatRoomMessage(
+  engine: Pick<RCIMIWEngine, 'sendMessage'>,
+  message: RCIMIWMessage,
+  localId?: string,
+  errorTitle = '发送消息失败',
+) {
+  const sent = await sendRongMessage(engine, message, errorTitle);
+  const chatroomId = message.targetId;
+  if (localId && chatroomId) {
+    const id = String(sent.messageUId || sent.messageId || sent.sentTime);
+    const confirmed = confirmCachedVoiceChatMessage(chatroomId, localId, {
+      id,
+      sentAt: sent.sentTime,
+    });
+    if (confirmed) {
+      roomMessageListeners.forEach((listener) => listener(chatroomId, { ...confirmed, localId }));
+    }
+  }
+  return sent;
+}
+
 export async function sendVoiceChatMessage(
   chatroomId: string,
   text: string,
   sender?: VoiceChatSender,
+  localId?: string,
 ) {
   const engine = getRongCloudEngine();
   const sdk = loadSdk();
@@ -223,10 +305,7 @@ export async function sendVoiceChatMessage(
       portrait: sender.headImage || '',
     };
   }
-  let sent: RCIMIWMessage | undefined;
-  const code = await engine.sendMessage(message, { onMessageSent: (result: number, item?: RCIMIWMessage) => { if (result === 0) sent = item; } });
-  if (code !== 0) throw new Error(`发送消息失败（${code}）`);
-  return sent;
+  return sendVoiceChatRoomMessage(engine, message, localId);
 }
 
 /**
@@ -242,6 +321,7 @@ export async function sendVoiceChatImageMessage(
   imagePath: string,
   imageUrl: string,
   sender?: VoiceChatSender,
+  localId?: string,
 ) {
   const message = await engine.createImageMessage(conversationType, targetId, '', imagePath);
   if (sender) {
@@ -252,8 +332,7 @@ export async function sendVoiceChatImageMessage(
     };
   }
   message.remote = imageUrl;
-  const code = await engine.sendMessage(message, {});
-  if (code !== 0) throw new Error(`发送图片失败（${code}）`);
+  return sendVoiceChatRoomMessage(engine, message, localId, '发送图片失败');
 }
 
 export async function sendVoiceChatImage(
@@ -261,11 +340,12 @@ export async function sendVoiceChatImage(
   imagePath: string,
   imageUrl: string,
   sender?: VoiceChatSender,
+  localId?: string,
 ) {
   const engine = getRongCloudEngine();
   const sdk = loadSdk();
   if (!engine || !sdk) throw new Error('融云 SDK 不可用');
-  return sendVoiceChatImageMessage(engine, sdk.RCIMIWConversationType.CHATROOM, chatroomId, imagePath, imageUrl, sender);
+  return sendVoiceChatImageMessage(engine, sdk.RCIMIWConversationType.CHATROOM, chatroomId, imagePath, imageUrl, sender, localId);
 }
 
 export function subscribeVoiceChatMessages(listener: (chatroomId: string, message: RoomMessage) => void) {

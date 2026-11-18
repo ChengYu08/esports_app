@@ -9,6 +9,8 @@
 
 ## 1. 环境准备（一次性）
 
+本地构建要求 Node.js 22+、已安装项目依赖和全局 Pushy CLI；以下登录、选择应用仅在准备上传时需要，`npm run build:ppk` 本身不要求登录。
+
 ```bash
 # 全局安装 CLI（不要用 npx 替代日常命令）
 npm i -g react-native-update-cli
@@ -48,7 +50,7 @@ pushy selectApp --platform android
 | 产物 | 何时需要 | 怎么做 |
 |------|----------|--------|
 | **原生基线** | 新发安装包；改了原生代码 / 依赖 / 权限 / Gradle 等 | 打 Release APK → `pushy uploadApk` |
-| **热更包 ppk** | 只改 JS、样式、图片等 RN 资源 | `pushy bundle --platform android` |
+| **热更包 ppk** | 只改 JS、样式、图片等 RN 资源 | `npm run build:ppk`（只构建；上传单独执行） |
 
 规则：
 
@@ -119,31 +121,39 @@ export const RN_BUNDLE_VERSION = 2; // 每次热更 +1
 
 保证本次打进 ppk 的常量已更新。
 
-### 5.2 打包发布
+### 5.2 本地打包（固定 minify=false）
 
 在项目根执行：
 
 ```bash
 cd d:\PZDJ\esports_app
-pushy bundle --platform android
+# 正式接口（默认）
+npm run build:ppk
+
+# 测试接口，仍然构建 Release bundle
+npm run build:ppk -- --env test
+# 等价快捷命令：npm run build:ppk:test
 ```
 
 说明：
 
-- 命令会按当前工程打 JS bundle 并生成 / 发布 `.ppk`（交互提示以本机 CLI 为准）。
-- 若 CLI 拆成「先出 ppk 再发布」，按提示使用：
+- 入口为 `scripts/build_ppk.cjs`，从仓库根目录解析路径；支持 Windows、macOS、Linux，要求 Node.js 22+、已安装项目依赖和全局 `react-native-update-cli`（已验证 2.29.3）。无需 Android 编译工具链或 Pushy 登录态即可本地打包。
+- 固定调用 Expo `export:embed --dev false --minify false`；按 `--env` 读取 `.env.production` / `.env.development` 的 `EXPO_PUBLIC_*`，清除 shell 中残留的同名前缀变量，固定构建进程 `NODE_ENV=production`。不改写 `.env*.local`，不输出凭据。
+- 检查**最终 Metro JS**：带默认值、解构或 rest 参数的 async 箭头函数会中止构建，给出文件、行列和原因；解析失败也不放行。独立复查可运行 `node scripts/check-ota-async-arrows.cjs <Metro-JS路径>`。
+- 检查通过后使用项目 Hermes 编译器 `-O` 编译，并合成最终 source map；默认 `hermesBase=none`，不依赖历史 APK、PPK、缓存或远端基线，也不关闭 Hermes 优化。
+- 每次使用 `.pushy/local-builds/` 下的独立目录，避免旧资源混入。PPK、匹配的 `.ppk.map` 和记录参数、工具版本、提交号、校验和的 `.ppk.json` 输出到 `.pushy/output/`。source map 与原始 Metro JS 不打进 PPK；保留在本地用于排障。
+- 脚本不改 `RN_BUNDLE_VERSION`，不提交代码，不上传、不绑定基线、不改远端配置。命令不接受 minify 覆盖、历史基线或发布参数。
+- 使用全局 Pushy CLI 的本地编译/打包接口，启动时检查是否存在；升级 CLI 后需重新验证。不支持时直接失败，不回退到默认 `pushy bundle`。
+
+**禁止直接用默认 `pushy bundle --platform android` 替代此入口。** 本项目 Expo 57 / Hermes 组合已复现：默认 Metro minify 把带默认参数的 async 对象方法改写为 async 箭头函数，命中 [Hermes #1761](https://github.com/facebook/hermes/issues/1761)，造成 `await` 提前拿到 `undefined`，三种登录都可能报 `Cannot read property 'success' of undefined`。当前已验证的规避方式是显式 `minify=false`；本机 CLI 2.29.3 没有透传 minify，不能假设额外追加 `--minify false` 就有效。
+
+需要上传时，取得明确授权后**另行**执行，使用本次输出的确切文件：
 
 ```bash
-pushy publish <path-to.ppk> --platform android
+pushy publish <本次输出的.ppk> --platform android
 ```
 
-非交互（CI）可参考：
-
-```bash
-# 具体开关以 pushy --help / 当前 CLI 版本文档为准
-set NO_INTERACTIVE=true
-pushy bundle --platform android
-```
+本地构建始终保留 source map；若需上传源码映射，应单独确认授权并显式传 `--sourcemap <本次.ppk.map>`。不要因打包成功就自动发布。CI 同样使用 `npm run build:ppk`，无需交互。
 
 ### 5.3 绑定基线
 
@@ -161,20 +171,20 @@ Pushy 发布完成后再改配置中心 `pzdj_app_rn_update_config`，例如：
 }
 ```
 
-**推荐顺序**：改 `RN_BUNDLE_VERSION` → `pushy bundle` → 控制台绑定 → 再提高远端 `version`。
+**推荐顺序**：改 `RN_BUNDLE_VERSION` → `npm run build:ppk` → 授权后上传 → 目标 Release 旧壳扫码、彻底结束进程再启动，验证一键/密码/验证码登录 → 控制台绑定 → 再提高远端 `version`。
 
 ---
 
 ## 6. Expo 入口注意
 
-`package.json` 的 `main` 为 `expo-router/entry`。Pushy CLI 打包默认入口是根目录 `index.js`，项目已提供该文件并转发到 Expo Router：
+`package.json` 的 `main` 为 `expo-router/entry`。项目 PPK 脚本显式使用根目录 `index.js`，该文件转发到 Expo Router：
 
 ```js
 // index.js
 import "expo-router/entry";
 ```
 
-不要删除该文件，否则 `pushy bundle --platform android` 会报 `Unable to resolve module ./index`。
+不要删除该文件，否则 PPK 构建会找不到入口。
 
 ---
 
@@ -191,10 +201,10 @@ import "expo-router/entry";
 ### B. 仅 JS/资源热更
 
 1. [ ] `RN_BUNDLE_VERSION` +1  
-2. [ ] `pushy bundle --platform android`  
-3. [ ] Pushy 控制台绑定基线  
-4. [ ] 配置中心 `version` 调到与本地常量相同  
-5. [ ] 用 **Release** 旧壳验证：同意隐私后能静默下载并稍后生效（默认 `silentAndLater`）
+2. [ ] `npm run build:ppk`，确认危险语法检查通过，保留 PPK / map / 构建记录
+3. [ ] 明确授权后上传，用目标 **Release** 旧壳扫码 → 结束进程 → 重开，验证三种登录
+4. [ ] Pushy 控制台绑定已验证基线
+5. [ ] 配置中心 `version` 调到与本地常量相同，验证门禁和 `silentAndLater`
 
 ---
 
@@ -208,13 +218,14 @@ import "expo-router/entry";
 | `unknownBundle` | 当前安装的内置 JS 未登记；把对应分发 APK 再 `uploadApk` |
 | 改了原生却只发了 ppk | 无效；必须重新打 APK 并上传基线 |
 | 登录 / 选错应用 | `pushy login`、`pushy selectApp --platform android`，核对 `update.json` |
+| 热更后登录报 `success of undefined` | 确认使用 `npm run build:ppk`、最终 JS 检查通过、`metroMinify=false`；不要只给响应加空值兜底 |
+| 危险 async 箭头函数检查失败 | 按报告行列定位生成的 JS，检查新增转译/压缩插件，修正后重新完整构建；不得跳过检查 |
+| 全局 CLI 本地接口不兼容 | 对照构建记录中的 CLI 版本恢复/验证兼容版本，不回退到默认打包命令 |
 
 查看本机命令帮助：
 
 ```bash
-pushy --help
-pushy bundle --help
-pushy uploadApk --help
+npm run build:ppk -- --help
 ```
 
 ---
@@ -227,5 +238,8 @@ pushy uploadApk --help
 | `src/features/ota/pushy-client.ts` | Pushy 客户端初始化 |
 | `src/features/ota/rn-bundle-version.ts` | 本地热更业务版号 |
 | `scripts/BUILD_APK.md` | Release APK 构建 |
+| `scripts/build_ppk.cjs` | 本地 PPK 构建；固定 minify=false，默认无 Hermes base |
+| `scripts/check-ota-async-arrows.cjs` | 最终 Metro JS 危险语法检查 |
+| `scripts/build-ppk.test.cjs` | 运行 `node --test scripts/build-ppk.test.cjs` 验证检查器和参数/环境隔离 |
 | `OTA热更新说明.md` | 配置门禁与运营约定 |
-
+| 

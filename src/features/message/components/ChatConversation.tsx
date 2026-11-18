@@ -43,9 +43,11 @@ import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { enterRoomFromInvite } from "@/features/voice-room/enter-room-from-invite";
 import { CsInviteCard } from "./CsInviteCard";
+import { ExamNotifyCard } from "./ExamNotifyCard";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { OrderNotifyCard } from "./OrderNotifyCard";
 import { openChatImagePreviewSession } from "../chat-image-preview-session";
+import { parseExamNotifyCard } from "../exam-notify-card";
 import { touchCustomerServiceSession } from "../customer-service.api";
 import { resolveConversationAvatar } from "../message-avatar";
 import type { ManagedMessage } from "../message-state";
@@ -55,6 +57,7 @@ import { getConversationDisplayTitle } from "../message-title";
 import {
   getSystemConversationTitle,
   isOrderAssistantConversationId,
+  isPlatformNotificationConversationId,
   isSelfConversationId,
   isSystemConversationId,
   normalizeSystemConversationId,
@@ -200,6 +203,16 @@ export function ChatConversation({
   const myAvatarUrl = useAuthStore((state) => state.user?.headImage);
   const myNickname = useAuthStore((state) => state.user?.nickname);
   const [afterSaleSending, setAfterSaleSending] = useState(false);
+  // 复制菜单锚定的气泡窗口坐标与消息文本。菜单用页面内浮层而非 Modal 承载：
+  // Android 下 Modal(Dialog) 会抢走输入框焦点导致软键盘收起，浮层不参与焦点，
+  // 键盘保持弹起时气泡坐标也不会失效
+  const [copyMenu, setCopyMenu] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    text: string;
+  } | null>(null);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [noteVisible, setNoteVisible] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
@@ -207,6 +220,7 @@ export function ChatConversation({
   const isNearBottom = useRef(true);
   const scrollFrame = useRef<number | null>(null);
   const conversationId = normalizeSystemConversationId(String(rawConversationId || ""));
+  const isPlatformNotification = isPlatformNotificationConversationId(conversationId);
   const isSelfConversation = isSelfConversationId(conversationId, userId);
   const canViewProfile = !isSystemConversationId(conversationId);
   const conversation = useMessageStore((state) =>
@@ -345,7 +359,7 @@ export function ChatConversation({
         return;
       }
       scrollToLatest();
-      await sendText(conversationId, text);
+      await sendText(conversationId, text, !isCustomerService);
       if (isCustomerService && accessToken) {
         await touchCustomerServiceSession(accessToken).catch(() => undefined);
       }
@@ -362,9 +376,9 @@ export function ChatConversation({
   const handleSendImage = useCallback(
     (imageUri: string) => {
       scrollToLatest();
-      return sendImage(conversationId, imageUri);
+      return sendImage(conversationId, imageUri, !isCustomerService);
     },
-    [conversationId, scrollToLatest, sendImage],
+    [conversationId, isCustomerService, scrollToLatest, sendImage],
   );
   const handleRetryMessage = useCallback(
     (clientId: string) => {
@@ -385,6 +399,12 @@ export function ChatConversation({
   const openOrderDetail = useCallback((orderId: string) => {
     navigateWithSheetDismiss(() => {
       router.push({ pathname: "/order/[id]", params: { id: orderId } });
+    });
+  }, [navigateWithSheetDismiss]);
+  // 考核通知「去查看」：跳订单页并直接选中考生订单 tab（考核结果通知发给考生）
+  const openExamOrders = useCallback(() => {
+    navigateWithSheetDismiss(() => {
+      router.push({ pathname: "/order", params: { examRole: "EXAMINEE" } });
     });
   }, [navigateWithSheetDismiss]);
   // 切房后原会话不再恢复弹窗；提成 useCallback 保持引用稳定，避免击穿气泡 memo
@@ -483,6 +503,33 @@ export function ChatConversation({
       });
     });
   }, [myClubId, navigateWithSheetDismiss, userId]);
+  // 复制并关闭菜单；浮层不抢焦点，软键盘保持原状
+  const copyMenuText = useCallback(() => {
+    const text = copyMenu?.text ?? "";
+    setCopyMenu(null);
+    Clipboard.setStringAsync(text).then(
+      () => showToast("已复制"),
+      () => showToast("复制失败，请重试"),
+    );
+  }, [copyMenu]);
+  // 气泡长按时把测量到的窗口坐标挂上来，菜单浮层铺满整页定位
+  const openCopyMenu = useCallback(
+    (rect: { x: number; y: number; width: number; height: number }, text: string) => {
+      setCopyMenu({ ...rect, text });
+    },
+    [],
+  );
+  // 返回键只关复制菜单，不退出会话
+  useEffect(() => {
+    if (!copyMenu) {
+      return;
+    }
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      setCopyMenu(null);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [copyMenu]);
   const renderChatRow = useCallback(
     ({ item }: { item: ChatListRow }) =>
       item.kind === "time" ? (
@@ -492,18 +539,20 @@ export function ChatConversation({
       ) : (
         <ChatBubble
           item={item.message}
+          isPlatformNotification={isPlatformNotification}
           peerAvatar={conversationAvatar}
           myAvatar={myAvatar}
           peerName={conversation?.title || title || "用户"}
           myName={myNickname || "我"}
           windowWidth={windowWidth}
-          insetsTop={insets.top}
           onEnterRoomInvite={handleEnterRoomInvite}
           onRetry={handleRetryMessage}
           onOpenProfile={canViewProfile ? openProfile : undefined}
           onOpenMyProfile={openMyProfile}
           onOpenOrder={isOrderAssistant ? openOrderDetail : undefined}
+          onOpenExamOrders={isSystemConversation ? openExamOrders : undefined}
           onPreviewImage={openImagePreview}
+          onOpenCopyMenu={openCopyMenu}
         />
       ),
     [
@@ -514,9 +563,13 @@ export function ChatConversation({
       handleRetryMessage,
       insets.top,
       isOrderAssistant,
+      isSystemConversation,
+      isPlatformNotification,
       myAvatar,
       myNickname,
+      openExamOrders,
       openImagePreview,
+      openCopyMenu,
       openMyProfile,
       openOrderDetail,
       openProfile,
@@ -590,6 +643,18 @@ export function ChatConversation({
     isSheet,
     openConversation,
   ]);
+
+  // 进入聊天页时 IM 停在未启动/错误态（后台唤醒后自动重连已耗尽、或首连尚未触发）：
+  // 先清退避计数再主动触发一次幂等重连，避免用户停在聊天页永远等不到恢复
+  useEffect(() => {
+    if (!accessToken || !conversationId || isSelfConversation) return;
+    const state = messageStore.getState();
+    if (state.connectionState !== "idle" && state.connectionState !== "error") {
+      return;
+    }
+    state.resetReconnectBackoff();
+    void state.refreshConversations(accessToken);
+  }, [accessToken, conversationId, isSelfConversation]);
 
   // 进入聊天页时 IM 尚未 ready：openConversation 只记账不拉历史，
   // 连接就绪后在这里补开一次；ensureConversationHistory 内部按历史记录存在性判重，
@@ -747,6 +812,33 @@ export function ChatConversation({
     </View>
   );
 
+  // 复制菜单定位：挂在气泡正上方并留出箭头和间距，水平居中对齐气泡；顶部放不下就翻到气泡下方
+  const copyMenuLeft = copyMenu
+    ? Math.min(
+        Math.max(copyMenu.x + copyMenu.width / 2 - COPY_MENU_WIDTH / 2, 12),
+        windowWidth - COPY_MENU_WIDTH - 12,
+      )
+    : 0;
+  const copyMenuAbove = copyMenu
+    ? copyMenu.y - COPY_MENU_HEIGHT - COPY_MENU_ARROW / 2 - COPY_MENU_GAP
+      >= insets.top + 8
+    : true;
+  const copyMenuTop = copyMenu
+    ? copyMenuAbove
+      ? copyMenu.y - COPY_MENU_HEIGHT - COPY_MENU_ARROW / 2 - COPY_MENU_GAP
+      : copyMenu.y + copyMenu.height + COPY_MENU_ARROW / 2 + COPY_MENU_GAP
+    : 0;
+  // 箭头对准气泡中心，同时夹在菜单圆角内侧，避免压到边角
+  const copyMenuArrowLeft = copyMenu
+    ? Math.min(
+        Math.max(copyMenu.x + copyMenu.width / 2 - copyMenuLeft - COPY_MENU_ARROW / 2, 14),
+        COPY_MENU_WIDTH - COPY_MENU_ARROW - 14,
+      )
+    : 0;
+  const copyMenuArrowTop = copyMenuAbove
+    ? copyMenuTop + COPY_MENU_HEIGHT
+    : copyMenuTop - COPY_MENU_ARROW / 2;
+
   const body = (
     <View
       style={[
@@ -861,6 +953,43 @@ export function ChatConversation({
           onBeforeNavigate={navigateWithSheetDismiss}
           onAfterPickImages={onAfterPickImages}
         />
+      ) : null}
+      {/* 复制菜单浮层：页面内绝对定位而非 Modal，避免抢焦点收起软键盘 */}
+      {copyMenu ? (
+        <View style={[StyleSheet.absoluteFill, styles.copyMenuLayer]}>
+          <Pressable
+            accessibilityLabel="关闭消息菜单"
+            onPress={() => setCopyMenu(null)}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              styles.copyMenu,
+              {
+                left: copyMenuLeft,
+                top: copyMenuTop,
+                width: COPY_MENU_WIDTH,
+                height: COPY_MENU_HEIGHT,
+              },
+            ]}
+          >
+            <Pressable
+              accessibilityLabel="复制消息内容"
+              accessibilityRole="button"
+              onPress={copyMenuText}
+              style={styles.copyMenuItem}
+            >
+              <Text style={styles.copyMenuText}>复制</Text>
+            </Pressable>
+          </View>
+          <View
+            style={[
+              styles.copyMenuArrow,
+              copyMenuAbove ? styles.copyMenuArrowDown : styles.copyMenuArrowUp,
+              { left: copyMenuLeft + copyMenuArrowLeft, top: copyMenuArrowTop },
+            ]}
+          />
+        </View>
       ) : null}
       <BottomSheet
         visible={settingsVisible}
@@ -978,6 +1107,7 @@ export function ChatConversation({
                 onChangeText={setNoteDraft}
                 placeholder="请输入备注"
                 placeholderTextColor="#CCCCCC"
+                cursorColor="#FE1F4C"
                 style={styles.noteInput}
                 value={noteDraft}
               />
@@ -1176,11 +1306,11 @@ const ChatComposer = memo(function ChatComposer({
 
   if (isSheet) {
     // 弹窗模式按设计稿（1829-78203）：单行白色输入条 + 相册/表情图标，键盘发送键提交
-    // 键盘弹出时输入条已贴键盘，底部安全区留白归零
+    // 键盘弹出时输入条与键盘之间保留 12 间隔，不直接贴住键盘
     const sheetComposerPaddingBottom = emojiPickerOpen
       ? 12
       : keyboardVisible
-        ? 0
+        ? 12
         : bottomInset;
     return (
       <View
@@ -1202,6 +1332,7 @@ const ChatComposer = memo(function ChatComposer({
               placeholder="发个消息吧～"
               placeholderTextColor="#CCCCCC"
               returnKeyType="send"
+              cursorColor="#FE1F4C"
               style={[styles.input, { height: inputContentHeight }]}
               submitBehavior="submit"
               value={draft}
@@ -1269,6 +1400,7 @@ const ChatComposer = memo(function ChatComposer({
             onFocus={() => setEmojiPickerOpen(false)}
             placeholder="输入消息"
             placeholderTextColor="#CCCCCC"
+            cursorColor="#FE1F4C"
             style={[styles.input, { height: inputContentHeight }]}
             value={draft}
           />
@@ -1324,69 +1456,51 @@ const ChatComposer = memo(function ChatComposer({
 
 const ChatBubble = memo(function ChatBubble({
   item,
+  isPlatformNotification,
   peerAvatar,
   myAvatar,
   peerName,
   myName,
   windowWidth,
-  insetsTop,
   onEnterRoomInvite,
   onRetry,
   onOpenProfile,
   onOpenMyProfile,
   onOpenOrder,
+  onOpenExamOrders,
   onPreviewImage,
+  onOpenCopyMenu,
 }: {
   item: ManagedMessage;
+  isPlatformNotification: boolean;
   peerAvatar: string | number;
   myAvatar: { uri: string } | number;
   peerName: string;
   myName: string;
   /** 窗口宽度：气泡/图片尺寸与复制菜单定位用，由父层订阅下传 */
   windowWidth: number;
-  /** 顶部安全区：复制菜单翻转到气泡下方时判断是否越界 */
-  insetsTop: number;
   onEnterRoomInvite: (roomId: string, roomVersion: string) => void;
   onRetry: (clientId: string) => void;
   onOpenProfile?: () => void;
   onOpenMyProfile?: () => void;
   onOpenOrder?: (orderId: string) => void;
+  onOpenExamOrders?: () => void;
   onPreviewImage: (message: ManagedMessage) => void;
+  /** 长按文案消息：上报气泡窗口坐标与文本，由父层浮层挂复制菜单 */
+  onOpenCopyMenu: (
+    rect: { x: number; y: number; width: number; height: number },
+    text: string,
+  ) => void;
 }) {
   const bubbleRef = useRef<View | null>(null);
-  // 长按文案消息后菜单锚定的气泡位置（窗口坐标），菜单要挂在气泡正上方
-  const [copyMenuAnchor, setCopyMenuAnchor] = useState<{
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  } | null>(null);
   const copyableText = item.kind === "text" ? item.text : "";
-  const copyMessageText = useCallback(() => {
-    setCopyMenuAnchor(null);
-    Clipboard.setStringAsync(copyableText).then(
-      () => showToast("已复制"),
-      () => showToast("复制失败，请重试"),
-    );
-  }, [copyableText]);
+  // 长按文案消息：测出气泡窗口坐标交给父层浮层挂菜单。
+  // 浮层不抢输入框焦点，软键盘保持弹起，坐标直接测直接用，无需先收键盘
   const openCopyMenu = useCallback(() => {
-    const measure = () => {
-      bubbleRef.current?.measureInWindow((x, y, width, height) => {
-        setCopyMenuAnchor({ x, y, width, height });
-      });
-    };
-    if (!Keyboard.isVisible()) {
-      measure();
-      return;
-    }
-    // 菜单 Modal 的 Dialog 会抢走输入框焦点让键盘自动收起，窗口高度恢复后旧坐标失效，
-    // 菜单会飘到错误位置；先主动收键盘，等布局恢复再按气泡新位置挂菜单
-    const subscription = Keyboard.addListener("keyboardDidHide", () => {
-      subscription.remove();
-      requestAnimationFrame(measure);
+    bubbleRef.current?.measureInWindow((x, y, width, height) => {
+      onOpenCopyMenu({ x, y, width, height }, copyableText);
     });
-    Keyboard.dismiss();
-  }, []);
+  }, [copyableText, onOpenCopyMenu]);
   const knownRatio = item.kind === "image" ? item.imageAspectRatio : undefined;
   const [loadedRatio, setLoadedRatio] = useState<number | null>(null);
   // 消息自带宽高比优先用于首帧，避免先按 1:1 排版、解码后再回弹（每张图多一次布局和一次解码）
@@ -1397,6 +1511,8 @@ const ChatBubble = memo(function ChatBubble({
   // GIF 不走融云缩略图（静态 JPEG 会丢动画）：本地原文件按魔数识别，远端 URL 是
   // OSS 上的原图（发送时保留真实扩展名），直接用 imageUrl，图片库按气泡尺寸解码播放
   const isGifMessage = item.kind === "image" && isGifMessageImage(item.imageUrl);
+  // 技能考核平台通知：按标题识别，命中后渲染设计稿卡片（未通过附「去查看」按钮）
+  const examNotify = item.kind === "markdown" ? parseExamNotifyCard(item.text) : null;
   // 缩略图宽度不足以铺满气泡的物理像素时会被放大发虚，这种消息继续用原图（解码尺寸由图片库按气泡缩小）
   const isThumbnailSharpEnough = item.kind === "image"
     && !isGifMessage
@@ -1414,47 +1530,15 @@ const ChatBubble = memo(function ChatBubble({
     setImageLoading(true);
   }
 
-  // 菜单挂在气泡正上方并留出箭头和间距，水平居中对齐气泡；顶部放不下就翻到气泡下方
-  const copyMenuLeft = copyMenuAnchor
-    ? Math.min(
-        Math.max(
-          copyMenuAnchor.x + copyMenuAnchor.width / 2 - COPY_MENU_WIDTH / 2,
-          12,
-        ),
-        windowWidth - COPY_MENU_WIDTH - 12,
-      )
-    : 0;
-  const copyMenuAbove = copyMenuAnchor
-    ? copyMenuAnchor.y - COPY_MENU_HEIGHT - COPY_MENU_ARROW / 2 - COPY_MENU_GAP
-      >= insetsTop + 8
-    : true;
-  const copyMenuTop = copyMenuAnchor
-    ? copyMenuAbove
-      ? copyMenuAnchor.y - COPY_MENU_HEIGHT - COPY_MENU_ARROW / 2 - COPY_MENU_GAP
-      : copyMenuAnchor.y + copyMenuAnchor.height + COPY_MENU_ARROW / 2 + COPY_MENU_GAP
-    : 0;
-  // 箭头对准气泡中心，同时夹在菜单圆角内侧，避免压到边角
-  const copyMenuArrowLeft = copyMenuAnchor
-    ? Math.min(
-        Math.max(
-          copyMenuAnchor.x + copyMenuAnchor.width / 2 - copyMenuLeft - COPY_MENU_ARROW / 2,
-          14,
-        ),
-        COPY_MENU_WIDTH - COPY_MENU_ARROW - 14,
-      )
-    : 0;
-  const copyMenuArrowTop = copyMenuAbove
-    ? copyMenuTop + COPY_MENU_HEIGHT
-    : copyMenuTop - COPY_MENU_ARROW / 2;
-
   return (
     <View
       style={[
         styles.bubbleRow,
         item.isMine && styles.mineRow,
-        (item.kind === "orderNotify" || item.kind === "csInvite") &&
+        (item.kind === "orderNotify" || item.kind === "csInvite" || examNotify) &&
           !item.isMine &&
           styles.orderNotifyMessageRow,
+        isPlatformNotification && styles.platformNotificationRow,
       ]}
     >
       {!item.isMine && (
@@ -1481,9 +1565,11 @@ const ChatBubble = memo(function ChatBubble({
           item.kind === "roomInvite" && styles.roomInviteBubble,
           (item.kind === "orderNotify" || item.kind === "csInvite") &&
             styles.orderNotifyBubble,
+          examNotify && styles.examNotifyBubble,
           item.kind === "csInvite" && {
             maxWidth: Math.round(windowWidth * 0.68),
           },
+          isPlatformNotification && item.kind !== "image" && styles.platformNotificationBubble,
         ]}
       >
         {item.kind === "image" ? (
@@ -1577,6 +1663,8 @@ const ChatBubble = memo(function ChatBubble({
           <OrderNotifyCard item={item} onOpenOrder={onOpenOrder} />
         ) : item.kind === "csInvite" ? (
           <CsInviteCard item={item} />
+        ) : item.kind === "markdown" && examNotify ? (
+          <ExamNotifyCard notify={examNotify} onView={onOpenExamOrders} />
         ) : item.kind === "markdown" ? (
           <MarkdownMessage content={item.text} />
         ) : (
@@ -1614,49 +1702,6 @@ const ChatBubble = memo(function ChatBubble({
         >
           <Text style={styles.retryLabel}>重试</Text>
         </Pressable>
-      ) : null}
-      {copyMenuAnchor ? (
-        <Modal
-          animationType="fade"
-          transparent
-          visible
-          onRequestClose={() => setCopyMenuAnchor(null)}
-        >
-          <View style={styles.copyMenuLayer}>
-            <Pressable
-              accessibilityLabel="关闭消息菜单"
-              onPress={() => setCopyMenuAnchor(null)}
-              style={StyleSheet.absoluteFill}
-            />
-            <View
-              style={[
-                styles.copyMenu,
-                {
-                  left: copyMenuLeft,
-                  top: copyMenuTop,
-                  width: COPY_MENU_WIDTH,
-                  height: COPY_MENU_HEIGHT,
-                },
-              ]}
-            >
-              <Pressable
-                accessibilityLabel="复制消息内容"
-                accessibilityRole="button"
-                onPress={copyMessageText}
-                style={styles.copyMenuItem}
-              >
-                <Text style={styles.copyMenuText}>复制</Text>
-              </Pressable>
-            </View>
-            <View
-              style={[
-                styles.copyMenuArrow,
-                copyMenuAbove ? styles.copyMenuArrowDown : styles.copyMenuArrowUp,
-                { left: copyMenuLeft + copyMenuArrowLeft, top: copyMenuArrowTop },
-              ]}
-            />
-          </View>
-        </Modal>
       ) : null}
     </View>
   );
@@ -1752,6 +1797,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   orderNotifyMessageRow: { paddingRight: 36 },
+  platformNotificationRow: { paddingHorizontal: 16 },
   mineRow: { justifyContent: "flex-end", paddingLeft: 36, paddingRight: 16 },
   messageAvatar: {
     width: 36,
@@ -1767,6 +1813,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   theirBubble: { backgroundColor: "#FFFFFF" },
+  // 统一采用快速匹配取消通知长文气泡的宽度，短通知也保持一致。
+  platformNotificationBubble: { flex: 0, width: "74%", maxWidth: "74%" },
   mineBubble: { backgroundColor: "#FFF2F5" },
   retryLabel: {
     color: "#FE1F4C",
@@ -2034,6 +2082,14 @@ const styles = StyleSheet.create({
   },
   afterSaleCardValue: { flex: 1, color: "#555", fontSize: 11, lineHeight: 16 },
   orderNotifyBubble: {
+    flex: 1,
+    minWidth: 0,
+    maxWidth: "100%",
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+  },
+  // 考核通知卡片：与订单卡片一样占满行宽，内边距由卡片组件自带（设计稿 padding 12）
+  examNotifyBubble: {
     flex: 1,
     minWidth: 0,
     maxWidth: "100%",
