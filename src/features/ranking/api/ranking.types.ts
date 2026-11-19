@@ -1,5 +1,5 @@
 export type RankingBoard = "GOD" | "ORDER_RECEIVE" | "TURNOVER";
-export type RankingPeriod = "DAILY" | "WEEKLY";
+export type RankingPeriod = "DAILY" | "WEEKLY" | "LAST_WEEKLY";
 
 export type RankingFilters = {
   boardCode: RankingBoard;
