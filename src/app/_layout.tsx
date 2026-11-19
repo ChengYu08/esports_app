@@ -41,6 +41,7 @@ import { PushyUpdateHost } from "@/features/ota/PushyUpdateHost";
 import { PrivacyConsentGate } from "@/features/privacy/components/PrivacyConsentGate";
 import { readPrivacyConsent } from "@/features/privacy/privacy-consent";
 import { initializeDeviceHeaders } from "@/core/network/device-headers";
+import { reportActivation } from "@/features/attribution/activation";
 import ExpoAppToolkit from "../../modules/expo-app-toolkit";
 import { checkOaidCertificateUpdate } from "@/features/oaid/oaid-certificate";
 import { D_DIN_PRO_FONTS } from "@/shared/theme/typography";
@@ -266,6 +267,7 @@ export default function RootLayout() {
       // 老版本用户仅在 JS 侧留有同意记录：补写原生标记并初始化推送 SDK（进程内幂等）
       ExpoAppToolkit?.markPrivacyConsentAccepted();
       initializeDeviceHeaders();
+      reportActivation();
       void checkOaidCertificateUpdate();
       const session = await withStartupTimeout(readAuthSession(), null);
       if (!session) {

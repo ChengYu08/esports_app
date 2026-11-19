@@ -2,6 +2,7 @@ package expo.modules.app.toolkit
 
 import android.net.Uri
 import android.os.Build
+import android.content.pm.PackageManager
 import android.provider.Settings
 import android.webkit.WebSettings
 import expo.modules.kotlin.exception.CodedException
@@ -86,6 +87,39 @@ class ExpoAppToolkitModule : Module() {
         withContext(Dispatchers.Main) {
           runCatching { WebSettings.getDefaultUserAgent(context) }.getOrDefault("")
         }
+      }
+    }
+
+    AsyncFunction("getAttributionAppInfo") Coroutine { ->
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      if (!PrivacyConsentState.isAccepted(context)) {
+        emptyMap<String, Any>()
+      } else {
+        val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) packageInfo.longVersionCode else {
+          @Suppress("DEPRECATION")
+          packageInfo.versionCode.toLong()
+        }
+        mapOf(
+          "packageName" to context.packageName,
+          "versionCode" to versionCode,
+          "versionName" to (packageInfo.versionName ?: ""),
+          "firstInstallTime" to packageInfo.firstInstallTime,
+        )
+      }
+    }
+
+    AsyncFunction("getPzChannel") Coroutine { ->
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      if (!PrivacyConsentState.isAccepted(context)) {
+        ""
+      } else {
+        runCatching {
+          val info = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+          info.metaData?.get("PZ_CHANNEL")?.toString().orEmpty()
+        }.getOrDefault("")
       }
     }
 

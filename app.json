@@ -56,6 +56,7 @@
       "./plugins/withNodeCommandUtf8",
       "./plugins/withAndroidOverridePathCheck",
       "./plugins/withOaidAllowBackup",
+      "./plugins/withAndroidAttribution",
       "./plugins/withAndroidReleaseBuild",
       "./plugins/withPushyDeepLink",
       "./plugins/withPzOneClickLibs",

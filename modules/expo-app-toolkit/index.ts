@@ -39,6 +39,10 @@ declare class ExpoAppToolkitModule extends NativeModule<ExpoAppToolkitEvents> {
   getAndroidId?(): Promise<string>;
   /** 隐私同意后读取 WebView 默认 UA */
   getWebViewUserAgent?(): Promise<string>;
+  /** 隐私同意后读取 Android 安装包信息 */
+  getAttributionAppInfo?(): Promise<{ packageName: string; versionCode: number; versionName: string; firstInstallTime: number }>;
+  /** 隐私同意后读取 Android Manifest 中的 PZ_CHANNEL */
+  getPzChannel?(): Promise<string>;
   /** 获取内置证书与本地动态证书版本 */
   getOaidCertificateState(): OaidCertificateState;
   /** 校验并安装本地证书，供下次冷启动使用 */

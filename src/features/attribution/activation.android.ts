@@ -1,0 +1,85 @@
+import axios from "axios";
+import CryptoJS from "crypto-js";
+
+import { env } from "@/core/config/env";
+import { storage } from "@/core/storage/storage";
+import { logger } from "@/core/logging/logger";
+import ExpoAppToolkit from "../../../modules/expo-app-toolkit";
+
+const BASE_URL = env.environment === "production" ? "https://api.pzds.com" : "http://api.yingbowl.com";
+const PATH = "/api/app-client/v2/user/public/attributionReportV2";
+const REPORT_DATE_KEY = "attribution.activation.reportDate.v1";
+let activeReport: Promise<void> | null = null;
+
+function localDateTime(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+/** 与旧 Android 请求签名的 URL 编码保持一致。 */
+function encodeBody(value: string): string {
+  return encodeURIComponent(value).replace(/[!'()*~]/g, (char) => char === "~" ? "%29" : `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+async function withDeadline<T>(task: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      task,
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("device info timeout")), 15_000); }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function report(): Promise<void> {
+  const eventTime = localDateTime(new Date());
+  const date = eventTime.slice(0, 10);
+  if (await storage.get(REPORT_DATE_KEY) === date) return;
+  const toolkit = ExpoAppToolkit;
+  if (!toolkit?.getAttributionAppInfo) return;
+
+  const settled = await Promise.allSettled([
+    withDeadline(toolkit.getAttributionAppInfo()),
+    withDeadline(toolkit.getOAID?.() ?? Promise.resolve("")),
+    withDeadline(toolkit.getAndroidId?.() ?? Promise.resolve("")),
+    withDeadline(toolkit.getWebViewUserAgent?.() ?? Promise.resolve("")),
+    withDeadline(toolkit.getPzChannel?.() ?? Promise.resolve("")),
+  ] as const);
+  const [infoResult, oaidResult, androidIdResult, uaResult, channelResult] = settled;
+  if (infoResult.status !== "fulfilled" || !infoResult.value.packageName) return;
+  const info = infoResult.value;
+  const oaid = oaidResult.status === "fulfilled" ? oaidResult.value : "";
+  const androidId = androidIdResult.status === "fulfilled" ? androidIdResult.value : "";
+  const ua = uaResult.status === "fulfilled" ? uaResult.value : "";
+  const channelSource = channelResult.status === "fulfilled" ? channelResult.value : "";
+  const body = JSON.stringify({
+    appCode: "PZDJ", callbackType: 0, eventTime, apkType: 0,
+    ...(channelSource ? { channelSource } : {}),
+    ...(oaid ? { oaid } : {}), ...(androidId ? { androidId } : {}), ...(ua ? { ua } : {}),
+    ...(info.firstInstallTime > 0 ? { firstInstallTime: info.firstInstallTime } : {}),
+    packageName: info.packageName, versionCode: info.versionCode,
+  });
+  const timestamp = Date.now();
+  const random = String(Math.floor(Math.random() * 1_000_000)).padStart(6, "0");
+  const sign = CryptoJS.MD5(`PZTimestamp=${timestamp}&Random=${random}&2147483647=${encodeBody(body)}&accessKey=3qXyB7uf`).toString();
+  const response = await axios.post<{ success?: boolean }>(`${BASE_URL}${PATH}`, body, {
+    timeout: 15_000,
+    headers: { "Content-Type": "application/json", platform: "ANDROID", PZPlatform: "android", PZOs: "android", PZVersion: info.versionName, PZVersionCode: String(info.versionCode), PZTimestamp: String(timestamp), Random: random, Sign: sign },
+  });
+  if (response.data?.success === true) {
+    await storage.set(REPORT_DATE_KEY, date);
+    logger.debug("attribution.activation_reported");
+  } else {
+    logger.warn("attribution.activation_rejected");
+  }
+}
+
+/** 隐私授权后调用，同一进程内合并并发请求。 */
+export function reportActivation(): void {
+  if (activeReport) return;
+  activeReport = report().catch(() => {
+    logger.warn("attribution.activation_failed");
+  }).finally(() => { activeReport = null; });
+}

@@ -11,6 +11,7 @@ import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import ExpoAppToolkit from "../../../../modules/expo-app-toolkit";
 import { checkOaidCertificateUpdate } from "@/features/oaid/oaid-certificate";
 import { initializeDeviceHeaders } from "@/core/network/device-headers";
+import { reportActivation } from "@/features/attribution/activation";
 
 type PrivacyConsentGateProps = {
   onAccepted: () => void;
@@ -35,6 +36,7 @@ export function PrivacyConsentGate({ onAccepted }: PrivacyConsentGateProps) {
       // 同意后才允许初始化融云及厂商推送 SDK
       ExpoAppToolkit?.markPrivacyConsentAccepted();
       initializeDeviceHeaders();
+      reportActivation();
       void checkOaidCertificateUpdate();
       onAccepted();
     } catch {
