@@ -36,6 +36,7 @@ yarn-error.*
 # macOS
 .DS_Store
 *.pem
+!modules/expo-app-toolkit/android/src/main/assets/com.esportsapp.apps.cert.pem
 
 # local env files
 # .env

@@ -9,6 +9,7 @@ import { savePrivacyConsent } from "@/features/privacy/privacy-consent";
 import { WEBVIEW_COMPAT_SCRIPT } from "@/shared/navigation/webview-compat-script";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import ExpoAppToolkit from "../../../../modules/expo-app-toolkit";
+import { checkOaidCertificateUpdate } from "@/features/oaid/oaid-certificate";
 
 type PrivacyConsentGateProps = {
   onAccepted: () => void;
@@ -32,6 +33,7 @@ export function PrivacyConsentGate({ onAccepted }: PrivacyConsentGateProps) {
       await savePrivacyConsent();
       // 同意后才允许初始化融云及厂商推送 SDK
       ExpoAppToolkit?.markPrivacyConsentAccepted();
+      void checkOaidCertificateUpdate();
       onAccepted();
     } catch {
       // Keep the gate open when consent could not be persisted.

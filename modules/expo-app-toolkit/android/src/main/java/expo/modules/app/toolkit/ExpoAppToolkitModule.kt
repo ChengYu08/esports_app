@@ -17,7 +17,13 @@ class ExpoAppToolkitModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ExpoAppToolkit")
 
-    Events("onRongPushClick")
+    Events("onRongPushClick", "onOaidCertificateStatus")
+
+    OnCreate {
+      MsaOaidManager.onCertificateStatus = { status -> sendEvent("onOaidCertificateStatus", status) }
+    }
+
+    OnDestroy { MsaOaidManager.onCertificateStatus = null }
 
     OnNewIntent { intent ->
       if (intent.getBooleanExtra("rong_push_click", false)) {
@@ -51,11 +57,50 @@ class ExpoAppToolkitModule : Module() {
       withContext(Dispatchers.IO) { md5File(uri) }
     }
 
+    AsyncFunction("getOAID") Coroutine { ->
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      MsaOaidManager.getOaid(context)
+    }
+
+    Function("getOaidCertificateState") {
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      MsaOaidManager.getCertificateState(context)
+    }
+
+    AsyncFunction("installOaidCertificate") Coroutine {
+      applicationId: String,
+      certVersion: Int,
+      fileUri: String,
+      md5: String,
+      fileName: String ->
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      withContext(Dispatchers.IO) {
+        MsaOaidManager.installCertificate(
+          context,
+          applicationId,
+          certVersion,
+          fileUri,
+          md5,
+          fileName,
+        )
+      }
+    }
+
+    AsyncFunction("clearOaidCertificate") Coroutine { version: Int, md5: String ->
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      withContext(Dispatchers.IO) { MsaOaidManager.clearCertificate(context, version, md5) }
+    }
+
     Function("markPrivacyConsentAccepted") {
       val context = appContext?.reactContext
         ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
       PrivacyConsentState.markAccepted(context)
       RongPushHook.tryInit()
+      MsaOaidManager.initialize(context)
     }
   }
 
