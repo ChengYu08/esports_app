@@ -2,6 +2,8 @@ package expo.modules.app.toolkit
 
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import android.webkit.WebSettings
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
@@ -61,6 +63,30 @@ class ExpoAppToolkitModule : Module() {
       val context = appContext.reactContext
         ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
       MsaOaidManager.getOaid(context)
+    }
+
+    AsyncFunction("getAndroidId") Coroutine { ->
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      if (!PrivacyConsentState.isAccepted(context)) {
+        ""
+      } else {
+        runCatching {
+          Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+        }.getOrDefault("")
+      }
+    }
+
+    AsyncFunction("getWebViewUserAgent") Coroutine { ->
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      if (!PrivacyConsentState.isAccepted(context)) {
+        ""
+      } else {
+        withContext(Dispatchers.Main) {
+          runCatching { WebSettings.getDefaultUserAgent(context) }.getOrDefault("")
+        }
+      }
     }
 
     Function("getOaidCertificateState") {

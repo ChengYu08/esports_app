@@ -5,6 +5,7 @@ import { apiAxios } from "./axios-instance";
 
 vi.mock("@/core/config/env", () => ({ env: { apiBaseUrl: "https://example.invalid", referer: "https://example.invalid", ssoClientAppId: "test" } }));
 vi.mock("@/core/logging/logger", () => ({ logger: { debug: vi.fn(), warn: vi.fn() } }));
+vi.mock("./device-headers", () => ({ getDeviceHeaders: () => ({ oaid: "oaid-value", androidId: "android-id", ua: "test-ua" }) }));
 const originalAdapter = apiAxios.defaults.adapter;
 afterEach(() => { apiAxios.defaults.adapter = originalAdapter; });
 
@@ -22,4 +23,14 @@ describe("业务请求网络失败", () => {
     apiAxios.defaults.adapter = async () => { throw cancellation; };
     await expect(apiClient("/test")).rejects.toBe(cancellation);
   });
+});
+
+it("合并设备请求头并允许调用方覆盖", async () => {
+  apiAxios.defaults.adapter = async (config) => {
+    expect(config.headers.get("oaid")).toBe("oaid-value");
+    expect(config.headers.get("androidId")).toBe("android-id");
+    expect(config.headers.get("ua")).toBe("custom-ua");
+    return { data: {}, status: 200, statusText: "OK", headers: {}, config };
+  };
+  await apiClient("/test", { headers: { ua: "custom-ua" } });
 });

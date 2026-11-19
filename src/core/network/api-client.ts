@@ -3,6 +3,7 @@ import { isAxiosError, isCancel, type Method } from "axios";
 import { logger } from "@/core/logging/logger";
 
 import { apiAxios } from "./axios-instance";
+import { getDeviceHeaders } from "./device-headers";
 
 export class ApiError extends Error {
   constructor(
@@ -153,6 +154,7 @@ export async function apiClient<T>(path: string, options: RequestOptions = {}): 
       method: (method as Method | undefined) ?? 'GET',
       data: body === undefined ? undefined : JSON.stringify(body),
       headers: {
+        ...getDeviceHeaders(),
         ...(token ? { token } : {}),
         ...(options.headers as Record<string, string> | undefined),
       },

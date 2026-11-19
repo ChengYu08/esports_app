@@ -10,6 +10,7 @@ import { WEBVIEW_COMPAT_SCRIPT } from "@/shared/navigation/webview-compat-script
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import ExpoAppToolkit from "../../../../modules/expo-app-toolkit";
 import { checkOaidCertificateUpdate } from "@/features/oaid/oaid-certificate";
+import { initializeDeviceHeaders } from "@/core/network/device-headers";
 
 type PrivacyConsentGateProps = {
   onAccepted: () => void;
@@ -33,6 +34,7 @@ export function PrivacyConsentGate({ onAccepted }: PrivacyConsentGateProps) {
       await savePrivacyConsent();
       // 同意后才允许初始化融云及厂商推送 SDK
       ExpoAppToolkit?.markPrivacyConsentAccepted();
+      initializeDeviceHeaders();
       void checkOaidCertificateUpdate();
       onAccepted();
     } catch {
