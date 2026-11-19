@@ -1,7 +1,7 @@
 import { ChevronDown16Regular, ChevronRight16Regular, GiftRegular } from "@fluentui/react-native-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 import { ActivityIndicator, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 
 import { colors } from "@/shared/theme/tokens";
@@ -21,7 +21,10 @@ import {
 const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
 const BACKPACK = { categoryId: "backpack", name: "背包", gifts: [] };
 
+export type PrivateGiftSheetHandle = { dismiss: () => void };
+
 type PrivateGiftSheetProps = {
+  ref?: Ref<PrivateGiftSheetHandle>;
   active: boolean;
   token: string;
   senderId: string;
@@ -55,6 +58,7 @@ export function PrivateGiftSheet({ visible = true, ...props }: PrivateGiftSheetP
 }
 
 function PrivateGiftPanel({
+  ref,
   active,
   token,
   senderId,
@@ -113,29 +117,36 @@ function PrivateGiftPanel({
   const customValid = customQuantity !== null && /^[0-9]+$/.test(customQuantity)
     && Number.isInteger(customValue) && customValue >= 1 && customValue <= MAX_GIFT_QUANTITY;
 
-  useEffect(() => {
-    if (!active || prompt) {
-      return;
-    }
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (quantityOpen) {
-        setQuantityOpen(false);
-        setCustomQuantity(null);
-      } else if (!sendingRef.current) {
-        onClose();
-      }
-      return true;
-    });
-    return () => subscription.remove();
-  }, [active, onClose, prompt, quantityOpen]);
-
-  function closeQuantities() {
+  const closeQuantities = useCallback(() => {
     if (customQuantity !== null) {
       Keyboard.dismiss();
     }
     setQuantityOpen(false);
     setCustomQuantity(null);
-  }
+  }, [customQuantity]);
+
+  const dismiss = useCallback(() => {
+    if (!active || prompt || sendingRef.current) {
+      return;
+    }
+    if (quantityOpen) {
+      closeQuantities();
+    } else {
+      onClose();
+    }
+  }, [active, closeQuantities, onClose, prompt, quantityOpen]);
+  useImperativeHandle(ref, () => ({ dismiss }), [dismiss]);
+
+  useEffect(() => {
+    if (!active || prompt) {
+      return;
+    }
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      dismiss();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [active, dismiss, prompt]);
 
   function confirmCustomQuantity() {
     if (customValid) {
@@ -338,8 +349,16 @@ function PrivateGiftPanel({
         )}
       </View>
 
-      <View style={styles.footer}>
-        <View style={styles.total}>
+      {quantityOpen ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="收起数量选项"
+          onPress={closeQuantities}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
+      <View pointerEvents="box-none" style={styles.footer}>
+        <View pointerEvents="none" style={styles.total}>
           <Text style={styles.totalLabel}>合计</Text>
           <Text numberOfLines={1} style={styles.totalValue}>{formatDiamonds(total)}</Text>
           <CachedImage source={diamondIcon} style={styles.totalDiamond} />
@@ -368,55 +387,52 @@ function PrivateGiftPanel({
         </View>
       </View>
       {quantityOpen ? (
-        <>
-          <Pressable accessibilityLabel="收起数量选项" onPress={closeQuantities} style={styles.quantityBackdrop} />
-          <View style={[styles.quantityMenu, customQuantity !== null && styles.customMenu]}>
-            {customQuantity === null ? (
-              <ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
-                {quantities.map((value) => (
-                  <Pressable
-                    key={value}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: value === selectedQuantity }}
-                    onPress={() => {
-                      setSelectedQuantity(value);
-                      closeQuantities();
-                    }}
-                    style={styles.quantityOption}
-                  >
-                    <Text style={[styles.quantityText, value === selectedQuantity && styles.retry]}>{value}</Text>
-                  </Pressable>
-                ))}
-                <Pressable accessibilityRole="button" onPress={() => setCustomQuantity(String(selectedQuantity))} style={styles.quantityOption}>
-                  <Text style={styles.quantityText}>自定义</Text>
-                </Pressable>
-              </ScrollView>
-            ) : (
-              <View style={styles.customRow}>
-                <TextInput
-                  autoFocus
-                  selectTextOnFocus
-                  accessibilityLabel="自定义赠送数量"
-                  keyboardType="number-pad"
-                  placeholder="1–9999"
-                  value={customQuantity}
-                  onChangeText={setCustomQuantity}
-                  onSubmitEditing={confirmCustomQuantity}
-                  style={styles.customInput}
-                />
+        <View style={[styles.quantityMenu, customQuantity !== null && styles.customMenu]}>
+          {customQuantity === null ? (
+            <ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
+              {quantities.map((value) => (
                 <Pressable
+                  key={value}
                   accessibilityRole="button"
-                  accessibilityLabel="确认数量"
-                  disabled={!customValid}
-                  onPress={confirmCustomQuantity}
-                  style={[styles.confirmQuantity, !customValid && styles.sendDisabled]}
+                  accessibilityState={{ selected: value === selectedQuantity }}
+                  onPress={() => {
+                    setSelectedQuantity(value);
+                    closeQuantities();
+                  }}
+                  style={styles.quantityOption}
                 >
-                  <Text style={styles.retry}>确定</Text>
+                  <Text style={[styles.quantityText, value === selectedQuantity && styles.retry]}>{value}</Text>
                 </Pressable>
-              </View>
-            )}
-          </View>
-        </>
+              ))}
+              <Pressable accessibilityRole="button" onPress={() => setCustomQuantity(String(selectedQuantity))} style={styles.quantityOption}>
+                <Text style={styles.quantityText}>自定义</Text>
+              </Pressable>
+            </ScrollView>
+          ) : (
+            <View style={styles.customRow}>
+              <TextInput
+                autoFocus
+                selectTextOnFocus
+                accessibilityLabel="自定义赠送数量"
+                keyboardType="number-pad"
+                placeholder="1–9999"
+                value={customQuantity}
+                onChangeText={setCustomQuantity}
+                onSubmitEditing={confirmCustomQuantity}
+                style={styles.customInput}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="确认数量"
+                disabled={!customValid}
+                onPress={confirmCustomQuantity}
+                style={[styles.confirmQuantity, !customValid && styles.sendDisabled]}
+              >
+                <Text style={styles.retry}>确定</Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
       ) : null}
       <AppPrompt
         visible={Boolean(prompt)}
@@ -470,7 +486,6 @@ const styles = StyleSheet.create({
   send: { minWidth: 76, alignItems: "center", justifyContent: "center", paddingHorizontal: 12, backgroundColor: colors.brand },
   sendDisabled: { opacity: 0.5 },
   sendText: { color: colors.surface, fontSize: 14, lineHeight: 22, fontWeight: "500" },
-  quantityBackdrop: { position: "absolute", top: 0, left: 0, right: 0, bottom: 56 },
   quantityMenu: { position: "absolute", right: 16, bottom: 57, width: 126, maxHeight: 238, borderRadius: 12, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, backgroundColor: colors.surface, boxShadow: "0 4px 16px #0000001a", overflow: "hidden" },
   quantityOption: { minHeight: 38, alignItems: "center", justifyContent: "center" },
   customMenu: { width: 188 },

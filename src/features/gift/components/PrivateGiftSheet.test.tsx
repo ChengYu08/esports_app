@@ -1,9 +1,11 @@
 import { createRequire } from "node:module";
-import type { ElementType } from "react";
+import { createRef, type ElementType } from "react";
+import { Keyboard, StyleSheet } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { AppPrompt } from "@/shared/ui/AppPrompt";
+import type { PrivateGiftSheetHandle } from "./PrivateGiftSheet";
 
 const { send, randomUUID, wallet, useQuery, back, playAudio, audioState } = vi.hoisted(() => ({
   send: vi.fn(),
@@ -165,6 +167,29 @@ it("快捷档位不包含 1 时仍默认送 1，自定义数量只接受 1–999
   await press("充值后赠送");
   expect(props.onRecharge).toHaveBeenCalledOnce();
   expect(send).not.toHaveBeenCalled();
+});
+
+it("点击数量菜单外的面板空白或聊天空白时，先收起菜单，再关闭礼物面板", async () => {
+  const sheet = createRef<PrivateGiftSheetHandle>();
+  await act(async () => { renderer = create(<PrivateGiftSheet {...props} ref={sheet} />); });
+
+  await press("赠送数量，当前1");
+  expect(button("收起数量选项").props.style).toEqual(StyleSheet.absoluteFill);
+  await press("收起数量选项");
+  expect(button("自定义")).toBeUndefined();
+  expect(props.onClose).not.toHaveBeenCalled();
+
+  await press("赠送数量，当前1");
+  await press("自定义");
+  expect(renderer!.root.findByType(TextInputHost)).toBeTruthy();
+  await act(async () => { sheet.current!.dismiss(); });
+  expect(renderer!.root.findAllByType(TextInputHost)).toHaveLength(0);
+  expect(Keyboard.dismiss).toHaveBeenCalledOnce();
+  expect(button("赠送数量，当前1").props.accessibilityState.expanded).toBe(false);
+  expect(props.onClose).not.toHaveBeenCalled();
+
+  await act(async () => { sheet.current!.dismiss(); });
+  expect(props.onClose).toHaveBeenCalledOnce();
 });
 
 it("按后台分类顺序展示，已打开面板中的下架礼物会被拦截并刷新", async () => {

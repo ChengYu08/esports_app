@@ -37,7 +37,7 @@ import { colors } from "@/shared/theme/tokens";
 
 import { GiftMessageCard } from "@/features/gift/components/GiftMessageCard";
 import { MockGiftAnimation } from "@/features/gift/components/MockGiftAnimation";
-import { PrivateGiftSheet } from "@/features/gift/components/PrivateGiftSheet";
+import { PrivateGiftSheet, type PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
 import {
   getMockPrivateGiftShop,
   PRIVATE_GIFT_MOCK_ENABLED,
@@ -220,6 +220,7 @@ export function ChatConversation({
   const myNickname = useAuthStore((state) => state.user?.nickname);
   const [afterSaleSending, setAfterSaleSending] = useState(false);
   const [giftVisible, setGiftVisible] = useState(false);
+  const giftSheetRef = useRef<PrivateGiftSheetHandle>(null);
   // 复制菜单锚定的气泡窗口坐标与消息文本。菜单用页面内浮层而非 Modal 承载：
   // Android 下 Modal(Dialog) 会抢走输入框焦点导致软键盘收起，浮层不参与焦点，
   // 键盘保持弹起时气泡坐标也不会失效
@@ -361,7 +362,15 @@ export function ChatConversation({
   const isSystemConversation = isSystemConversationId(conversationId);
   const canSendGift = !isSheet && !!userId && /^[1-9]\d*$/.test(conversationId)
     && !isSystemConversation && !isSelfConversation && !isCustomerService && !isPeerBlacklisted;
-  const openGift = useCallback(() => setGiftVisible((visible) => !visible), []);
+  const giftPanelVisible = giftVisible && canSendGift && !!accessToken;
+  const dismissGift = useCallback(() => giftSheetRef.current?.dismiss(), []);
+  const toggleGift = useCallback(() => {
+    if (giftPanelVisible) {
+      dismissGift();
+    } else {
+      setGiftVisible(true);
+    }
+  }, [dismissGift, giftPanelVisible]);
   const closeGift = useCallback(() => setGiftVisible(false), []);
   const openGiftRecharge = useCallback(() => router.push({
     pathname: "/star-recharge",
@@ -977,8 +986,16 @@ export function ChatConversation({
           onViewableItemsChanged={PRIVATE_GIFT_MOCK_ENABLED ? handleViewableItems : undefined}
           viewabilityConfig={PRIVATE_GIFT_MOCK_ENABLED ? GIFT_VIEWABILITY : undefined}
         />
-        {PRIVATE_GIFT_MOCK_ENABLED && canSendGift && (giftVisible || playingGift || mockGiftMessages.length > 0) ? (
-          <MockGiftAnimation gift={playingGift} preload={giftVisible} onFinished={finish} />
+        {giftPanelVisible ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="收起礼物选项"
+            onPress={dismissGift}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        {PRIVATE_GIFT_MOCK_ENABLED && canSendGift && (giftPanelVisible || playingGift || mockGiftMessages.length > 0) ? (
+          <MockGiftAnimation gift={playingGift} preload={giftPanelVisible} onFinished={finish} />
         ) : null}
       </View>
       {afterSalePayload ? (
@@ -1035,7 +1052,8 @@ export function ChatConversation({
       {canSendGift && accessToken && userId ? (
         <PrivateGiftSheet
           key={`${userId}:${conversationId}`}
-          visible={giftVisible}
+          ref={giftSheetRef}
+          visible={giftPanelVisible}
           active={active && appStateActive}
           token={accessToken}
           senderId={userId}
@@ -1056,7 +1074,7 @@ export function ChatConversation({
           onSendImage={handleSendImage}
           onBeforeNavigate={navigateWithSheetDismiss}
           onAfterPickImages={onAfterPickImages}
-          onOpenGift={canSendGift && accessToken ? openGift : undefined}
+          onOpenGift={canSendGift && accessToken ? toggleGift : undefined}
         />
       ) : null}
       {/* 复制菜单浮层：页面内绝对定位而非 Modal，避免抢焦点收起软键盘 */}
