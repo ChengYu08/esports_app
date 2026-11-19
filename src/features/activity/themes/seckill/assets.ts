@@ -3,7 +3,7 @@ const OSS_BASE = "https://djoss.panzhi.com/dj-oss-upload/moblie";
 export const ACTIVITY_SECKILL_ASSETS = {
   bg: `${OSS_BASE}/bg_activity_seckill.webp`,
   rules: `${OSS_BASE}/activity_seckill_rules.png`,
-  title: `${OSS_BASE}/activity_seckill_title.png`,
+  title: `${OSS_BASE}/activity_seckill_title2.png`,
   price: `${OSS_BASE}/activity_seckill_price.png`,
   btnBg: `${OSS_BASE}/activity_seckill_btn_bg.png`,
   countdownBg: `${OSS_BASE}/activity_seckill_countdown_bg2.png`,
