@@ -1,10 +1,11 @@
 import Svg, { Circle, Path } from "react-native-svg";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -72,6 +73,10 @@ type MemberProfileCardProps = {
   micState?: ChannelMicState | null;
   /** 麦位操作（复用大厅 operate，强制下麦用），由父级注入 */
   operate?: (action: { type: string; micId?: string; userId?: string }) => Promise<void>;
+  /** 点「移动」回调：父级先收起本卡，待退场结束后再拉起移动人员弹层（iOS 无法叠加两个原生 Modal） */
+  onMove?: (member: MemberProfileCardMember) => void;
+  /** 本卡退场动画结束后的回调：父级在此时挂下一个弹窗 */
+  onExited?: () => void;
   onClose: () => void;
 };
 
@@ -86,12 +91,13 @@ function AdminActionButton({ label, onPress, disabled }: { label: string; onPres
 
 /**
  * 频道大厅成员信息卡（Figma 3308-142922 / 3308-143241 / 3308-143146）。
- * 屏幕居中弹窗；按视角出三种形态：
+ * 屏幕居中弹窗；按视角出四种形态：
+ * - 自己（坐位/在房人员点自己头像）：仅资料头部 + 主页，不出任何操作按钮
  * - 管理员看成员：主页+下单 + 踢出/移动/强制下麦
  * - 普通用户看陪玩师（有在售服务）：主页+下单（下单走主页内正常下单流程）
  * - 普通用户看非陪玩师：仅主页
  */
-export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, micState, operate, onClose }: MemberProfileCardProps) {
+export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, micState, operate, onMove, onExited, onClose }: MemberProfileCardProps) {
   const user = useAuthStore((state) => state.user);
   const [lastMember, setLastMember] = useState(member);
   // 渲染期同步：关闭退场/重新打开期间保留最后一次内容
@@ -99,6 +105,23 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
     setLastMember(member);
   }
   const current = member ?? lastMember;
+  // 退场回调经 ref 读最新引用：iOS 在 Modal onDismiss（淡出完成）派发，避免闭包拿到旧回调
+  const onExitedRef = useRef(onExited);
+  useEffect(() => {
+    onExitedRef.current = onExited;
+  }, [onExited]);
+  // Android 无 Modal onDismiss 事件：Modal 卸载即退场完成，下一帧派发 onExited（与 iOS 时机对齐）
+  useEffect(() => {
+    if (Platform.OS === "ios" || member) {
+      return;
+    }
+    const raf = requestAnimationFrame(() => onExitedRef.current?.());
+    return () => cancelAnimationFrame(raf);
+  }, [member]);
+  // iOS 淡出完成后由 Modal onDismiss 触发本回调
+  function handleCardDismissed() {
+    onExitedRef.current?.();
+  }
 
   const targetUserId = current?.userId ?? "";
   const active = Boolean(member);
@@ -110,6 +133,8 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   const isAdmin = Boolean(permissions?.canManageRoom);
   const canMoveMembers = Boolean(permissions?.canMoveMembers);
   const isSelf = Boolean(current && user?.id && String(current.userId) === String(user.id));
+  // 自己视角（点自己头像）：卡片仅保留主页入口，聊天/关注/下单/服务卡/管理操作全部不展示
+  const selfView = isSelf;
   const showAdminRow = !isSelf && (isAdmin || canMoveMembers);
 
   // 成员公开资料（对齐 PC 端 POST /client/v1/companion/public/detail）
@@ -274,7 +299,12 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   }
 
   function moveMember() {
-    showToast("移动成员请在 PC 管理端操作");
+    const target = current;
+    if (!target || !onMove) {
+      return;
+    }
+    // 带上实时资料交给父级：先收本卡，退场结束后拉起移动人员弹层（对齐 Figma 3322-20886 流程）
+    onMove({ userId: target.userId, nickname: detail?.nickname || target.nickname, avatar: detail?.headImage || target.avatar });
   }
 
   const visible = Boolean(member) && Boolean(current);
@@ -283,7 +313,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   const avatar = detail?.headImage || current?.avatar;
 
   return (
-    <Modal transparent visible={visible} animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+    <Modal transparent visible={visible} animationType="fade" statusBarTranslucent onRequestClose={onClose} onDismiss={handleCardDismissed}>
       <RootSiblingParent>
         <Pressable accessibilityLabel="关闭成员信息" style={styles.backdrop} onPress={onClose}>
           <View style={styles.centerWrap}>
@@ -292,7 +322,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
               {/* 头部：头像/昵称/性别年龄/ID/签名，右上角悬浮聊天+关注 */}
               <View style={styles.header}>
                 <View style={styles.hoverRow}>
-                  {!isSelf ? (
+                  {!selfView ? (
                     <>
                       <Pressable accessibilityRole="button" accessibilityLabel="聊天" onPress={goChat} style={styles.miniButton}>
                         <Text style={styles.miniButtonText}>聊天</Text>
@@ -322,8 +352,8 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                 ) : null}
               </View>
 
-              {/* 服务卡区：全部游戏的技能卡按价格升序，默认两列、可右滑查看更多；单卡时单列铺满 */}
-              {serviceCards.length > 0 ? (
+              {/* 服务卡区：全部游戏的技能卡按价格升序，默认两列、可右滑查看更多；单卡时单列铺满；自己视角不展示 */}
+              {!selfView && serviceCards.length > 0 ? (
                 <View style={styles.servicesRow}>
                   <ScrollView
                     horizontal
@@ -361,7 +391,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                 <Pressable accessibilityRole="button" accessibilityLabel="主页" onPress={goProfile} style={[styles.actionButton, styles.homeButton]}>
                   <Text style={styles.homeButtonText}>主页</Text>
                 </Pressable>
-                {!isSelf && (isAdmin || isCompanion) ? (
+                {!selfView && (isAdmin || isCompanion) ? (
                   <Pressable accessibilityRole="button" accessibilityLabel="下单" onPress={goOrder} style={[styles.actionButton, styles.orderButton]}>
                     <Text style={styles.orderButtonText}>下单</Text>
                   </Pressable>

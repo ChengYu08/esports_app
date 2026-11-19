@@ -8,9 +8,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 
 import { channelRoomApi, type ClubChannelNode, type ChannelRoom } from "../api/channel.api";
+import { buildChannelGroups, type ChannelDirectoryGroup } from "../channel-directory";
 import { useClubChannelDirectory } from "../hooks/use-club-channel";
 
-type DirectoryGroup = ClubChannelNode & { rooms: ClubChannelNode[] };
+type DirectoryGroup = ChannelDirectoryGroup;
 
 type ListRow =
   | { key: string; kind: "group"; group: DirectoryGroup }
@@ -21,22 +22,6 @@ const ACCESS_TAGS = {
   PUBLIC: { label: "公开", bg: "#E6FAEF", text: "#2FC273" },
   PASSWORD: { label: "密码", bg: "#FFF4EB", text: "#FF943D" },
 } as const;
-
-/** 目录两层节点拉平成分组：GROUP 按 sort 排序、房间挂父级并按 sort 排序、空分组过滤（对齐 PC 端 ChannelRoomDirectory） */
-function buildGroups(nodes: ClubChannelNode[]): DirectoryGroup[] {
-  return nodes
-    .filter((node) => node.nodeType === "GROUP")
-    .slice()
-    .sort((a, b) => a.sort - b.sort)
-    .map((group) => ({
-      ...group,
-      rooms: nodes
-        .filter((node) => node.nodeType === "ROOM" && node.parentId === group.id && node.room)
-        .slice()
-        .sort((a, b) => a.sort - b.sort),
-    }))
-    .filter((group) => group.rooms.length > 0);
-}
 
 type Props = {
   visible: boolean;
@@ -66,7 +51,7 @@ export function ChannelRoomListSheet({ visible, clubId, currentRoomId, onEnterRo
   // 折叠集合：不在集合内即展开（目录首次加载默认全展开，对齐 PC 端 initialized 逻辑）
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
-  const groups = buildGroups(directoryQuery.data?.nodes ?? []);
+  const groups = buildChannelGroups(directoryQuery.data?.nodes ?? []);
   const countByRoom = new Map(
     (statsQuery.data?.rooms ?? []).map((item) => [String(item.roomId), item.onlineCount]),
   );

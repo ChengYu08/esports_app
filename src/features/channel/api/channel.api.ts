@@ -41,6 +41,9 @@ export interface ChannelOrderInvite {
   buyerUserId: string | number;
   buyerNickname?: string;
   inviteStatus?: string;
+  tradeStatus?: string;
+  dispatchType?: string;
+  matchStatus?: string;
   totalAmount?: string | number;
 }
 
@@ -53,6 +56,27 @@ export interface ChannelMicState {
   queueLimit: number;
   seats: { seatNo: number; userId: string; micId: string; muted: boolean }[];
   queue: { userId: string; entryId: string; state: string; offerSeatNo?: number; offerId?: string }[];
+}
+
+/** 跨房移动凭证（对齐 PC 端 ChannelMove）：IM 命令消息与 /move 系列接口共用 */
+export interface ChannelMove {
+  /** 被移动成员 */
+  userId: string;
+  /** 发起移动的管理员 */
+  operatorUserId: string;
+  /** 发起方所在房（接收端校验自己仍在原房才弹确认） */
+  fromRoomId: string;
+  fromRoomVersion: string;
+  /** 目标房 */
+  roomId: string;
+  roomVersion: string;
+  /** 移动令牌：claim/join(moveToken)/complete 全链路凭证 */
+  token: string;
+  /** 过期时间戳（毫秒），到期后端自动作废邀请 */
+  expiresAt: number;
+  /** true=需要本人同意的移动邀请；false/缺省=管理直拉 */
+  invitation?: boolean;
+  targetRoomName?: string;
 }
 
 /** 当前用户在频道房的操作权限（后端实时查 club_position，进房时取即为最新，对齐 PC 端 ChannelRoomPermissions） */
@@ -170,11 +194,12 @@ export const channelRoomApi = {
     }
     return response.data ?? [];
   },
-  preflight(roomId: string, requestId: string, token: string, password?: string) {
-    return channelPost<ChannelRoom>("/client/v1/channel/rooms/preflight", token, { roomId, requestId, password });
+  preflight(roomId: string, requestId: string, token: string, password?: string, moveToken?: string) {
+    // moveToken 为被移动成员的准入凭证（对齐 PC 端 ChannelJoinAction），不代替容量/名单门禁
+    return channelPost<ChannelRoom>("/client/v1/channel/rooms/preflight", token, { roomId, requestId, password, moveToken });
   },
-  join(roomId: string, requestId: string, token: string, password?: string) {
-    return channelPost<ChannelRoom>("/client/v1/channel/rooms/join", token, { roomId, requestId, password });
+  join(roomId: string, requestId: string, token: string, password?: string, moveToken?: string) {
+    return channelPost<ChannelRoom>("/client/v1/channel/rooms/join", token, { roomId, requestId, password, moveToken });
   },
   micState(roomId: string, token: string) {
     return channelPost<ChannelMicState>("/client/v1/channelRoom/mic/state", token, { roomId });
@@ -187,7 +212,7 @@ export const channelRoomApi = {
   permissions(roomId: string, token: string) {
     return channelPost<ChannelRoomPermissions>("/client/v1/channel/rooms/permissions", token, { roomId });
   },
-  operateMic(roomId: string, roomVersion: string | number, token: string, action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string; userId?: string }) {
+  operateMic(roomId: string, roomVersion: string | number, token: string, action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string; userId?: string; muted?: boolean }) {
     return channelPost<ChannelMicState>("/client/v1/channelRoom/mic", token, { ...action, roomId, roomVersion });
   },
   /** 管理员踢出房间成员（对齐 PC 端 useChannelRoom.kickOut）；成功时后端可能不返回 data */
@@ -198,6 +223,44 @@ export const channelRoomApi = {
     );
     if (response.code !== "SUCCESS") {
       throw new Error(response.info || "踢出失败，请稍后重试");
+    }
+  },
+  /**
+   * 管理员发起成员移动邀请（对齐 PC 端 useChannelRoom.inviteMove）：
+   * roomId/roomVersion 为发起方所在房（expectedFrom* 同源校验防并发切房），目标成员确认后完成跨房迁移
+   */
+  async inviteMove(fromRoomId: string, fromRoomVersion: string | number, token: string, targetRoomId: string, targetUserId: string) {
+    const response = await apiClient<ApiEnvelope<unknown>>(
+      "/client/v1/channelRoom/move/invite",
+      {
+        method: "POST",
+        token,
+        body: {
+          action: {
+            roomId: targetRoomId,
+            userId: targetUserId,
+            expectedFromRoomId: fromRoomId,
+            expectedFromRoomVersion: fromRoomVersion,
+          },
+        },
+      },
+    );
+    if (response.code !== "SUCCESS") {
+      throw new Error(response.info || "发送移动邀请失败，请重试");
+    }
+  },
+  /** 被移动成员领取移动令牌（对齐 PC 端 useChannelRoom.claimMove），领取后原邀请失效 */
+  claimMove(accessToken: string, token: string) {
+    return channelPost<ChannelMove>("/client/v1/channelRoom/move/claim", accessToken, { token });
+  },
+  /** 移动结果回报（对齐 PC 端 useChannelRoom.completeMove）：success 表示是否实际进入目标房 */
+  async completeMove(accessToken: string, token: string, success: boolean) {
+    const response = await apiClient<ApiEnvelope<unknown>>(
+      "/client/v1/channelRoom/move/complete",
+      { method: "POST", token: accessToken, body: { action: { token, success } } },
+    );
+    if (response.code !== "SUCCESS") {
+      throw new Error(response.info || "移动结果回报失败");
     }
   },
 };

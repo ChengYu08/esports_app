@@ -13,3 +13,27 @@ export function MicToggleIcon({ size = 20, color = "#fff" }: { size?: number; co
     </Svg>
   );
 }
+
+/**
+ * 麦克风开启图标（「麦克风 状态=开」）：与 MicToggleIcon 同几何（去掉斜杠后还原被切断的
+ * 话筒/支架/底座描边），开麦状态用主题红高亮，对齐 PC 端 ChannelAudioControl 的 active 配色
+ */
+export function MicOnIcon({ size = 20, color = "#FE1F4C" }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none">
+      {/* 话筒胶囊：坐标取自 MicToggleIcon 未被斜杠切断前的原始轮廓 */}
+      <Path
+        fill={color}
+        d="M10.0001 0.799805C12.3197 0.799805 14.2001 2.68044 14.2001 5V9.5C14.2001 11.8196 12.3197 13.7 10.0001 13.7C7.6805 13.7 5.79993 11.8196 5.79993 9.5V5C5.79993 2.68044 7.68053 0.799805 10.0001 0.799805Z"
+      />
+      <Path
+        stroke={color}
+        strokeWidth={1.4}
+        strokeLinecap="round"
+        d="M4.70032 8.5V9.5C4.70032 12.4271 7.07301 14.7998 10.0001 14.7998C12.9271 14.7998 15.2999 12.4271 15.2999 9.5V8.5"
+      />
+      <Path stroke={color} strokeWidth={1.4} strokeLinecap="round" d="M10.0001 14.7998V17.7998" />
+      <Path stroke={color} strokeWidth={1.4} strokeLinecap="round" d="M6.50012 18.5H13.5001" />
+    </Svg>
+  );
+}

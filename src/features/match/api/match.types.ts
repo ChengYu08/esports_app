@@ -47,6 +47,8 @@ export type PublishQuickMatchPayload = {
   publishType: "BUYER" | "RECEPTION";
   /** 接待代发时必填：老板（语聊房房主）用户 ID */
   buyerUserId?: number;
+  /** 频道房内发布时用于关联发单通知 */
+  roomId?: number;
   gameId: number;
   gameModeId: number;
   gameLevelId: number;

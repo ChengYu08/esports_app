@@ -10,10 +10,6 @@ import { ClubQuickMatchSheet } from "@/features/match/components/ClubQuickMatchS
 import { useUserProfileStore } from "@/features/auth/user-profile-store";
 import { messageStore } from "@/features/message/message-store";
 import { useAuthStore } from "@esports/auth";
-import {
-  getRecordingPermissionsAsync,
-  requestRecordingPermissionsAsync,
-} from "expo-audio";
 import { Image } from "expo-image";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -23,7 +19,6 @@ import {
   FlatList,
   Keyboard,
   LayoutAnimation,
-  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -74,6 +69,7 @@ import {
   subscribeVoiceChatMessages,
 } from "../voice-room-rongcloud";
 import { muteVoiceRtc } from "../voice-room-rtc";
+import { ensureRecordingPermission } from "../voice-room-permission";
 import type {
   VoiceRoomDetail,
   VoiceRoomMember,
@@ -1096,62 +1092,13 @@ export default function VoiceRoomScreen() {
     }
   };
 
-  const ensureMicrophonePermission = async () => {
-    let currentPermission: Awaited<
-      ReturnType<typeof getRecordingPermissionsAsync>
-    > | null = null;
-    try {
-      currentPermission = await getRecordingPermissionsAsync();
-    } catch {
-      // Continue with the explanatory dialog when the native permission status is unavailable.
-    }
-
-    if (currentPermission?.granted) return true;
-
-    if (currentPermission && !currentPermission.canAskAgain) {
-      const goSettings = await useAppConfirm.getState().confirm({
-        title: "需要麦克风权限",
-        message: "请在系统设置中允许盼之电竞使用麦克风后再开麦。",
-        cancelText: "取消",
-        confirmText: "去设置",
-      });
-      if (goSettings) void Linking.openSettings();
-      return false;
-    }
-
-    const goAuthorize = await useAppConfirm.getState().confirm({
-      title: "需要麦克风权限",
-      message: "开麦需要使用麦克风，请允许盼之电竞访问麦克风。",
-      cancelText: "取消",
-      confirmText: "去授权",
-    });
-    if (!goAuthorize) return false;
-
-    try {
-      const permission = await requestRecordingPermissionsAsync();
-      if (permission.granted) return true;
-      if (!permission.canAskAgain) {
-        const goSettings = await useAppConfirm.getState().confirm({
-          title: "麦克风权限已关闭",
-          message: "请在系统设置中允许盼之电竞使用麦克风后再开麦。",
-          cancelText: "取消",
-          confirmText: "去设置",
-        });
-        if (goSettings) void Linking.openSettings();
-      }
-    } catch {
-      // The caller keeps the room in listen-only mode when permission cannot be requested.
-    }
-    return false;
-  };
-
   const toggleMute = async () => {
     if (!rtcReady || micChanging) return;
     const next = !muted;
     setMicChanging(true);
     try {
       if (!next) {
-        if (!(await ensureMicrophonePermission())) return;
+        if (!(await ensureRecordingPermission())) return;
       }
       const result = muteVoiceRtc(next);
       if (result !== 0) throw new Error(`麦克风状态切换失败（${result}）`);

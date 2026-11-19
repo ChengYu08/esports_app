@@ -1,50 +1,193 @@
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
+import { AddCircle24Regular, Checkmark16Regular, ChevronDown16Regular } from "@fluentui/react-native-icons";
 import { randomUUID } from "expo-crypto";
-import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { router, useLocalSearchParams, useNavigation } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import PagerView from "react-native-pager-view";
+import Animated, { useEvent, useSharedValue } from "react-native-reanimated";
+import { Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { fetchQuickMatchGames } from "@/features/match/api/match.api";
+import { APP_LINKS } from "@/core/config/links";
+import { openInAppWebView } from "@/shared/navigation/open-web-view";
+import { fetchDispatchActiveQuickMatch, fetchQuickMatchGames, publishQuickMatch } from "@/features/match/api/match.api";
+import { isQuickMatchActive, type MatchGame } from "@/features/match/api/match.types";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
+import { CachedImage } from "@/shared/ui/CachedImage";
 import { roomOrderApi, type DispatchDraft, type DispatchMember, type DispatchService } from "../api/room-order.api";
 import { checkDispatchPreview, resolveDispatchResult, type PendingDispatch } from "../dispatch-draft";
+import { ChannelMatchForm, type ChannelMatchValue } from "../components/ChannelMatchForm";
+import { DispatchStepper } from "../components/DispatchStepper";
+import { DispatchSkeleton } from "../components/DispatchSkeleton";
+import { RoomManagementTabs } from "../components/RoomManagementTabs";
 
 type Card = { key: string; member?: DispatchMember; service?: DispatchService; quantity: number };
-type Picker = { title: string; options: { label: string; value: string; disabled?: boolean }[]; choose: (value: string) => void } | null;
+type Option = { label: string; value: string; disabled?: boolean; avatar?: string | null };
+type Picker = { title: string; options: Option[]; choose: (value: string) => void } | null;
 const newCard = (): Card => ({ key: randomUUID(), quantity: 1 });
+const dispatchTabs = [
+  { key: "match", label: "非指定派单" },
+  { key: "designated", label: "指定大神下单" },
+];
+const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
+
+/** 备注输入框滚到键盘上方后额外留的间距 */
+const REMARK_KEYBOARD_GAP = 16;
+
+/**
+ * 备注键盘适配（对齐 MatchPublishScreen 的 ensureRemarkAboveKeyboard）：
+ * 键盘弹出且备注聚焦时，测量备注在窗口中的位置，不够高就滚动 ScrollView 把它顶到键盘上方。
+ * 每个表单页各持一份（两个 pager 页并存，只有聚焦备注的页会真正滚动）。
+ */
+function useRemarkAboveKeyboard(keyboardVisible: boolean) {
+  const scrollRef = useRef<ScrollView>(null);
+  const scrollAreaRef = useRef<View>(null);
+  const remarkRef = useRef<View>(null);
+  const scrollOffsetRef = useRef(0);
+  const remarkFocusedRef = useRef(false);
+  const ensureRemarkAboveKeyboard = useCallback(() => {
+    const scrollView = scrollRef.current;
+    const scrollArea = scrollAreaRef.current;
+    const remarkField = remarkRef.current;
+    if (!scrollView || !scrollArea || !remarkField) { return; }
+    scrollArea.measureInWindow((_sx, scrollY, _sw, scrollHeight) => {
+      remarkField.measureInWindow((_x, y, _width, height) => {
+        const delta = y + height - (scrollY + scrollHeight) + REMARK_KEYBOARD_GAP;
+        if (delta <= 0) { return; }
+        scrollView.scrollTo({ y: Math.max(0, scrollOffsetRef.current + delta), animated: true });
+      });
+    });
+  }, []);
+  useEffect(() => {
+    if (!keyboardVisible || !remarkFocusedRef.current) { return; }
+    const timer = setTimeout(ensureRemarkAboveKeyboard, Platform.OS === "android" ? 64 : 32);
+    return () => clearTimeout(timer);
+  }, [keyboardVisible, ensureRemarkAboveKeyboard]);
+  return {
+    scrollRef,
+    scrollAreaRef,
+    remarkRef,
+    onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => { scrollOffsetRef.current = event.nativeEvent.contentOffset.y; },
+    onRemarkFocus: () => { remarkFocusedRef.current = true; },
+    onRemarkBlur: () => { remarkFocusedRef.current = false; },
+  };
+}
+
+/** 非指定派单表单的独立状态（与指定大神下单互不共享） */
+type MatchFormState = { buyer?: DispatchMember; game: string; match: ChannelMatchValue | null; remark: string };
+/** 指定大神下单表单的独立状态 */
+type DesignatedFormState = { buyer?: DispatchMember; game: string; cards: Card[]; remark: string };
+
 export default function ChannelDispatchScreen() {
   const { roomId } = useLocalSearchParams<{ roomId: string }>();
   const token = useAuthStore((s) => s.accessToken) ?? "";
+  const navigation = useNavigation();
+  const allowLeave = useRef(false);
   const insets = useSafeAreaInsets();
-  const [buyer, setBuyer] = useState<DispatchMember>();
-  const [game, setGame] = useState("");
-  const [cards, setCards] = useState<Card[]>([newCard()]);
+  const [tab, setTab] = useState<"match" | "designated">("match");
+  const pagerRef = useRef<PagerView>(null);
+  const pagerProgress = useSharedValue(0);
+  const onPageScroll = useEvent<{ eventName: string; position: number; offset: number }>((event) => {
+    "worklet";
+    if (event.eventName.endsWith("onPageScroll")) {
+      pagerProgress.value = event.position + event.offset;
+    }
+  }, ["onPageScroll"]);
   const [picker, setPicker] = useState<Picker>(null);
-  const [remark, setRemark] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<PendingDispatch | null>(null);
+  // 软键盘可见性：弹出期间隐藏底部按钮区（对齐 MatchPublishScreen），收起后恢复
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  useEffect(() => {
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const showSub = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
+    return () => { showSub.remove(); hideSub.remove(); };
+  }, []);
+  // 两个 tab 各自独立的表单状态
+  const [matchForm, setMatchForm] = useState<MatchFormState>({ game: "", match: null, remark: "" });
+  const [designatedForm, setDesignatedForm] = useState<DesignatedFormState>({ game: "", cards: [newCard()], remark: "" });
+  useEffect(() => navigation.addListener("beforeRemove", (event) => {
+    if ((busy || pending) && !allowLeave.current) {
+      event.preventDefault();
+      Alert.alert("结果待确认", "请保持页面并重试原请求");
+    }
+  }), [navigation, busy, pending]);
   const context = useQuery({ queryKey: ["dispatch-context", roomId], queryFn: () => roomOrderApi.context(roomId, token), enabled: !!roomId && !!token });
-  const buyers = useQuery({ queryKey: ["dispatch-buyers", roomId], queryFn: async () => { let cursor: string | undefined; const all: DispatchMember[] = []; do { const page = await roomOrderApi.members(roomId, token, "buyers", cursor); all.push(...page.items); cursor = page.nextCursor || undefined; } while (cursor); return all; }, enabled: !!roomId && !!token });
-  const companions = useQuery({ queryKey: ["dispatch-companions", roomId], queryFn: async () => { let cursor: string | undefined; const all: DispatchMember[] = []; do { const page = await roomOrderApi.members(roomId, token, "companions", cursor); all.push(...page.items); cursor = page.nextCursor || undefined; } while (cursor); return all; }, enabled: !!roomId && !!token });
-  const games = useQuery({ queryKey: ["dispatch-games", context.data?.clubId], queryFn: () => fetchQuickMatchGames(token, undefined, context.data?.clubId), enabled: !!context.data?.clubId });
-  function update(key: string, patch: Partial<Card>) { if (pending) { return; } setCards((old) => old.map((card) => card.key === key ? { ...card, ...patch } : card)); }
-  function chooseBuyer() { setPicker({ title: "选择用户", options: (buyers.data ?? []).map((m) => ({ label: `${m.nickname}（${m.userId}）`, value: m.userId, disabled: !m.canOrder })), choose: (id) => setBuyer(buyers.data?.find((m) => m.userId === id)) }); }
-  function chooseCompanion(card: Card) { setPicker({ title: "选择陪玩", options: (companions.data ?? []).map((m) => ({ label: `${m.nickname}（${m.userId}）`, value: m.userId, disabled: !m.canOrder || cards.some((other) => other.key !== card.key && other.member?.userId === m.userId) })), choose: (id) => update(card.key, { member: companions.data?.find((m) => m.userId === id), service: undefined }) }); }
-  async function chooseService(card: Card) {
-    if (!card.member || !game) { Alert.alert("提示", "请先选择游戏和陪玩"); return; }
-    try { const result = await roomOrderApi.catalog(roomId, card.member.userId, token); const options = result.items.filter((item) => String(item.gameId) === game); setPicker({ title: "选择模式", options: options.map((item) => ({ label: `${item.displayName}  ${item.unitPrice}星钻/${item.unitName}`, value: item.companionServiceId })), choose: (id) => update(card.key, { service: options.find((item) => item.companionServiceId === id), quantity: 1 }) }); } catch (error) { Alert.alert("加载失败", error instanceof Error ? error.message : "请重试"); }
+  const members = (kind: "buyers" | "companions") => ({ queryKey: ["dispatch", kind, roomId], queryFn: async () => { let cursor: string | undefined; const all: DispatchMember[] = []; do { const page = await roomOrderApi.members(roomId, token, kind, cursor); all.push(...page.items); cursor = page.nextCursor || undefined; } while (cursor); return all; }, enabled: !!roomId && !!token });
+  const buyers = useQuery({ ...members("buyers"), refetchInterval: pending || busy ? false : 15000 });
+  const companions = useQuery(members("companions"));
+  const games = useQuery({ queryKey: ["dispatch-games", context.data?.clubId], queryFn: () => fetchQuickMatchGames(token, undefined, context.data?.clubId), enabled: !!context.data?.clubId && !!token });
+  const disabled = !!pending || busy;
+  // 引用必须稳定：ChannelMatchForm 的 useEffect 依赖 onChange，若每次渲染传新函数会造成「上报 → 更新 state → 重渲染 → 再上报」死循环
+  const patchMatchForm = useCallback((patch: Partial<MatchFormState>) => {
+    setMatchForm((old) => ({ ...old, ...patch }));
+  }, []);
+  const patchDesignatedForm = useCallback((patch: Partial<DesignatedFormState>) => {
+    setDesignatedForm((old) => ({ ...old, ...patch }));
+  }, []);
+  function updateDesignatedCard(key: string, patch: Partial<Card>) {
+    if (pending || busy) { return; }
+    setDesignatedForm((old) => ({ ...old, cards: old.cards.map((card) => card.key === key ? { ...card, ...patch } : card) }));
   }
-  const valid = !!context.data?.canDispatch && !!buyer && !!game && agreed && cards.every((card) => card.member && card.service && card.quantity > 0);
+  function close() {
+    if (busy || pending) { Alert.alert("结果待确认", "请保持页面并重试原请求"); return; }
+    router.back();
+  }
+  // 下单用户选择弹框：选中的用户写入当前所在 tab 的独立表单
+  function chooseBuyer() {
+    setPicker({
+      title: "选择用户",
+      options: (buyers.data ?? []).map((m) => ({ label: `${m.nickname}（${m.userId}）`, value: m.userId, disabled: !m.canOrder, avatar: m.avatar })),
+      choose: (id) => {
+        const member = buyers.data?.find((m) => m.userId === id);
+        if (tab === "match") { patchMatchForm({ buyer: member }); } else { patchDesignatedForm({ buyer: member }); }
+      },
+    });
+  }
+  function chooseCompanion(card: Card) {
+    setPicker({
+      title: "选择用户",
+      options: (companions.data ?? []).map((m) => ({ label: `${m.nickname}（${m.userId}）`, value: m.userId, disabled: !m.canOrder || designatedForm.cards.some((other) => other.key !== card.key && other.member?.userId === m.userId), avatar: m.avatar })),
+      choose: (id) => updateDesignatedCard(card.key, { member: companions.data?.find((m) => m.userId === id), service: undefined }),
+    });
+  }
+  async function chooseService(card: Card) {
+    if (!card.member || !designatedForm.game) { Alert.alert("提示", "请先选择游戏和陪玩"); return; }
+    try {
+      const result = await roomOrderApi.catalog(roomId, card.member.userId, token);
+      const options = result.items.filter((item) => String(item.gameId) === designatedForm.game);
+      setPicker({ title: "选择模式", options: options.map((item) => ({ label: `${item.displayName}  ${item.unitPrice}星钻/${item.unitName}`, value: item.companionServiceId })), choose: (id) => updateDesignatedCard(card.key, { service: options.find((item) => item.companionServiceId === id), quantity: 1 }) });
+    } catch (error) { Alert.alert("加载失败", error instanceof Error ? error.message : "请重试"); }
+  }
+  const activeForm = tab === "match" ? matchForm : designatedForm;
+  const valid = !!context.data?.canDispatch
+    && !!activeForm.buyer
+    && !!buyers.data?.some((member) => member.userId === activeForm.buyer!.userId && member.canOrder)
+    && !!activeForm.game
+    && agreed
+    && (tab === "match" ? !!matchForm.match : designatedForm.cards.every((card) => card.member && card.service && card.quantity > 0));
   async function submit() {
     if (busy) { return; }
     if (!valid && !pending) { Alert.alert("提示", "信息缺失，请检查必填项"); return; }
     setBusy(true);
+    let request = pending;
     try {
-      let request = pending;
+      if (tab === "match" && matchForm.match && matchForm.buyer && context.data) {
+        const active = await fetchDispatchActiveQuickMatch(token);
+        if (active && isQuickMatchActive(active)) {
+          Alert.alert("派单进行中", "已有进行中的派单，请先处理后再发起。");
+          return;
+        }
+        await publishQuickMatch({ clubId: Number(context.data.clubId), buyerUserId: Number(matchForm.buyer.userId), roomId: Number(roomId), publishType: "RECEPTION", gameId: Number(matchForm.game), gameModeId: Number(matchForm.match.gameModeId), gameLevelId: Number(matchForm.match.gameLevelId), gameServiceId: Number(matchForm.match.gameServiceId), genderRequirement: matchForm.match.genderRequirement, quantity: matchForm.match.quantity, needVoice: false, companionPreference: matchForm.match.companionPreference, remark: matchForm.remark.trim() || undefined }, token);
+        allowLeave.current = true;
+        router.back();
+        return;
+      }
       if (!request) {
-        const draft: DispatchDraft = { roomId, buyerUserId: buyer!.userId, items: cards.map((card) => ({ clientItemId: randomUUID(), companionUserId: card.member!.userId, companionServiceId: card.service!.companionServiceId, quantity: card.quantity, serviceHours: 1, urgent: 0, rankRequirement: "UNLIMITED" })), remark: remark.trim(), rankRequirement: "UNLIMITED" };
+        const draft: DispatchDraft = { roomId, buyerUserId: designatedForm.buyer!.userId, items: designatedForm.cards.map((card) => ({ clientItemId: randomUUID(), companionUserId: card.member!.userId, companionServiceId: card.service!.companionServiceId, quantity: card.quantity, serviceHours: 1, urgent: 0, rankRequirement: "UNLIMITED" })), remark: designatedForm.remark.trim(), rankRequirement: "UNLIMITED" };
         const quote = await roomOrderApi.preview(draft, token);
         const error = checkDispatchPreview(quote);
         if (error) { Alert.alert("无法创建订单", error); return; }
@@ -52,11 +195,253 @@ export default function ChannelDispatchScreen() {
         setPending(request);
       }
       const result = resolveDispatchResult(await roomOrderApi.create(request.requestId, request.quoteToken, request.draft, token));
-      if (result.done) { Alert.alert("提示", result.message, [{ text: "确定", onPress: () => router.back() }]); }
+      if (result.done) { setPending(null); allowLeave.current = true; Alert.alert("提示", result.message, [{ text: "确定", onPress: () => router.back() }]); }
       else { if (!result.retry) { setPending(null); } Alert.alert("提示", result.message); }
-    } catch (error) { Alert.alert("请求失败", `${error instanceof Error ? error.message : "请重试"}${pending ? "，请使用原请求重试" : ""}`); } finally { setBusy(false); }
+    } catch (error) { Alert.alert("请求失败", `${error instanceof Error ? error.message : "请重试"}${request ? "，请使用原请求重试" : ""}`); } finally { setBusy(false); }
   }
-  function row(label: string, value: string, press: () => void) { return <Pressable style={styles.row} onPress={press} disabled={!!pending}><Text style={styles.label}>{label}</Text><Text style={styles.value}>{value || "请选择"} ›</Text></Pressable>; }
-  return <View style={[styles.screen, { paddingTop: insets.top }]}><View style={styles.header}><Text onPress={() => { if (pending) { Alert.alert("结果待确认", "请保持页面并重试原请求"); return; } router.back(); }}>‹</Text><Text style={styles.title}>代客下单</Text><Text>　</Text></View>{context.isLoading ? <ActivityIndicator /> : context.error || !context.data?.canDispatch ? <Text style={styles.error}>无法获取派单权限，请返回重试</Text> : <><ScrollView contentContainerStyle={styles.content}>{row("下单用户", buyer?.nickname || "", chooseBuyer)}{row("游戏", games.data?.find((item) => item.id === game)?.name || "", () => setPicker({ title: "选择游戏", options: (games.data ?? []).map((item) => ({ label: item.name, value: item.id })), choose: (id) => { setGame(id); setCards((old) => old.map((item) => ({ ...item, service: undefined }))); } }))}<Text style={styles.section}>指定大神下单</Text>{cards.map((card, index) => <View style={styles.card} key={card.key}><View style={styles.row}><Text style={styles.label}>订单 {index + 1}</Text><Text onPress={() => { if (cards.length > 1 && !pending) { setCards((old) => old.filter((item) => item.key !== card.key)); } }} style={cards.length === 1 ? styles.disabled : styles.action}>删除</Text></View>{row("陪玩", card.member?.nickname || "", () => chooseCompanion(card))}{row("模式", card.service?.displayName || "", () => chooseService(card))}<View style={styles.row}><Text style={styles.label}>数量</Text><View style={styles.quantity}><Text onPress={() => update(card.key, { quantity: Math.max(1, card.quantity - 1) })}>－</Text><Text>{card.quantity} {card.service?.unitName || ""}</Text><Text onPress={() => update(card.key, { quantity: Math.min(card.service?.maxQuantity || context.data.maxQuantityPerItem || 24, card.quantity + 1) })}>＋</Text></View></View></View>)}<Text style={styles.action} onPress={() => { if (cards.length >= Math.min(5, context.data.maxItems || 5)) { Alert.alert("提示", "超过指定陪玩数量上限"); return; } if (!pending) { setCards((old) => [...old, newCard()]); } }}>＋ 增加派单大神</Text><TextInput value={remark} onChangeText={setRemark} maxLength={50} placeholder="填写要求" editable={!pending} style={styles.input} /><Text onPress={() => { if (!pending) { setAgreed(!agreed); } }}>{agreed ? "☑" : "☐"} 已阅读并同意下单须知</Text></ScrollView><View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}><Pressable style={styles.cancel} onPress={() => { if (pending) { Alert.alert("结果待确认", "请保持页面并重试原请求"); return; } router.back(); }}><Text>取消</Text></Pressable><Pressable style={[styles.submit, !valid && !pending && styles.muted]} onPress={submit} disabled={busy}><Text style={styles.white}>{busy ? "创建中…" : pending ? "重试创建" : "创建订单"}</Text></Pressable></View></>}<BottomSheet visible={!!picker} onClose={() => setPicker(null)} contentStyle={styles.sheet}><Text style={styles.title}>{picker?.title}</Text><ScrollView style={{ maxHeight: 450 }}>{picker?.options.map((item) => <Pressable key={item.value} disabled={item.disabled} style={styles.row} onPress={() => { picker.choose(item.value); setPicker(null); }}><Text style={item.disabled ? styles.disabled : styles.label}>{item.label}</Text></Pressable>)}</ScrollView></BottomSheet></View>;
+  return <View style={styles.screen}>
+    {/* 沉浸式状态栏：与头部同色白底 */}
+    <View style={{ height: insets.top, backgroundColor: "white" }} />
+    <View style={styles.header}><Pressable onPress={close} hitSlop={12}><Text style={styles.back}>‹</Text></Pressable><Text style={styles.title}>代客下单</Text><View style={{ width: 20 }} /></View>
+    {context.isLoading ? <DispatchSkeleton /> : context.error || !context.data?.canDispatch ? <Text style={styles.error}>无法获取派单权限，请返回重试</Text> : <>
+      <RoomManagementTabs tabs={dispatchTabs} progress={pagerProgress} activeKey={tab} onSelect={(item) => { if (pending || busy) { return; } setTab(item.key as "match" | "designated"); pagerRef.current?.setPage(item.key === "designated" ? 1 : 0); }} />
+      {/* 键盘弹出时整块上抬（iOS padding / Android height，对齐 MatchPublishScreen）；按钮区弹出期间隐藏 */}
+      <KeyboardAvoidingView style={styles.pager} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+      <AnimatedPagerView ref={pagerRef} onPageScroll={onPageScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>} style={styles.pager} initialPage={0} onPageSelected={(event) => setTab(event.nativeEvent.position === 1 ? "designated" : "match")}>
+        <View style={styles.pagerPage}>
+          <MatchFormPage
+            form={matchForm}
+            patch={patchMatchForm}
+            games={games.data ?? []}
+            disabled={disabled}
+            keyboardVisible={keyboardVisible}
+            clubId={context.data.clubId}
+            token={token}
+            onSelectBuyer={chooseBuyer}
+          />
+        </View>
+        <View style={styles.pagerPage}>
+          <DesignatedFormPage
+            form={designatedForm}
+            patch={patchDesignatedForm}
+            games={games.data ?? []}
+            disabled={disabled}
+            keyboardVisible={keyboardVisible}
+            maxQuantityPerItem={context.data.maxQuantityPerItem}
+            maxItems={context.data.maxItems}
+            onSelectBuyer={chooseBuyer}
+            onPickCompanion={chooseCompanion}
+            onPickService={chooseService}
+            onUpdateCard={updateDesignatedCard}
+            onRemoveCard={(key) => { if (!disabled) { patchDesignatedForm({ cards: designatedForm.cards.filter((card) => card.key !== key) }); } }}
+            onAddCard={() => {
+              if (disabled) { return; }
+              if (designatedForm.cards.length >= Math.min(5, context.data.maxItems || 5)) { Alert.alert("提示", "超过指定陪玩数量上限"); return; }
+              patchDesignatedForm({ cards: [...designatedForm.cards, newCard()] });
+            }}
+          />
+        </View>
+      </AnimatedPagerView>
+      {keyboardVisible ? null : <View style={[styles.bottom, { paddingBottom: insets.bottom + 16 }]}>
+        <Pressable style={styles.agreement} onPress={() => { if (!pending && !busy) { setAgreed(!agreed); } }}>
+          {agreed ? <View style={styles.checkboxChecked}><Checkmark16Regular color="white" width={12} height={12} /></View> : <View style={styles.checkbox} />}
+          <Text style={styles.agreementText}>已阅读并同意</Text>
+          <Pressable onPress={() => openInAppWebView(APP_LINKS.withdrawAgreement, "提现协议")} hitSlop={4}><Text style={styles.agreementLink}>《提现协议》</Text></Pressable>
+          <Text style={styles.agreementText}>和</Text>
+          <Pressable onPress={() => openInAppWebView(APP_LINKS.companionWithdrawRule, "陪玩提现规则")} hitSlop={4}><Text style={styles.agreementLink}>《陪玩提现规则》</Text></Pressable>
+        </Pressable>
+        <View style={styles.footer}>
+          <Pressable style={styles.cancel} onPress={close}><Text style={styles.cancelText}>取消</Text></Pressable>
+          <Pressable style={[styles.submit, !valid && !pending && styles.muted]} onPress={submit} disabled={busy}><Text style={styles.white}>{busy ? "创建中…" : pending ? "重试创建" : "创建订单"}</Text></Pressable>
+        </View>
+      </View>}
+      </KeyboardAvoidingView>
+    </>}
+    <BottomSheet visible={!!picker} onClose={() => setPicker(null)} contentStyle={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}><Text style={styles.sheetTitle}>{picker?.title}</Text><ScrollView style={{ maxHeight: 450 }}>{picker?.options.map((item) => <Pressable key={item.value} disabled={item.disabled} style={styles.option} onPress={() => { picker.choose(item.value); setPicker(null); }}><View style={styles.optionAvatar}>{item.avatar ? <CachedImage source={{ uri: item.avatar }} style={styles.optionAvatarImage} /> : <View style={styles.optionAvatarFallback} />}</View><Text style={item.disabled ? styles.disabled : styles.optionLabel} numberOfLines={1}>{item.label}</Text></Pressable>)}</ScrollView></BottomSheet>
+  </View>;
 }
-const styles = StyleSheet.create({ screen: { flex: 1, backgroundColor: "white" }, header: { height: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16 }, title: { fontSize: 16, fontWeight: "600", color: "#0D0D0F" }, content: { padding: 16, gap: 12 }, row: { minHeight: 50, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }, label: { color: "#0D0D0F", fontSize: 14 }, value: { color: "#656566", fontSize: 14, flexShrink: 1 }, section: { fontSize: 16, fontWeight: "600", marginTop: 8 }, card: { paddingHorizontal: 12, backgroundColor: "#F5F6F7", borderRadius: 8 }, disabled: { color: "#ccc" }, action: { color: "#FE1F4C" }, quantity: { flexDirection: "row", gap: 20 }, input: { backgroundColor: "#F5F6F7", borderRadius: 8, padding: 12 }, footer: { flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingTop: 8 }, cancel: { flex: 1, height: 42, borderRadius: 8, borderWidth: 1, borderColor: "#E9E9EB", justifyContent: "center", alignItems: "center" }, submit: { flex: 1, height: 42, borderRadius: 8, backgroundColor: "#FE1F4C", alignItems: "center", justifyContent: "center" }, muted: { opacity: 0.4 }, white: { color: "white" }, sheet: { padding: 16, paddingBottom: 32, borderTopLeftRadius: 12, borderTopRightRadius: 12 }, error: { padding: 16, color: "#FE1F4C" } });
+
+/** 字段标题列：标签 + 紧跟的红色必填星号（同基线、gap 2，避免星号被挤到第二行）；centered 用于与步进器等矮控件垂直居中 */
+function FieldTitle({ label, centered }: { label: string; centered?: boolean }) {
+  return <View style={[styles.fieldTitle, centered && styles.fieldTitleCenter]}><Text style={styles.label}>{label}</Text><Text style={styles.required}>*</Text></View>;
+}
+
+/** 下拉选择行：左侧 65 宽标题，右侧灰底选择框（可带头像）+ 下箭头 */
+function FieldSelect({ label, value, avatar, disabled, onPress }: { label: string; value?: string; avatar?: string | null; disabled: boolean; onPress: () => void }) {
+  return <View style={styles.field}>
+    <FieldTitle label={label} />
+    <Pressable disabled={disabled} onPress={onPress} style={styles.select}>
+      <View style={styles.selectMain}>
+        {avatar ? <CachedImage source={{ uri: avatar }} style={styles.selectAvatar} /> : null}
+        <Text style={value ? styles.value : styles.placeholder} numberOfLines={1}>{value || "请选择"}</Text>
+      </View>
+      <ChevronDown16Regular color="#0D0D0F" width={16} height={16} />
+    </Pressable>
+  </View>;
+}
+
+/** 游戏选择：图标 + 名称按 2 列瀑布流排布（宽度随值区自适应），选中态浅红底描边红字 */
+function GameField({ games, game, disabled, onChange }: { games: MatchGame[]; game: string; disabled: boolean; onChange: (id: string) => void }) {
+  return <View style={styles.field}>
+    <FieldTitle label="游戏" />
+    <View style={styles.gameList}>{games.map((item) => <Pressable key={item.id} disabled={disabled} onPress={() => onChange(item.id)} style={[styles.game, game === item.id && styles.gameSelected]}>{item.iconUrl ? <CachedImage source={{ uri: item.iconUrl }} style={styles.gameIcon} /> : <View style={styles.gameIconFallback} />}<Text style={game === item.id ? styles.gameSelectedText : styles.gameText} numberOfLines={1}>{item.name}</Text></Pressable>)}</View>
+  </View>;
+}
+
+/** 备注输入：标签 + 灰底圆角输入框（外层 View 供键盘弹出时测量滚动位置） */
+function RemarkField({ value, disabled, onChange, fieldRef, onFocus, onBlur }: { value: string; disabled: boolean; onChange: (value: string) => void; fieldRef?: React.Ref<View>; onFocus?: () => void; onBlur?: () => void }) {
+  return <View ref={fieldRef} style={styles.field}>
+    <FieldTitle label="备注" />
+    <TextInput style={styles.remark} value={value} onChangeText={onChange} maxLength={50} placeholder="填写要求" placeholderTextColor="#CACACC" editable={!disabled} onFocus={onFocus} onBlur={onBlur} />
+  </View>;
+}
+
+/** 非指定派单页：独立表单（下单用户 / 游戏 / 模式配置 / 备注） */
+function MatchFormPage({ form, patch, games, disabled, keyboardVisible, clubId, token, onSelectBuyer }: {
+  form: MatchFormState;
+  patch: (patch: Partial<MatchFormState>) => void;
+  games: MatchGame[];
+  disabled: boolean;
+  keyboardVisible: boolean;
+  clubId: string;
+  token: string;
+  onSelectBuyer: () => void;
+}) {
+  const kb = useRemarkAboveKeyboard(keyboardVisible);
+  // 引用稳定：避免 ChannelMatchForm 的 onChange effect 因函数新引用反复触发
+  const onMatchChange = useCallback((match: ChannelMatchValue | null) => patch({ match }), [patch]);
+  return <View ref={kb.scrollAreaRef} style={styles.page} collapsable={false}>
+    <ScrollView style={styles.page} ref={kb.scrollRef} contentContainerStyle={[styles.content, keyboardVisible && styles.contentKeyboard]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" scrollEventThrottle={16} onScroll={kb.onScroll}>
+      <View style={styles.card}>
+        <FieldSelect label="下单用户" value={form.buyer?.nickname} avatar={form.buyer?.avatar} disabled={disabled} onPress={onSelectBuyer} />
+        <GameField games={games} game={form.game} disabled={disabled} onChange={(id) => { if (id === form.game) { return; } patch({ game: id, match: null }); }} />
+        <ChannelMatchForm key={form.game} clubId={clubId} gameId={form.game} token={token} disabled={disabled} onChange={onMatchChange} />
+        <RemarkField value={form.remark} disabled={disabled} onChange={(remark) => patch({ remark })} fieldRef={kb.remarkRef} onFocus={kb.onRemarkFocus} onBlur={kb.onRemarkBlur} />
+      </View>
+    </ScrollView>
+  </View>;
+}
+
+/** 指定大神下单页：独立表单（下单用户 / 游戏 / 多张订单卡 / 备注） */
+function DesignatedFormPage({ form, patch, games, disabled, keyboardVisible, maxQuantityPerItem, maxItems, onSelectBuyer, onPickCompanion, onPickService, onUpdateCard, onRemoveCard, onAddCard }: {
+  form: DesignatedFormState;
+  patch: (patch: Partial<DesignatedFormState>) => void;
+  games: MatchGame[];
+  disabled: boolean;
+  keyboardVisible: boolean;
+  maxQuantityPerItem: number;
+  maxItems: number;
+  onSelectBuyer: () => void;
+  onPickCompanion: (card: Card) => void;
+  onPickService: (card: Card) => void;
+  onUpdateCard: (key: string, patch: Partial<Card>) => void;
+  onRemoveCard: (key: string) => void;
+  onAddCard: () => void;
+}) {
+  // 设计稿该 tab 无备注项（草稿 remark 传空）；页面也没有输入框，无需键盘滚动适配
+  return <ScrollView style={styles.page} contentContainerStyle={[styles.content, keyboardVisible && styles.contentKeyboard]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    {/* 设计稿结构：公共字段一张白卡，每个订单独立白卡，块间 8px 灰色间隔 */}
+    <View style={styles.cardStack}>
+      <View style={styles.card}>
+        <FieldSelect label="下单用户" value={form.buyer?.nickname} avatar={form.buyer?.avatar} disabled={disabled} onPress={onSelectBuyer} />
+        <GameField games={games} game={form.game} disabled={disabled} onChange={(id) => { if (id === form.game) { return; } patch({ game: id, cards: form.cards.map((card) => ({ ...card, service: undefined })) }); }} />
+      </View>
+      {form.cards.map((card, index) => <View key={card.key} style={styles.card}>
+        <View style={styles.orderCardHeader}>
+          <Text style={styles.orderCardTitle}>订单 {index + 1}</Text>
+          <Pressable disabled={form.cards.length === 1 || disabled} onPress={() => onRemoveCard(card.key)} style={[styles.deleteButton, form.cards.length === 1 && styles.deleteButtonDisabled]}>
+            <Text style={[styles.deleteText, form.cards.length === 1 && styles.deleteTextDisabled]}>删除</Text>
+          </Pressable>
+        </View>
+        <View style={styles.orderDivider} />
+        <FieldSelect label="陪玩" value={card.member?.nickname} avatar={card.member?.avatar} disabled={disabled} onPress={() => onPickCompanion(card)} />
+        <FieldSelect label="模式" value={card.service?.displayName} disabled={disabled} onPress={() => onPickService(card)} />
+        <View style={styles.fieldCenter}>
+          <FieldTitle label="数量" centered />
+          <View style={styles.stepperRow}>
+            <DispatchStepper value={card.quantity} max={card.service?.maxQuantity || maxQuantityPerItem || 24} disabled={disabled} onChange={(quantity) => onUpdateCard(card.key, { quantity })} />
+            <Text style={styles.unit}>{card.service?.unitName || "小时"}</Text>
+          </View>
+        </View>
+      </View>)}
+      <Pressable style={styles.addBar} onPress={onAddCard}>
+        <AddCircle24Regular color="#0D0D0F" width={18} height={18} />
+        <Text style={styles.addText}>增加派单大神</Text>
+      </Pressable>
+    </View>
+  </ScrollView>;
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: "#F5F6F7" },
+  pager: { flex: 1 },
+  pagerPage: { flex: 1 },
+  header: { height: 44, backgroundColor: "white", flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16 },
+  back: { fontSize: 32, color: "#0D0D0F" },
+  title: { fontSize: 16, fontWeight: "600", color: "#0D0D0F" },
+  page: { flex: 1 },
+  // 与 tabs 之间留 8px 灰色间隔；底部默认留大块灰色区域（可滚动），键盘弹出时编辑备注有足够上滚余量
+  content: { paddingTop: 8, paddingBottom: 150 },
+  // 键盘弹出时额外增加底部空间，保证备注能停在软键盘之上
+  contentKeyboard: { paddingBottom: 198 },
+  // 一张连续白色表单卡：所有字段间距 16
+  card: { backgroundColor: "white", padding: 16, gap: 16 },
+  field: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  // 数量行（设计稿 row alignItems center）：与 28 高的步进器垂直居中，标题不用 paddingTop
+  fieldCenter: { flexDirection: "row", alignItems: "center", gap: 12 },
+  fieldTitle: { width: 65, flexDirection: "row", alignItems: "center", gap: 2, paddingTop: 7 },
+  fieldTitleCenter: { paddingTop: 0 },
+  label: { fontSize: 12, lineHeight: 18, fontWeight: "500", color: "#656566" },
+  required: { fontSize: 12, lineHeight: 18, fontWeight: "500", color: "#FE4267" },
+  select: { flex: 1, minHeight: 32, paddingVertical: 8, paddingHorizontal: 12, backgroundColor: "#F5F6F7", borderRadius: 4, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 },
+  selectMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 },
+  selectAvatar: { width: 24, height: 24, borderRadius: 12 },
+  placeholder: { fontSize: 12, lineHeight: 18, color: "#CACACC" },
+  value: { fontSize: 12, lineHeight: 18, color: "#0D0D0F", flexShrink: 1 },
+  // 游戏 2 列瀑布流：wrap + 每项 48% 宽（两列 + 8px 列间距 ≈ 100%），内容居中
+  gameList: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  game: { width: "48%", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 8, paddingVertical: 8, borderRadius: 4, backgroundColor: "#F5F6F7" },
+  gameSelected: { backgroundColor: "#FFF5F7", borderWidth: 0.5, borderColor: "#FE4267" },
+  gameIcon: { width: 24, height: 24, borderRadius: 4 },
+  gameIconFallback: { width: 24, height: 24, borderRadius: 4, backgroundColor: "#D9D9D9" },
+  gameText: { fontSize: 12, lineHeight: 18, color: "#0D0D0F" },
+  gameSelectedText: { fontSize: 12, lineHeight: 18, fontWeight: "500", color: "#FE1F4C" },
+  cardStack: { gap: 8 },
+  orderCardHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  orderCardTitle: { fontSize: 14, lineHeight: 22, fontWeight: "500", color: "#0A0A0A" },
+  // 设计稿 Button/Small-30：白底描边小按钮，禁用态描边/文字变灰
+  deleteButton: { height: 30, paddingHorizontal: 12, borderRadius: 6, borderWidth: 1, borderColor: "#E9E9EB", backgroundColor: "white", justifyContent: "center", alignItems: "center" },
+  deleteButtonDisabled: { borderColor: "#E0E0E0" },
+  deleteText: { fontSize: 14, lineHeight: 20, fontWeight: "500", color: "#656566" },
+  deleteTextDisabled: { color: "#CCCCCC" },
+  orderDivider: { height: 0.5, backgroundColor: "#E9E9EB" },
+  disabled: { color: "#CACACC" },
+  stepperRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
+  unit: { fontSize: 12, lineHeight: 18, color: "#0A0A0A" },
+  // 不用固定高度：Android 上固定 height 会把 lineHeight 裁掉，placeholder 顶到上边缘；用 minHeight + 上下 padding 撑出 32 高
+  remark: { flex: 1, minHeight: 32, paddingVertical: 7, paddingHorizontal: 12, backgroundColor: "#F5F6F7", borderRadius: 8, fontSize: 12, lineHeight: 18, color: "#0A0A0A" },
+  // 设计稿 list/operation：通栏白色操作条（padding 12/16，图标 18 + 文字 14/500），无独立圆角按钮造型
+  addBar: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 12, paddingHorizontal: 16, backgroundColor: "white" },
+  addText: { fontSize: 14, lineHeight: 22, fontWeight: "500", color: "#0D0D0F" },
+  bottom: { backgroundColor: "white" },
+  agreement: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 16, paddingVertical: 8 },
+  // 设计稿 Checkbox/Small-16：圆形勾选框（16），选中红底白勾
+  checkbox: { width: 16, height: 16, borderRadius: 8, borderWidth: 1, borderColor: "#CACACC" },
+  checkboxChecked: { width: 16, height: 16, borderRadius: 8, backgroundColor: "#FE1F4C", alignItems: "center", justifyContent: "center" },
+  agreementText: { fontSize: 12, lineHeight: 18, color: "#7F7F80" },
+  agreementLink: { color: "#FE1F4C" },
+  footer: { flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingTop: 8 },
+  cancel: { width: 104, height: 42, borderRadius: 8, borderWidth: 1, borderColor: "#E9E9EB", backgroundColor: "white", justifyContent: "center", alignItems: "center" },
+  cancelText: { fontSize: 14, lineHeight: 22, fontWeight: "500", color: "#0D0D0F" },
+  submit: { flex: 1, height: 42, borderRadius: 8, backgroundColor: "#FE1F4C", alignItems: "center", justifyContent: "center" },
+  muted: { opacity: 0.4 },
+  white: { color: "white", fontSize: 14, lineHeight: 22, fontWeight: "500" },
+  sheet: { padding: 16, borderTopLeftRadius: 12, borderTopRightRadius: 12 },
+  sheetTitle: { fontSize: 16, fontWeight: "600", textAlign: "center", color: "#0D0D0F", marginBottom: 16 },
+  option: { minHeight: 50, flexDirection: "row", alignItems: "center", gap: 8 },
+  optionAvatar: { width: 32, height: 32, borderRadius: 16, overflow: "hidden" },
+  optionAvatarImage: { width: 32, height: 32, borderRadius: 16 },
+  optionAvatarFallback: { flex: 1, backgroundColor: "#D9D9D9" },
+  optionLabel: { fontSize: 12, lineHeight: 18, color: "#0D0D0F", flexShrink: 1 },
+  error: { padding: 16, color: "#FE1F4C" },
+});

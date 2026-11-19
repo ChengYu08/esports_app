@@ -24,6 +24,9 @@ export const APP_LINKS = {
   // 盼之电竞购买须知（钻石充值页，安卓充值页 rechargeAgreement 同 code）
   purchaseNotice: `${protocolBaseUrl}/public/protocols?code=${protocolCode("user_recharge")}`,
   rechargeAgreement: `${protocolBaseUrl}/public/protocols?code=${protocolCode("user_recharge")}`,
+  // 提现协议 / 陪玩提现规则（代客下单等下单流程页勾选区，code 与 PC 端 protocol-codes.ts 对齐）
+  withdrawAgreement: `${protocolBaseUrl}/public/protocols?code=${protocolCode("user_withdraw")}`,
+  companionWithdrawRule: `${protocolBaseUrl}/public/protocols?code=${protocolCode("companion_withdraw_rule")}`,
   // 注销协议（注销流程页《注销协议》入口）
   accountCancellation: `${protocolBaseUrl}/public/protocols?code=${protocolCode("user_cancellation")}`,
 } as const;

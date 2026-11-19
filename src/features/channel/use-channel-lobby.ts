@@ -28,7 +28,7 @@ function chatSender(user: { id?: string | number; nickname?: string; headImage?:
   return { userId: String(user.id), nickname: user.nickname, headImage: user.headImage };
 }
 
-export function useChannelLobby(clubId?: string, channelId?: string) {
+export function useChannelLobby(clubId?: string, channelId?: string, initialRoomId?: string) {
   const token = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
   const [room, setRoom] = useState<ChannelRoom | null>(null);
@@ -56,11 +56,18 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
   const [busy, setBusy] = useState(true);
   const [revision, setRevision] = useState(0);
   const [password, setPassword] = useState<string | undefined>();
-  // 房间列表切房目标：非空时进入流程只尝试该房间，不找替补（对齐 PC 端手动进房）
-  const [targetRoomId, setTargetRoomId] = useState<string | undefined>();
+  // 进房目标房间：私聊邀请卡带 roomId 进入时作为初始值（对齐 PC 端分享 roomId 明确进房），
+  // 房间列表切房共用该状态：非空时进入流程只尝试该房间，不找替补
+  const [targetRoomId, setTargetRoomId] = useState<string | undefined>(initialRoomId ? String(initialRoomId) : undefined);
+  // 被移动成员准入凭证：同意移动邀请后进入目标房时随预检/进房下发（对齐 PC 端 moveToken）
+  const [moveToken, setMoveToken] = useState<string | undefined>();
   // 本人房内操作权限：来自 /rooms/permissions 实时查岗位表，进房/切房/房间事件刷新时重取，
   // 后台中途提权后下一次刷新即生效（KV 岗位标签仅做展示，不承担权限判定）
   const [permissions, setPermissions] = useState<ChannelRoomPermissions | null>(null);
+  // 麦克风开麦偏好（对齐 PC 端 micOpenPreference）：未上麦时只记录偏好，上麦后自动对齐服务端席位闭麦状态
+  const [micOpenPreference, setMicOpenPreference] = useState(false);
+  // 已做过「席位闭麦状态 ↔ 开麦偏好」自动对齐的席位 micId：每个席位会话只同步一次，避免与人工开关互搏
+  const alignedMicIdRef = useRef<string | null>(null);
   const activeRef = useRef(true);
   const operationRef = useRef(false);
 
@@ -127,11 +134,11 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
           for (const candidate of candidates) {
             const requestId = randomUUID();
             try {
-              await channelRoomApi.preflight(String(candidate.id), requestId, token, password);
+              await channelRoomApi.preflight(String(candidate.id), requestId, token, password, moveToken);
               if (!valid()) {
                 return;
               }
-              prepared = await channelRoomApi.join(String(candidate.id), requestId, token, password);
+              prepared = await channelRoomApi.join(String(candidate.id), requestId, token, password, moveToken);
               newlyJoined = true;
               break;
             } catch (cause) {
@@ -171,7 +178,15 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
         if (!valid() || useVoiceRoomSessionStore.getState().joiningRoom !== session) {
           throw new Error("入房已取消");
         }
-        const rtcJoined = await joinVoiceRtc({ appId: rtc.appId, token: rtcToken, channelName: rtcChannel, uid: Number(rtc.uid || rtc.agoraUid || user.id), callbacks: { onSpeakingChanged: (ids) => { if (!cancelled) { setSpeaking(ids.map((id) => id === "0" ? String(user.id) : id)); } } } });
+        const rtcJoined = await joinVoiceRtc({ appId: rtc.appId, token: rtcToken, channelName: rtcChannel, uid: Number(rtc.uid || rtc.agoraUid || user.id), callbacks: { onSpeakingChanged: (ids) => {
+          if (!cancelled) {
+            // 音量回调每 200ms 都会带新数组进来：内容没变时返回原引用，避免无意义的重渲染累积触发 Maximum update depth
+            setSpeaking((previous) => {
+              const next = ids.map((id) => id === "0" ? String(user.id) : id).sort();
+              return sameUidList(previous, next) ? previous : next;
+            });
+          }
+        } } });
         if (!rtcJoined || !valid() || !useVoiceRoomSessionStore.getState().completeRoomJoin(session)) {
           throw new Error("语音频道连接失败");
         }
@@ -211,7 +226,17 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
     }
     enter();
     return () => { cancelled = true; activeRef.current = false; };
-  }, [clubId, channelId, token, user?.id, revision, password, targetRoomId]);
+  }, [clubId, channelId, token, user?.id, revision, password, targetRoomId, moveToken]);
+
+  // 换房/重进复位（对齐 PC 端 useChannelMic.reset）：开麦偏好清零、席位对齐记录清空、本地麦克风回到默认闭麦
+  const roomSessionKey = room?.id != null ? String(room.id) : "";
+  useEffect(() => {
+    setMicOpenPreference(false);
+    alignedMicIdRef.current = null;
+    if (roomSessionKey) {
+      muteVoiceRtc(true);
+    }
+  }, [roomSessionKey]);
 
   const currentRoomId = room?.id != null ? String(room.id) : undefined;
   const currentRoomVersion = room?.roomVersion != null ? String(room.roomVersion) : undefined;
@@ -365,9 +390,13 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
     return () => { active = false; clearInterval(timer); };
   }, [messages, token, user?.id]);
 
-  const operate = useCallback(async (action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string; userId?: string }) => {
+  const operate = useCallback(async (action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string; userId?: string; muted?: boolean }) => {
     if (!room || !token || operationRef.current) {
       return;
+    }
+    // 对齐 PC 端 operate：下麦先停本地采集，再等服务端快照回来确认
+    if (action.type === "DOWN") {
+      muteVoiceRtc(true);
     }
     operationRef.current = true;
     try {
@@ -392,6 +421,36 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
     }
   }, [room, token]);
 
+  // 麦克风开关（对齐 PC 端 useChannelMic.setMicOpen）：先记偏好并立即切本地 RTC 静音，
+  // 在麦时若服务端席位闭麦状态与目标相悖，再发 MUTE 操作同步给全房；返回本地 RTC 是否切换成功
+  const setMicOpen = useCallback(async (open: boolean) => {
+    setMicOpenPreference(open);
+    const rtcResult = muteVoiceRtc(!open);
+    const seat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
+    if (seat && seat.muted === open) {
+      await operate({ type: "MUTE", micId: seat.micId, muted: !open });
+    }
+    return rtcResult === 0;
+  }, [mic, user?.id, operate]);
+
+  // 上麦后自动对齐（对齐 PC 端 alignedMicId watcher）：服务端席位默认闭麦，
+  // 上麦前预设了开麦偏好时，上新席位后自动发 MUTE 把闭麦状态对齐成偏好；每个席位只同步一次
+  useEffect(() => {
+    const seat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
+    const seatMicId = seat?.micId ?? null;
+    if (!seatMicId) {
+      alignedMicIdRef.current = null;
+      return;
+    }
+    if (alignedMicIdRef.current === seatMicId) {
+      return;
+    }
+    alignedMicIdRef.current = seatMicId;
+    if (typeof seat?.muted === "boolean" && seat.muted === micOpenPreference) {
+      void operate({ type: "MUTE", micId: seatMicId, muted: !micOpenPreference });
+    }
+  }, [mic, user?.id, micOpenPreference, operate]);
+
   const leave = useCallback(async () => {
     if (!room || !token) {
       return;
@@ -414,22 +473,24 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
 
   // 房间列表切房：预检目标房通过后才退当前房（对齐 PC 端「预检不退出原房」，密码错/需密码不打断在房状态以外的本地状态）；
   // 密码房由屏幕的输密弹窗先行校验后带密码调用（password 非空），此处预检失败若仍是密码类（如密码刚被改）
-  // 则放行到进入流程由屏幕的简易输密 UI 兜底承接；其余失败留在当前房
-  const switchRoom = useCallback(async (target: ChannelRoom, password?: string) => {
+  // 则放行到进入流程由屏幕的简易输密 UI 兜底承接；其余失败留在当前房。
+  // moveToken 为被移动成员的准入凭证（同意移动邀请后进入目标房专用），透传给预检与进房。
+  // 返回 false 表示切房未发起（守卫/预检失败），移动邀请流程据此回报失败结果
+  const switchRoom = useCallback(async (target: ChannelRoom, password?: string, moveToken?: string): Promise<boolean> => {
     const roomId = String(target.id);
     if (!clubId || !channelId || !token || busy) {
-      return;
+      return false;
     }
     if (room && String(room.id) === roomId) {
-      return;
+      return false;
     }
     try {
-      await channelRoomApi.preflight(roomId, randomUUID(), token, password);
+      await channelRoomApi.preflight(roomId, randomUUID(), token, password, moveToken);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "进入房间失败";
       if (!message.includes("密码")) {
         setError(message);
-        return;
+        return false;
       }
     }
     if (room) {
@@ -443,10 +504,12 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
       useVoiceRoomSessionStore.getState().clearActiveRoom(String(room.id));
     }
     setPassword(password);
+    setMoveToken(moveToken);
     setTargetRoomId(roomId);
     setRoom(null);
     setBusy(true);
     setRevision((value) => value + 1);
+    return true;
   }, [busy, clubId, channelId, room, token]);
 
   // 发送文字消息：与语聊房同链路——先本地回显，再融云聊天室直发（PC 端 sendRoomMessage 同一通道）
@@ -496,9 +559,17 @@ export function useChannelLobby(clubId?: string, channelId?: string) {
     }
   }, [room, token, user]);
 
-  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, operate, leave, switchRoom, sendMessage, sendImage, submitPassword: (value: string) => { setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1) };
+  // 麦克风开关状态（对齐 PC 端 micOpen）：在麦以席位闭麦状态为准，未在麦看开麦偏好
+  const selfSeat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
+  const micOpen = selfSeat ? !selfSeat.muted : micOpenPreference;
+  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, operate, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword: (value: string) => { setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1) };
 }
 
 function joinedIdSafe(room: ChannelRoom, activeRoom: ActiveVoiceRoom | null) {
   return activeRoom?.roomId === String(room.id) && activeRoom.roomVersion === String(room.roomVersion);
+}
+
+/** 说话成员名单是否一致（Agora 回调按音量排序，顺序可能抖动，比较前先排序） */
+function sameUidList(a: string[], b: string[]) {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
 }

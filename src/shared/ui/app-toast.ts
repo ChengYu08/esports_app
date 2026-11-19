@@ -20,7 +20,7 @@ export function showToast(message: string, options?: ToastOptions) {
   return Toast.show(message, getToastOptions(options));
 }
 
-type GlobalToast = { id: number; message: string; options: ToastOptions };
+type GlobalToast = { id: number; message: string; options: ToastOptions; icon?: "success" };
 
 export const useGlobalToast = create<{ toast: GlobalToast | null }>(() => ({
   toast: null,
@@ -34,6 +34,18 @@ export function showGlobalToast(message: string, options?: ToastOptions) {
     toast: {
       id: ++nextToastId,
       message,
+      options: getToastOptions({ duration: toastDurations.LONG, ...options }),
+    },
+  });
+}
+
+/** 带成功标志的提示（图标 + 文案），同样交由根布局展示。 */
+export function showSuccessToast(message: string, options?: ToastOptions) {
+  useGlobalToast.setState({
+    toast: {
+      id: ++nextToastId,
+      message,
+      icon: "success",
       options: getToastOptions({ duration: toastDurations.LONG, ...options }),
     },
   });

@@ -1,5 +1,6 @@
 import { useAuthStore } from "@esports/auth";
 import {
+  Channel20Regular,
   ChevronLeft24Regular,
   ChevronRight16Regular,
   HeadphonesRegular,
@@ -42,10 +43,13 @@ import { EmptyState } from "@/shared/ui/AsyncStates";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { enterRoomFromInvite } from "@/features/voice-room/enter-room-from-invite";
+import { resolveChannelInviteTarget } from "@/features/channel/channel-invite";
+import { leaveActiveRoomForChannelInvite } from "@/features/channel/channel-invite-entry";
 import { CsInviteCard } from "./CsInviteCard";
 import { ExamNotifyCard } from "./ExamNotifyCard";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { OrderNotifyCard } from "./OrderNotifyCard";
+import { RoomOrderInviteCard } from "./RoomOrderInviteCard";
 import { openChatImagePreviewSession } from "../chat-image-preview-session";
 import { parseExamNotifyCard } from "../exam-notify-card";
 import { touchCustomerServiceSession } from "../customer-service.api";
@@ -416,6 +420,33 @@ export function ChatConversation({
     },
     [navigateWithSheetDismiss],
   );
+  // 频道大厅邀请卡：先处理在房会话（频道房免确认切、个人房确认后退），再解析频道上下文，
+  // 最后带目标房间进大厅；roomId 随路由透传，进房准入（密码/满员）由大厅 preflight 流程兜住
+  const handleEnterChannelInvite = useCallback(
+    (clubId: string, roomId: string) => {
+      void (async () => {
+        try {
+          const proceed = await leaveActiveRoomForChannelInvite(roomId);
+          if (!proceed) {
+            return;
+          }
+          const target = await resolveChannelInviteTarget(clubId, roomId);
+          navigateWithSheetDismiss(() => {
+            router.push({
+              pathname: "/club/channel-lobby",
+              params: { clubId, channelId: target.channelId, channelName: target.channelName, roomId },
+            });
+          }, false);
+        } catch (cause) {
+          void useAppConfirm.getState().confirm({
+            title: "无法进入频道大厅",
+            message: cause instanceof Error ? cause.message : "请稍后重试",
+          });
+        }
+      })();
+    },
+    [navigateWithSheetDismiss],
+  );
   const openImagePreview = useCallback(
     async (message: ManagedMessage) => {
       try {
@@ -546,6 +577,7 @@ export function ChatConversation({
           myName={myNickname || "我"}
           windowWidth={windowWidth}
           onEnterRoomInvite={handleEnterRoomInvite}
+          onEnterChannelInvite={handleEnterChannelInvite}
           onRetry={handleRetryMessage}
           onOpenProfile={canViewProfile ? openProfile : undefined}
           onOpenMyProfile={openMyProfile}
@@ -560,6 +592,7 @@ export function ChatConversation({
       conversation?.title,
       conversationAvatar,
       handleEnterRoomInvite,
+      handleEnterChannelInvite,
       handleRetryMessage,
       insets.top,
       isOrderAssistant,
@@ -1448,6 +1481,7 @@ const ChatBubble = memo(function ChatBubble({
   myName,
   windowWidth,
   onEnterRoomInvite,
+  onEnterChannelInvite,
   onRetry,
   onOpenProfile,
   onOpenMyProfile,
@@ -1465,6 +1499,7 @@ const ChatBubble = memo(function ChatBubble({
   /** 窗口宽度：气泡/图片尺寸与复制菜单定位用，由父层订阅下传 */
   windowWidth: number;
   onEnterRoomInvite: (roomId: string, roomVersion: string) => void;
+  onEnterChannelInvite: (clubId: string, roomId: string) => void;
   onRetry: (clientId: string) => void;
   onOpenProfile?: () => void;
   onOpenMyProfile?: () => void;
@@ -1547,8 +1582,8 @@ const ChatBubble = memo(function ChatBubble({
           styles.bubble,
           item.isMine ? styles.mineBubble : styles.theirBubble,
           item.kind === "image" && styles.imageBubble,
-          item.kind === "roomInvite" && styles.roomInviteBubble,
-          (item.kind === "orderNotify" || item.kind === "csInvite") &&
+          (item.kind === "roomInvite" || item.kind === "channelInvite") && styles.roomInviteBubble,
+          (item.kind === "orderNotify" || item.kind === "csInvite" || item.kind === "roomOrderInvite") &&
             styles.orderNotifyBubble,
           examNotify && styles.examNotifyBubble,
           item.kind === "csInvite" && {
@@ -1622,6 +1657,36 @@ const ChatBubble = memo(function ChatBubble({
               <Text style={styles.roomInviteButtonText}>进入</Text>
             </View>
           </Pressable>
+        ) : item.kind === "channelInvite" ? (
+          // 频道大厅邀请卡：结构与语聊房邀请一致，图标/配色做区分（蓝系），文案为「频道大厅邀请」
+          <Pressable
+            accessibilityLabel={`进入${item.isMine ? myName : peerName}分享的频道大厅`}
+            accessibilityRole="button"
+            onPress={() => onEnterChannelInvite(item.clubId, item.roomId)}
+            style={styles.roomInviteCard}
+          >
+            <View style={styles.channelInviteIconWrap}>
+              <Channel20Regular width={21} height={21} color="#1E5EFF" />
+            </View>
+            <View style={styles.roomInviteBody}>
+              <Text numberOfLines={1} style={styles.roomInviteTitle}>
+                频道大厅邀请
+              </Text>
+              <View style={styles.roomInviteSender}>
+                <CachedImage
+                  contentFit="cover"
+                  source={item.isMine ? myAvatar : peerAvatar}
+                  style={styles.roomInviteAvatar}
+                />
+                <Text numberOfLines={1} style={styles.roomInviteName}>
+                  {item.isMine ? myName : peerName}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.channelInviteButton}>
+              <Text style={styles.roomInviteButtonText}>进入</Text>
+            </View>
+          </Pressable>
         ) : item.kind === "afterSale" ? (
           <View style={styles.afterSaleCard}>
             <View style={styles.afterSaleCardHeader}>
@@ -1644,6 +1709,8 @@ const ChatBubble = memo(function ChatBubble({
               ))}
             </View>
           </View>
+        ) : item.kind === "roomOrderInvite" ? (
+          <RoomOrderInviteCard inviteId={item.inviteId} />
         ) : item.kind === "orderNotify" ? (
           <OrderNotifyCard item={item} onOpenOrder={onOpenOrder} />
         ) : item.kind === "csInvite" ? (
@@ -1901,6 +1968,23 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFF2F5",
     alignItems: "center",
     justifyContent: "center",
+  },
+  // 频道大厅邀请卡：图标底与按钮改用蓝系（#1E5EFF，项目进行中语义色），与语聊房邀请的粉红系区分
+  channelInviteIconWrap: {
+    width: 42,
+    height: 42,
+    flexShrink: 0,
+    borderRadius: 21,
+    backgroundColor: "#EAF2FF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  channelInviteButton: {
+    flexShrink: 0,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 20,
+    backgroundColor: "#1E5EFF",
   },
   roomInviteIcon: { width: 21, height: 21 },
   roomInviteBody: { flex: 1, minWidth: 0, gap: 2 },

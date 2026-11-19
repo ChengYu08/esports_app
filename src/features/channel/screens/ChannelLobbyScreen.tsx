@@ -1,28 +1,37 @@
 import { Dismiss24Regular, Gift20Regular, ChevronRight16Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
+import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { randomUUID } from "expo-crypto";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "@esports/auth";
 
-import { MicToggleIcon } from "../components/MicToggleIcon";
+import { MicOnIcon, MicToggleIcon } from "../components/MicToggleIcon";
 import { MoreMenuIcon } from "../components/MoreMenuIcon";
 import { ShareCircleIcon, MinimizeIcon } from "../components/NavbarIcons";
 import { ChannelVoiceSettingsSheet } from "../components/ChannelVoiceSettingsSheet";
+import { ChannelMoveInviteDialog } from "../components/ChannelMoveInviteDialog";
 import { MemberProfileCard, type MemberProfileCardMember } from "../components/MemberProfileCard";
+import { MemberMoveSheet, type MemberMoveTarget } from "../components/MemberMoveSheet";
 import { RoomMemberListSheet } from "../components/RoomMemberListSheet";
+import { useChannelMoveInvite } from "../hooks/use-channel-move-invite";
 import { ChannelRoomListSheet } from "../components/ChannelRoomListSheet";
 import { ChannelRoomPasswordDialog } from "../components/ChannelRoomPasswordDialog";
 import { ChannelSeats } from "../components/ChannelSeats";
 import { channelRoomApi, type ChannelRoom } from "../api/channel.api";
 import { parseChannelPasswordRejection, type ChannelPasswordRejection } from "../channel-password";
+import { buildChannelRoomInviteLink } from "../channel-invite";
+import { subscribeRongCommands } from "@/features/message/rongcloud-im";
 import { fetchClubDetail } from "@/features/home/api/home.api";
 import { useChannelLobby } from "../use-channel-lobby";
+import { ensureRecordingPermission } from "@/features/voice-room/voice-room-permission";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
 import { RoomCommentPanel } from "@/shared/ui/RoomCommentPanel";
+import { showToast, showSuccessToast } from "@/shared/ui/app-toast";
+import { RoomOrderNoticeCard } from "../components/RoomOrderNoticeCard";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 
 // 胶囊/导航图标：设计稿切图（排队中与连麦管理共用麦克风图标，房间列表两个变体同图标已去重）
@@ -43,7 +52,7 @@ function LobbyCapsule({ icon, label, accessibilityLabel, onPress }: { icon: numb
 
 export default function ChannelLobbyScreen() {
   const insets = useSafeAreaInsets();
-  const { clubId, channelId } = useLocalSearchParams<{ clubId?: string; channelId?: string }>();
+  const { clubId, channelId, roomId } = useLocalSearchParams<{ clubId?: string; channelId?: string; roomId?: string }>();
   const user = useAuthStore((state) => state.user);
   const token = useAuthStore((state) => state.accessToken);
   // 顶部联盟圆形图标：复用俱乐部公开详情接口的 logoUrl
@@ -52,7 +61,7 @@ export default function ChannelLobbyScreen() {
     queryFn: ({ signal }) => fetchClubDetail(String(clubId), signal),
     enabled: Boolean(clubId),
   });
-  const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, operate, leave, switchRoom, sendMessage, sendImage, submitPassword, retry } = useChannelLobby(clubId, channelId);
+  const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, operate, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry } = useChannelLobby(clubId, channelId, roomId);
   const [tab, setTab] = useState<"chat" | "orders">("chat");
   const [membersSheetVisible, setMembersSheetVisible] = useState(false);
   const [passwordInput, setPasswordInput] = useState("");
@@ -74,6 +83,37 @@ export default function ChannelLobbyScreen() {
   const [profileMember, setProfileMember] = useState<MemberProfileCardMember | null>(null);
   // 在房人员弹层点了某成员：弹层收场后再弹成员信息卡（iOS 无法叠加两个原生 Modal）
   const [pendingMember, setPendingMember] = useState<MemberProfileCardMember | null>(null);
+  // 移动人员弹层（成员卡「移动」入口）：成员卡收场后再挂，目标成员由 pendingMoveTarget 承接
+  const [moveTarget, setMoveTarget] = useState<MemberMoveTarget | null>(null);
+  const [pendingMoveTarget, setPendingMoveTarget] = useState<MemberMoveTarget | null>(null);
+  // 被移动成员视角：订阅 CHANNEL_ROOM_MOVE_INVITATION 命令，本人邀请弹确认框，同意后带令牌切入目标房
+  const { invite: moveInvite, busy: moveInviteBusy, accept: acceptMoveInvite, reject: rejectMoveInvite } = useChannelMoveInvite({ room, switchRoom });
+  // 发起方（管理员）视角：移动邀请结果回执提示（对齐 PC 端 CHANNEL_ROOM_MOVE_INVITATION_RESULT 文案）
+  const selfUserId = user?.id;
+  useEffect(() => {
+    if (!selfUserId) {
+      return;
+    }
+    const unsubscribe = subscribeRongCommands((command) => {
+      if (command.name !== "CHANNEL_ROOM_MOVE_INVITATION_RESULT") {
+        return;
+      }
+      const move = command.data.move;
+      if (!move || typeof move !== "object" || Array.isArray(move)) {
+        return;
+      }
+      const data = move as Record<string, unknown>;
+      if (String(data.operatorUserId) !== String(selfUserId)) {
+        return;
+      }
+      if (command.data.success === true) {
+        showToast("成员已实际进入目标房间");
+      } else {
+        showToast("成员移动未完成，请刷新成员后重试");
+      }
+    });
+    return unsubscribe;
+  }, [selfUserId]);
   const listRef = useRef<FlatList<VoiceRoomMessage>>(null);
   const nearBottom = useRef(true);
   const queueEntry = mic?.queue.find((item) => String(item.userId) === String(user?.id));
@@ -92,6 +132,25 @@ export default function ChannelLobbyScreen() {
       Alert.alert("退出失败", cause instanceof Error ? cause.message : "请稍后重试");
     }
   }, [leave]);
+  // 退出房间前二次确认：右上角关闭按钮容易误触，确认后才真正离开
+  const requestClose = useCallback(async () => {
+    const confirmed = await useAppConfirm.getState().confirm({
+      title: "退出房间",
+      message: "确定要退出当前语聊房吗？",
+      messageAlign: "center",
+      confirmText: "退出",
+      cancelText: "取消",
+    });
+    if (confirmed) {
+      close();
+    }
+  }, [close]);
+  // 成员卡被重新拉起时丢弃待挂载的移动弹层目标：防止退场回调误开旧弹窗
+  useEffect(() => {
+    if (profileMember && pendingMoveTarget) {
+      setPendingMoveTarget(null);
+    }
+  }, [profileMember, pendingMoveTarget]);
   // 最小化：与语聊房同交互——退栈回上一页，音频/IM 会话由全局 session 保持，
   // 悬浮胶囊 ChannelMiniBar 承接返回与退出
   const minimize = useCallback(() => {
@@ -130,6 +189,24 @@ export default function ChannelLobbyScreen() {
     closeComment();
   }
 
+  // 麦克风开关（对齐 PC 端 ChannelAudioPanel.toggleMic）：开麦前先过权限流程，
+  // 切换由大厅 setMicOpen 完成（本地 RTC + 在麦时服务端 MUTE 同步），并提示结果
+  async function handleToggleMic() {
+    const next = !micOpen;
+    if (next) {
+      const granted = await ensureRecordingPermission();
+      if (!granted) {
+        return;
+      }
+    }
+    const switched = await setMicOpen(next);
+    if (switched) {
+      showToast(next ? "已开麦" : "已闭麦");
+      return;
+    }
+    showToast("麦克风不可用，当前可以听到房间语音，请检查设备或权限");
+  }
+
   // 点击房间列表里的房间（非当前房）：先收列表，普通房转确认框、密码房转输密框。
   // 会长/语聊接待进密码房后端免密（ChannelRoomAccessValidator.isManager，与 permissions.canManageRoom 同口径），
   // 故管理角色的密码房与普通房同走确认流程；若权限状态过期（中途被撤岗），后端仍会拦
@@ -160,6 +237,20 @@ export default function ChannelLobbyScreen() {
     if (pendingMember) {
       setProfileMember(pendingMember);
       setPendingMember(null);
+    }
+  }
+
+  // 成员卡点「移动」：先收成员卡，待其完全退场后再挂移动人员弹层（iOS 无法叠加两个原生 Modal）
+  function handleMoveMember(target: MemberMoveTarget) {
+    setProfileMember(null);
+    setPendingMoveTarget(target);
+  }
+
+  // 成员信息卡完全收场后挂移动人员弹层
+  function handleProfileCardExited() {
+    if (pendingMoveTarget) {
+      setMoveTarget(pendingMoveTarget);
+      setPendingMoveTarget(null);
     }
   }
 
@@ -204,6 +295,20 @@ export default function ChannelLobbyScreen() {
     return null;
   }
 
+  // 分享频道大厅：邀请链接与 PC 端完全一致，复制到剪贴板后可粘贴到浏览器进入大厅
+  async function handleShareLobby() {
+    const roomId = room?.id;
+    if (!roomId || !clubId) {
+      return;
+    }
+    try {
+      await Clipboard.setStringAsync(buildChannelRoomInviteLink(String(clubId), String(roomId)));
+      showSuccessToast("分享链接已复制，去发给好友吧");
+    } catch {
+      showToast("分享失败，请重试");
+    }
+  }
+
   return (
     <View style={styles.screen}>
       <Image source={room?.backgroundUrl ? { uri: room.backgroundUrl } : require("../../../../assets/images/channel/lobby-background.png")} style={StyleSheet.absoluteFill} contentFit="fill" />
@@ -221,17 +326,17 @@ export default function ChannelLobbyScreen() {
           </View>
         </View>
         <View style={styles.navActions}>
-          {/* 分享：交互后续接分享面板，先占位 */}
-          <Pressable accessibilityLabel="分享房间" style={styles.navButton}><ShareCircleIcon size={24} color="#fff" /></Pressable>
+          {/* 分享：复制频道大厅邀请链接到剪贴板（对齐 PC 端分享逻辑），提示带成功标志 */}
+          <Pressable accessibilityLabel="分享房间" onPress={handleShareLobby} style={styles.navButton}><ShareCircleIcon size={24} color="#fff" /></Pressable>
           {/* 设置：管理角色（会长/语聊接待）可见，交互后续接房间设置面板，先占位 */}
           {isAdminRole ? <Pressable accessibilityLabel="房间设置" onPress={() => { if (room?.id) { router.push({ pathname: "/club/channel-room-management", params: { roomId: String(room.id), onlineCount: String(onlineCount ?? 0) } }); } }} style={styles.navButton}><Image source={navSettingsIcon} style={styles.navIcon} contentFit="contain" /></Pressable> : null}
           {/* 最小化：收起为悬浮胶囊，音频会话保持 */}
           <Pressable accessibilityLabel="最小化房间" onPress={minimize} style={styles.navButton}><MinimizeIcon size={24} color="#fff" /></Pressable>
-          <Pressable accessibilityLabel="退出房间" onPress={close} style={styles.navButton}><Dismiss24Regular color="#fff" /></Pressable>
+          <Pressable accessibilityLabel="退出房间" onPress={requestClose} style={styles.navButton}><Dismiss24Regular color="#fff" /></Pressable>
         </View>
       </View>
       {busy ? <View style={styles.center}><ActivityIndicator color="#fff" /><Text style={styles.centerText}>正在连接房间…</Text></View> : !room ? (
-        <View style={styles.center}><Text style={styles.centerText}>{error || "房间加载失败"}</Text>{error.includes("密码") ? <><TextInput value={passwordInput} onChangeText={setPasswordInput} placeholder="请输入房间密码" placeholderTextColor="#aaa" secureTextEntry style={styles.password} /><Pressable onPress={() => submitPassword(passwordInput)}><Text style={styles.retry}>确认</Text></Pressable></> : <Pressable onPress={retry}><Text style={styles.retry}>重试</Text></Pressable>}</View>
+        <View style={styles.center}><Text style={styles.centerText}>{error || "房间加载失败"}</Text>{error.includes("密码") ? <><TextInput value={passwordInput} onChangeText={setPasswordInput} placeholder="请输入房间密码" placeholderTextColor="#aaa" secureTextEntry style={styles.password} /><Pressable onPress={() => submitPassword(passwordInput)} hitSlop={{ top: 14, bottom: 14, left: 32, right: 32 }}><Text style={styles.retry}>确认</Text></Pressable></> : <Pressable onPress={retry}><Text style={styles.retry}>重试</Text></Pressable>}</View>
       ) : (
         <>
           <ScrollView style={styles.seatsScroll} contentContainerStyle={styles.seatsContent}>{mic ? <ChannelSeats state={mic} members={members} speaking={speaking} onSeatPress={pressSeat} onMemberPress={setProfileMember} /> : error ? <Pressable onPress={retry}><Text style={styles.retry}>麦位加载失败，点击重试</Text></Pressable> : <ActivityIndicator color="#fff" />}</ScrollView>
@@ -240,8 +345,8 @@ export default function ChannelLobbyScreen() {
             <Pressable onPress={() => setTab("orders")} style={styles.tab}><Text style={[styles.tabText, tab === "orders" && styles.selected]}>发单通知</Text>{tab === "orders" ? <View style={styles.underline} /> : null}</Pressable>
           </View>
           {tab === "chat" ? (
-            <FlatList ref={listRef} onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; }} onContentSizeChange={() => { if (nearBottom.current) { listRef.current?.scrollToEnd({ animated: false }); } }} style={styles.messages} data={messages} keyExtractor={(item) => item.id} ListHeaderComponent={<><View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>遵守法律法规，做文明网友！</Text></View>{room.notice ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: item.nickname, avatar: item.avatar })}><Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><Text style={styles.messageName}>{members.find((member) => member.userId === item.userId)?.roleName ? `${members.find((member) => member.userId === item.userId)?.roleName}  ` : ""}{item.nickname || (item.userId ? `用户${item.userId}` : "房间消息")}</Text><View style={styles.bubble}>{item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>} />
-          ) : <FlatList style={styles.messages} data={visibleOrders} keyExtractor={(item) => String(item.inviteId)} ListEmptyComponent={<Text style={styles.empty}>暂无发单通知</Text>} renderItem={({ item }) => <Pressable accessibilityLabel="查看发起人信息" onPress={() => { if (item.creatorUserId) { setProfileMember({ userId: String(item.creatorUserId), nickname: item.creatorNickname }); } }}><View style={styles.notice}><Text style={styles.noticeTitle}>发单通知</Text><Text style={styles.messageText}>{item.creatorNickname || "接待"} 向 {item.buyerNickname || "老板"} 发起订单</Text><Text style={styles.messageText}>订单金额：{item.totalAmount ?? "--"}</Text><Text style={styles.messageName}>{item.inviteStatus || ""}</Text></View></Pressable>} />}
+            <FlatList ref={listRef} onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; }} onContentSizeChange={() => { if (nearBottom.current) { listRef.current?.scrollToEnd({ animated: false }); } }} style={styles.messages} data={messages} keyExtractor={(item) => item.id} ListHeaderComponent={<><View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>遵守法律法规，做文明网友！</Text></View>{room.notice ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: item.nickname, avatar: item.avatar })}><Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><Text style={styles.messageName}>{members.find((member) => member.userId === item.userId)?.roleName ? `${members.find((member) => member.userId === item.userId)?.roleName}  ` : ""}{item.nickname || (item.userId ? `用户${item.userId}` : "房间消息")}</Text><View style={styles.bubble}>{item.orderInviteId && orders.find((order) => String(order.inviteId) === item.orderInviteId) ? <RoomOrderNoticeCard invite={orders.find((order) => String(order.inviteId) === item.orderInviteId)!} /> : item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>} />
+          ) : <FlatList style={styles.messages} data={visibleOrders} keyExtractor={(item) => String(item.inviteId)} ListEmptyComponent={<Text style={styles.empty}>暂无发单通知</Text>} renderItem={({ item }) => <View style={styles.notice}><Text style={styles.messageName}>{item.creatorNickname || "接待"}</Text><RoomOrderNoticeCard invite={item} /></View>} />}
           {error || (tab === "orders" && orderError) ? <Text style={styles.error}>{error || orderError}</Text> : null}
           <View style={styles.capsules}>
             {isAdminRole ? (
@@ -269,7 +374,9 @@ export default function ChannelLobbyScreen() {
             />
           ) : (
             <View style={[styles.toolbar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-              <Pressable accessibilityLabel="打开聊天输入" style={styles.composer} onPress={() => setCommentOpen(true)}><Text style={styles.composerText}>聊聊</Text></Pressable><View style={styles.tool}><Gift20Regular color="#fff" /></View><View style={styles.tool}><MicToggleIcon size={20} color="#fff" /></View><Pressable accessibilityLabel="更多设置" style={styles.tool} onPress={() => setVoiceSettingsVisible(true)}><MoreMenuIcon size={20} color="#fff" /></Pressable>
+              <Pressable accessibilityLabel="打开聊天输入" style={styles.composer} onPress={() => setCommentOpen(true)}><Text style={styles.composerText}>聊聊</Text></Pressable><View style={styles.tool}><Gift20Regular color="#fff" /></View>
+              {/* 麦克风开关：开麦红显（对齐 PC 端 active 配色），闭麦为带斜杠灰白图标 */}
+            <Pressable accessibilityLabel={micOpen ? "关闭麦克风" : "打开麦克风"} style={styles.tool} onPress={handleToggleMic}>{micOpen ? <MicOnIcon size={20} /> : <MicToggleIcon size={20} color="#fff" />}</Pressable><Pressable accessibilityLabel="更多设置" style={styles.tool} onPress={() => setVoiceSettingsVisible(true)}><MoreMenuIcon size={20} color="#fff" /></Pressable>
               <Pressable style={styles.up} onPress={() => {
                 const seat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
                 if (seat) { operate({ type: "DOWN", micId: seat.micId }); }
@@ -302,7 +409,17 @@ export default function ChannelLobbyScreen() {
         permissions={permissions}
         micState={mic}
         operate={operate}
+        onMove={handleMoveMember}
+        onExited={handleProfileCardExited}
         onClose={() => setProfileMember(null)}
+      />
+      {/* 移动人员弹层挂在根节点：房间对象切房过程中会短暂置空，挂在内层分支会随分支卸载丢弹层状态 */}
+      <MemberMoveSheet
+        visible={Boolean(moveTarget)}
+        clubId={clubId}
+        room={room ?? null}
+        member={moveTarget}
+        onClose={() => setMoveTarget(null)}
       />
       {/* 房间列表挂在根节点：切房过程中 room 会短暂置空，挂在内层分支会随分支卸载丢弹层状态 */}
       <ChannelRoomListSheet
@@ -323,6 +440,8 @@ export default function ChannelLobbyScreen() {
           setPasswordRoom(null);
         }}
       />
+      {/* 被移动成员确认弹窗挂在根节点：同意后带令牌切入目标房，拒绝原地不动（3329-22881） */}
+      <ChannelMoveInviteDialog invite={moveInvite} busy={moveInviteBusy} onAccept={acceptMoveInvite} onReject={rejectMoveInvite} />
     </View>
   );
 }
@@ -334,7 +453,8 @@ const styles = StyleSheet.create({
   title: { color: "#fff", fontSize: 14, lineHeight: 22, fontWeight: "500", flexShrink: 1 }, visibility: { color: "#fff", borderColor: "#fff", borderWidth: 1, borderRadius: 3, paddingHorizontal: 4, fontSize: 10, lineHeight: 14 },
   subtitle: { flexDirection: "row", alignItems: "center", gap: 6 }, subtitleText: { color: "rgba(255,255,255,0.6)", fontSize: 11, lineHeight: 16 }, subtitleDivider: { width: 1, height: 8, backgroundColor: "rgba(255,255,255,0.2)" }, navActions: { flexDirection: "row", alignItems: "center" }, navButton: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 }, centerText: { color: "#fff" }, retry: { color: "#FE1F4C" },
-  password: { width: 220, height: 40, paddingHorizontal: 12, color: "#fff", borderWidth: 1, borderColor: "rgba(255,255,255,0.3)", borderRadius: 8 },
+  // paddingVertical 置 0 抵消 Android TextInput 自带纵向内边距，否则固定高 40 内内容区被挤压、placeholder 被裁切
+  password: { width: 220, height: 40, paddingHorizontal: 12, paddingVertical: 0, textAlignVertical: "center", color: "#fff", fontSize: 14, borderWidth: 1, borderColor: "rgba(255,255,255,0.3)", borderRadius: 8 },
   seatsScroll: { flexGrow: 0, maxHeight: 260 }, seatsContent: { paddingTop: 16, paddingBottom: 16 },
   tabs: { flexDirection: "row", paddingHorizontal: 16, gap: 24 }, tab: { height: 32, alignItems: "center" }, tabText: { fontSize: 14, lineHeight: 22, color: "rgba(255,255,255,0.6)" }, selected: { color: "#fff", fontWeight: "500" }, underline: { position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" },
   messages: { flex: 1, marginHorizontal: 16, marginTop: 12 }, notice: { backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 6, marginBottom: 4 }, noticeTitle: { color: "#FF943D", fontSize: 12, lineHeight: 18, fontWeight: "500" }, messageText: { color: "#fff", fontSize: 14, lineHeight: 22 },
