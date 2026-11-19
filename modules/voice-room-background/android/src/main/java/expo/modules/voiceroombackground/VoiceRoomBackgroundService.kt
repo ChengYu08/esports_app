@@ -97,7 +97,7 @@ class VoiceRoomBackgroundService : Service() {
       .setOngoing(true)
       .setContentIntent(contentPendingIntent)
       .addAction(
-        Notification.Action.Builder(null, "结束语聊", stopPendingIntent).build(),
+        Notification.Action.Builder(null, "结束开黑", stopPendingIntent).build(),
       )
       .setStyle(Notification.MediaStyle().setShowActionsInCompactView(0))
 

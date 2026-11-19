@@ -6,22 +6,22 @@ import { Stack, router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
-  Keyboard,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
+    ActivityIndicator,
+    Keyboard,
+    KeyboardAvoidingView,
+    Platform,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
-  fetchActiveQuickMatch,
-  publishQuickMatch,
+    fetchActiveQuickMatch,
+    publishQuickMatch,
 } from "@/features/match/api/match.api";
 import { isQuickMatchActive } from "@/features/match/api/match.types";
 import { ClubSelectSheet } from "@/features/match/components/ClubSelectSheet";
@@ -34,22 +34,20 @@ import { MatchStepper } from "@/features/match/components/MatchStepper";
 import { openAuditionRoom } from "@/features/match/enter-audition-room";
 import { isExistingDispatchConflictMessage } from "@/features/match/existing-dispatch-hint";
 import {
-  MATCH_COMPANION_PREFERENCE_OPTIONS,
-  MATCH_GENDER_OPTIONS,
-  MATCH_REMARK_MAX,
-  MATCH_VOICE_OPTIONS,
-  useMatchForm,
+    MATCH_COMPANION_PREFERENCE_OPTIONS,
+    MATCH_GENDER_OPTIONS,
+    MATCH_REMARK_MAX,
+    MATCH_VOICE_OPTIONS,
+    useMatchForm,
 } from "@/features/match/hooks/use-match-form";
 import { useRestoreActiveMatch } from "@/features/match/hooks/use-quick-match-session";
 import {
-  ensureRealNameBeforeVoiceRoomEnter,
-  promptSelfRealNameIfNeeded,
+    ensureRealNameBeforeVoiceRoomEnter,
+    promptSelfRealNameIfNeeded,
 } from "@/features/voice-room/ensure-real-name-before-enter";
-import { exitVoiceRoom } from "@/features/voice-room/exit-voice-room";
-import {
-  resolveVoiceRoomId,
-  voiceRoomApi,
-} from "@/features/voice-room/voice-room.api";
+import { exitOccupiedVoiceRoom } from "@/features/voice-room/exit-voice-room";
+import { getOccupiedVoiceRoom } from "@/features/voice-room/voice-room-device";
+import { resolveVoiceRoomId } from "@/features/voice-room/voice-room.api";
 import type { VoiceRoomDetail } from "@/features/voice-room/voice-room.types";
 import { getDDinProStyle } from "@/shared/theme/typography";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
@@ -193,7 +191,7 @@ export default function MatchPublishScreen() {
       joinedRoomRef.current = null;
       const joinedRoomId = joinedRoom ? resolveVoiceRoomId(joinedRoom) : null;
       if (needVoice && joinedRoom && joinedRoomId && user?.id) {
-        await exitVoiceRoom(
+        await exitOccupiedVoiceRoom(
           {
             roomId: joinedRoomId,
             roomVersion: joinedRoom.roomVersion ?? "1",
@@ -309,7 +307,7 @@ export default function MatchPublishScreen() {
     if (checkingJoinedRoomRef.current || submitting) return;
     checkingJoinedRoomRef.current = true;
     try {
-      const joined = await voiceRoomApi.getJoinedRoom(form.token);
+      const joined = await getOccupiedVoiceRoom(form.token);
       const joinedId = resolveVoiceRoomId(joined);
       if (joined && joinedId) {
         joinedRoomRef.current = joined;
@@ -650,7 +648,7 @@ export default function MatchPublishScreen() {
       <AppPrompt
         visible={exitRoomPromptVisible}
         title="提示"
-        message="您当前正在语音房中，发布试音需求将退出或解散当前房间，是否继续？"
+        message="发布试音需求将退出或关闭当前开黑房及原设备语音，房主关闭时其他成员也将退出，然后在本设备开启新的试音房，是否继续？"
         confirmText="继续"
         cancelText="取消"
         onCancel={() => {

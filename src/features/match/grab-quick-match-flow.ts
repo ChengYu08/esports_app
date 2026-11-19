@@ -20,8 +20,12 @@ import {
     ensureRealNameBeforeVoiceRoomEnter,
     promptSelfRealNameIfNeeded,
 } from "@/features/voice-room/ensure-real-name-before-enter";
-import { exitVoiceRoom } from "@/features/voice-room/exit-voice-room";
+import { exitOccupiedVoiceRoom } from "@/features/voice-room/exit-voice-room";
 import { navigateToVoiceRoom } from "@/features/voice-room/navigate-voice-room";
+import {
+    ensureVoiceDevice,
+    getOccupiedVoiceRoom,
+} from "@/features/voice-room/voice-room-device";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
 import {
     resolveVoiceRoomId,
@@ -96,8 +100,8 @@ function confirmRoomSwitch(current: VoiceRoomDetail): Promise<boolean> {
   const roomName = current.roomName || "当前房间";
   const roleText = isOwner ? "你是该房间的房主。" : "";
   const consequence = isOwner
-    ? "解散当前房间，房内其他用户也会被移出，然后进入用户的试音房。"
-    : "退出当前房间并进入用户的试音房。";
+    ? "解散当前房间，房内其他用户也会被移出，然后进入老板的试音房。"
+    : "退出当前房间并进入老板的试音房。";
 
   return useAppConfirm.getState().confirm({
     title: "切换开黑房并抢单",
@@ -138,7 +142,7 @@ async function canSwitchFromCurrentRoom(
 }
 
 /**
- * 解析需求当前可进入的试音房；允许同一用户房间重开后的新版本（对齐 PC resolveAuditionRoom）
+ * 解析需求当前可进入的试音房；允许同一老板房间重开后的新版本（对齐 PC resolveAuditionRoom）
  */
 async function resolveAuditionRoom(
   reference: Pick<DispatchRequest, "roomId" | "roomVersion" | "buyerUserId">,
@@ -166,7 +170,7 @@ async function leaveExpectedRoom(
   target: { id: string; roomVersion: string },
   token: string,
 ) {
-  const latestCurrent = await voiceRoomApi.getJoinedRoom(token);
+  const latestCurrent = await getOccupiedVoiceRoom(token);
   if (isSameRoom(latestCurrent, target)) return;
   if (!latestCurrent) return;
   if (
@@ -185,7 +189,7 @@ async function leaveExpectedRoom(
 
   const sessionRoom = useVoiceRoomSessionStore.getState().activeRoom;
   const userId = String(useAuthStore.getState().user?.id || "");
-  await exitVoiceRoom(
+  await exitOccupiedVoiceRoom(
     {
       roomId: latestId,
       roomVersion: latestCurrent.roomVersion ?? sessionRoom?.roomVersion ?? "1",
@@ -197,7 +201,7 @@ async function leaveExpectedRoom(
     token,
   );
 
-  const remained = await voiceRoomApi.getJoinedRoom(token);
+  const remained = await getOccupiedVoiceRoom(token);
   if (remained && !isSameRoom(remained, target)) {
     throw new Error("暂时无法退出当前开黑房，请稍后重试");
   }
@@ -259,7 +263,7 @@ export async function grabQuickMatchAndEnterAudition(
         id: targetId,
         roomVersion: String(target.roomVersion ?? request.roomVersion ?? ""),
       };
-      const joined = await voiceRoomApi.getJoinedRoom(accessToken);
+      const joined = await getOccupiedVoiceRoom(accessToken);
       if (joined && !isSameRoom(joined, targetRef)) {
         if (!(await canSwitchFromCurrentRoom(joined, accessToken))) {
           return { status: "cancelled" };
@@ -286,6 +290,10 @@ export async function grabQuickMatchAndEnterAudition(
       confirmedCurrent,
       accessToken,
     );
+    await ensureVoiceDevice(accessToken, {
+      id: room.id,
+      roomVersion: room.roomVersion,
+    });
     const roomParams = room.roomVersion
       ? { id: room.id, v: room.roomVersion }
       : { id: room.id };

@@ -29,8 +29,8 @@ import {
 } from "@/features/mine/hooks/use-user-follow";
 import { afterOrderPaidOpenChat } from "@/features/order/notify-order-paid";
 import { invalidateOrderQueries } from "@/features/order/order-query";
+import { CachedImage } from "@/shared/ui/CachedImage";
 import { requireLogin } from "@/shared/navigation/require-login";
-import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showToast } from "@/shared/ui/app-toast";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
@@ -48,9 +48,22 @@ type OrderTarget = {
   card: ProfileSkillCard;
   gameName: string;
   gameId: number;
+  gameIconUrl?: string;
 };
 
 type ServiceListItem = OrderTarget;
+
+type KickMemberParams = {
+  roomId: string;
+  roomVersion: string | number;
+  userId: string;
+  token: string;
+};
+
+type MemberPromptState =
+  | { type: "confirm"; params: KickMemberParams }
+  | { type: "error"; title: string; message: string }
+  | null;
 
 type Props = {
   visible: boolean;
@@ -110,11 +123,11 @@ export function VoiceRoomMemberSheet({
   });
 
   const [orderTarget, setOrderTarget] = useState<OrderTarget | null>(null);
+  const [memberPrompt, setMemberPrompt] = useState<MemberPromptState>(null);
   // iOS：同一呈现链上同时挂两个原生 Modal，后挂的弹窗会因原生第二次 present 失败而卡死；
   // 下单/支付期间先收起成员弹窗（suspended），各自退场后再串行恢复
   const [suspended, setSuspended] = useState(false);
   const pendingOrderTargetRef = useRef<OrderTarget | null>(null);
-  const promptPendingRef = useRef(false);
   // 去充值导航离开当前屏：跳过 iOS 成员弹窗恢复，避免恢复后盖住充值页
   const rechargeRestoreSkipRef = useRef(false);
   useEffect(() => {
@@ -122,11 +135,10 @@ export function VoiceRoomMemberSheet({
     // 宿主整体关闭成员弹窗（含支付成功后经 onClose 关闭）：清挂起态，下次打开回到初始
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSuspended(false);
+    setMemberPrompt(null);
     pendingOrderTargetRef.current = null;
-    promptPendingRef.current = false;
     rechargeRestoreSkipRef.current = false;
   }, [visible]);
-  const [paymentError, setPaymentError] = useState<string | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<{
     orderId: number;
     total: number;
@@ -139,12 +151,7 @@ export function VoiceRoomMemberSheet({
   );
   const toggleFollow = useToggleUserFollow();
   const kickMember = useMutation({
-    mutationFn: (params: {
-      roomId: string;
-      roomVersion: string | number;
-      userId: string;
-      token: string;
-    }) =>
+    mutationFn: (params: KickMemberParams) =>
       voiceRoomApi.kickMember(
         params.roomId,
         params.roomVersion,
@@ -153,7 +160,8 @@ export function VoiceRoomMemberSheet({
       ),
     onSuccess: (_, params) => onMemberKicked(params.userId),
     onError: (error) => {
-      void useAppConfirm.getState().confirm({
+      setMemberPrompt({
+        type: "error",
         title: "踢出失败",
         message: error.message || "请稍后重试",
       });
@@ -161,15 +169,18 @@ export function VoiceRoomMemberSheet({
   });
 
   const serviceItems: ServiceListItem[] = [];
-  for (const query of gameDetailQueries) {
-    const detail = query.data;
-    if (!detail) continue;
-    for (const card of detail.skillCards) {
-      serviceItems.push({
-        card,
-        gameName: detail.gameName,
-        gameId: detail.gameId,
-      });
+  if (!isSelf && Platform.OS !== "ios") {
+    for (const query of gameDetailQueries) {
+      const detail = query.data;
+      if (!detail) continue;
+      for (const card of detail.skillCards) {
+        serviceItems.push({
+          card,
+          gameName: detail.gameName,
+          gameId: detail.gameId,
+          gameIconUrl: detail.iconUrl,
+        });
+      }
     }
   }
 
@@ -193,22 +204,18 @@ export function VoiceRoomMemberSheet({
   const busy = kickMember.isPending || toggleFollow.isPending;
 
   function confirmKick() {
-    if (!canKick || !member || !room || !roomId || !token || busy) return;
-    const params = {
-      roomId,
-      roomVersion: room.roomVersion,
-      userId: member.userId,
-      token,
-    };
-    void (async () => {
-      const confirmed = await useAppConfirm.getState().confirm({
-        title: "踢出用户",
-        message: `确定将“${nickname}”踢出开黑房？`,
-        cancelText: "取消",
-        confirmText: "踢出",
-      });
-      if (confirmed) kickMember.mutate(params);
-    })();
+    if (!canKick || !member || !room || !roomId || !token || busy) {
+      return;
+    }
+    setMemberPrompt({
+      type: "confirm",
+      params: {
+        roomId,
+        roomVersion: room.roomVersion,
+        userId: member.userId,
+        token,
+      },
+    });
   }
 
   async function handleFollow() {
@@ -226,7 +233,8 @@ export function VoiceRoomMemberSheet({
       });
       showToast(state.followed ? "关注成功" : "已取消关注");
     } catch (error) {
-      void useAppConfirm.getState().confirm({
+      setMemberPrompt({
+        type: "error",
         title: "操作失败",
         message: error instanceof Error ? error.message : "请稍后重试",
       });
@@ -273,6 +281,36 @@ export function VoiceRoomMemberSheet({
         }}
         contentStyle={styles.sheet}
         backdropStyle={styles.backdrop}
+        overlay={
+          <AppPrompt
+            inline
+            visible={memberPrompt !== null}
+            title={memberPrompt?.type === "error" ? memberPrompt.title : "踢出用户"}
+            message={
+              memberPrompt?.type === "error"
+                ? memberPrompt.message
+                : `确定将“${nickname}”踢出开黑房？`
+            }
+            cancelText={memberPrompt?.type === "confirm" ? "取消" : undefined}
+            confirmText={memberPrompt?.type === "confirm" ? "踢出" : undefined}
+            onCancel={
+              memberPrompt?.type === "confirm"
+                ? () => {
+                    setMemberPrompt(null);
+                  }
+                : undefined
+            }
+            onConfirm={() => {
+              if (memberPrompt?.type === "confirm") {
+                const params = memberPrompt.params;
+                setMemberPrompt(null);
+                kickMember.mutate(params);
+                return;
+              }
+              setMemberPrompt(null);
+            }}
+          />
+        }
       >
         <View style={[styles.sheetInner, { maxHeight: sheetMaxHeight }]}>
           <Pressable
@@ -486,15 +524,15 @@ export function VoiceRoomMemberSheet({
             if (Platform.OS === "ios") {
               // 下单弹窗卸载后的下一轮再恢复成员弹窗，避免与退场同帧竞争
               InteractionManager.runAfterInteractions(() => {
-                if (promptPendingRef.current) return;
                 setSuspended(false);
               });
             }
           }}
-          onRealNameVerificationRequired={() => router.push("/account-settings")}
+          onRealNameVerificationRequired={() =>
+            router.push("/account-settings")
+          }
           onOrderCreated={(order) => {
             setOrderTarget(null);
-            setPaymentError(null);
             setPaymentOrder(order);
             if (Platform.OS === "ios") {
               // 先卸载下单 Modal，下一轮再挂支付弹窗
@@ -518,10 +556,9 @@ export function VoiceRoomMemberSheet({
             setPaymentOrder(null);
             invalidateOrderQueries(orderId);
             if (Platform.OS === "ios") {
-              // 支付弹窗卸载后的下一轮再恢复成员弹窗；有错误提示待弹时先提示、确认后再恢复；
+              // 支付弹窗卸载后的下一轮再恢复成员弹窗；
               // 去充值导航离开当前屏时跳过恢复，避免成员弹窗盖住充值页
               InteractionManager.runAfterInteractions(() => {
-                if (promptPendingRef.current) return;
                 if (rechargeRestoreSkipRef.current) return;
                 setSuspended(false);
               });
@@ -542,7 +579,6 @@ export function VoiceRoomMemberSheet({
             pendingOrderTargetRef.current = null;
             setPaymentSheetVisible(false);
             setPaymentOrder(null);
-            setPaymentError(null);
             void invalidateOrderQueries(paidOrderId);
             void afterOrderPaidOpenChat({
               companionUserIds: [companionUserId],
@@ -556,36 +592,8 @@ export function VoiceRoomMemberSheet({
               beforeNavigate: onClose,
             });
           }}
-          onPaymentFailed={(message) => {
-            if (Platform.OS === "ios") {
-              // 先收支付弹窗，卸载后的下一轮单独弹错误提示，确认后再恢复成员弹窗
-              promptPendingRef.current = true;
-              setPaymentSheetVisible(false);
-              setPaymentOrder(null);
-              InteractionManager.runAfterInteractions(() => {
-                setPaymentError(message);
-              });
-              return;
-            }
-            setPaymentError(message);
-          }}
         />
       ) : null}
-      <AppPrompt
-        visible={Boolean(paymentError)}
-        title="支付失败"
-        message={paymentError ?? ""}
-        onConfirm={() => {
-          setPaymentError(null);
-          if (Platform.OS === "ios") {
-            promptPendingRef.current = false;
-            // 提示弹窗收起后的下一轮再恢复成员弹窗
-            InteractionManager.runAfterInteractions(() => {
-              setSuspended(false);
-            });
-          }
-        }}
-      />
     </>
   );
 }
@@ -597,20 +605,35 @@ function MemberServiceCard({
   item: ServiceListItem;
   onOrder: (item: ServiceListItem) => void;
 }) {
-  const { card, gameName } = item;
+  const { card, gameName, gameIconUrl } = item;
   return (
     <View style={styles.serviceCard}>
       <View style={styles.serviceCopy}>
-        <Text numberOfLines={1} style={styles.serviceName}>
-          {`${gameName}-${card.modeName}-${card.levelName}`}
-        </Text>
-        <View style={styles.serviceMeta}>
-          <Text style={styles.price}>{card.price}</Text>
-          <Image source={diamondIcon} style={styles.diamond} />
-          <Text style={styles.metaText}>{`订单${card.orderCount}`}</Text>
-          {card.goodRate !== null && card.goodRate !== undefined ? (
-            <Text style={styles.metaText}>{`${card.goodRate}%好评`}</Text>
-          ) : null}
+        <View style={styles.serviceNameRow}>
+          {gameIconUrl ? (
+            <CachedImage
+              source={{ uri: gameIconUrl }}
+              style={styles.gameLogo}
+            />
+          ) : (
+            <Image source={diamondIcon} style={styles.gameLogo} />
+          )}
+          <View>
+            <Text numberOfLines={1} style={styles.serviceGameTitle}>
+              {gameName}
+            </Text>
+            <Text numberOfLines={1} style={styles.serviceName}>
+              {`${card.modeName}-${card.levelName}`}
+            </Text>
+            <View style={styles.serviceMeta}>
+              <Text style={styles.price}>{card.price}</Text>
+              <Text style={styles.gameUnit}>钻石</Text>
+              <Text style={styles.metaText}>{`订单${card.orderCount}`}</Text>
+              {card.goodRate !== null && card.goodRate !== undefined ? (
+                <Text style={styles.metaText}>{`${card.goodRate}%好评`}</Text>
+              ) : null}
+            </View>
+          </View>
         </View>
       </View>
       <Pressable
@@ -733,10 +756,21 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   serviceCopy: { flex: 1, minWidth: 0, gap: 6 },
-  serviceName: {
+  serviceNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  gameLogo: { width: 50, height: 50, borderRadius: 2 },
+  serviceGameTitle: {
     color: "#0A0A0A",
     fontSize: 14,
-    fontWeight: "400",
+    fontWeight: "500",
+  },
+  serviceName: {
+    color: "#323442",
+    fontSize: 10,
+    flexShrink: 1,
   },
   serviceMeta: { flexDirection: "row", alignItems: "center", gap: 7 },
   price: {
@@ -745,7 +779,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontWeight: "600",
   },
-  diamond: { width: 15, height: 12.8, borderRadius: 4 },
+  gameUnit: { fontSize: 11, fontWeight: "400", color: "#979799" },
   metaText: {
     color: "#979799",
     fontSize: 11,

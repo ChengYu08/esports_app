@@ -3,6 +3,10 @@ import Constants from "expo-constants";
 import { create } from "zustand";
 
 import { logger } from "@/core/logging/logger";
+import {
+  markStartupDialogActive,
+  markStartupDialogDone,
+} from "@/features/startup-dialog/startup-dialog-gate";
 
 import {
   computeFileMd5,
@@ -65,7 +69,11 @@ const currentVersion = Constants.expoConfig?.version ?? "1.0.0";
 const currentPlatform: AppUpgradePlatform =
   Platform.OS === "ios" ? "IOS" : "ANDROID";
 
-function runCheck(silent: boolean): Promise<boolean> {
+/**
+ * @param silent 启动静默检查为 true；关于页手动检查为 false（不参与启动弹窗队列）
+ * @param forStartupGate 仅启动检查路径挂钩 startup-dialog-gate
+ */
+function runCheck(silent: boolean, forStartupGate = false): Promise<boolean> {
   const store = useAppUpgradeStore;
   return (async () => {
     store.setState({ checking: true });
@@ -93,9 +101,19 @@ function runCheck(silent: boolean): Promise<boolean> {
             }
           : {}),
       });
+      if (forStartupGate) {
+        if (decision.hasUpdate) {
+          markStartupDialogActive("upgrade");
+        } else {
+          markStartupDialogDone("upgrade");
+        }
+      }
       return decision.hasUpdate;
     } catch (error) {
       store.setState({ checking: false });
+      if (forStartupGate) {
+        markStartupDialogDone("upgrade");
+      }
       if (!silent) throw error;
       logger.warn("app_upgrade.check_failed", {
         message: error instanceof Error ? error.message : String(error),
@@ -120,19 +138,19 @@ export const useAppUpgradeStore = create<AppUpgradeState>(() => ({
 
   startupCheck: () => {
     if (!startupCheckPromise) {
-      startupCheckPromise = runCheck(true);
+      startupCheckPromise = runCheck(true, true);
     }
     return startupCheckPromise;
   },
 
   whenStartupCheckSettled: () => {
     if (!startupCheckPromise) {
-      startupCheckPromise = runCheck(true);
+      startupCheckPromise = runCheck(true, true);
     }
     return startupCheckPromise;
   },
 
-  checkNow: () => runCheck(false),
+  checkNow: () => runCheck(false, false),
 
   closeDialog: () => {
     const { forceUpdate, downloadPhase } = useAppUpgradeStore.getState();
@@ -140,6 +158,7 @@ export const useAppUpgradeStore = create<AppUpgradeState>(() => ({
       return;
     }
     useAppUpgradeStore.setState({ visible: false });
+    markStartupDialogDone("upgrade");
   },
 
   confirmUpdate: async () => {

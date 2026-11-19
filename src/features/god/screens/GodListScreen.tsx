@@ -1,3 +1,4 @@
+import { useHorizontalSwipePriority } from "@/shared/ui/HorizontalSwipePriority";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { router, useIsFocused } from "expo-router";
@@ -531,6 +532,7 @@ const GamePillRow = memo(function GamePillRow({
   activeKey: string;
   onSelect: (id: string) => void;
 }) {
+  const swipePriority = useHorizontalSwipePriority();
   const renderItem = useCallback(
     ({ item }: { item: GamePillItem }) => (
       <GamePill
@@ -547,6 +549,7 @@ const GamePillRow = memo(function GamePillRow({
   return (
     <FlatList
       horizontal
+      {...swipePriority}
       data={items}
       keyExtractor={(item) => item.id}
       renderItem={renderItem}

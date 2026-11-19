@@ -6,6 +6,7 @@ import { messageStore } from "@/features/message/message-store";
 import { leaveVoiceChatRoom } from "@/features/voice-room/voice-room-rongcloud";
 import { leaveVoiceRtc } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
+import { leaveVoiceBeforeLogout } from "@/features/voice-room/voice-room-device";
 
 import { clientAuthApi } from "./client-auth.api";
 import { clearAuthSession } from "./session-persistence";
@@ -35,20 +36,32 @@ export function getLogoutConfirmMessage(
 export async function signOut(): Promise<void> {
   const token = useAuthStore.getState().accessToken;
   try {
+    if (token) {
+      await leaveVoiceBeforeLogout(token).catch(() => undefined);
+    }
     const { activeRoom, joiningRoom, clearActiveRoom } =
       useVoiceRoomSessionStore.getState();
     clearActiveRoom();
     if (activeRoom || joiningRoom) {
-      await leaveVoiceRtc().catch(() => undefined);
       const chatroomIds = new Set([
         activeRoom?.rongChatroomId,
         joiningRoom?.rongChatroomId,
       ]);
-      await Promise.allSettled(
-        [...chatroomIds]
-          .filter((id): id is string => Boolean(id))
-          .map((id) => leaveVoiceChatRoom(id)),
-      );
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        // 网络异常时原生退房可能不返回；本地登出不能一直等实时资源清理。
+        await Promise.race([
+          Promise.allSettled([
+            leaveVoiceRtc(),
+            ...[...chatroomIds]
+              .filter((id): id is string => Boolean(id))
+              .map((id) => leaveVoiceChatRoom(id)),
+          ]),
+          new Promise<void>((resolve) => { timer = setTimeout(resolve, 5_000); }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
     }
     await messageStore
       .getState()

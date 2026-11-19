@@ -38,7 +38,7 @@ export const RANKING_PERIODS = [
 ] as const;
 
 export const DEFAULT_RANKING_FILTERS: RankingFilters = {
-  boardCode: "ORDER_RECEIVE",
+  boardCode: "GOD",
   rankType: "DAILY",
   gameId: "0",
 };

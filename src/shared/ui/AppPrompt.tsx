@@ -17,6 +17,8 @@ export function AppPrompt({
   inline = false,
   title = "提示",
   message,
+  messageAlign = "left",
+  maxWidth,
   confirmText = "知道了",
   cancelText,
   onCancel,
@@ -27,6 +29,8 @@ export function AppPrompt({
   inline?: boolean;
   title?: string;
   message: string;
+  messageAlign?: "left" | "center";
+  maxWidth?: number;
   confirmText?: string;
   cancelText?: string;
   onCancel?: () => void;
@@ -56,13 +60,13 @@ export function AppPrompt({
         },
       ]}
     >
-      <View style={styles.dialog}>
+      <View style={[styles.dialog, maxWidth != null && { maxWidth }]}>
         <ScrollView
           style={styles.copy}
           contentContainerStyle={styles.copyContent}
         >
           <Text style={styles.title}>{title}</Text>
-          <Text style={styles.message}>{message}</Text>
+          <Text style={[styles.message, { textAlign: messageAlign }]}>{message}</Text>
         </ScrollView>
         <View style={styles.actions}>
           {cancelText && onCancel && (

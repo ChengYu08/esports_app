@@ -12,6 +12,7 @@ import {
     fetchGameCategories,
     fetchGames,
     fetchHomePopup,
+    fetchPriceList,
 } from "./home.api";
 
 vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
@@ -21,6 +22,34 @@ vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 afterEach(() => vi.clearAllMocks());
+
+it("价目表优先使用多图并兼容旧单图，过滤空地址和空分类", async () => {
+  vi.mocked(apiClient).mockResolvedValue({
+    code: "SUCCESS",
+    data: {
+      tabs: [
+        {
+          menuTitle: "旧分类",
+          imageUrls: [" ", null],
+          imageUrl: " old.jpg ",
+          sortNo: 2,
+        },
+        {
+          menuTitle: "多图",
+          imageUrls: [" a.jpg ", "", null, "b.jpg"],
+          imageUrl: "ignored.jpg",
+          sortNo: 1,
+        },
+        { menuTitle: "空分类", imageUrls: [], imageUrl: " " },
+      ],
+    },
+  });
+
+  expect(await fetchPriceList("group")).toEqual([
+    { menuTitle: "多图", imageUrls: ["a.jpg", "b.jpg"], sortNo: 1 },
+    { menuTitle: "旧分类", imageUrls: ["old.jpg"], sortNo: 2 },
+  ]);
+});
 
 it("俱乐部模式筛选只包含当前俱乐部及未指定俱乐部的模式", async () => {
   vi.mocked(apiClient).mockResolvedValue({
@@ -465,8 +494,8 @@ describe("俱乐部详情字段映射", () => {
   });
 });
 
-describe("俱乐部大神列表字段映射", () => {
-  it("大神列表映射标签与模式/等级/服务字段，缺省时兜底空值", async () => {
+describe("俱乐部陪练列表字段映射", () => {
+  it("陪练列表映射标签与模式/等级/服务字段，缺省时兜底空值", async () => {
     vi.mocked(apiClient).mockResolvedValue({
       code: "SUCCESS",
       data: {
@@ -485,7 +514,7 @@ describe("俱乐部大神列表字段映射", () => {
             gameName: "三角洲行动手游",
             modeName: "大乱斗",
             levelName: "星耀",
-            clubGameServiceName: "大神",
+            clubGameServiceName: "陪练",
             orderCount: 10,
             onlineStatus: 1,
             gameStatus: 1,
@@ -504,7 +533,7 @@ describe("俱乐部大神列表字段映射", () => {
       gameName: "三角洲行动手游",
       modeName: "大乱斗",
       levelName: "星耀",
-      serviceName: "大神",
+      serviceName: "陪练",
       age: 21,
       price: 112,
       onlineStatus: 1,
@@ -555,8 +584,8 @@ describe("俱乐部大神列表字段映射", () => {
   });
 });
 
-describe("首页在线大神人数", () => {
-  it("按俱乐部和游戏获取去重后的大神总数", async () => {
+describe("首页在线陪练人数", () => {
+  it("按俱乐部和游戏获取去重后的陪练总数", async () => {
     vi.mocked(apiClient)
       .mockResolvedValueOnce({ code: "SUCCESS", data: { total: 7 } })
       .mockResolvedValueOnce({ code: "SUCCESS", data: { total: 2 } });
@@ -596,7 +625,7 @@ describe("首页在线大神人数", () => {
     ).toBeUndefined();
   });
 
-  it("保留服务端批量返回的在线人数和游戏大神人数", async () => {
+  it("保留服务端批量返回的在线人数和游戏陪练人数", async () => {
     vi.mocked(apiClient).mockResolvedValue({
       code: "SUCCESS",
       data: {
@@ -619,7 +648,7 @@ describe("首页在线大神人数", () => {
     ]);
   });
 
-  it("俱乐部有两名在线成员但只有一名在线大神时返回 1，查询携带必填游戏 ID", async () => {
+  it("俱乐部有两名在线成员但只有一名在线陪练时返回 1，查询携带必填游戏 ID", async () => {
     const controller = new AbortController();
     vi.mocked(apiClient).mockResolvedValue({
       code: "SUCCESS",
@@ -705,7 +734,7 @@ describe("首页在线大神人数", () => {
     expect(apiClient).not.toHaveBeenCalled();
   });
 
-  it("没有在线大神时返回真实的零人数", async () => {
+  it("没有在线陪练时返回真实的零人数", async () => {
     vi.mocked(apiClient).mockResolvedValue({
       code: "SUCCESS",
       data: { totalPages: 0, records: [] },

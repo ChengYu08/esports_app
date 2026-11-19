@@ -1,18 +1,30 @@
 import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
-import { router } from "expo-router";
-import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { logger } from "@/core/logging/logger";
 import {
   canSubmitRealName,
   normalizeIdCard,
   realNameFailureMessage,
 } from "@/features/mine/real-name";
 import { useCustomerServiceEntry } from "@/features/mine/hooks/use-customer-service-entry";
-import { submitRealNameVerification } from "@/features/mine/real-name-session";
+import {
+  refreshAuthSession,
+  submitRealNameVerification,
+} from "@/features/mine/real-name-session";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
+import { showGlobalToast } from "@/shared/ui/app-toast";
 import { colors } from "@/shared/theme/tokens";
 
 const backIcon = require("../../../../assets/svgs/icon-back.svg");
@@ -21,15 +33,24 @@ const checkIcon = require("../../../../assets/svgs/real-name-check.svg");
 const errorIcon = require("../../../../assets/svgs/real-name-error.svg");
 const csArrowIcon = require("../../../../assets/svgs/real-name-arrow-right.svg");
 
-type Phase = "form" | "success" | "failure";
+type Phase = "loading" | "form" | "success" | "failure";
+
+function shouldContinueToFace(value: string | string[] | undefined): boolean {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return raw === "1";
+}
 
 export function RealNameVerificationScreen() {
   const insets = useSafeAreaInsets();
+  const { continueToFace, returnAfterSuccess } = useLocalSearchParams<{
+    continueToFace?: string;
+    returnAfterSuccess?: string;
+  }>();
+  const continueFace = shouldContinueToFace(continueToFace);
   const token = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
-  const [phase, setPhase] = useState<Phase>(
-    user?.isRealName === 1 ? "success" : "form",
-  );
+  // 进入时以后端实时数据为准刷新一次，避免本地缓存 isRealName 与服务端实名数据不一致
+  const [phase, setPhase] = useState<Phase>("loading");
   const [name, setName] = useState("");
   const [idCard, setIdCard] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -38,6 +59,46 @@ export function RealNameVerificationScreen() {
     entering: enteringCustomerService,
     openCustomerService,
   } = useCustomerServiceEntry();
+
+  useEffect(() => {
+    let active = true;
+    const resolveInitialPhase = async () => {
+      const localPhase: Phase = user?.isRealName === 1 ? "success" : "form";
+      try {
+        const latest = token
+          ? await refreshAuthSession(token, user?.phone)
+          : undefined;
+        if (active) {
+          setPhase(
+            (latest ? latest.isRealName : user?.isRealName) === 1
+              ? "success"
+              : "form",
+          );
+        }
+      } catch (error) {
+        logger.warn("real_name.refresh_failed", {
+          message: error instanceof Error ? error.message : String(error),
+        });
+        // 刷新失败回退本地缓存判定，避免页面卡死在加载态
+        if (active) {
+          setPhase(localPhase);
+        }
+      }
+    };
+    void resolveInitialPhase();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 三要素续人脸：实名成功后直接 replace 人脸页，避免多一次返回点击。
+  useEffect(() => {
+    if (phase !== "success" || !continueFace) {
+      return;
+    }
+    router.replace("/face-verification");
+  }, [phase, continueFace]);
 
   const canSubmit = canSubmitRealName(name, idCard) && !submitting;
 
@@ -62,7 +123,16 @@ export function RealNameVerificationScreen() {
         idCard: normalizeIdCard(idCard),
         phone: user?.phone,
       });
-      setPhase("success");
+      if (continueFace) {
+        router.replace("/face-verification");
+        return;
+      }
+      if (returnAfterSuccess === "1" && router.canGoBack()) {
+        router.back();
+      } else {
+        setPhase("success");
+      }
+      showGlobalToast("实名认证成功");
     } catch (error) {
       setFailureMessage(realNameFailureMessage(error));
       setPhase("failure");
@@ -80,7 +150,11 @@ export function RealNameVerificationScreen() {
         titleStyle={styles.title}
         style={{ paddingTop: insets.top, height: insets.top + 44 }}
       />
-      {phase === "form" ? (
+      {phase === "loading" ? (
+        <View style={styles.loadingBody}>
+          <ActivityIndicator size="large" color={colors.brand} />
+        </View>
+      ) : phase === "form" ? (
         <View style={styles.formBody}>
           <View style={styles.noticeBar}>
             <Image source={warningIcon} style={styles.noticeIcon} />
@@ -212,6 +286,11 @@ export function RealNameVerificationScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#FFF" },
+  loadingBody: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   title: {
     color: "#0A0A0A",
     fontSize: 16,

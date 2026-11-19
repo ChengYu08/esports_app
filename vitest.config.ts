@@ -26,6 +26,16 @@ export default defineConfig({
         __dirname,
         "./packages/sso-sdk/src/index.ts",
       ),
+      // RN 原生存储在 node 测试环境拉不进 react-native 源码，统一换内存桩。
+      // 单测里 vi.mock("@/core/storage/storage") 的用例不受影响（mock 优先于解析）。
+      "@react-native-async-storage/async-storage": path.resolve(
+        __dirname,
+        "./vitest-stubs/async-storage.ts",
+      ),
+      "expo-secure-store": path.resolve(
+        __dirname,
+        "./vitest-stubs/expo-secure-store.ts",
+      ),
     },
   },
   test: {

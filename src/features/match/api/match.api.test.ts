@@ -4,8 +4,10 @@ import { apiClient } from "@/core/network/api-client";
 
 import {
     batchPayQuickMatch,
+    fetchClubGameServices,
     fetchQuickMatchDetail,
     fetchQuickMatchPaymentPreview,
+    raiseQuickMatchPrice,
     selectAndCreateOrder,
     StarNotEnoughError,
 } from "./match.api";
@@ -13,6 +15,34 @@ import {
 vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
 
 afterEach(() => vi.clearAllMocks());
+
+describe("快速发单服务单双陪配置", () => {
+  it("保留单双陪默认值，将空值和未知值作为隐藏配置", async () => {
+    vi.mocked(apiClient).mockResolvedValue({
+      code: "SUCCESS",
+      data: [
+        { id: 1, companionPreferenceDisplay: 0, supportMultiCompanion: true },
+        { id: 2, companionPreferenceDisplay: 1, supportMultiCompanion: false },
+        { id: 3, companionPreferenceDisplay: 2, supportMultiCompanion: true },
+        { id: 4, companionPreferenceDisplay: null },
+        { id: 5, companionPreferenceDisplay: 7 },
+      ],
+    });
+
+    const services = await fetchClubGameServices("10", "token");
+
+    expect(
+      services.map((service) => service.companionPreferenceDisplay),
+    ).toEqual([0, 1, 2, 0, 0]);
+    expect(services.map((service) => service.supportMultiCompanion)).toEqual([
+      true,
+      false,
+      true,
+      false,
+      false,
+    ]);
+  });
+});
 
 describe("快速匹配详情：活动字段透传", () => {
   it("活动需求映射活动字段（activityId 转字符串、activityCode/文案 trim、金额转数字）", async () => {
@@ -25,7 +55,7 @@ describe("快速匹配详情：活动字段透传", () => {
         activityCode: " SECKILL001 ",
         activityType: " SECKILL ",
         cardItems: [
-          { label: " 活动名称 ", value: { text: " 电竞大神秒杀 " } },
+          { label: " 活动名称 ", value: { text: " 电竞陪练秒杀 " } },
           { label: "活动价", value: { text: "9.9 星钻/小时" } },
         ],
         discountAmount: "5.00",
@@ -45,7 +75,7 @@ describe("快速匹配详情：活动字段透传", () => {
     expect(result.activityType).toBe("SECKILL");
     expect(result.publishSource).toBe("ACTIVITY");
     expect(result.cardItems).toEqual([
-      { label: "活动名称", value: { text: "电竞大神秒杀" } },
+      { label: "活动名称", value: { text: "电竞陪练秒杀" } },
       { label: "活动价", value: { text: "9.9 星钻/小时" } },
     ]);
     expect(result.discountAmount).toBe(5);
@@ -89,7 +119,7 @@ describe("快速匹配详情：活动字段透传", () => {
   });
 });
 
-describe("selectAndCreateOrder：请求只带 requestNo 与 grabIds", () => {
+describe("selectAndCreateOrder：提交选人及加价快照", () => {
   it("请求 action 不携带活动 ID（活动归属由后端按 requestNo 反查），响应金额透传", async () => {
     vi.mocked(apiClient).mockResolvedValue({
       code: "SUCCESS",
@@ -101,7 +131,7 @@ describe("selectAndCreateOrder：请求只带 requestNo 与 grabIds", () => {
       },
     });
 
-    const result = await selectAndCreateOrder("QM1", ["101"], "token");
+    const result = await selectAndCreateOrder("QM1", ["101"], "token", 10.5);
 
     expect(apiClient).toHaveBeenCalledWith(
       "/client/v1/quickMatch/selectAndCreateOrder",
@@ -109,7 +139,7 @@ describe("selectAndCreateOrder：请求只带 requestNo 与 grabIds", () => {
         method: "POST",
         token: "token",
         body: {
-          action: { requestNo: "QM1", grabIds: ["101"] },
+          action: { requestNo: "QM1", grabIds: ["101"], surchargeAmount: 10.5 },
         },
       },
     );
@@ -134,7 +164,13 @@ describe("selectAndCreateOrder：请求只带 requestNo 与 grabIds", () => {
       {
         method: "POST",
         token: "token",
-        body: { action: { requestNo: "QM2", grabIds: ["102", "103"] } },
+        body: {
+          action: {
+            requestNo: "QM2",
+            grabIds: ["102", "103"],
+            surchargeAmount: 0,
+          },
+        },
       },
     );
     expect(result).toEqual({
@@ -244,5 +280,27 @@ describe("batchPayQuickMatch", () => {
     await expect(batchPayQuickMatch("QM1", "token")).rejects.toThrow(
       "支付失败",
     );
+  });
+});
+
+describe("快速匹配加价", () => {
+  it("传递金额及幂等键并返回最新加价金额", async () => {
+    vi.mocked(apiClient).mockResolvedValue({
+      code: "SUCCESS",
+      data: { requestNo: "QM1", surchargeAmount: "20.50" },
+    });
+    const result = await raiseQuickMatchPrice("QM1", 10.5, "key-1", "token");
+    expect(apiClient).toHaveBeenCalledWith("/client/v1/quickMatch/raisePrice", {
+      method: "POST",
+      token: "token",
+      body: {
+        action: {
+          requestNo: "QM1",
+          surchargeAmount: 10.5,
+          requestIdempotencyKey: "key-1",
+        },
+      },
+    });
+    expect(result.surchargeAmount).toBe(20.5);
   });
 });

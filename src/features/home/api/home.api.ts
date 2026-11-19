@@ -199,6 +199,8 @@ type ApiClubDetail = {
   followCount?: number;
   intro?: string;
   pageConfigGroupId?: string;
+  businessLicenseUrl?: string;
+  settledTime?: string;
   clubGames?: {
     id: number;
     clubId: number;
@@ -227,7 +229,7 @@ export async function fetchCompanionTags(
     `/client/v1/companion/public/tag/options?clubId=${encodeURIComponent(clubId)}`,
     { signal },
   );
-  return requireSuccess(response, "大神标签加载失败");
+  return requireSuccess(response, "陪练标签加载失败");
 }
 type ApiCompanion = {
   profileId: number;
@@ -245,7 +247,7 @@ type ApiCompanion = {
   price?: number;
   gameId?: number;
   gameName?: string;
-  /** 卡内大神标签（明星/魔王pro 等），背景色由后台配置下发 */
+  /** 卡内陪练标签（明星/魔王pro 等），背景色由后台配置下发 */
   tagId?: number;
   tagName?: string;
   tagIconUrl?: string;
@@ -258,7 +260,7 @@ type ApiCompanion = {
   /** 游戏等级/段位，如 星耀 */
   levelName?: string;
   clubGameServiceId?: number;
-  /** 服务类型，如 大神 */
+  /** 服务类型，如 陪练 */
   clubGameServiceName?: string;
   companionServiceId?: number;
 };
@@ -271,7 +273,12 @@ type ApiCompanionPage = {
 type ApiPriceConfig = {
   linkName?: string;
   groupId?: string;
-  tabs?: { menuTitle?: string; imageUrl?: string; sortNo?: number }[];
+  tabs?: {
+    menuTitle?: string;
+    imageUrl?: string | null;
+    imageUrls?: (string | null)[] | null;
+    sortNo?: number;
+  }[];
 };
 type ApiResponse<T> = ApiEnvelope<T>;
 
@@ -300,6 +307,8 @@ export async function fetchClubDetail(
     memberCount: data.memberCount ?? 0,
     followCount: data.followCount ?? 0,
     pageConfigGroupId: data.pageConfigGroupId,
+    businessLicenseUrl: data.businessLicenseUrl,
+    settledTime: data.settledTime,
     games: (data.clubGames ?? [])
       .filter((item) => item.status !== 0)
       .map(
@@ -350,11 +359,25 @@ export async function fetchPriceList(
   // 页面配置被删除/停用时接口返回 FAILED「页面不存在或未开放」，按空价目表降级（与 PC 端一致），不当成加载失败
   if (response.code !== "SUCCESS" || !response.data) return [];
   return (response.data.tabs ?? [])
-    .filter((tab) => Boolean(tab.imageUrl))
     .sort((a, b) => (a.sortNo ?? 0) - (b.sortNo ?? 0))
+    .map((tab) => {
+      const imageUrls = (tab.imageUrls ?? [])
+        .map((url) => (url ?? "").trim())
+        .filter(Boolean);
+      const singleImage = tab.imageUrl?.trim();
+      return {
+        ...tab,
+        imageUrls: imageUrls.length
+          ? imageUrls
+          : singleImage
+            ? [singleImage]
+            : [],
+      };
+    })
+    .filter((tab) => tab.imageUrls.length > 0)
     .map((tab, index) => ({
       menuTitle: tab.menuTitle || `分类${index + 1}`,
-      imageUrl: tab.imageUrl as string,
+      imageUrls: tab.imageUrls,
       sortNo: tab.sortNo ?? index,
     }));
 }
@@ -381,12 +404,12 @@ export async function fetchCompanionPage(
       signal,
     },
   );
-  const data = requireSuccess(response, "大神列表加载失败");
+  const data = requireSuccess(response, "陪练列表加载失败");
   return {
     items: (data.records ?? []).map((item) => ({
       profileId: item.profileId,
       userId: item.userId ?? item.profileId,
-      nickname: item.nickname || "未命名大神",
+      nickname: item.nickname || "未命名陪练",
       headImage: item.headImage,
       sex: item.sex,
       age: item.age != null && item.age !== "" ? Number(item.age) : null,
@@ -503,7 +526,7 @@ export async function fetchClubPage(
   };
 }
 
-/** 按游戏统计可展示的大神人数，接口总数已按用户去重。 */
+/** 按游戏统计可展示的陪练人数，接口总数已按用户去重。 */
 export async function fetchClubGameCompanionCounts(
   clubId: string,
   gameIds: readonly number[],
@@ -523,16 +546,16 @@ export async function fetchClubGameCompanionCounts(
         signal,
       },
     );
-    const data = requireSuccess(response, "游戏大神人数加载失败");
+    const data = requireSuccess(response, "游戏陪练人数加载失败");
     if (typeof data.total !== "number" || !Number.isFinite(data.total)) {
-      throw new Error("游戏大神人数缺失");
+      throw new Error("游戏陪练人数缺失");
     }
     counts[gameId] = data.total;
   }
   return counts;
 }
 
-/** 按详情页相同的服务条件查询在线大神，跨游戏按用户去重，不统计普通在线成员。 */
+/** 按详情页相同的服务条件查询在线陪练，跨游戏按用户去重，不统计普通在线成员。 */
 export async function fetchClubOnlineCount(
   clubId: string,
   gameIds: readonly number[],
@@ -556,7 +579,7 @@ export async function fetchClubOnlineCount(
           signal,
         },
       );
-      const data = requireSuccess(response, "在线大神人数加载失败");
+      const data = requireSuccess(response, "在线陪练人数加载失败");
       for (const companion of data.records ?? []) {
         if (companion.onlineStatus === 1) {
           onlineUsers.add(companion.userId ?? companion.profileId);

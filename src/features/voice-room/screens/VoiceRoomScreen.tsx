@@ -326,7 +326,7 @@ export default function VoiceRoomScreen() {
   const [distanceEnabled, setDistanceEnabled] = useState(false);
   /**
    * 两套独立校验态（null=校验中不展示）：
-   * - audition：用户需试音自发
+   * - audition：老板需试音自发
    * - quickMatchCreated：客服代发 QUICK_MATCH_CREATED
    */
   const [matchActiveForAudition, setMatchActiveForAudition] = useState<
@@ -857,7 +857,7 @@ export default function VoiceRoomScreen() {
                     {
                       id: "activity-match-tip",
                       kind: "notice" as const,
-                      text: "点击下方「匹配中」按钮查看抢单大神，勾选大神下单",
+                      text: "点击下方「选择大神」按钮查看抢单大神，勾选大神下单",
                       sentAt: Date.now(),
                     },
                   ].slice(-80),
@@ -915,7 +915,14 @@ export default function VoiceRoomScreen() {
     const stopMessages = subscribeVoiceChatMessages((targetId, message) => {
       if (targetId !== chatroomId) return;
       setMessages((items) =>
-        [...items, { ...message, kind: "chat" as const }].slice(-80),
+        [
+          ...items.filter(
+            (item) => item.id !== message.id && item.id !== message.localId,
+          ),
+          { ...message, kind: "chat" as const },
+        ]
+          .sort((left, right) => left.sentAt - right.sentAt)
+          .slice(-80),
       );
     });
     const stopMembers = subscribeVoiceChatMembers((targetId, actions) => {
@@ -1063,7 +1070,9 @@ export default function VoiceRoomScreen() {
 
   const sendMessage = async (text: string) => {
     const value = text.trim();
-    if (!value) return;
+    if (!value) {
+      return;
+    }
     followLatestMessage();
     const local = {
       id: `local-${Date.now()}`,
@@ -1074,15 +1083,19 @@ export default function VoiceRoomScreen() {
       kind: "chat" as const,
     };
     setMessages((items) => [...items, local].slice(-80));
-    if (chatroomId)
-      await sendVoiceChatMessage(chatroomId, value, buildChatSender()).catch(
-        () => {
-          void useAppConfirm.getState().confirm({
-            title: "发送失败",
-            message: "请稍后重试",
-          });
-        },
-      );
+    if (chatroomId) {
+      await sendVoiceChatMessage(
+        chatroomId,
+        value,
+        buildChatSender(),
+        local.id,
+      ).catch(() => {
+        void useAppConfirm.getState().confirm({
+          title: "发送失败",
+          message: "请稍后重试",
+        });
+      });
+    }
   };
 
   const sendImage = async (imageUri: string) => {
@@ -1102,7 +1115,13 @@ export default function VoiceRoomScreen() {
       // 融云私有存储的 URL 对方直接访问会 401
       await uploadChatImage(accessToken, imageUri)
         .then((imageUrl) =>
-          sendVoiceChatImage(chatroomId, imageUri, imageUrl, buildChatSender()),
+          sendVoiceChatImage(
+            chatroomId,
+            imageUri,
+            imageUrl,
+            buildChatSender(),
+            local.id,
+          ),
         )
         .catch(() => {
           void useAppConfirm.getState().confirm({
@@ -1209,7 +1228,7 @@ export default function VoiceRoomScreen() {
         showToast("消息服务未连接，请稍后再试");
         return false;
       }
-      await state.sendText(peerId, inviteLink);
+      await state.sendText(peerId, inviteLink, true);
       // sendText 内部 catch 错误后通过 set() 更新 store，必须重新 getState() 才能读到最新 lastError
       const failed = messageStore.getState().lastError;
       if (failed) {
@@ -1259,7 +1278,10 @@ export default function VoiceRoomScreen() {
               style={styles.headerIcon}
             />
           </Pressable>
-          <Text style={styles.title}>{roomTitle}</Text>
+          {/* 标题占满两按钮之间的剩余空间，过长时省略号截断，避免把右侧关闭按钮挤出屏幕 */}
+          <Text numberOfLines={1} ellipsizeMode="tail" style={styles.title}>
+            {roomTitle}
+          </Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
@@ -1283,7 +1305,7 @@ export default function VoiceRoomScreen() {
         </View>
 
         {/* <View style={styles.roomMeta}>
-          <Text style={styles.roomName}>{room?.roomName || '大神开黑语音房'}</Text>
+          <Text style={styles.roomName}>{room?.roomName || '陪练开黑语音房'}</Text>
           <Text style={styles.roomId}>房间号 {roomId || '--'}</Text>
         </View> */}
 
@@ -1435,7 +1457,7 @@ export default function VoiceRoomScreen() {
         /** 活动需求进行中：MemberSheet「主页」入口替换为提示文案，下单统一走「选择大神」选人页 */
         orderEntryBlockedText={
           activityRequest
-            ? "活动需求进行中，请点击「匹配中」按钮选人下单"
+            ? "活动需求进行中，请点击「选择大神」按钮选人下单"
             : undefined
         }
         onClose={() => setMemberSheetVisible(false)}
@@ -1467,7 +1489,15 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   headerIcon: { width: 24, height: 24 },
-  title: { color: "#F6F7FF", fontSize: 17, fontWeight: "700" },
+  // flex:1 约束标题最多占中间剩余宽度（等效按屏宽的百分比上限），配合 numberOfLines 超出展示省略号
+  title: {
+    flex: 1,
+    marginHorizontal: 4,
+    color: "#F6F7FF",
+    fontSize: 17,
+    fontWeight: "700",
+    textAlign: "center",
+  },
   roomMeta: { paddingHorizontal: 20, paddingTop: 2, paddingBottom: 12 },
   roomName: { color: "#F7F8FF", fontSize: 16, fontWeight: "700" },
   roomId: { color: "#9296B3", fontSize: 11, marginTop: 5 },

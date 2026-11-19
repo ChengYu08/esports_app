@@ -1,7 +1,7 @@
 import type { Club } from "@/features/home/api/home.types";
 import { computeGameIconLayout } from "@/features/mine/utils/game-icons-layout";
 import { colors } from "@/shared/theme/tokens";
-import { CachedImage } from "@/shared/ui/CachedImage";
+import { FadeInImage } from "@/shared/ui/FadeInImage";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
@@ -53,7 +53,8 @@ export const ClubCard = memo(function ClubCard({
     >
       <View style={[styles.cover, { backgroundColor: hue }]}>
         {club.coverUrl ? (
-          <CachedImage
+          // 封面走原生渐入：网络图加载完成后在 UI 线程渐入，避免列表滑动时突兀弹出
+          <FadeInImage
             source={{ uri: club.coverUrl }}
             style={styles.coverImage}
             contentFit="cover"
@@ -93,7 +94,7 @@ export const ClubCard = memo(function ClubCard({
           {shownGames.length > 0 ? (
             <View style={[styles.gameIcons, { width: gamesLayout.totalWidth }]}>
               {shownGames.map((game, index) => (
-                <CachedImage
+                <FadeInImage
                   key={`${game.iconUrl}-${index}`}
                   source={{ uri: game.iconUrl }}
                   style={[styles.gameIcon, { left: index * gamesLayout.step }]}
@@ -113,16 +114,18 @@ const styles = StyleSheet.create({
   club: {
     minHeight: 104,
     flexDirection: "row",
-    // 设计稿卡片行 alignItems=center：右侧文案变高时左侧 80×80 封面仍垂直居中
+    // 设计稿卡片行 alignItems=center：右侧文案变高时左侧正方形封面仍垂直居中
     alignItems: "center",
     gap: 12,
     backgroundColor: "#FFFFFF",
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
+  // 设计稿：封面保持正方形；尺寸与两行简介的内容块等高（实测约 96），
+  // 既不会被右侧内容“压小”，也不会被拉成长方形
   cover: {
-    width: 80,
-    height: 80,
+    width: 96,
+    height: 96,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",

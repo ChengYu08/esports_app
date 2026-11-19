@@ -24,12 +24,14 @@ import type {
 import { fetchRongHistoryMessages } from "./rong-history";
 import { parseRongCommand, type RongCommand } from "./rongcloud-command";
 import { KNOWN_RONG_COMMAND_NAMES } from "./rongcloud-commands";
+import { sendRongMessage } from "./send-rong-message";
 import {
     getRongConversationTargetId,
     getSystemConversationTitle,
     isSystemConversationId,
     normalizeSystemConversationId,
 } from "./system-conversations";
+import { createPrivateChatPushOptions } from "./vendor-push-config";
 
 export type RongConversation = MessageConversation;
 export type RongTextMessage = ManagedMessage;
@@ -338,7 +340,10 @@ export async function downloadRongImageMessage(
   // 不能送融云 SDK 下载：iOS wrapper 的 downloadMediaMessage 只认本地库
   // messageId，REMOTE 策略拉取的历史消息不在本地库（messageId=0），
   // SDK 下载必报 34204（RC_INVALID_PARAMETER_MESSAGE_ID）
-  if (/^https?:\/\//i.test(message.imageUrl) && !isRongHubUrl(message.imageUrl)) {
+  if (
+    /^https?:\/\//i.test(message.imageUrl) &&
+    !isRongHubUrl(message.imageUrl)
+  ) {
     return message.imageUrl;
   }
   if (/^(?:file|content):\/\//i.test(message.imageUrl)) return message.imageUrl;
@@ -351,7 +356,8 @@ export async function downloadRongImageMessage(
   }
   // 接收消息里的 local 是对方设备上的文件路径、本机并不存在，只有自己
   // 发出的消息 local 才指向本机文件
-  if (message.isMine && mediaMessage.local) return toLocalMediaUri(mediaMessage.local);
+  if (message.isMine && mediaMessage.local)
+    return toLocalMediaUri(mediaMessage.local);
 
   const currentEngine = requireConnected();
   return new Promise((resolve, reject) => {
@@ -759,6 +765,16 @@ async function connectRongCloudOnce(accessToken: string, attemptEpoch: number) {
       }
       stage = "engine-init";
       const { env } = getRuntimeConfig();
+      // RN 包的类型声明暂未包含 enableHonorPush，Android 实现已支持该字段。
+      const pushOptions = {
+        idMI: env.miPushAppId || undefined,
+        appKeyMI: env.miPushAppKey || undefined,
+        appKeyOPPO: env.oppoPushAppKey || undefined,
+        appSecretOPPO: env.oppoPushAppSecret || undefined,
+        enableHWPush: true,
+        enableVIVOPush: true,
+        enableHonorPush: true,
+      };
       engine = sdk.RCIMIWEngine.create(env.rongCloudAppKey, {
         enablePush: true,
         // 气泡最宽 160pt，3 倍屏要 480px；默认缩略图只有 240px，放大到气泡会发虚。
@@ -767,14 +783,7 @@ async function connectRongCloudOnce(accessToken: string, attemptEpoch: number) {
           thumbnailMaxSize: 480,
           thumbnailQuality: 90,
         },
-        pushOptions: {
-          idMI: env.miPushAppId || undefined,
-          appKeyMI: env.miPushAppKey || undefined,
-          appKeyOPPO: env.oppoPushAppKey || undefined,
-          appSecretOPPO: env.oppoPushAppSecret || undefined,
-          enableHWPush: true,
-          enableVIVOPush: true,
-        },
+        pushOptions,
       });
       // Server notifications use this envelope; ORDER_NOTIFY is its name field.
       await engine.registerNativeCustomMessage(
@@ -1080,6 +1089,7 @@ function requireConnected() {
 export async function sendRongText(
   targetId: string,
   text: string,
+  useChatPush = false,
 ): Promise<ManagedMessage> {
   const sdk = loadSdk();
   if (!sdk) throw new Error("当前版本暂不支持即时消息");
@@ -1090,38 +1100,21 @@ export async function sendRongText(
     "",
     text,
   );
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (error?: Error, sent?: RCIMIWMessage) => {
-      if (settled) return;
-      settled = true;
-      if (error) {
-        reject(error);
-        return;
-      }
-      const managed = sent ? toManagedMessage(sent) : null;
-      if (managed) resolve({ ...managed, isMine: true });
-      else reject(new Error("发送消息失败"));
-    };
-    void currentEngine
-      .sendMessage(message, {
-        onMessageSent: (code, sent) =>
-          code === 0
-            ? finish(undefined, sent)
-            : finish(new Error(`发送消息失败（${code}）`)),
-      })
-      .then((code) => {
-        if (code !== 0) finish(new Error(`发送消息失败（${code}）`));
-      })
-      .catch((error) =>
-        finish(error instanceof Error ? error : new Error("发送消息失败")),
-      );
-  });
+  if (useChatPush) {
+    message.pushOptions = createPrivateChatPushOptions();
+  }
+  const sent = await sendRongMessage(currentEngine, message);
+  const managed = toManagedMessage(sent);
+  if (!managed) {
+    throw new Error("发送消息失败");
+  }
+  return { ...managed, isMine: true };
 }
 
 export async function sendRongImage(
   targetId: string,
   path: string,
+  useChatPush = false,
 ): Promise<ManagedMessage> {
   const sdk = loadSdk();
   if (!sdk) throw new Error("当前版本暂不支持即时消息");
@@ -1135,39 +1128,21 @@ export async function sendRongImage(
     "",
     path,
   );
+  if (useChatPush) {
+    message.pushOptions = createPrivateChatPushOptions();
+  }
   message.remote = imageUrl;
   // 安卓 SDK 对 ImageMessage 一律解码重编码成 JPEG，GIF 会变单帧；original=true 走
   // isFull 路径按原文件拷贝上传（缩略图仍由 SDK 生成），动图才能保留动画
   if (isGifImage(path)) {
     message.original = true;
   }
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (error?: Error, sent?: RCIMIWMessage) => {
-      if (settled) return;
-      settled = true;
-      if (error) {
-        reject(error);
-        return;
-      }
-      const managed = sent ? toManagedMessage(sent) : null;
-      if (managed) resolve({ ...managed, isMine: true });
-      else reject(new Error("发送图片失败"));
-    };
-    void currentEngine
-      .sendMessage(message, {
-        onMessageSent: (code, sent) =>
-          code === 0
-            ? finish(undefined, sent)
-            : finish(new Error(`发送图片失败（${code}）`)),
-      })
-      .then((code) => {
-        if (code !== 0) finish(new Error(`发送图片失败（${code}）`));
-      })
-      .catch((error) =>
-        finish(error instanceof Error ? error : new Error("发送图片失败")),
-      );
-  });
+  const sent = await sendRongMessage(currentEngine, message);
+  const managed = toManagedMessage(sent);
+  if (!managed) {
+    throw new Error("发送消息失败");
+  }
+  return { ...managed, isMine: true };
 }
 
 export async function sendRongAfterSaleCard(
@@ -1190,19 +1165,12 @@ export async function sendRongAfterSaleCard(
     "PZAfterSaleApply",
     fields,
   );
-  return new Promise((resolve, reject) => {
-    void currentEngine.sendMessage(message, {
-      onMessageSent: (code, sent) => {
-        if (code !== 0) return reject(new Error(`售后卡片发送失败（${code}）`));
-        const managed = sent ? toManagedMessage(sent) : null;
-        if (managed) {
-          resolve({ ...managed, isMine: true });
-          return;
-        }
-        reject(new Error("发送消息失败"));
-      },
-    });
-  });
+  const sent = await sendRongMessage(currentEngine, message);
+  const managed = toManagedMessage(sent);
+  if (!managed) {
+    throw new Error("发送消息失败");
+  }
+  return { ...managed, isMine: true };
 }
 
 export async function markRongConversationRead(targetId: string) {
@@ -1275,7 +1243,6 @@ export async function disconnectRongCloud() {
   connectionAttempt = null;
   hasStartedConnection = false;
   logger.info("rong_connection.disconnect_invoked");
-  if (engine) await engine.disconnect(false);
   connected = false;
   businessToken = "";
   profileCache.clear();
@@ -1285,4 +1252,7 @@ export async function disconnectRongCloud() {
   conversationReadSyncListeners.clear();
   messageListeners.clear();
   connectionStatusListeners.clear();
+  if (engine) {
+    await engine.disconnect(false);
+  }
 }

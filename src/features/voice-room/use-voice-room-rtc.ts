@@ -6,6 +6,10 @@ import {
     type Dispatch,
     type SetStateAction,
 } from "react";
+import {
+    checkVoiceDeviceRelease,
+    confirmVoiceDevice,
+} from "./voice-room-device";
 
 import {
     useUserProfileStore,
@@ -283,11 +287,15 @@ export function useVoiceRoomRtc(options: UseVoiceRoomRtcOptions) {
       try {
         const detail = await voiceRoomApi.getDetail(roomId, accessToken);
         if (!isCurrentJoin()) return;
-        const staleInvite = Boolean(
+        // 对齐 PC：路由携带的邀请 v 与当前实例不一致则拒绝进房（勿静默升版本）
+        if (
           invitedRoomVersion &&
-          String(detail.roomVersion ?? "1") !== invitedRoomVersion,
-        );
-        // 邀请卡片携带的是旧实例版本：房间已重建，按当前版本进入最新实例
+          String(detail.roomVersion ?? "1") !== invitedRoomVersion
+        ) {
+          showToast("该邀请已失效");
+          setError("该邀请已失效");
+          return;
+        }
         const prepared = await voiceRoomApi.prepareJoin(
           roomId,
           detail.roomVersion ?? "1",
@@ -431,8 +439,13 @@ export function useVoiceRoomRtc(options: UseVoiceRoomRtcOptions) {
           await cleanupCancelledJoin();
           return;
         }
-        if (rtc.accessStatus && rtc.accessStatus !== "READY")
-          throw new Error("开黑房当前不可加入");
+        if (rtc.accessStatus && rtc.accessStatus !== "READY") {
+          throw new Error(
+            rtc.accessStatus === "KICKED_BANNED"
+              ? "你已被移出房间，暂不可重新进入"
+              : "开黑房当前不可加入",
+          );
+        }
         const token = rtc.token || rtc.rtcToken;
         const channelName =
           rtc.channelName || rtc.rtcChannelName || prepared.rtcChannelName;
@@ -444,6 +457,11 @@ export function useVoiceRoomRtc(options: UseVoiceRoomRtcOptions) {
           channelName,
           uid: Number(rtc.uid || rtc.agoraUid || currentUser?.id || 0),
           callbacks: {
+            onConnectionRejected: () => {
+              checkVoiceDeviceRelease(accessToken, true).catch((cause) => {
+                console.warn("[voice-room] 切换设备后的本地清理失败", cause);
+              });
+            },
             onUserJoined: (uid) => ensureRtcMember(uid),
             onUserOffline: (uid) =>
               setMembers((items) =>
@@ -532,15 +550,17 @@ export function useVoiceRoomRtc(options: UseVoiceRoomRtcOptions) {
           return;
         }
         if (!rtcJoined) throw new Error("当前设备的语音服务不可用");
+        await confirmVoiceDevice(accessToken, roomId, prepared.roomVersion);
+        if (!isCurrentJoin()) {
+          await cleanupCancelledJoin();
+          return;
+        }
         if (!useVoiceRoomSessionStore.getState().completeRoomJoin(joining))
           return;
         getVoiceRtcRemoteUserIds().forEach(ensureRtcMember);
         setRtcReadyRoomId(roomId);
         setMicState({ roomId, muted: getVoiceRtcMuted() });
         setError(null);
-        if (staleInvite) {
-          showToast("开黑房已重新开启，已为你进入最新房间");
-        }
       } catch (cause) {
         await cleanupCancelledJoin();
         if (active && !kickedRef.current) {

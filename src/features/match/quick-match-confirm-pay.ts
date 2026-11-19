@@ -24,6 +24,7 @@ export type ConfirmPayDeps = {
   token: string;
   /** 预览时的选择快照，建单按快照执行 */
   grabIds: string[];
+  surchargeAmount: number;
   /** 当前钻石余额（打开弹窗时拉取） */
   balance: number;
   /** 当前选择是否仍与预览快照一致（防御：正常被冻结机制保证） */
@@ -59,7 +60,7 @@ export async function confirmQuickMatchPay(
   deps: ConfirmPayDeps,
 ): Promise<ConfirmPayState> {
   if (!deps.selectionMatchesSnapshot()) {
-    showToast("大神选择已变化，请重新确认");
+    showToast("陪练选择已变化，请重新确认");
     deps.onSelectionChanged();
     return state;
   }
@@ -72,6 +73,7 @@ export async function confirmQuickMatchPay(
         deps.requestNo,
         deps.grabIds,
         deps.token,
+        deps.surchargeAmount,
       );
       ordersCreated = true;
       orders = created.orders;

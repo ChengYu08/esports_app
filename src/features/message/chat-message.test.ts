@@ -141,6 +141,44 @@ describe("mapRongMessage", () => {
     });
   });
 
+  it("maps the exam-cancel ORDER_NOTIFY card with its desc/cardTitle/levelName payload", () => {
+    expect(mapRongMessage({
+      messageUId: "order-notify-exam-cancel-1",
+      identifier: "ORDER_NOTIFY",
+      fields: {
+        data: JSON.stringify({
+          title: "技能考核订单已取消",
+          desc: "考官已取消你的【三角洲行动端游】-【航天基地技术局】-【黄金】技能考核订单，支付的钻石已退回平台钻石余额",
+          cardTitle: "三角洲行动端游-航天基地技术局",
+          orderNo: "PZ20261112001",
+          gameName: "三角洲行动端游",
+          gameIconUrl: "https://cdn.example.com/game-delta.png",
+          levelName: "黄金",
+          examPersonCount: 2,
+          totalPriceDesc: "400",
+          createTime: "2026-11-12T15:00:00",
+        }),
+      },
+      sentTime: new Date("2026-11-12T15:00:00").getTime(),
+      direction: 1,
+    }, { image: 4, send: 0 })).toEqual({
+      id: "order-notify-exam-cancel-1",
+      kind: "orderNotify",
+      title: "技能考核订单已取消",
+      desc: "考官已取消你的【三角洲行动端游】-【航天基地技术局】-【黄金】技能考核订单，支付的钻石已退回平台钻石余额",
+      cardTitle: "三角洲行动端游-航天基地技术局",
+      orderNo: "PZ20261112001",
+      gameName: "三角洲行动端游",
+      gameIconUrl: "https://cdn.example.com/game-delta.png",
+      levelName: "黄金",
+      examPersonCount: 2,
+      totalPriceDesc: "400",
+      createTime: "2026-11-12T15:00:00",
+      time: "15:00",
+      isMine: false,
+    });
+  });
+
   it("maps the server-persisted RC:CustomMsg shape used by the PC client", () => {
     expect(
       mapRongMessage(

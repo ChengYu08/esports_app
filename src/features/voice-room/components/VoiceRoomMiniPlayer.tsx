@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { router, usePathname } from "expo-router";
+import { router, usePathname, useRootNavigationState } from "expo-router";
 import { useCallback, useMemo } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -20,6 +20,17 @@ const recordingIcon = require("../../../../assets/svgs/floating-recording.svg");
 const PLAYER_WIDTH = 50;
 const PLAYER_HEIGHT = 48;
 const DRAG_THRESHOLD = 6;
+/** 这些页面不展示悬浮球（全屏/房内页）；后续临时页往此列表追加即可 */
+const MINI_PLAYER_HIDDEN_PATH_PREFIXES = [
+  "/voice-room/",
+  "/image-preview",
+] as const;
+
+function shouldHideMiniPlayer(pathname: string): boolean {
+  return MINI_PLAYER_HIDDEN_PATH_PREFIXES.some((prefix) =>
+    pathname.startsWith(prefix),
+  );
+}
 /**
  * Figma 2364:96434 / 812 画布：MiniPlayer 底边 y=608 → 距屏幕底 204。
  * 与 FAB 距底 128 错开，切 Tab 固定不跳动。
@@ -44,6 +55,7 @@ const NAVY_GRADIENT = {
 
 export function VoiceRoomMiniPlayer() {
   const pathname = usePathname();
+  const navigationState = useRootNavigationState();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const room = useVoiceRoomSessionStore((state) => state.activeRoom);
@@ -67,31 +79,34 @@ export function VoiceRoomMiniPlayer() {
       router.back();
       return;
     }
-    // 单实例导航：房内切房原地换 params，其他页面进入 push 保留中间路由
-    navigateToVoiceRoom({
-      id: room.roomId,
-      v: room.roomVersion,
-      // 试音场景靠路由回填；quickMatchCreated 仅依赖 session，进房后由 VoiceRoomScreen 读 session
-      ...(room.scene === "audition" && room.matchRequestNo
-        ? {
-            scene: "audition",
-            requestNo: room.matchRequestNo,
-            ...(room.matchExpireTime
-              ? { expireTime: room.matchExpireTime }
-              : {}),
-            ...(room.matchGameId && room.matchGameName
-              ? {
-                  gameId: room.matchGameId,
-                  gameName: room.matchGameName,
-                  ...(room.matchGameIconUrl
-                    ? { gameIconUrl: room.matchGameIconUrl }
-                    : {}),
-                }
-              : {}),
-          }
-        : {}),
-    });
-  }, [pathname, room]);
+    // 图片预览先收起或替换，再进入房间，避免返回时反复出现旧预览。
+    navigateToVoiceRoom(
+      {
+        id: room.roomId,
+        v: room.roomVersion,
+        // 试音场景靠路由回填；quickMatchCreated 仅依赖 session，进房后由 VoiceRoomScreen 读 session
+        ...(room.scene === "audition" && room.matchRequestNo
+          ? {
+              scene: "audition",
+              requestNo: room.matchRequestNo,
+              ...(room.matchExpireTime
+                ? { expireTime: room.matchExpireTime }
+                : {}),
+              ...(room.matchGameId && room.matchGameName
+                ? {
+                    gameId: room.matchGameId,
+                    gameName: room.matchGameName,
+                    ...(room.matchGameIconUrl
+                      ? { gameIconUrl: room.matchGameIconUrl }
+                      : {}),
+                  }
+                : {}),
+            }
+          : {}),
+      },
+      navigationState,
+    );
+  }, [navigationState, pathname, room]);
 
   const gesture = useMemo(() => {
     const pan = Gesture.Pan()
@@ -120,7 +135,7 @@ export function VoiceRoomMiniPlayer() {
     };
   });
 
-  if (!room || pathname.startsWith("/voice-room/")) return null;
+  if (!room || shouldHideMiniPlayer(pathname)) return null;
 
   const avatar = room.ownerAvatar?.trim();
 

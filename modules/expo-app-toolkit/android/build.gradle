@@ -16,3 +16,7 @@ android {
     abortOnError false
   }
 }
+
+dependencies {
+  implementation 'cn.rongcloud.sdk:im_libcore:5.34.2'
+}

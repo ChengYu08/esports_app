@@ -1,3 +1,4 @@
+import { ensureVoiceDevice, getOccupiedVoiceRoom } from "./voice-room-device";
 /**
  * 客服接单后的安全切房协调流程（对齐 PC useCustomerServiceRoomFlow）
  */
@@ -10,7 +11,7 @@ import {
     ensureRealNameBeforeVoiceRoomEnter,
     promptSelfRealNameIfNeeded,
 } from "./ensure-real-name-before-enter";
-import { exitVoiceRoom } from "./exit-voice-room";
+import { exitOccupiedVoiceRoom } from "./exit-voice-room";
 import { navigateToVoiceRoom } from "./navigate-voice-room";
 import { useVoiceRoomSessionStore } from "./voice-room-session";
 import { resolveVoiceRoomId, voiceRoomApi } from "./voice-room.api";
@@ -53,8 +54,8 @@ function confirmRoomSwitch(
   const isOwner = String(current.creatorUserId ?? "") === selfId;
   const prefix = resumed ? "你已接单。继续后将" : "只有接单成功后才会";
   const consequence = isOwner
-    ? "解散当前房间，房内所有成员都会被移出，然后进入用户的开黑房。"
-    : "退出当前房间并进入用户的开黑房，其他成员不受影响。";
+    ? "解散当前房间，房内所有成员都会被移出，然后进入老板的开黑房。"
+    : "退出当前房间并进入老板的开黑房，其他成员不受影响。";
   const roomName = current.roomName || "当前房间";
 
   return useAppConfirm.getState().confirm({
@@ -81,7 +82,7 @@ async function leaveExpectedRoom(
   target: { id: string; roomVersion: string },
   token: string,
 ) {
-  const latestCurrent = await voiceRoomApi.getJoinedRoom(token);
+  const latestCurrent = await getOccupiedVoiceRoom(token);
   if (isSameRoom(latestCurrent, target)) return;
   if (!latestCurrent) return;
   if (
@@ -100,7 +101,7 @@ async function leaveExpectedRoom(
 
   const sessionRoom = useVoiceRoomSessionStore.getState().activeRoom;
   const userId = String(useAuthStore.getState().user?.id || "");
-  await exitVoiceRoom(
+  await exitOccupiedVoiceRoom(
     {
       roomId: latestId,
       roomVersion: latestCurrent.roomVersion ?? sessionRoom?.roomVersion ?? "1",
@@ -112,7 +113,7 @@ async function leaveExpectedRoom(
     token,
   );
 
-  const remained = await voiceRoomApi.getJoinedRoom(token);
+  const remained = await getOccupiedVoiceRoom(token);
   if (remained && !isSameRoom(remained, target)) {
     throw new Error("暂时无法退出当前开黑房，请稍后重试");
   }
@@ -135,7 +136,7 @@ export async function claimAndEnterCustomerServiceRoom(
       return { status: "cancelled" };
     }
 
-    const current = await voiceRoomApi.getJoinedRoom(accessToken);
+    const current = await getOccupiedVoiceRoom(accessToken);
     const targetRef = { id: params.roomId, roomVersion: params.roomVersion };
     const expectedCurrent =
       current && !isSameRoom(current, targetRef) ? current : null;
@@ -172,6 +173,10 @@ export async function claimAndEnterCustomerServiceRoom(
         { id: targetId, roomVersion: targetVersion },
         accessToken,
       );
+      await ensureVoiceDevice(accessToken, {
+        id: targetId,
+        roomVersion: targetVersion,
+      });
       navigateToVoiceRoom({ id: targetId, v: targetVersion });
       return { status: "entered" };
     } catch (error) {
@@ -180,7 +185,7 @@ export async function claimAndEnterCustomerServiceRoom(
         message:
           error instanceof Error
             ? error.message
-            : "暂时无法进入用户的开黑房，请稍后重试",
+            : "暂时无法进入老板的开黑房，请稍后重试",
       };
     }
   } catch (error) {

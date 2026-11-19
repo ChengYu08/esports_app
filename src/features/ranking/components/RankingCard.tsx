@@ -45,7 +45,9 @@ export const RankingCard = memo(function RankingCard({
           {String(item.rankNo).padStart(2, "0")}
         </Text>
       </View>
-      <RankingAvatar uri={item.avatar} size={32} />
+      <Pressable accessibilityRole="button" accessibilityLabel={`查看${item.nickname}的主页`} disabled={!canViewProfile} onPress={openProfile}>
+        <RankingAvatar uri={item.avatar} size={32} />
+      </Pressable>
       <View style={styles.identity}>
         <Text numberOfLines={1} style={styles.name}>
           {item.nickname}
@@ -75,19 +77,6 @@ export const RankingCard = memo(function RankingCard({
       </View>
     </>
   );
-
-  if (canViewProfile) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`查看${item.nickname}的主页`}
-        onPress={openProfile}
-        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-      >
-        {content}
-      </Pressable>
-    );
-  }
 
   return <View style={styles.row}>{content}</View>;
 });
@@ -147,5 +136,4 @@ const styles = StyleSheet.create({
     lineHeight: 14,
     ...getDDinProStyle(600),
   },
-  pressed: { opacity: 0.65 },
 });

@@ -8,6 +8,11 @@
         "exclude": [
           "expo-store-review"
         ]
+      },
+      "ios": {
+        "exclude": [
+          "react-native-update"
+        ]
       }
     }
   },
@@ -19,6 +24,7 @@
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/netinfo": "12.0.1",
     "@rongcloud/react-native-im-wrapper": "^5.34.0",
+    "@shopify/flash-list": "2.0.2",
     "@tanstack/react-query": "^5.103.2",
     "@types/crypto-js": "^4.2.2",
     "axios": "^1.20.0",
@@ -49,6 +55,7 @@
     "expo-store-review": "~57.0.3",
     "expo-symbols": "~57.0.3",
     "expo-system-ui": "~57.0.4",
+    "expo-video-thumbnails": "~57.0.2",
     "expo-web-browser": "~57.0.3",
     "react": "19.2.3",
     "react-dom": "19.2.3",
@@ -56,6 +63,8 @@
     "react-native-agora": "4.6.4",
     "react-native-gesture-handler": "~2.32.0",
     "react-native-keyboard-controller": "1.21.9",
+    "react-native-pager-view": "8.0.2",
+    "react-native-nitro-modules": "^0.37.2",
     "react-native-qrcode-svg": "^6.3.46",
     "react-native-reanimated": "4.5.1",
     "react-native-render-html": "^6.3.3",
@@ -63,6 +72,8 @@
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",
     "react-native-svg": "15.15.4",
+    "react-native-update": "^10.62.1",
+    "react-native-video": "7.0.0-beta.12",
     "react-native-view-shot": "5.1.0",
     "react-native-web": "~0.21.0",
     "react-native-webview": "13.16.1",
@@ -81,7 +92,7 @@
     "vitest": "^5.0.3"
   },
   "scripts": {
-    "postinstall": "node scripts/patch-reanimated.cjs",
+    "postinstall": "node scripts/patch-reanimated.cjs && node scripts/patch-video-first-frame.cjs",
     "start": "node scripts/with-env.cjs test expo start",
     "start:test": "node scripts/with-env.cjs test expo start",
     "start:prod": "node scripts/with-env.cjs prod expo start",
@@ -96,6 +107,8 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "prebuild": "expo prebuild",
+    "build:ppk": "node scripts/build_ppk.cjs",
+    "build:ppk:test": "node scripts/build_ppk.cjs --env test",
     "build:apk": "node scripts/build_apk.cjs --env prod --abi arm64",
     "build:apk:arm64": "node scripts/build_apk.cjs --env prod --abi arm64",
     "build:apk:universal": "node scripts/build_apk.cjs --env prod --abi universal",

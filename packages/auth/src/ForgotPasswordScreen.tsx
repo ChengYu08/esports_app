@@ -164,6 +164,7 @@ export function ForgotPasswordScreen({
                 placeholder="请输入手机号"
                 placeholderTextColor="#ccc"
                 selectionColor="#FE1F4C"
+                cursorColor="#FE1F4C"
                 style={styles.input}
               />
             </View>
@@ -182,6 +183,7 @@ export function ForgotPasswordScreen({
                 placeholder="请输入验证码"
                 placeholderTextColor="#ccc"
                 selectionColor="#FE1F4C"
+                cursorColor="#FE1F4C"
                 style={styles.input}
               />
               <View style={styles.divider} />
@@ -217,6 +219,7 @@ export function ForgotPasswordScreen({
                 placeholder="请输入新密码"
                 placeholderTextColor="#ccc"
                 selectionColor="#FE1F4C"
+                cursorColor="#FE1F4C"
                 secureTextEntry={!passwordVisible}
                 style={styles.input}
               />
@@ -246,6 +249,7 @@ export function ForgotPasswordScreen({
                 placeholder="请再次输入新密码"
                 placeholderTextColor="#ccc"
                 selectionColor="#FE1F4C"
+                cursorColor="#FE1F4C"
                 secureTextEntry={!confirmationVisible}
                 style={styles.input}
               />

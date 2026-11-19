@@ -181,3 +181,26 @@ describe("isActivityDispatchRequest：activityCode 非空即活动需求", () =>
     expect(isActivityDispatchRequest(request as never)).toBe(expected);
   });
 });
+
+it("派单列表总价包含每位陪练的加价", async () => {
+  vi.mocked(apiClient).mockResolvedValue({
+    code: "SUCCESS",
+    data: {
+      records: [
+        {
+          requestNo: "QM1",
+          maleUnitPrice: "9.99",
+          femaleUnitPrice: "9.99",
+          quantity: 2,
+          surchargeAmount: "10.01",
+        },
+      ],
+      total: 1,
+    },
+  });
+  const result = await fetchDispatchPage("grabbing", "token", 1);
+  expect(result.items[0]).toMatchObject({
+    surchargeAmount: 10.01,
+    totalPrice: "29.99",
+  });
+});

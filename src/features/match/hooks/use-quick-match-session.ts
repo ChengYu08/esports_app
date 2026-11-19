@@ -1,7 +1,7 @@
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -22,7 +22,7 @@ import {
 } from "@/features/match/api/match.types";
 import { quickMatchGamesQueryKey } from "@/features/match/hooks/use-match-form";
 import { useQuickMatchEndSignals } from "@/features/match/quick-match-end-signals";
-import { exitVoiceRoom } from "@/features/voice-room/exit-voice-room";
+import { exitOccupiedVoiceRoom } from "@/features/voice-room/exit-voice-room";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
 import { resolveVoiceRoomId } from "@/features/voice-room/voice-room.api";
 import { parseServerDateTime } from "@/shared/time/server-date";
@@ -137,6 +137,10 @@ export function useRestoreActiveMatch() {
 type UseQuickMatchSessionOptions = {
   expireTime?: string;
   onEnded?: (reason: MatchEndReason) => void;
+  onGrabListUpdated?: (
+    detail: QuickMatchRequestDetail,
+    grabs: QuickMatchGrabItem[],
+  ) => void;
 };
 
 /** 关闭关联试音房；调用方负责 catch */
@@ -151,7 +155,9 @@ async function closeAuditionRoomIfNeeded(
     activeRoom?.scene === "audition" && activeRoom.matchRequestNo === requestNo
       ? activeRoom
       : null;
-  if (!needVoice && !auditionFromSession) return;
+  if (!needVoice && !auditionFromSession) {
+    return;
+  }
 
   let roomToExit: {
     roomId: string;
@@ -170,7 +176,9 @@ async function closeAuditionRoomIfNeeded(
   if (!roomToExit) {
     const room = await ensureAuditionRoom(requestNo, token);
     const roomId = resolveVoiceRoomId(room) || room.id;
-    if (!roomId) return;
+    if (!roomId) {
+      return;
+    }
     roomToExit = {
       roomId,
       roomVersion: room.roomVersion ?? "1",
@@ -178,7 +186,7 @@ async function closeAuditionRoomIfNeeded(
     };
   }
 
-  await exitVoiceRoom(roomToExit, userId, token);
+  await exitOccupiedVoiceRoom(roomToExit, userId, token);
 }
 
 /** 匹配中页：按路由 requestNo 轮询抢单列表 */
@@ -188,7 +196,7 @@ export function useQuickMatchSession(
 ) {
   const token = useAuthStore((state) => state.accessToken);
   const userId = useAuthStore((state) => state.user?.id);
-  const { expireTime, onEnded } = options;
+  const { expireTime, onEnded, onGrabListUpdated } = options;
 
   const [detail, setDetail] = useState<QuickMatchRequestDetail | null>(null);
   const [candidates, setCandidates] = useState<QuickMatchGrabItem[]>([]);
@@ -213,14 +221,16 @@ export function useQuickMatchSession(
   const expireAtRef = useRef(0);
   const generationRef = useRef(0);
   const pollBusyRef = useRef(false);
+  const detailRevisionRef = useRef(0);
   const requestNoRef = useRef(requestNo);
   const orderPendingRef = useRef(false);
   const onEndedRef = useRef(onEnded);
+  const onGrabListUpdatedRef = useRef(onGrabListUpdated);
   const endedRef = useRef(false);
   const detailRef = useRef<QuickMatchRequestDetail | null>(null);
   /** 上一次轮询的候选人 id，用于 diff 出新出现的 */
   const prevGrabIdsRef = useRef<Set<string>>(new Set());
-  /** 清「新大神」标记的延时器，切换 requestNo/支付时取消 */
+  /** 清「新陪练」标记的延时器，切换 requestNo/支付时取消 */
   const clearNewMarkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -236,6 +246,10 @@ export function useQuickMatchSession(
   useEffect(() => {
     onEndedRef.current = onEnded;
   }, [onEnded]);
+
+  useEffect(() => {
+    onGrabListUpdatedRef.current = onGrabListUpdated;
+  }, [onGrabListUpdated]);
 
   useEffect(() => {
     detailRef.current = detail;
@@ -327,6 +341,7 @@ export function useQuickMatchSession(
       return;
     }
     const generation = generationRef.current;
+    const detailRevision = detailRevisionRef.current;
     pollBusyRef.current = true;
     try {
       const nextDetail = await fetchQuickMatchDetail(no, tokenValue);
@@ -338,6 +353,10 @@ export function useQuickMatchSession(
       ) {
         return;
       }
+      if (detailRevision !== detailRevisionRef.current) {
+        return;
+      }
+      detailRef.current = nextDetail;
       setDetail(nextDetail);
       if (nextDetail.expireTime) {
         const nextExpire = parseServerDateTime(nextDetail.expireTime);
@@ -388,6 +407,9 @@ export function useQuickMatchSession(
       } else {
         setNewCandidateIds(new Set());
       }
+      if (detailRevision === detailRevisionRef.current) {
+        onGrabListUpdatedRef.current?.(nextDetail, list);
+      }
     } catch {
       // 网络失败保留视图，等待下次轮询
     } finally {
@@ -410,15 +432,19 @@ export function useQuickMatchSession(
     return () => clearInterval(timer);
   }, [endMatching, orderPending, requestNo]);
 
-  // 抢单轮询
-  useEffect(() => {
-    if (!requestNo || !token || orderPending) return;
-    void pollGrabList();
-    const timer = setInterval(() => {
-      void pollGrabList();
-    }, POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [orderPending, pollGrabList, requestNo, token]);
+  // 返回选人页立即更新名单，离开页面停止轮询。
+  useFocusEffect(
+    useCallback(() => {
+      if (!requestNo || !token || orderPending) {
+        return;
+      }
+      pollGrabList();
+      const timer = setInterval(() => {
+        pollGrabList();
+      }, POLL_INTERVAL_MS);
+      return () => clearInterval(timer);
+    }, [orderPending, pollGrabList, requestNo, token]),
+  );
 
   // 服务端超时/取消信令（QUICK_MATCH_EXPIRED / QUICK_MATCH_CANCELLED）
   useEffect(() => {
@@ -480,13 +506,28 @@ export function useQuickMatchSession(
     selectedGrabIdsRef.current = result.ids;
     setSelectedGrabIds(result.ids);
     if (result.overLimit) {
-      showToast(`最多选择${maxSelectable}名大神`);
+      showToast(`最多选择${maxSelectable}名陪练`);
     }
+  }, []);
+
+  const updateDetail = useCallback((nextDetail: QuickMatchRequestDetail) => {
+    if (
+      nextDetail.requestNo !== requestNoRef.current ||
+      endedRef.current ||
+      orderPendingRef.current
+    ) {
+      return;
+    }
+    detailRevisionRef.current += 1;
+    detailRef.current = nextDetail;
+    setDetail(nextDetail);
   }, []);
 
   return {
     requestNo,
     detail,
+    detailRef,
+    updateDetail,
     candidates,
     newCandidateIds,
     selectedGrabIds,

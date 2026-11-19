@@ -1,5 +1,5 @@
-import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
+import { useAuthStore } from "@esports/auth";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
@@ -20,10 +20,7 @@ import type {
   MatchVoiceOption,
 } from "@/features/match/api/match.types";
 
-export const MATCH_GENDER_OPTIONS: {
-  value: MatchGenderRequirement;
-  label: string;
-}[] = [
+export const MATCH_GENDER_OPTIONS: { value: MatchGenderRequirement; label: string }[] = [
   { value: 0, label: "不限" },
   { value: 1, label: "男" },
   { value: 2, label: "女" },
@@ -35,8 +32,8 @@ export const MATCH_COMPANION_PREFERENCE_OPTIONS: {
   value: MatchCompanionPreference;
   label: string;
 }[] = [
-  { value: 1, label: "单大神" },
-  { value: 2, label: "双大神" },
+  { value: 1, label: "单陪" },
+  { value: 2, label: "双陪" },
 ];
 
 /** 备注字数上限，对齐 PC ClubQuickMatchModal */
@@ -93,7 +90,7 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
   const [serviceId, setServiceId] = useState<string | null>(null);
   const [gender, setGender] = useState<MatchGenderRequirement>(0);
   const [companionPreference, setCompanionPreference] =
-    useState<MatchCompanionPreference | null>(1);
+    useState<MatchCompanionPreference | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [voice, setVoice] = useState<MatchVoiceOption>("不试音");
   const [remark, setRemark] = useState("");
@@ -107,7 +104,7 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
     setLevelId(null);
     setServiceId(null);
     setGender(0);
-    setCompanionPreference(1);
+    setCompanionPreference(null);
     setQuantity(1);
     setVoice("不试音");
     setRemark("");
@@ -124,8 +121,7 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
 
   const clubsQuery = useQuery({
     queryKey: ["quick-match", "clubs", token, gameId],
-    queryFn: ({ signal }) =>
-      fetchQuickMatchClubs(gameId as string, token as string, signal),
+    queryFn: ({ signal }) => fetchQuickMatchClubs(gameId as string, token as string, signal),
     enabled: enabled && !clubLockedMode && Boolean(token && gameId),
   });
 
@@ -138,15 +134,13 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
 
   const levelsQuery = useQuery({
     queryKey: ["quick-match", "levels", token, modeId],
-    queryFn: ({ signal }) =>
-      fetchClubGameLevels(modeId as string, token as string, signal),
+    queryFn: ({ signal }) => fetchClubGameLevels(modeId as string, token as string, signal),
     enabled: enabled && Boolean(token && modeId),
   });
 
   const servicesQuery = useQuery({
     queryKey: ["quick-match", "services", token, levelId],
-    queryFn: ({ signal }) =>
-      fetchClubGameServices(levelId as string, token as string, signal),
+    queryFn: ({ signal }) => fetchClubGameServices(levelId as string, token as string, signal),
     enabled: enabled && Boolean(token && levelId),
   });
 
@@ -162,7 +156,7 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
   );
 
   const showCompanionPreference = Boolean(
-    selectedService && !selectedService.supportMultiCompanion,
+    selectedService && selectedService.companionPreferenceDisplay !== 0,
   );
 
   // 游戏列表加载后默认选中第一项
@@ -183,7 +177,7 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
       setModeId(null);
       setLevelId(null);
       setServiceId(null);
-      setCompanionPreference(1);
+      setCompanionPreference(null);
     }
   }, [clubLockedMode, club, clubs, clubsQuery.isFetching]);
 
@@ -194,7 +188,7 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
       setModeId(null);
       setLevelId(null);
       setServiceId(null);
-      setCompanionPreference(1);
+      setCompanionPreference(null);
     }
   }, [modeId, modes, modesQuery.isFetching]);
 
@@ -204,7 +198,7 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
     if (!levels.some((item) => item.id === levelId)) {
       setLevelId(null);
       setServiceId(null);
-      setCompanionPreference(1);
+      setCompanionPreference(null);
     }
   }, [levelId, levels, levelsQuery.isFetching]);
 
@@ -213,32 +207,29 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
     if (servicesQuery.isFetching) return;
     if (!services.some((item) => item.id === serviceId)) {
       setServiceId(null);
-      setCompanionPreference(1);
+      setCompanionPreference(null);
       return;
     }
     const svc = services.find((item) => item.id === serviceId);
     if (!svc) return;
-    if (svc.supportMultiCompanion) {
+    if (svc.companionPreferenceDisplay === 0) {
       setCompanionPreference(null);
     } else if (companionPreference === null) {
-      setCompanionPreference(1);
+      setCompanionPreference(svc.companionPreferenceDisplay);
     }
   }, [companionPreference, serviceId, services, servicesQuery.isFetching]);
 
-  const selectGame = useCallback(
-    (nextGameId: string) => {
-      setGameId(nextGameId);
-      if (!clubLockedMode) {
-        setSelectedClub(null);
-      }
-      setModeId(null);
-      setLevelId(null);
-      setServiceId(null);
-      setGender(0);
-      setCompanionPreference(1);
-    },
-    [clubLockedMode],
-  );
+  const selectGame = useCallback((nextGameId: string) => {
+    setGameId(nextGameId);
+    if (!clubLockedMode) {
+      setSelectedClub(null);
+    }
+    setModeId(null);
+    setLevelId(null);
+    setServiceId(null);
+    setGender(0);
+    setCompanionPreference(null);
+  }, [clubLockedMode]);
 
   const selectClub = useCallback((nextClub: MatchClub) => {
     setSelectedClub(nextClub);
@@ -246,7 +237,7 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
     setLevelId(null);
     setServiceId(null);
     setGender(0);
-    setCompanionPreference(1);
+    setCompanionPreference(null);
   }, []);
 
   const selectMode = useCallback((nextModeId: string) => {
@@ -254,14 +245,14 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
     setLevelId(null);
     setServiceId(null);
     setGender(0);
-    setCompanionPreference(1);
+    setCompanionPreference(null);
   }, []);
 
   const selectLevel = useCallback((nextLevelId: string) => {
     setLevelId(nextLevelId);
     setServiceId(null);
     setGender(0);
-    setCompanionPreference(1);
+    setCompanionPreference(null);
   }, []);
 
   const selectService = useCallback(
@@ -269,23 +260,22 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
       const svc = services.find((item) => item.id === nextServiceId);
       setServiceId(nextServiceId);
       setGender(0);
-      if (svc?.supportMultiCompanion) {
-        setCompanionPreference(null);
-      } else {
-        setCompanionPreference(1);
+      if (nextServiceId !== serviceId) {
+        setCompanionPreference(svc?.companionPreferenceDisplay || null);
       }
     },
-    [services],
+    [serviceId, services],
   );
 
   const estimatedPriceText = useMemo(() => {
     if (!selectedService) return "--";
-    const maleTotal = selectedService.malePrice * quantity;
-    const femaleTotal = selectedService.femalePrice * quantity;
+    const companionCount = showCompanionPreference && companionPreference === 2 ? 2 : 1;
+    const maleTotal = selectedService.malePrice * quantity * companionCount;
+    const femaleTotal = selectedService.femalePrice * quantity * companionCount;
     if (gender === 1) return formatPrice(maleTotal);
     if (gender === 2) return formatPrice(femaleTotal);
     return formatPriceRange(maleTotal, femaleTotal);
-  }, [gender, quantity, selectedService]);
+  }, [companionPreference, gender, quantity, selectedService, showCompanionPreference]);
 
   const remarkOverLimit = remark.length > MATCH_REMARK_MAX;
 

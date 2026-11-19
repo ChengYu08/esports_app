@@ -60,6 +60,8 @@ export type OrderItemModel = {
   clubName?: string;
   reviewId?: number;
   reviewExists?: boolean;
+  /** 后台已删除评价：不再展示评价入口（对齐 PC 端 placeActions） */
+  reviewDeleted?: boolean;
   sellerAvatar: ImageSource | number;
   gameIcon?: ImageSource;
   serviceName: string;
@@ -76,7 +78,9 @@ export type OrderItemModel = {
   unitPrice: string;
   quantity: number;
   totalPrice: string;
-  /** 订单类型（ACTIVITY=活动单，COMPANION=普通大神单等） */
+  surchargeAmount?: number;
+  hasSurcharge?: boolean;
+  /** 订单类型（ACTIVITY=活动单，COMPANION=普通陪练单等） */
   orderType?: string;
   /** 实付金额（买家视角合计口径，活动订单为折后金额） */
   realPayAmount?: string;
@@ -105,7 +109,7 @@ export type OrderItemModel = {
   multiCompanion?: boolean;
   /** 一单多陪总人数（含主单，2~4） */
   multiCompanionCount?: number;
-  /** 参与大神（不含主单）；未选满时开始服务需先弹选人 */
+  /** 参与陪练（不含主单）；未选满时开始服务需先弹选人 */
   companions?: MultiCompanionCandidateModel[];
   actions: readonly OrderAction[];
 };

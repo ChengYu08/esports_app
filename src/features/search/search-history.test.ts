@@ -75,7 +75,8 @@ describe("search history", () => {
     expect(parseSearchHistory(JSON.stringify(revisited))).toEqual(revisited);
   });
 
-  it("keeps users with the same nickname distinct and limits history to ten", () => {
+  it("dedupes history by keyword text and limits history to ten", () => {
+    // 同名用户再次搜索视为同一关键词，只留最新一条（头像/实体跟随最近一次搜索）
     const first = {
       keyword: user.nickname,
       avatarUrl: user.headImage,
@@ -87,10 +88,8 @@ describe("search history", () => {
       entityId: "2",
     };
     const sameName = addSearchHistoryEntry([first], second);
-    expect(parseSearchHistory(JSON.stringify(sameName))).toEqual([
-      second,
-      first,
-    ]);
+    expect(sameName).toEqual([second]);
+    expect(parseSearchHistory(JSON.stringify(sameName))).toEqual([second]);
 
     const history = Array.from({ length: 10 }, (_, i) => ({
       keyword: String(i),
@@ -130,7 +129,8 @@ describe("search history", () => {
     ).toBe(other.headImage);
   });
 
-  it("keeps clubs and companions with the same ID in their own categories", () => {
+  it("dedupes the same keyword across categories and keeps the latest record", () => {
+    // 同一文案先搜俱乐部再搜大神：只留大神一条，重新搜俱乐部再翻转回来
     const clubEntry: SearchHistoryEntry = {
       keyword: "同名",
       entityId: "123",
@@ -144,12 +144,10 @@ describe("search history", () => {
       avatarUrl: user.headImage,
     };
     const history = addSearchHistoryEntry([clubEntry], userEntry);
-    expect(parseSearchHistory(JSON.stringify(history))).toEqual([
-      userEntry,
-      clubEntry,
-    ]);
+    expect(history).toEqual([userEntry]);
+    expect(parseSearchHistory(JSON.stringify(history))).toEqual([userEntry]);
     const revisited = addSearchHistoryEntry(history, clubEntry);
-    expect(revisited).toEqual([clubEntry, userEntry]);
+    expect(revisited).toEqual([clubEntry]);
   });
 
   it("records a broad keyword once across categories", () => {
@@ -181,7 +179,7 @@ describe("search history", () => {
       })),
     );
     const users = JSON.stringify([
-      "旧大神关键词",
+      "旧陪练关键词",
       {
         keyword: user.nickname,
         entityId: String(user.userId),
@@ -197,7 +195,7 @@ describe("search history", () => {
         avatarUrl: club.coverUrl,
         category: "club",
       },
-      { keyword: "旧大神关键词", category: "user" },
+      { keyword: "旧陪练关键词", category: "user" },
       {
         keyword: "俱乐部1",
         entityId: "1",

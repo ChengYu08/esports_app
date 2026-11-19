@@ -1,112 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { handlePendingPushClick } from "./push-click-handler";
 
-const routerPush = vi.fn();
-const toolkitMock = {
-  getPendingPushClick: vi.fn(),
-  clearPendingPushClick: vi.fn(async () => undefined),
-};
-
-const platformMock = {
-  OS: "ios",
-  select: <T,>(options: { ios?: T; android?: T; default?: T }) =>
-    options.ios ?? options.default,
-};
-
-vi.mock("react-native", () => ({
-  Platform: platformMock,
+const mocks = vi.hoisted(() => ({
+  consume: vi.fn(),
+  replace: vi.fn(),
 }));
-vi.mock("expo-router", () => ({
-  router: { push: routerPush },
-}));
+
+vi.mock("react-native", () => ({ NativeModules: {}, Platform: { OS: "android" } }));
+vi.mock("expo-router", () => ({ router: { replace: mocks.replace } }));
 vi.mock("../../../modules/expo-app-toolkit", () => ({
-  default: toolkitMock,
+  default: { consumeRongPushClick: mocks.consume },
 }));
 
-const { handlePendingPushClick } = await import("./push-click-handler");
-
-describe("handlePendingPushClick", () => {
+describe("Android 融云通知点击", () => {
   beforeEach(() => {
-    routerPush.mockClear();
-    toolkitMock.getPendingPushClick.mockReset();
-    toolkitMock.clearPendingPushClick.mockClear();
-    toolkitMock.clearPendingPushClick.mockResolvedValue(undefined);
+    vi.clearAllMocks();
   });
 
-  it("iOS：读取对象后跳转对应聊天并清除暂存", async () => {
-    toolkitMock.getPendingPushClick.mockResolvedValue({
-      targetId: "u123",
-      conversationType: "private",
-    });
-
+  it("有待处理点击时进入首页", async () => {
+    mocks.consume.mockReturnValue(true);
     await handlePendingPushClick();
-
-    expect(routerPush).toHaveBeenCalledWith({
-      pathname: "/chat/[id]",
-      params: { id: "u123", title: "" },
-    });
-    expect(toolkitMock.clearPendingPushClick).toHaveBeenCalledTimes(1);
+    expect(mocks.replace).toHaveBeenCalledWith("/(tabs)");
   });
 
-  it("iOS：系统会话 ID 归一化为 rc_p_ 前缀并带标题", async () => {
-    toolkitMock.getPendingPushClick.mockResolvedValue({
-      targetId: "50000002",
-      conversationType: "private",
-    });
-
+  it("没有待处理点击时不跳转", async () => {
+    mocks.consume.mockReturnValue(false);
     await handlePendingPushClick();
-
-    expect(routerPush).toHaveBeenCalledWith({
-      pathname: "/chat/[id]",
-      params: { id: "rc_p_50000002", title: "订单助手" },
-    });
-  });
-
-  it("iOS：无暂存数据时不跳转也不清除", async () => {
-    toolkitMock.getPendingPushClick.mockResolvedValue(null);
-
-    await handlePendingPushClick();
-
-    expect(routerPush).not.toHaveBeenCalled();
-    expect(toolkitMock.clearPendingPushClick).not.toHaveBeenCalled();
-  });
-
-  it("iOS：缺 targetId 时回落到消息 Tab", async () => {
-    toolkitMock.getPendingPushClick.mockResolvedValue({
-      targetId: "",
-      conversationType: "private",
-    });
-
-    await handlePendingPushClick();
-
-    expect(routerPush).toHaveBeenCalledWith("/(tabs)/message");
-  });
-
-  it("Android：返回 JSON 字符串时解析后跳转", async () => {
-    platformMock.OS = "android";
-    toolkitMock.getPendingPushClick.mockResolvedValue(
-      JSON.stringify({ targetId: "u456", conversationType: "private" }),
-    );
-
-    try {
-      await handlePendingPushClick();
-
-      expect(routerPush).toHaveBeenCalledWith({
-        pathname: "/chat/[id]",
-        params: { id: "u456", title: "" },
-      });
-      expect(toolkitMock.clearPendingPushClick).toHaveBeenCalledTimes(1);
-    } finally {
-      platformMock.OS = "ios";
-    }
-  });
-
-  it("原生模块缺失（Expo Go 等）时静默不跳转", async () => {
-    toolkitMock.getPendingPushClick.mockRejectedValue(
-      new Error("module missing"),
-    );
-
-    await expect(handlePendingPushClick()).resolves.toBeUndefined();
-
-    expect(routerPush).not.toHaveBeenCalled();
+    expect(mocks.replace).not.toHaveBeenCalled();
   });
 });

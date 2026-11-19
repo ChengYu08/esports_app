@@ -31,6 +31,7 @@ import { messageStore } from "@/features/message/message-store";
 import { RealNameVerificationSheet } from "@/features/mine/components/RealNameVerificationSheet";
 import { beginMediaPick } from "@/shared/media-picker/media-picker-session";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
+import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 
@@ -49,6 +50,10 @@ export default function AccountSettingsScreen() {
   const [editing, setEditing] = useState<EditField | null>(null);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
+  const [editPrompt, setEditPrompt] = useState<{
+    title: string;
+    message: string;
+  } | null>(null);
   const [realNameVisible, setRealNameVisible] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -97,14 +102,14 @@ export default function AccountSettingsScreen() {
     const value =
       editing === "nickname" || editing === "signature" ? draft.trim() : draft;
     if (editing === "nickname" && !value) {
-      void useAppConfirm.getState().confirm({
+      setEditPrompt({
         title: "提示",
         message: "昵称不能为空",
       });
       return;
     }
     if (editing === "birth" && value && !isValidBirth(value)) {
-      void useAppConfirm.getState().confirm({
+      setEditPrompt({
         title: "提示",
         message: "请输入有效的出生日期，格式为 YYYY-MM-DD",
       });
@@ -127,9 +132,10 @@ export default function AccountSettingsScreen() {
       };
       await saveAuthSession(session);
       setSession(session);
+      setEditPrompt(null);
       setEditing(null);
     } catch (error) {
-      void useAppConfirm.getState().confirm({
+      setEditPrompt({
         title: "保存失败",
         message: error instanceof Error ? error.message : "请稍后重试",
       });
@@ -325,8 +331,20 @@ export default function AccountSettingsScreen() {
         keyboardAvoiding
         scrollable
         visible={editing !== null}
-        onClose={() => setEditing(null)}
+        onClose={() => {
+          setEditPrompt(null);
+          setEditing(null);
+        }}
         contentStyle={[styles.modalCard, { paddingBottom: 20 + insets.bottom }]}
+        overlay={
+          <AppPrompt
+            inline
+            visible={editPrompt !== null}
+            title={editPrompt?.title}
+            message={editPrompt?.message ?? ""}
+            onConfirm={() => setEditPrompt(null)}
+          />
+        }
       >
         <View>
           <Text style={styles.modalTitle}>{editTitle(editing)}</Text>
@@ -366,7 +384,10 @@ export default function AccountSettingsScreen() {
           )}
           <View style={styles.modalActions}>
             <Pressable
-              onPress={() => setEditing(null)}
+              onPress={() => {
+                setEditPrompt(null);
+                setEditing(null);
+              }}
               style={styles.cancelButton}
             >
               <Text style={styles.cancelText}>取消</Text>

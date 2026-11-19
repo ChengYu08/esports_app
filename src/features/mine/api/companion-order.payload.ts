@@ -5,6 +5,7 @@ export function buildCreateOrderAction(
   service: CompanionServiceOption,
   quantity: number,
   remark: string,
+  surchargeAmount = 0,
 ) {
   const normalizedQuantity = Math.max(1, Math.floor(quantity));
   return {
@@ -14,7 +15,8 @@ export function buildCreateOrderAction(
     companionId: service.companionServiceId,
     price: service.price,
     quantity: normalizedQuantity,
-    total: service.price * normalizedQuantity,
+    total: Math.round((service.price * normalizedQuantity + surchargeAmount) * 100) / 100,
+    ...(surchargeAmount > 0 ? { surchargeAmount } : {}),
     ...(remark.trim() ? { remark: remark.trim() } : {}),
     buyerUserId: context.buyerUserId,
     orderType: "COMPANION" as const,

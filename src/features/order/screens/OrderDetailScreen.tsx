@@ -18,7 +18,6 @@ import { OrderDetailInfoBlocks } from "@/features/order/components/OrderDetailIn
 import { OrderDetailStatusBar } from "@/features/order/components/OrderDetailStatusBar";
 import { OrderFreeConfirmFlow } from "@/features/order/components/OrderFreeConfirmFlow";
 import { OrderMultiCompanionSheet } from "@/features/order/components/OrderMultiCompanionSheet";
-import { OrderReviewSheet } from "@/features/order/components/OrderReviewSheet";
 import { useOrderDetailActions } from "@/features/order/hooks/use-order-detail-actions";
 import { multiCompanionNeedSelect } from "@/features/order/multi-companion";
 import { getOrderDetailAction } from "@/features/order/order-detail-actions";
@@ -54,7 +53,7 @@ export function OrderDetailScreen({
     queryFn: async ({ signal }) =>
       mapOrder(await fetchOrderDetail(id, token as string, signal), 0, scope),
     enabled: Boolean(id && token),
-    // 大神侧的接单/开始/完成随时推进订单；推送可能缺失（开始服务事件
+    // 陪练侧的接单/开始/完成随时推进订单；推送可能缺失（开始服务事件
     // 不一定下发 ORDER_NOTIFY），停留期间对活跃订单轮询兜底。
     refetchOnMount: "always",
     refetchInterval: (query) => {
@@ -74,11 +73,8 @@ export function OrderDetailScreen({
   });
   const hasFocused = useRef(false);
   const refetchDetail = detail.refetch;
-  // 评价弹窗跳转相册/预览时临时收起，返回本页（focus）时恢复
-  const [reviewSuppressed, setReviewSuppressed] = useState(false);
   useFocusEffect(
     useCallback(() => {
-      setReviewSuppressed(false);
       if (!hasFocused.current) {
         hasFocused.current = true;
         return;
@@ -103,7 +99,6 @@ export function OrderDetailScreen({
     retry: 1,
   });
   const [paymentVisible, setPaymentVisible] = useState(false);
-  const [paymentError, setPaymentError] = useState("");
   const companionIds =
     scope === "place"
       ? [
@@ -305,14 +300,6 @@ export function OrderDetailScreen({
         onClose={() => actions.setMultiSelectVisible(false)}
         onConfirm={actions.confirmMultiCompanions}
       />
-      <OrderReviewSheet
-        visible={actions.reviewVisible && !reviewSuppressed}
-        readonly={Boolean(order.reviewExists)}
-        detail={actions.reviewDetail}
-        onClose={() => actions.setReviewVisible(false)}
-        onSuppress={() => setReviewSuppressed(true)}
-        onSubmit={actions.submitReview}
-      />
       <StarPaymentPrompt
         key={paymentVisible ? order.id : "none"}
         item={paymentVisible ? order : null}
@@ -322,19 +309,12 @@ export function OrderDetailScreen({
           setPaymentVisible(false);
           detail.refetch();
         }}
-        onPaymentFailed={setPaymentError}
-      />
-      <AppPrompt
-        visible={!!paymentError}
-        title="支付失败"
-        message={paymentError}
-        onConfirm={() => setPaymentError("")}
       />
       <OrderCompleteConfirmSheet
         visible={actions.completePromptVisible}
         order={order}
         buyerName={
-          scope === "place" ? currentUser?.nickname || "用户" : undefined
+          scope === "place" ? currentUser?.nickname || "老板" : undefined
         }
         buyerAvatar={
           scope === "place"

@@ -34,6 +34,7 @@ import {
     requiresRealNameVerification,
     requiresSelfRealNameVerification,
 } from "@/features/mine/order-real-name";
+import { addSurcharge, filterSurchargeInput, isValidSurcharge } from "@/features/order/surcharge";
 import { calculateAge } from "@/features/mine/profile-utils";
 import { getDDinProStyle } from "@/shared/theme/typography";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
@@ -55,12 +56,14 @@ function clampOrderQuantity(value: number) {
 }
 
 type CompanionOrderSheetProps = {
+  visible?: boolean;
   card: ProfileSkillCard;
   profile: ProfileDetail;
   gameName: string;
   context: CompanionOrderContext;
   token: string | null;
   onClose: () => void;
+  onDismiss?: () => void;
   onRealNameVerificationRequired: () => void;
   onOrderCreated: (order: { orderId: number; total: number }) => void;
   initialServiceName?: string;
@@ -68,12 +71,14 @@ type CompanionOrderSheetProps = {
 };
 
 export function CompanionOrderSheet({
+  visible = true,
   card,
   profile,
   gameName,
   context,
   token,
   onClose,
+  onDismiss,
   onRealNameVerificationRequired,
   onOrderCreated,
   initialServiceName,
@@ -88,7 +93,17 @@ export function CompanionOrderSheet({
     clampOrderQuantity(initialQuantity ?? ORDER_QTY_MIN),
   );
   const [remark, setRemark] = useState("");
-  const [loading, setLoading] = useState(Boolean(token));
+  const [surcharge, setSurcharge] = useState("");
+  const serviceLoadKey = token
+    ? `${token}:${context.clubId}:${context.serviceUserId}:${context.gameLevelId}:${initialServiceName ?? ""}`
+    : "";
+  const [serviceLoadState, setServiceLoadState] = useState(() => ({
+    key: serviceLoadKey,
+    loading: Boolean(token),
+  }));
+  const loading =
+    Boolean(token) &&
+    (serviceLoadState.key !== serviceLoadKey || serviceLoadState.loading);
   const [submitting, setSubmitting] = useState(false);
   const [prompt, setPrompt] = useState<{
     title?: string;
@@ -124,11 +139,9 @@ export function CompanionOrderSheet({
 
   useEffect(() => {
     if (!token) {
-      setLoading(false);
       return;
     }
     let active = true;
-    setLoading(true);
     void fetchCompanionServices(
       {
         clubId: context.clubId,
@@ -161,7 +174,9 @@ export function CompanionOrderSheet({
         if (active) setPrompt({ message: error.message });
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) {
+          setServiceLoadState({ key: serviceLoadKey, loading: false });
+        }
       });
     return () => {
       active = false;
@@ -171,13 +186,15 @@ export function CompanionOrderSheet({
     context.gameLevelId,
     context.serviceUserId,
     initialServiceName,
+    serviceLoadKey,
     token,
   ]);
 
   const selectedService = services.find(
     (item) => item.companionServiceId === selectedServiceId,
   );
-  const total = (selectedService?.price ?? card.price) * quantity;
+  const surchargeValid = isValidSurcharge(surcharge, true);
+  const total = addSurcharge((selectedService?.price ?? card.price) * quantity, surchargeValid ? Number(surcharge) : 0);
 
   async function submitOrder() {
     if (!token) {
@@ -188,6 +205,13 @@ export function CompanionOrderSheet({
       setPrompt({ message: "请选择服务" });
       return;
     }
+    if (!surchargeValid) {
+      setPrompt({ message: "加价金额须为10～100万钻石，最多两位小数" });
+      return;
+    }
+    if (submitting) {
+      return;
+    }
     setSubmitting(true);
     try {
       const action = buildCreateOrderAction(
@@ -195,6 +219,7 @@ export function CompanionOrderSheet({
         selectedService,
         quantity,
         remark,
+        Number(surcharge),
       );
       const order = await createCompanionOrder(action, token);
       onOrderCreated({
@@ -249,7 +274,8 @@ export function CompanionOrderSheet({
     <Modal
       animationType="none"
       transparent
-      visible
+      visible={visible}
+      onDismiss={onDismiss}
       onRequestClose={() => closeSheet()}
     >
       <KeyboardAvoidingView
@@ -411,6 +437,22 @@ export function CompanionOrderSheet({
                   >
                     <Text style={styles.qtyButtonText}>+</Text>
                   </Pressable>
+                </View>
+              </OrderFieldRow>
+
+              <OrderFieldRow label="加价" align="start">
+                <View>
+                  <TextInput
+                    accessibilityLabel="加价金额"
+                    placeholder="输入10～1000000钻石数量"
+                    placeholderTextColor="#CACACC"
+                    keyboardType="decimal-pad"
+                    value={surcharge}
+                    onChangeText={(value) => setSurcharge(filterSurchargeInput(value))}
+                    style={styles.remarkInput}
+                    cursorColor="#FE1F4C"
+                  />
+                  {!surchargeValid ? <Text style={styles.surchargeError}>请输入10～100万，最多两位小数</Text> : null}
                 </View>
               </OrderFieldRow>
 
@@ -732,6 +774,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
   },
+  surchargeError: { color: "#FE1F4C", fontSize: 12, marginTop: 4 },
   orderPriceRow: {
     flexDirection: "row",
     alignItems: "center",

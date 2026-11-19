@@ -1,6 +1,8 @@
 # 融云离线推送集成方案
 
-> 状态：iOS ✅ 已完成客户端集成（待配置 APNs 证书）/ Android 代码就绪（待配置厂商凭证）
+> 荣耀最新实现见 [荣耀推送接入说明](./honor-push.md)：配置源 `config/push/honor/mcs-services.json` 由 Git 管理，prebuild 自动复制并应用荣耀 Gradle 插件。下文关于荣耀配置文件不入库的旧说明以此为准。
+
+> 状态：vivo 客户端凭证和 Android 通知点击处理已接入；需重新构建原生包并完成真机验收。下文历史方案若与本状态及 vivo 说明冲突，以本状态和实际代码为准。iOS 仍需确认 APNs 证书与点击桥接。
 > 范围：Android（小米/华为/OPPO/vivo/荣耀）+ iOS（APNs）
 > SDK 基线：`@rongcloud/react-native-im-wrapper@5.34.0`（Android IMLib 5.34.2 / iOS IMLib 5.34.0）
 
@@ -8,18 +10,19 @@
 
 ## 1. 现状结论
 
-离线推送**客户端已就绪**。App 当前仅有前台应用内横幅提醒（`src/features/message/notification-hub.ts`），无系统级推送通道。
+客户端侧已具备系统级离线推送的注册、初始化和点击处理代码；实际送达仍依赖融云控制台、厂商凭证及真机验证。前台应用内横幅由 `src/features/message/notification-hub.ts` 提供。
 
-| 检查项                                           | 结果                                                                           |
-| ------------------------------------------------ | ------------------------------------------------------------------------------ |
-| RN 引擎创建传 `pushOptions`                      | ✅ 已配置                                                                      |
-| Android 厂商 Push 插件依赖                       | ✅ 已注入（`plugins/withRongCloudPush.js`）                                    |
-| Android `RongPushPlugin.init()`                  | ✅ 已注入（`plugins/withRongCloudAndroidInit.js`），**隐私政策同意后才初始化** |
-| iOS `setDeviceToken` 调用                        | ✅ 已在原生层调用（`plugins/withRongCloudIosPush.js`）                         |
-| iOS `aps-environment` entitlement                | ✅ 已注入（development / production 自动切换）                                 |
-| `POST_NOTIFICATIONS` 权限（Android 13+）         | ✅ 已声明 + JS 层运行时请求                                                    |
-| iOS `UIBackgroundModes` 含 `remote-notification` | ✅ 已添加                                                                      |
-| 融云控制台推送通道配置                           | ❌ 待管理员配置                                                                |
+| 检查项                                           | 结果                                                                                                 |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| RN 引擎创建传 `pushOptions`                      | ✅ 已配置                                                                                            |
+| Android 厂商 Push 插件依赖                       | ✅ 已注入（`plugins/withRongCloudPush.js`）                                                          |
+| Android `RongPushPlugin.init()`                  | ✅ 已注入（`plugins/withRongCloudAndroidInit.js`），**隐私政策同意后才初始化**                       |
+| iOS `setDeviceToken` 调用                        | ✅ 已在原生层调用（`plugins/withRongCloudIosPush.js`）                                               |
+| iOS `aps-environment` entitlement                | ✅ 已注入（development / production 自动切换）                                                       |
+| `POST_NOTIFICATIONS` 权限（Android 13+）         | ✅ 已声明 + JS 层运行时请求                                                                          |
+| iOS `UIBackgroundModes` 含 `remote-notification` | ✅ 已添加                                                                                            |
+| 小米 AppID/AppKey 注入 JS 与 Android 原生构建    | ✅ 已统一使用 `EXPO_PUBLIC_MI_PUSH_APP_ID` / `EXPO_PUBLIC_MI_PUSH_APP_KEY`；未配置时 prebuild 会提示 |
+| 融云控制台推送通道配置                           | ❌ 待管理员配置                                                                                      |
 
 ---
 
@@ -86,6 +89,8 @@
 | 融云控制台    | AppID、AppKey、AppSecret | 同上                      |
 
 - 可选配置推送模式（正式/测试）、推送通道类型与 Category
+- 客户端构建统一读取 `EXPO_PUBLIC_VIVO_PUSH_APP_ID`、`EXPO_PUBLIC_VIVO_PUSH_APP_KEY`，分别在 `.env.development`、`.env.production` 和 EAS 对应环境配置。客户端不使用 AppSecret。
+- Android 单会话及折叠通知点击会打开 App 首页，不依赖融云连接就绪；冷启动和温启动均需使用重新构建的原生包验证。
 
 #### 荣耀推送
 
@@ -171,21 +176,18 @@ dependencies {
 apply plugin: 'com.huawei.agconnect'
 ```
 
-#### 步骤 4：`gradle.properties` 配置厂商密钥
+#### 步骤 4：配置厂商客户端标识
 
-在 `plugins/withRongCloudPush.js` 的 `withGradleProperties` 回调中追加：
+OPPO 的原生 Gradle 配置和 JS `pushOptions` 共用同一组 Expo 环境变量。在 `.env.development`、`.env.production` 及 EAS 的 development / preview / production 环境中配置：
 
 ```properties
-MI_PUSH_APPID=xxxxxxxx
-MI_PUSH_APPKEY=xxxxxxxx
-OPPO_APPKEY=xxxxxxxx
-OPPO_APPSECRET=xxxxxxxx
-VIVO_APPID=xxxxxxxx
-VIVO_APPKEY=xxxxxxxx
-HONOR_APPID=xxxxxxxx
+EXPO_PUBLIC_OPPO_PUSH_APP_KEY=xxxxxxxx
+EXPO_PUBLIC_OPPO_PUSH_APP_SECRET=xxxxxxxx
 ```
 
-> ⚠️ 这些密钥会打包进 APK，属于客户端标识，非服务端密钥。不要提交真实密钥到公共仓库。
+`AppKey` 和 `AppSecret` 会随客户端构建写入原生配置；`MasterSecret` 只配置在 OPPO 平台 / 融云控制台，不能放入客户端。
+
+小米变量仍使用 `EXPO_PUBLIC_MI_PUSH_APP_ID` 和 `EXPO_PUBLIC_MI_PUSH_APP_KEY`；vivo、荣耀变量由各自的 config plugin 读取。
 
 > ⚠️ 厂商集合变更（新增或移除某个厂商 AAR）后必须执行 `npx expo prebuild --platform android --clean` 重建原生工程；非 clean 的 prebuild 会保留旧依赖，导致已删除的厂商通道仍被打包。
 
@@ -325,21 +327,11 @@ engine = sdk.RCIMIWEngine.create(env.rongCloudAppKey, {
 
 > 注：`enableFCM` 默认关闭（国内应用不上 Google Play）。如需 FCM，另行集成。
 
-#### 步骤 2：`env.ts` 加厂商推送密钥
+#### 步骤 2：配置小米和 OPPO 客户端标识
 
-`src/core/config/env.ts` 增加：
+在 `.env.development` 和 `.env.production` 中分别设置 `EXPO_PUBLIC_MI_PUSH_APP_ID`、`EXPO_PUBLIC_MI_PUSH_APP_KEY`、`EXPO_PUBLIC_OPPO_PUSH_APP_KEY` 与 `EXPO_PUBLIC_OPPO_PUSH_APP_SECRET`。本地 Android 构建和 EAS 构建均使用同名变量；EAS 中需在对应的 development / preview / production 环境配置。OPPO AppSecret 是客户端 SDK 初始化所需配置，会编入客户端包；OPPO MasterSecret 只填写在 OPPO 平台与融云控制台，不得放入客户端环境变量。
 
-```ts
-export const env = {
-  // ...原有字段
-  miPushAppId: process.env.EXPO_PUBLIC_MI_PUSH_APP_ID ?? "",
-  miPushAppKey: process.env.EXPO_PUBLIC_MI_PUSH_APP_KEY ?? "",
-  oppoPushAppKey: process.env.EXPO_PUBLIC_OPPO_PUSH_APP_KEY ?? "",
-  oppoPushAppSecret: process.env.EXPO_PUBLIC_OPPO_PUSH_APP_SECRET ?? "",
-};
-```
-
-> ⚠️ 这些密钥与 `gradle.properties` 中的密钥是同一份，需保持一致。建议统一从 `.env` 文件注入。
+如果小米或 OPPO 的客户端标识缺失，Android prebuild 会输出提示；该构建不会具备对应的厂商推送通道。
 
 ---
 
@@ -535,7 +527,7 @@ PrivateMessage message = new PrivateMessage()
 {
   "commandName": "ORDER_NOTIFY",
   "expireTime": "2026-10-31T12:00:00",
-  "title": "用户已支付，请尽快接单~",
+  "title": "老板已支付，请尽快接单~",
   "orderId": 12345,
   "orderNo": "DJ20261031xxxx",
   "buyerNickname": "张三",
@@ -814,17 +806,19 @@ async function handlePendingPushClickAndroid() {
 
 ## 10. 实施状态
 
-| 步骤                                   | 状态              | 说明                                                                             |
-| -------------------------------------- | ----------------- | -------------------------------------------------------------------------------- |
-| iOS AppDelegate 推送权限 + deviceToken | ✅ 完成           | `plugins/withRongCloudIosPush.js`                                                |
-| iOS `aps-environment` entitlement      | ✅ 完成           | 自动注入 development/production                                                  |
-| iOS `UIBackgroundModes`                | ✅ 完成           | `app.json` 已更新                                                                |
-| Android 厂商 Push 插件 + 初始化        | ✅ 完成           | `plugins/withRongCloudPush.js` + `withRongCloudAndroidInit.js`                   |
-| Android `POST_NOTIFICATIONS` 权限      | ✅ 完成           | manifest + JS 层运行时请求                                                       |
-| JS 层 `pushOptions` 传递               | ✅ 完成           | `rongcloud-im.ts` + `env.ts`                                                     |
-| **iOS APNs 证书配置**                  | ⏳ 待管理员       | Apple 开发者账户 → P8/P12 → 融云控制台                                           |
-| **Android 厂商凭证配置**               | ⏳ 待管理员       | 各厂商后台 → 融云控制台                                                          |
-| **融云控制台开启自定义消息推送**       | ⏳ 待管理员       | 影响 ORDER_NOTIFY / dispatchInvite / TEXT_NOTIFY_MSG 是否触发推送                |
-| **推送点击跳转（iOS）**                | ✅ 完成           | `plugins/withRongCloudIosPush.js` 追加回调 + `push-click-handler.ts`             |
-| **推送点击跳转（Android）**            | ✅ 完成           | `plugins/withRongCloudAndroidInit.js` 追加 Intent 处理 + `push-click-handler.ts` |
-| 真机联调                               | ⏳ 待凭证配置完成 | 需 release 包验证                                                                |
+| 步骤                                   | 状态              | 说明                                                                                                                              |
+| -------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| iOS AppDelegate 推送权限 + deviceToken | ✅ 完成           | `plugins/withRongCloudIosPush.js`                                                                                                 |
+| iOS `aps-environment` entitlement      | ✅ 完成           | 自动注入 development/production                                                                                                   |
+| iOS `UIBackgroundModes`                | ✅ 完成           | `app.json` 已更新                                                                                                                 |
+| Android 厂商 Push 插件 + 初始化        | ✅ 完成           | `plugins/withRongCloudPush.js` + `withRongCloudAndroidInit.js`                                                                    |
+| Android `POST_NOTIFICATIONS` 权限      | ✅ 完成           | manifest + JS 层运行时请求                                                                                                        |
+| JS 层 `pushOptions` 传递               | ✅ 完成           | `rongcloud-im.ts` + `env.ts`                                                                                                      |
+| 小米 AppID/AppKey 环境注入             | ✅ 完成代码接线   | 开发/生产 `.env` 与 EAS 环境需填入实际值                                                                                          |
+| OPPO AppKey/AppSecret 环境注入         | ✅ 完成代码接线   | 原生插件与 JS 共用 `EXPO_PUBLIC_OPPO_PUSH_APP_KEY` / `EXPO_PUBLIC_OPPO_PUSH_APP_SECRET`；开发/生产 `.env` 与 EAS 环境需填入实际值 |
+| **iOS APNs 证书配置**                  | ⏳ 待管理员       | Apple 开发者账户 → P8/P12 → 融云控制台                                                                                            |
+| **Android 厂商凭证配置**               | ⏳ 待管理员       | 各厂商后台 → 融云控制台                                                                                                           |
+| **融云控制台开启自定义消息推送**       | ⏳ 待管理员       | 影响 ORDER_NOTIFY / dispatchInvite / TEXT_NOTIFY_MSG 是否触发推送                                                                 |
+| **推送点击跳转（iOS）**                | ✅ 完成           | `plugins/withRongCloudIosPush.js` 追加回调 + `push-click-handler.ts`                                                              |
+| **推送点击跳转（Android）**            | ⏳ 待补桥接       | Intent 数据已暂存；需实现 `RongCloudPushModule` 读取 / 清除原生暂存数据的方法                                                     |
+| 真机联调                               | ⏳ 待凭证配置完成 | 需 release 包验证                                                                                                                 |

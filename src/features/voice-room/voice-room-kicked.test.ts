@@ -36,9 +36,25 @@ const command = {
   name: "ROOM_KICKED",
   data: { roomId: 12, roomVersion: 3, targetUserId: 42, banUntil: 2000 },
 };
+let animationFrames: FrameRequestCallback[] = [];
+
+function flushDismissFrames() {
+  const firstFrame = animationFrames.splice(0);
+  firstFrame.forEach((callback) => callback(0));
+  const secondFrame = animationFrames.splice(0);
+  secondFrame.forEach((callback) => callback(16));
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
+  animationFrames = [];
+  vi.stubGlobal(
+    "requestAnimationFrame",
+    vi.fn((callback: FrameRequestCallback) => {
+      animationFrames.push(callback);
+      return animationFrames.length;
+    }),
+  );
   useVoiceRoomSessionStore.setState({
     activeRoom: room,
     joiningRoom: null,
@@ -57,6 +73,8 @@ describe("being removed from a voice room", () => {
       lastKickedRoom: room,
     });
     await task;
+    expect(notify).not.toHaveBeenCalled();
+    flushDismissFrames();
     await handleVoiceRoomKicked(command, "42", notify, 1000);
     expect(notify).toHaveBeenCalledTimes(1);
     expect(leaveVoiceRtc).toHaveBeenCalledTimes(1);
@@ -110,6 +128,7 @@ describe("being removed from a voice room", () => {
     await handleVoiceRoomKicked(command, "42", notify, 1000);
     expect(useVoiceRoomSessionStore.getState().activeRoom).toBeNull();
     expect(leaveVoiceRtc).toHaveBeenCalled();
+    flushDismissFrames();
     expect(notify).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
@@ -121,6 +140,7 @@ describe("being removed from a voice room", () => {
       "42",
       notify,
     );
+    flushDismissFrames();
     await handleVoiceRoomKicked(command, "42", notify, 1000);
     expect(useVoiceRoomSessionStore.getState().activeRoom).toBeNull();
     expect(notify).toHaveBeenCalledTimes(1);
@@ -185,6 +205,7 @@ describe("when the voice room chatroom is destroyed", () => {
     expect(leaveVoiceChatRoom).toHaveBeenCalledWith("voice_12_3");
     expect(voiceRoomApi.leave).not.toHaveBeenCalled();
     expect(voiceRoomApi.destroy).not.toHaveBeenCalled();
+    flushDismissFrames();
     expect(notify).toHaveBeenCalledTimes(1);
   });
 
@@ -214,6 +235,7 @@ describe("when the voice room chatroom is destroyed", () => {
   it("does not notify twice for repeated destroy events", async () => {
     const notify = vi.fn();
     await handleVoiceRoomDestroyed("voice_12_3", notify);
+    flushDismissFrames();
     await handleVoiceRoomDestroyed("voice_12_3", notify);
     expect(notify).toHaveBeenCalledTimes(1);
   });
@@ -237,6 +259,7 @@ describe("when the voice room chatroom is destroyed", () => {
     useVoiceRoomSessionStore.setState({ activeRoom: nextRoom });
     const notify = vi.fn();
     await handleVoiceRoomDestroyed("voice_12_4", notify);
+    flushDismissFrames();
     expect(notify).toHaveBeenCalledTimes(1);
   });
 });

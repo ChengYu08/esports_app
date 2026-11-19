@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { clientAuthApi } from "@/features/auth/client-auth.api";
 import type {
-  ManagedMessage,
-  MessageConversation,
-  MessageHistoryPage,
+    ManagedMessage,
+    MessageConversation,
+    MessageHistoryPage,
 } from "./message-state";
 import { createMessageStore, type MessageAdapter } from "./message-store";
 import { useInAppNotification } from "./notification-hub";
@@ -85,6 +85,53 @@ function makeAdapter(overrides: Partial<MessageAdapter> = {}) {
 }
 
 describe("message store", () => {
+  it("IM 断开请求失败后仍清空本地会话，不把退出流程卡在 SDK 上", async () => {
+    const store = createMessageStore(
+      makeAdapter({
+        disconnect: vi.fn().mockRejectedValue(new Error("网络异常")),
+      }),
+    );
+    store.setState({
+      conversations: [conversation],
+      messagesByPeerId: { "42": [sentMessage] },
+    });
+    await expect(store.getState().reset()).resolves.toBeUndefined();
+    expect(store.getState().conversations).toEqual([]);
+    expect(store.getState().messagesByPeerId).toEqual({});
+  });
+
+  it("IM 断开无回调时限时返回，迟到结果不清掉新会话", async () => {
+    vi.useFakeTimers();
+    try {
+      let finish!: () => void;
+      const store = createMessageStore(
+        makeAdapter({
+          disconnect: () =>
+            new Promise<void>((resolve) => {
+              finish = resolve;
+            }),
+        }),
+      );
+      store.setState({ conversations: [conversation] });
+      let done = false;
+      const resetting = store
+        .getState()
+        .reset()
+        .then(() => {
+          done = true;
+        });
+      await vi.advanceTimersByTimeAsync(5_001);
+      expect(done).toBe(true);
+      expect(store.getState().conversations).toEqual([]);
+      store.setState({ conversations: [conversation] });
+      finish();
+      await resetting;
+      expect(store.getState().conversations).toEqual([conversation]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("keeps customer service identity through history refresh and incoming replies", async () => {
     let receiveMessage:
       | Parameters<MessageAdapter["subscribeMessages"]>[0]
@@ -487,6 +534,103 @@ describe("message store", () => {
     expect(store.getState().lastError).toBe("当前版本暂不支持即时消息");
   });
 
+  it("reports the real connection state and retries connecting when sending while disconnected", async () => {
+    // 场景：后台唤醒后连接已断（错误态），发送被拒时触发幂等重连，
+    // 不再误报「当前版本暂不支持即时消息」，也不回填过期的 lastError
+    const adapter = makeAdapter({ isConnected: () => false });
+    const store = createMessageStore(adapter);
+    await store.getState().initialize("token");
+    store.setState({ connectionState: "error", lastError: "旧错误文案" });
+    await store.getState().sendText("42", "hello");
+    expect(store.getState().messagesByPeerId["42"]).toBeUndefined();
+    // 重连已被触发，横幅统一提示连接中
+    expect(store.getState().lastError).toBe("消息服务连接中，请稍后重试");
+    // 发送被拒的同时触发了第二次 initialize（幂等重连）
+    await vi.waitFor(() => expect(adapter.initialize).toHaveBeenCalledTimes(2));
+    await store.getState().reset();
+  });
+
+  it("schedules an automatic retry when the adapter initialization fails without a timeout signal", async () => {
+    vi.useFakeTimers();
+    try {
+      const adapter = makeAdapter({
+        initialize: vi.fn(async () => false),
+        isConnected: () => false,
+      });
+      const store = createMessageStore(adapter);
+      await store.getState().initialize("token");
+      expect(store.getState().connectionState).toBe("error");
+      // initialize 返回 false 且 SDK 未广播超时：仍要兜底调度一次自动重试
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(adapter.initialize).toHaveBeenCalledTimes(2);
+      await store.getState().reset();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the connecting copy when sending before the first connection completes", async () => {
+    const adapter = makeAdapter({ isConnected: () => false });
+    const store = createMessageStore(adapter);
+    const initializing = store.getState().initialize("token");
+    await store.getState().sendText("42", "hello");
+    expect(store.getState().messagesByPeerId["42"]).toBeUndefined();
+    expect(store.getState().lastError).toBe("消息服务连接中，请稍后重试");
+    await initializing;
+    // 首连完成后横幅随之消失
+    expect(store.getState().connectionState).toBe("ready");
+    expect(store.getState().lastError).toBeNull();
+    await store.getState().reset();
+  });
+
+  it("re-arms auto reconnect for the foreground wake-up after attempts were exhausted", async () => {
+    vi.useFakeTimers();
+    try {
+      let statusListener:
+        | ((
+            signal: "connected" | "connecting" | "terminal" | "timeout",
+          ) => void)
+        | undefined;
+      const adapter = makeAdapter({
+        isConnected: () => false,
+        subscribeConnectionStatus: vi.fn((listener) => {
+          statusListener = listener;
+          return () => undefined;
+        }),
+      });
+      const store = createMessageStore(adapter);
+      await store.getState().initialize("token");
+      // 连续超时耗尽自动重连额度
+      for (let i = 0; i < 10; i += 1) {
+        await vi.advanceTimersByTimeAsync(60_000);
+        statusListener?.("timeout");
+      }
+      await vi.advanceTimersByTimeAsync(60_000);
+      const callsWhenExhausted = (
+        adapter.initialize as ReturnType<typeof vi.fn>
+      ).mock.calls.length;
+      // 耗尽后不再调度，也不再谎称「正在自动重连」
+      statusListener?.("timeout");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(
+        (adapter.initialize as ReturnType<typeof vi.fn>).mock.calls.length,
+      ).toBe(callsWhenExhausted);
+      expect(store.getState().lastError).toBe(
+        "即时消息连接失败，请检查网络后重试",
+      );
+      // 回前台重置退避后，超时信号能重新调度重连
+      store.getState().resetReconnectBackoff();
+      statusListener?.("timeout");
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(
+        (adapter.initialize as ReturnType<typeof vi.fn>).mock.calls.length,
+      ).toBeGreaterThan(callsWhenExhausted);
+      await store.getState().reset();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("replaces pending text after the adapter confirms it", async () => {
     const store = createMessageStore(makeAdapter());
     await store.getState().initialize("token");
@@ -508,6 +652,22 @@ describe("message store", () => {
     expect(failed.status).toBe("failed");
     await store.getState().retryMessage("42", failed.clientId || "");
     expect(store.getState().messagesByPeerId["42"]).toEqual([sentMessage]);
+  });
+
+  it("重试主动私聊消息时保留推送配置，自动消息不启用", async () => {
+    const sendText = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValue(sentMessage);
+    const store = createMessageStore(makeAdapter({ sendText }));
+    await store.getState().initialize("token");
+    await store.getState().sendText("42", "hello", true);
+    const failed = store.getState().messagesByPeerId["42"][0];
+    await store.getState().retryMessage("42", failed.clientId || "");
+    await store.getState().sendText("43", "订单通知");
+    expect(sendText).toHaveBeenNthCalledWith(1, "42", "hello", true);
+    expect(sendText).toHaveBeenNthCalledWith(2, "42", "hello", true);
+    expect(sendText).toHaveBeenNthCalledWith(3, "43", "订单通知", undefined);
   });
 
   it("increments unread for inactive incoming messages and clears it for active peers", async () => {
@@ -560,12 +720,12 @@ describe("message store", () => {
     );
     await store.getState().initialize("token");
     await store.getState().setConversationPinned("42", true);
-    store.getState().setConversationNote("42", "常用大神");
+    store.getState().setConversationNote("42", "常用陪练");
     await store.getState().openConversation({ id: "42", title: "Peer" });
     receiveMessage?.("42", { ...sentMessage, isMine: false }, conversation);
     expect(store.getState().conversations[0]).toMatchObject({
       isPinned: true,
-      note: "常用大神",
+      note: "常用陪练",
       unreadCount: 0,
     });
     await store.getState().reset();
@@ -1028,11 +1188,11 @@ describe("message store", () => {
       makeAdapter({ getConversations: vi.fn(async () => [conversation]) }),
     );
     await store.getState().initialize("token");
-    store.getState().setConversationNote("42", "常用大神");
+    store.getState().setConversationNote("42", "常用陪练");
     await store.getState().setConversationPinned("42", true);
     expect(store.getState().conversations[0]).toMatchObject({
       id: "42",
-      note: "常用大神",
+      note: "常用陪练",
       isPinned: true,
     });
   });

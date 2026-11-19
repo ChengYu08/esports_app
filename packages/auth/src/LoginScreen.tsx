@@ -202,6 +202,7 @@ export function LoginScreen({
                   placeholder="请输入手机号"
                   placeholderTextColor="#ccc"
                   selectionColor="#e01b28"
+                  cursorColor="#FE1F4C"
                   onSubmitEditing={() => credentialInputRef.current?.focus()}
                   returnKeyType="next"
                   style={styles.input}
@@ -223,6 +224,7 @@ export function LoginScreen({
                   placeholder={isPasswordMode ? "请输入密码" : "请输入验证码"}
                   placeholderTextColor="#ccc"
                   selectionColor="#e01b28"
+                  cursorColor="#FE1F4C"
                   secureTextEntry={isPasswordMode && !passwordVisible}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -482,7 +484,9 @@ function LoginMethod({
       <View style={styles.circle}>
         <Image source={icon} style={styles.methodIcon} contentFit="contain" />
       </View>
-      <Text style={styles.methodLabel}>{label}</Text>
+      <Text numberOfLines={1} style={styles.methodLabel}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -609,7 +613,9 @@ const styles = StyleSheet.create({
     gap: 24,
   },
   compactFooter: { paddingTop: 32 },
-  method: { width: 64, alignItems: "center" },
+  // 密码登录态下文案为「验证码登录」5 个字，固定 64dp 在系统字体放大时会折行；
+  // 改为 84dp 最小宽度并让容器随文字自然撑开，保证任意字号下都单行完整显示
+  method: { minWidth: 84, alignItems: "center" },
   circle: {
     width: 40,
     height: 40,
@@ -620,7 +626,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   methodIcon: { width: 22, height: 22 },
-  methodLabel: { color: "#808080", fontSize: 12 },
+  methodLabel: { color: "#808080", fontSize: 12, textAlign: "center" },
   agreement: {
     marginTop: 40,
     marginBottom: 22,

@@ -22,6 +22,7 @@ export type DispatchRequest = {
   quantity?: number;
   needVoice?: boolean;
   genderRequirement?: number;
+  surchargeAmount?: number | string;
   maleUnitPrice?: number | string;
   femaleUnitPrice?: number | string;
   unitDurationMinutes?: number;
@@ -130,7 +131,8 @@ function mapDispatchRequest(
     billingUnitName: request.billingUnitName || "小时",
     unitPrice: String(unitPrice),
     quantity,
-    totalPrice: String(unitPrice * quantity),
+    totalPrice: String(Math.round((unitPrice * quantity + (Number(request.surchargeAmount) || 0)) * 100) / 100),
+    surchargeAmount: Number(request.surchargeAmount) || 0,
     remark: request.remark,
     sourceLabel: historyStatus
       ? undefined
