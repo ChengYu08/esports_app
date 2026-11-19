@@ -56,6 +56,8 @@ export type PublishQuickMatchPayload = {
   genderRequirement: number;
   quantity: number;
   needVoice: boolean;
+  voiceRequirement?: "NONE";
+  rankRequirement?: "UNLIMITED" | "STAR" | "KING" | "GLORY" | "PEAK";
   companionPreference?: 1 | 2;
   remark?: string;
 };
@@ -136,6 +138,8 @@ export type QuickMatchRequestDetail = {
 };
 
 export type QuickMatchPayable = {
+  requestNo?: string;
+  orders?: { orderId: string; companionNickname?: string; companionAvatar?: string; gameName?: string; gameModeName?: string; gameLevelName?: string; serviceName?: string; quantity?: number; billingUnitName?: string; totalPrice?: number | string; realPayAmount?: number | string }[];
   orderCount: number;
   /** 订单原价合计 */
   totalPrice: number;

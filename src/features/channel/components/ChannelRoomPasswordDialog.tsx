@@ -1,6 +1,6 @@
 import { DismissCircle16Filled } from "@fluentui/react-native-icons";
-import { useEffect, useState } from "react";
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { type ChannelPasswordRejection } from "../channel-password";
 
@@ -15,20 +15,43 @@ type Props = {
   onClose: () => void;
 };
 
-/** 频道密码房输密弹窗（对齐设计稿 3308-140560 常态 / 140567 错误 / 140574 锁定，宽 295 白底圆角 12） */
+/** 频道密码房输密弹窗（常态对齐设计稿 3231-122113：宽 295 白底圆角 12、遮罩 70%、placeholder「密码」；错误/锁定态沿用 3308-140567/140574） */
 export function ChannelRoomPasswordDialog({ visible, onSubmit, onClose }: Props) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ChannelPasswordRejection | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
+  // Android 的 Modal 是独立 Dialog 窗口：键盘弹出时系统原生缩小窗口但 JS 布局感知不到（对齐 BottomSheet 实测结论），
+  // 用键盘事件高度给居中容器加底部内边距，把弹窗整体抬到软键盘之上；iOS 交给 KeyboardAvoidingView 处理
+  const [androidKeyboardPadding, setAndroidKeyboardPadding] = useState(0);
+  const inputRef = useRef<TextInput>(null);
   // 锁定中禁止输入与确认：secondsLeft > 0 走倒计时解锁，= 0 表示服务端未下发时长、关闭弹窗才能解除
   const locked = Boolean(error && error.kind === "locked");
 
-  // 弹窗每次打开/关闭都复位本地状态（对齐 PC 端 watch visible 清理逻辑）
+  // Android：监听键盘高度驱动容器 paddingBottom，键盘收起归零
+  useEffect(() => {
+    if (Platform.OS !== "android") {
+      return;
+    }
+    const showSubscription = Keyboard.addListener("keyboardDidShow", (event) => {
+      setAndroidKeyboardPadding(event.endCoordinates.height);
+    });
+    const hideSubscription = Keyboard.addListener("keyboardDidHide", () => {
+      setAndroidKeyboardPadding(0);
+    });
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
+  }, []);
+
+  // 弹窗每次打开/关闭都复位本地状态（对齐 PC 端 watch visible 清理逻辑）；关闭时顺带收起软键盘，
+  // 避免 Modal 关闭后键盘残留遮挡下层页面
   useEffect(() => {
     if (visible) {
       return;
     }
+    Keyboard.dismiss();
     setPassword("");
     setBusy(false);
     setError(null);
@@ -51,6 +74,13 @@ export function ChannelRoomPasswordDialog({ visible, onSubmit, onClose }: Props)
     }, 1000);
     return () => clearInterval(timer);
   }, [locked, secondsLeft]);
+
+  // 打开后自动聚焦并拉起软键盘：等 Modal 转场结束再聚焦，iOS 转场中聚焦会被打断、Android 窗口未稳定时拉不起键盘
+  function handleModalShow() {
+    setTimeout(() => {
+      inputRef.current?.focus();
+    }, 150);
+  }
 
   async function confirm() {
     if (busy || locked) {
@@ -96,23 +126,26 @@ export function ChannelRoomPasswordDialog({ visible, onSubmit, onClose }: Props)
   }
 
   return (
-    <Modal animationType="fade" transparent visible={visible} onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+    <Modal animationType="fade" transparent visible={visible} onRequestClose={onClose} onShow={handleModalShow}>
+      <KeyboardAvoidingView
+        style={[styles.backdrop, Platform.OS === "android" ? { paddingBottom: androidKeyboardPadding } : null]}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
         <View style={styles.dialog}>
           <View style={styles.content}>
             <Text style={styles.title}>输入房间密码</Text>
             <View style={styles.body}>
               <View style={[styles.inputBox, error != null && styles.inputBoxError]}>
                 <TextInput
+                  ref={inputRef}
                   style={styles.input}
                   value={password}
                   onChangeText={changePassword}
                   onSubmitEditing={confirm}
-                  placeholder="请输入密码"
-                  placeholderTextColor="#979799"
+                  placeholder="密码"
+                  placeholderTextColor="#CACACC"
                   secureTextEntry
                   maxLength={8}
-                  autoFocus
                   editable={!locked && !busy}
                   accessibilityLabel="房间密码输入框"
                 />
@@ -139,13 +172,14 @@ export function ChannelRoomPasswordDialog({ visible, onSubmit, onClose }: Props)
             </Pressable>
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.48)" },
+  // 遮罩对齐设计稿 Overlay 01 - 70%
+  backdrop: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.7)" },
   dialog: { width: 295, borderRadius: 12, backgroundColor: "#FFFFFF" },
   content: { gap: 12, padding: 16 },
   title: { color: TEXT, fontSize: 16, lineHeight: 24, fontWeight: "600", textAlign: "center" },

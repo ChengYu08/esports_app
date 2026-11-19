@@ -205,7 +205,7 @@ export function useQuickMatchSession(
     () => new Set(),
   );
   /** 建单后支付中：迟到的超时/结束信令不得清会话 */
-  const [orderPending, setOrderPending] = useState(false);
+  const [orderPending, setOrderPendingState] = useState(false);
 
   /** 支付确认中冻结选择：轮询剔除与手动改选均不生效 */
   const selectionLockedRef = useRef(false);
@@ -219,6 +219,10 @@ export function useQuickMatchSession(
   const detailRevisionRef = useRef(0);
   const requestNoRef = useRef(requestNo);
   const orderPendingRef = useRef(false);
+  const setOrderPending = useCallback((pending: boolean) => {
+    orderPendingRef.current = pending;
+    setOrderPendingState(pending);
+  }, []);
   const onEndedRef = useRef(onEnded);
   const endedRef = useRef(false);
   const detailRef = useRef<QuickMatchRequestDetail | null>(null);
@@ -308,7 +312,7 @@ export function useQuickMatchSession(
     if (sec <= 0) {
       void endMatching("expired");
     }
-  }, [endMatching, expireTime, requestNo]);
+  }, [endMatching, expireTime, requestNo, setOrderPending]);
 
   const pollGrabList = useCallback(async () => {
     const no = requestNoRef.current;

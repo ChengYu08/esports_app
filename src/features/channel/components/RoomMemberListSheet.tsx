@@ -10,22 +10,13 @@ import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { getMemberAge } from "@/features/voice-room/member-profile";
 
 import { channelRoomApi } from "../api/channel.api";
+import { ROLE_TAG_COLORS } from "../channel-member-roles";
 
 const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
 const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
 const maleIcon = require("../../../../assets/svgs/gender-male.svg");
 
 type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; roleWeight: number };
-
-/** 角色 tag 配色，对齐设计稿 L2 Tag/bold（会长橙/管理青/售后绿/接待红/考官紫/陪玩蓝） */
-const ROLE_TAG_COLORS: Record<string, { bg: string; text: string }> = {
-  CLUB_OWNER: { bg: "#FFF4EB", text: "#FF943D" },
-  MANAGER: { bg: "#E3F8FA", text: "#13AEBD" },
-  AFTER_SALE: { bg: "#E6FAEF", text: "#2FC273" },
-  CLUB_SERVICE: { bg: "#FFE5EB", text: "#FE1F4C" },
-  EXAMINER: { bg: "#F1EBFF", text: "#7D47FC" },
-  COMPANION: { bg: "#E5EDFF", text: "#1E5EFF" },
-};
 
 type Props = {
   visible: boolean;

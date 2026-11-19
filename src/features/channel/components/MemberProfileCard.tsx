@@ -71,8 +71,8 @@ type MemberProfileCardProps = {
   permissions?: ChannelRoomPermissions | null;
   /** 大厅麦位实时快照：判定目标成员是否在麦（消息/发单入口点击不带 micId，须查此快照） */
   micState?: ChannelMicState | null;
-  /** 麦位操作（复用大厅 operate，强制下麦用），由父级注入 */
-  operate?: (action: { type: string; micId?: string; userId?: string }) => Promise<void>;
+  /** 麦位操作（复用大厅 operate，强制下麦用），由父级注入；operate 现返回操作后的最新快照，此处不消费 */
+  operate?: (action: { type: string; micId?: string; userId?: string }) => Promise<unknown>;
   /** 点「移动」回调：父级先收起本卡，待退场结束后再拉起移动人员弹层（iOS 无法叠加两个原生 Modal） */
   onMove?: (member: MemberProfileCardMember) => void;
   /** 本卡退场动画结束后的回调：父级在此时挂下一个弹窗 */

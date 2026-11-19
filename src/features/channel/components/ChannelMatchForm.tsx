@@ -1,7 +1,7 @@
-import { ChevronDown16Regular } from "@fluentui/react-native-icons";
+import { ChevronDown16Regular, Dismiss24Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchClubGameLevels, fetchClubGameModes, fetchClubGameServices } from "@/features/match/api/match.api";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
@@ -21,6 +21,7 @@ type Props = { clubId: string; gameId: string; token: string; disabled?: boolean
 /** 频道内非指定派单：选择模式、等级、服务与性别。游戏变化时由父组件重新挂载。 */
 export function ChannelMatchForm({ clubId, gameId, token, disabled, onChange }: Props) {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const [visible, setVisible] = useState(false);
   const [mode, setMode] = useState("");
   const [level, setLevel] = useState("");
@@ -59,7 +60,14 @@ export function ChannelMatchForm({ clubId, gameId, token, disabled, onChange }: 
         <Text style={styles.unit}>{committed?.unit || "小时"}</Text>
       </View>
     </View>
-    <BottomSheet visible={visible} onClose={() => setVisible(false)} contentStyle={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}><Text style={styles.title}>选择模式</Text><Text style={styles.hint}>{!mode ? "选择模式" : !level ? "选择等级" : !service ? "选择服务" : "选择性别"}</Text><ScrollView style={{ maxHeight: 360 }}>{options?.isLoading ? <ActivityIndicator /> : options?.error ? <Text style={styles.hint}>加载失败，请关闭后重试</Text> : options && !items.length ? <Text style={styles.hint}>暂无可选项</Text> : null}{items.map((item) => <Pressable key={item.id} style={styles.option} onPress={() => { if (!mode) { setMode(item.id); } else if (!level) { setLevel(item.id); } else { setService(item.id); } }}><Text>{item.name}</Text></Pressable>)}{service ? ([0, 1, 2] as const).map((n) => <Pressable key={n} style={styles.option} onPress={() => { if (!selected) { return; } setCommitted({ mode, level, service, name: [modes.data?.find((item) => item.id === mode)?.name, levels.data?.find((item) => item.id === level)?.name, selected.name].filter(Boolean).join(" / "), display: selected.companionPreferenceDisplay, unit: selected.billingUnitName || "小时" }); setPreference(selected.companionPreferenceDisplay === 2 ? 2 : 1); setGender(n); setVisible(false); }}><Text>{["不限", "男", "女"][n]}</Text></Pressable>) : null}</ScrollView></BottomSheet>
+    <BottomSheet visible={visible} onClose={() => setVisible(false)} contentStyle={[styles.sheet, { height: windowHeight * 0.85, paddingBottom: insets.bottom + 16 }]}>
+      <View style={styles.sheetHeader}><Text style={styles.title}>选择模式</Text><Pressable accessibilityLabel="关闭" hitSlop={8} onPress={() => setVisible(false)}><Dismiss24Regular width={24} height={24} color="#656566" /></Pressable></View>
+      <Text style={styles.hint}>{!mode ? "选择模式" : !level ? "选择等级" : !service ? "选择服务" : "选择性别"}</Text>
+      <ScrollView style={{ flex: 1 }}>{options?.isLoading ? <ActivityIndicator /> : options?.error ? <Text style={styles.hint}>加载失败，请关闭后重试</Text> : options && !items.length ? <Text style={styles.hint}>暂无可选项</Text> : null}
+        {items.map((item) => { const checked = !mode ? committed?.mode === item.id : !level ? committed?.mode === mode && committed.level === item.id : committed?.level === level && committed.service === item.id; return <Pressable key={item.id} style={styles.option} onPress={() => { if (!mode) { setMode(item.id); } else if (!level) { setLevel(item.id); } else { setService(item.id); } }}><Text style={styles.optionText}>{item.name}</Text><View style={[styles.radio, checked && styles.radioSelected]}>{checked ? <View style={styles.radioDot} /> : null}</View></Pressable>; })}
+        {service ? ([0, 1, 2] as const).map((n) => <Pressable key={n} style={styles.option} onPress={() => { if (!selected) { return; } setCommitted({ mode, level, service, name: [modes.data?.find((item) => item.id === mode)?.name, levels.data?.find((item) => item.id === level)?.name, selected.name].filter(Boolean).join(" / "), display: selected.companionPreferenceDisplay, unit: selected.billingUnitName || "小时" }); setPreference(selected.companionPreferenceDisplay === 2 ? 2 : 1); setGender(n); setVisible(false); }}><Text style={styles.optionText}>{["不限", "男", "女"][n]}</Text><View style={[styles.radio, committed?.service === service && gender === n && styles.radioSelected]}>{committed?.service === service && gender === n ? <View style={styles.radioDot} /> : null}</View></Pressable>) : null}
+      </ScrollView>
+    </BottomSheet>
   </>;
 }
 const styles = StyleSheet.create({
@@ -81,7 +89,12 @@ const styles = StyleSheet.create({
   stepperRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
   unit: { fontSize: 12, lineHeight: 18, color: "#0A0A0A" },
   sheet: { padding: 16, borderTopLeftRadius: 12, borderTopRightRadius: 12 },
-  title: { fontSize: 16, fontWeight: "600", textAlign: "center", color: "#0D0D0F" },
+  sheetHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  title: { fontSize: 16, lineHeight: 24, fontWeight: "600", color: "#0D0D0F" },
   hint: { paddingVertical: 12, color: "#656566", fontSize: 12 },
-  option: { minHeight: 48, justifyContent: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#E9E9EB" },
+  option: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#E9E9EB" },
+  optionText: { color: "#0D0D0F", fontSize: 14, lineHeight: 22 },
+  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 1, borderColor: "#CACACC" },
+  radioSelected: { borderColor: "#FE1F4C", alignItems: "center", justifyContent: "center" },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#FE1F4C" },
 });

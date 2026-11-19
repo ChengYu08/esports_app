@@ -17,6 +17,7 @@ export type VoiceRoomMessage = {
   text: string;
   imageUrl?: string;
   orderInviteId?: string;
+  orderInviteSummary?: string;
   kind?: 'notice' | 'system' | 'chat';
   sentAt: number;
 };

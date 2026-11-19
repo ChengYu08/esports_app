@@ -1,13 +1,17 @@
 import { queryClient } from "@/core/query/query-client";
 import { useAuthStore } from "@esports/auth";
-import { useFocusEffect } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
+import { router, useFocusEffect } from "expo-router";
 import { memo, useCallback, useMemo } from "react";
-import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
 import { useIsOffline } from "@/shared/hooks/use-is-offline";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
+import { CachedImage } from "@/shared/ui/CachedImage";
+import { fetchActiveQuickMatch } from "@/features/match/api/match.api";
+import { isQuickMatchActive } from "@/features/match/api/match.types";
 
 import { OrderCard } from "./OrderCard";
 import { useOrderClubNames } from "../hooks/use-order-club-names";
@@ -55,6 +59,8 @@ export const OrderListPage = memo(function OrderListPage({
   const orders = useOrderPage(scope, filter, enabled);
   const token = useAuthStore((state) => state.accessToken);
   const currentUserId = useAuthStore((state) => state.user?.id);
+  const activeMatch = useQuery({ queryKey: ["orders", "buyer-active-match", currentUserId], queryFn: ({ signal }) => fetchActiveQuickMatch(token!, signal), enabled: enabled && scope === "place" && (filter === "all" || filter === "inProgress") && Boolean(token && currentUserId), refetchInterval: enabled && scope === "place" ? 10000 : false });
+  const matching = scope === "place" && (filter === "all" || filter === "inProgress") && activeMatch.data?.publishType === "RECEPTION" && String(activeMatch.data.buyerUserId) === String(currentUserId) && isQuickMatchActive(activeMatch.data) ? activeMatch.data : null;
   // 扁平化结果用 useMemo 固定引用，避免父组件重渲染时生成新数组触发整列表重渲染
   const items = useMemo(
     () => orders.data?.pages.flatMap((page) => page.items) ?? [],
@@ -160,9 +166,10 @@ export const OrderListPage = memo(function OrderListPage({
           { paddingBottom: 80 + insets.bottom },
         ]}
         data={items}
+        ListHeaderComponent={matching ? <Pressable style={styles.matchCard} onPress={() => router.push({ pathname: "/match/matching/[requestNo]", params: { requestNo: matching.requestNo, ...(matching.expireTime ? { expireTime: matching.expireTime } : {}) } })}><View style={styles.matchHeader}><Text style={styles.matchTitle}>代客派单</Text><Text style={styles.matchStatus}>匹配中</Text></View><View style={styles.matchGame}>{matching.gameName && gameIconsByName.get(matching.gameName) ? <CachedImage source={{ uri: gameIconsByName.get(matching.gameName)! }} style={styles.matchGameIcon} /> : null}<Text style={styles.matchGameText}>{[matching.gameName, matching.modeName, matching.levelName, matching.serviceName].filter(Boolean).join(" / ")}</Text></View><Text style={styles.matchText}>数量：{matching.quantity ?? 1} {matching.billingUnitName || "小时"}</Text><Text style={styles.matchAction}>查看派单进度</Text></Pressable> : null}
         ItemSeparatorComponent={OrderSeparator}
         keyExtractor={(item) => item.id}
-        ListEmptyComponent={listEmpty}
+        ListEmptyComponent={matching ? null : listEmpty}
         ListFooterComponent={
           items.length > 0 ? (
             <PaginationFooter
@@ -198,4 +205,13 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { flexGrow: 1, paddingTop: 8 },
   separator: { height: 8 },
+  matchCard: { backgroundColor: "white", padding: 16, gap: 8, marginBottom: 8 },
+  matchHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  matchTitle: { color: "#0D0D0F", fontSize: 14, fontWeight: "500" },
+  matchStatus: { color: "#1E5EFF", fontSize: 12 },
+  matchGame: { flexDirection: "row", alignItems: "center", gap: 6 },
+  matchGameIcon: { width: 20, height: 20, borderRadius: 4 },
+  matchGameText: { flex: 1, color: "#656566", fontSize: 12, lineHeight: 18 },
+  matchText: { color: "#656566", fontSize: 12, lineHeight: 18 },
+  matchAction: { color: "#FE1F4C", fontSize: 12, alignSelf: "flex-end" },
 });

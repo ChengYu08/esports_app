@@ -1,38 +1,41 @@
-import { Dismiss24Regular, Gift20Regular, ChevronRight16Regular } from "@fluentui/react-native-icons";
+import { useAuthStore } from "@esports/auth";
+import { ChevronRight16Regular, Dismiss24Regular, Gift20Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
-import { Image } from "expo-image";
 import { randomUUID } from "expo-crypto";
+import { Image } from "expo-image";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useAuthStore } from "@esports/auth";
 
-import { MicOnIcon, MicToggleIcon } from "../components/MicToggleIcon";
-import { MoreMenuIcon } from "../components/MoreMenuIcon";
-import { ShareCircleIcon, MinimizeIcon } from "../components/NavbarIcons";
-import { ChannelVoiceSettingsSheet } from "../components/ChannelVoiceSettingsSheet";
-import { ChannelMoveInviteDialog } from "../components/ChannelMoveInviteDialog";
-import { MemberProfileCard, type MemberProfileCardMember } from "../components/MemberProfileCard";
-import { MemberMoveSheet, type MemberMoveTarget } from "../components/MemberMoveSheet";
-import { RoomMemberListSheet } from "../components/RoomMemberListSheet";
-import { useChannelMoveInvite } from "../hooks/use-channel-move-invite";
-import { ChannelRoomListSheet } from "../components/ChannelRoomListSheet";
-import { ChannelRoomPasswordDialog } from "../components/ChannelRoomPasswordDialog";
-import { ChannelSeats } from "../components/ChannelSeats";
-import { channelRoomApi, type ChannelRoom } from "../api/channel.api";
-import { parseChannelPasswordRejection, type ChannelPasswordRejection } from "../channel-password";
-import { buildChannelRoomInviteLink } from "../channel-invite";
-import { subscribeRongCommands } from "@/features/message/rongcloud-im";
 import { fetchClubDetail } from "@/features/home/api/home.api";
-import { useChannelLobby } from "../use-channel-lobby";
+import { subscribeRongCommands } from "@/features/message/rongcloud-im";
 import { ensureRecordingPermission } from "@/features/voice-room/voice-room-permission";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
 import { RoomCommentPanel } from "@/shared/ui/RoomCommentPanel";
-import { showToast, showSuccessToast } from "@/shared/ui/app-toast";
-import { RoomOrderNoticeCard } from "../components/RoomOrderNoticeCard";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
+import { showSuccessToast, showToast } from "@/shared/ui/app-toast";
+import { channelRoomApi, type ChannelRoom } from "../api/channel.api";
+import { buildChannelRoomInviteLink } from "../channel-invite";
+import { parseChannelPasswordRejection, type ChannelPasswordRejection } from "../channel-password";
+import { ChannelMicOfferDialog } from "../components/ChannelMicOfferDialog";
+import { ChannelMoveInviteDialog } from "../components/ChannelMoveInviteDialog";
+import { ChannelQueueSheet } from "../components/ChannelQueueSheet";
+import { ChannelRoomListSheet } from "../components/ChannelRoomListSheet";
+import { ChannelRoomPasswordDialog } from "../components/ChannelRoomPasswordDialog";
+import { ChannelSeats } from "../components/ChannelSeats";
+import { ChannelVoiceSettingsSheet } from "../components/ChannelVoiceSettingsSheet";
+import { MemberMoveSheet, type MemberMoveTarget } from "../components/MemberMoveSheet";
+import { MemberProfileCard, type MemberProfileCardMember } from "../components/MemberProfileCard";
+import { MicManagementSheet } from "../components/MicManagementSheet";
+import { MicOnIcon, MicToggleIcon } from "../components/MicToggleIcon";
+import { MoreMenuIcon } from "../components/MoreMenuIcon";
+import { MinimizeIcon, ShareCircleIcon } from "../components/NavbarIcons";
+import { RoomMemberListSheet } from "../components/RoomMemberListSheet";
+import { RoomOrderNoticeCard, RoomOrderPublicNotice } from "../components/RoomOrderNoticeCard";
+import { useChannelMoveInvite } from "../hooks/use-channel-move-invite";
+import { useChannelLobby } from "../use-channel-lobby";
 
 // 胶囊/导航图标：设计稿切图（排队中与连麦管理共用麦克风图标，房间列表两个变体同图标已去重）
 const dispatchIcon = require("../../../../assets/svgs/channel/capsule-dispatch.svg");
@@ -61,17 +64,22 @@ export default function ChannelLobbyScreen() {
     queryFn: ({ signal }) => fetchClubDetail(String(clubId), signal),
     enabled: Boolean(clubId),
   });
-  const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, operate, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry } = useChannelLobby(clubId, channelId, roomId);
+  const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, operate, rejectAllMic, refreshMic, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId);
   const [tab, setTab] = useState<"chat" | "orders">("chat");
   const [membersSheetVisible, setMembersSheetVisible] = useState(false);
-  const [passwordInput, setPasswordInput] = useState("");
   // 房间列表弹层：底部「房间列表」胶囊拉起，支持分组折叠浏览与切房
   const [roomListVisible, setRoomListVisible] = useState(false);
+  // 连麦管理弹层：管理角色（会长/语聊接待）点底部「连麦管理」胶囊拉起，承载麦序审批
+  const [micManageVisible, setMicManageVisible] = useState(false);
+  // 麦序排队列表弹层：排队中的用户点底部「排队中」胶囊拉起，仅展示名单
+  const [queueSheetVisible, setQueueSheetVisible] = useState(false);
   // 点了房间列表里的普通房：列表收场后弹确认框，确认后才切房
   const [pendingRoom, setPendingRoom] = useState<ChannelRoom | null>(null);
   // 点了房间列表里的密码房：列表收场后弹输密框，密码校验通过才切房（3308-140560/140567/140574）
   const [passwordRoom, setPasswordRoom] = useState<ChannelRoom | null>(null);
   const [passwordDialogVisible, setPasswordDialogVisible] = useState(false);
+  // 进房密码拦截（初始进入/切房被服务端密码拦下）：自动弹输密框，取消后由中央「输入密码」入口重新拉起（3231-122113）
+  const [entryPasswordVisible, setEntryPasswordVisible] = useState(false);
   // 输密框取消竞态防护：校验请求在途中被取消时，用 ref 判定结果是否还有效
   const passwordRoomRef = useRef<ChannelRoom | null>(null);
   // 底部聊天面板：与语聊房一致，点击「聊聊」拉起；草稿由屏幕层持有，键盘收起面板卸载后不丢失
@@ -114,15 +122,56 @@ export default function ChannelLobbyScreen() {
     });
     return unsubscribe;
   }, [selfUserId]);
+  // 进房密码拦截联动：进入流程以密码错误告终时自动弹输密框；进入流程重新拉起（busy）或进房成功（room）时收起。
+  // 用户手动关闭后 error 不变不会再次自动弹出，由中央「输入密码」入口重新拉起
+  useEffect(() => {
+    if (busy || room) {
+      setEntryPasswordVisible(false);
+      return;
+    }
+    if (error.includes("密码")) {
+      setEntryPasswordVisible(true);
+    }
+  }, [busy, room, error]);
   const listRef = useRef<FlatList<VoiceRoomMessage>>(null);
   const nearBottom = useRef(true);
   const queueEntry = mic?.queue.find((item) => String(item.userId) === String(user?.id));
+  // 排队上麦确认 offer（麦序模式管理员同意后服务端把本人排队条目置为 WAIT_CONFIRM，带 offerId 与截止时间）：
+  // 资格与超时顺延推进由服务端决定，弹窗只承载交互；已过截止的 offer 不再弹（对齐 PC 端 useChannelMicOffer）
+  const micOfferEntry = mic?.queue.find((item) => String(item.userId) === String(user?.id) && item.state === "WAIT_CONFIRM" && item.offerId != null && item.offerExpiresAt != null && item.offerExpiresAt > Date.now()) ?? null;
+  // 每个 offer 只自动弹一次：以 [房间, 版本, offerId] 为键，服务端重发（新 offerId）才再次弹
+  const micOfferKey = micOfferEntry ? JSON.stringify([room?.id ?? "", room?.roomVersion ?? "", micOfferEntry.offerId]) : "";
+  const [micOfferVisible, setMicOfferVisible] = useState(false);
+  const shownMicOfferKeyRef = useRef("");
+  useEffect(() => {
+    if (!micOfferKey) {
+      // offer 消失（确认/拒绝/超时顺延/切房）即收起弹窗
+      setMicOfferVisible(false);
+      return;
+    }
+    if (shownMicOfferKeyRef.current === micOfferKey) {
+      return;
+    }
+    shownMicOfferKeyRef.current = micOfferKey;
+    setMicOfferVisible(true);
+  }, [micOfferKey]);
+  // 倒计时走完先收弹窗（对齐 PC 端 deadline 定时器 +50ms）：顺延由服务端推进，队列刷新后同一 offer 不会复现
+  useEffect(() => {
+    if (!micOfferVisible || micOfferEntry == null) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setMicOfferVisible(false);
+    }, Math.max(0, (micOfferEntry.offerExpiresAt ?? 0) - Date.now() + 50));
+    return () => clearTimeout(timer);
+  }, [micOfferVisible, micOfferEntry]);
   // 管理角色（会长/语聊接待）：后端实时权限口径，与成员卡管理视角一致
   const isAdminRole = Boolean(permissions?.canManageRoom);
+  // 麦位审批权限（会长/语聊接待）：连麦管理入口与弹窗内审批开关同口径（对齐 PC 端 canApproveMic）
+  const canApproveMic = Boolean(permissions?.canApproveMic);
   // 排队人数：对齐 PC 端 currentQueueCount，取当前麦序队列整体长度
   const queueCount = mic?.queue.length ?? 0;
-  const orderIds = new Set(messages.flatMap((message) => message.orderInviteId ? [message.orderInviteId] : []));
-  const visibleOrders = orders.filter((order) => orderIds.has(String(order.inviteId)));
+  const noticeMessages = messages.filter((message) => Boolean(message.orderInviteId));
 
   const close = useCallback(async () => {
     try {
@@ -210,7 +259,7 @@ export default function ChannelLobbyScreen() {
   // 点击房间列表里的房间（非当前房）：先收列表，普通房转确认框、密码房转输密框。
   // 会长/语聊接待进密码房后端免密（ChannelRoomAccessValidator.isManager，与 permissions.canManageRoom 同口径），
   // 故管理角色的密码房与普通房同走确认流程；若权限状态过期（中途被撤岗），后端仍会拦
-  // 「请输入房间密码」，由进入流程的简易输密 UI 兜底
+  // 「请输入房间密码」，由进入流程的进房输密弹窗兜底
   function handleRoomPress(target: ChannelRoom) {
     setRoomListVisible(false);
     if (target.accessType === "PASSWORD" && !isAdminRole) {
@@ -295,6 +344,58 @@ export default function ChannelLobbyScreen() {
     return null;
   }
 
+  // 进房输密弹窗提交：preflight 预检密码（错误/锁定在弹窗内结构化展示），通过后带密码定向重进。
+  // 目标房优先取切房目标，兜底被密码拦下的候选房（俱乐部首页进大厅不带 roomId，进入流程逐个尝试时记录），
+  // 再兜底路由由参数进入的房间（对齐 PC 端 enter(pendingRoom, password) 定向重进）
+  async function handleEntryPasswordSubmit(value: string): Promise<ChannelPasswordRejection | null> {
+    const entryRoomId = targetRoomId ?? passwordBlockedRoom?.id ?? roomId;
+    if (!entryRoomId || !token) {
+      return { kind: "wrong", message: "进入房间失败，请稍后重试" };
+    }
+    try {
+      await channelRoomApi.preflight(String(entryRoomId), randomUUID(), token, value);
+    } catch (cause) {
+      return parseChannelPasswordRejection(cause instanceof Error ? cause.message : "进入房间失败，请稍后重试");
+    }
+    // 预检通过：锁定到该房间带密码重进，不再从头逐个尝试候选房
+    submitPassword(value, String(entryRoomId));
+    return null;
+  }
+
+  // 取消输密视为放弃进房：退出频道大厅回俱乐部首页。进房失败后流程已自行清理连接，无需 leave 退房
+  function closeEntryPassword() {
+    setEntryPasswordVisible(false);
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    // 深链冷启动无返回栈时兜底：有俱乐部 id 回俱乐部详情页，否则回首页 Tab
+    if (clubId) {
+      router.replace({ pathname: "/club/[id]", params: { id: clubId } });
+      return;
+    }
+    router.replace("/(tabs)");
+  }
+
+  // 排队上麦确认：确认占预留席位上麦 / 拒绝退出排队顺延给下一位，均回传 entryId + offerId（对齐 PC 端 useChannelMicOffer）
+  async function confirmMicOffer() {
+    const offer = micOfferEntry;
+    if (offer == null || offer.offerId == null) {
+      return;
+    }
+    setMicOfferVisible(false);
+    await operate({ type: "CONFIRM", entryId: offer.entryId, offerId: offer.offerId });
+  }
+
+  async function declineMicOffer() {
+    const offer = micOfferEntry;
+    if (offer == null || offer.offerId == null) {
+      return;
+    }
+    setMicOfferVisible(false);
+    await operate({ type: "DECLINE", entryId: offer.entryId, offerId: offer.offerId });
+  }
+
   // 分享频道大厅：邀请链接与 PC 端完全一致，复制到剪贴板后可粘贴到浏览器进入大厅
   async function handleShareLobby() {
     const roomId = room?.id;
@@ -336,7 +437,16 @@ export default function ChannelLobbyScreen() {
         </View>
       </View>
       {busy ? <View style={styles.center}><ActivityIndicator color="#fff" /><Text style={styles.centerText}>正在连接房间…</Text></View> : !room ? (
-        <View style={styles.center}><Text style={styles.centerText}>{error || "房间加载失败"}</Text>{error.includes("密码") ? <><TextInput value={passwordInput} onChangeText={setPasswordInput} placeholder="请输入房间密码" placeholderTextColor="#aaa" secureTextEntry style={styles.password} /><Pressable onPress={() => submitPassword(passwordInput)} hitSlop={{ top: 14, bottom: 14, left: 32, right: 32 }}><Text style={styles.retry}>确认</Text></Pressable></> : <Pressable onPress={retry}><Text style={styles.retry}>重试</Text></Pressable>}</View>
+        // 密码房拦截：由进房输密弹窗自动弹出全屏承接（取消即退出大厅），背景不再渲染旧输密 UI；
+        // 其余错误展示文案加重试
+        error.includes("密码") ? null : (
+          <View style={styles.center}>
+            <Text style={styles.centerText}>{error || "房间加载失败"}</Text>
+            <Pressable accessibilityLabel="重试进入房间" onPress={retry} hitSlop={{ top: 14, bottom: 14, left: 32, right: 32 }}>
+              <Text style={styles.retry}>重试</Text>
+            </Pressable>
+          </View>
+        )
       ) : (
         <>
           <ScrollView style={styles.seatsScroll} contentContainerStyle={styles.seatsContent}>{mic ? <ChannelSeats state={mic} members={members} speaking={speaking} onSeatPress={pressSeat} onMemberPress={setProfileMember} /> : error ? <Pressable onPress={retry}><Text style={styles.retry}>麦位加载失败，点击重试</Text></Pressable> : <ActivityIndicator color="#fff" />}</ScrollView>
@@ -345,19 +455,19 @@ export default function ChannelLobbyScreen() {
             <Pressable onPress={() => setTab("orders")} style={styles.tab}><Text style={[styles.tabText, tab === "orders" && styles.selected]}>发单通知</Text>{tab === "orders" ? <View style={styles.underline} /> : null}</Pressable>
           </View>
           {tab === "chat" ? (
-            <FlatList ref={listRef} onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; }} onContentSizeChange={() => { if (nearBottom.current) { listRef.current?.scrollToEnd({ animated: false }); } }} style={styles.messages} data={messages} keyExtractor={(item) => item.id} ListHeaderComponent={<><View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>遵守法律法规，做文明网友！</Text></View>{room.notice ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: item.nickname, avatar: item.avatar })}><Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><Text style={styles.messageName}>{members.find((member) => member.userId === item.userId)?.roleName ? `${members.find((member) => member.userId === item.userId)?.roleName}  ` : ""}{item.nickname || (item.userId ? `用户${item.userId}` : "房间消息")}</Text><View style={styles.bubble}>{item.orderInviteId && orders.find((order) => String(order.inviteId) === item.orderInviteId) ? <RoomOrderNoticeCard invite={orders.find((order) => String(order.inviteId) === item.orderInviteId)!} /> : item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>} />
-          ) : <FlatList style={styles.messages} data={visibleOrders} keyExtractor={(item) => String(item.inviteId)} ListEmptyComponent={<Text style={styles.empty}>暂无发单通知</Text>} renderItem={({ item }) => <View style={styles.notice}><Text style={styles.messageName}>{item.creatorNickname || "接待"}</Text><RoomOrderNoticeCard invite={item} /></View>} />}
+            <FlatList ref={listRef} onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; }} onContentSizeChange={() => { if (nearBottom.current) { listRef.current?.scrollToEnd({ animated: false }); } }} style={styles.messages} data={messages} keyExtractor={(item) => item.id} ListHeaderComponent={<><View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>遵守法律法规，做文明网友！</Text></View>{room.notice ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: item.nickname, avatar: item.avatar })}><Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><Text style={styles.messageName}>{members.find((member) => member.userId === item.userId)?.roleName ? `${members.find((member) => member.userId === item.userId)?.roleName}  ` : ""}{item.nickname || (item.userId ? `用户${item.userId}` : "房间消息")}</Text><View style={styles.bubble}>{item.orderInviteId && orders.find((order) => String(order.inviteId) === item.orderInviteId) ? <RoomOrderNoticeCard invite={orders.find((order) => String(order.inviteId) === item.orderInviteId)!} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} /> : item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>} />
+          ) : <FlatList style={styles.messages} data={noticeMessages} keyExtractor={(item) => item.id} ListEmptyComponent={<Text style={styles.empty}>暂无发单通知</Text>} renderItem={({ item }) => { const invite = orders.find((order) => String(order.inviteId) === item.orderInviteId); return <View style={styles.notice}><View style={styles.noticeSender}><Image source={invite?.creatorAvatar || item.avatar ? { uri: invite?.creatorAvatar || item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.noticeSenderAvatar} /><Text style={styles.noticeSenderName} numberOfLines={1}>{invite?.creatorNickname || item.nickname || "接待"}</Text></View>{invite ? <RoomOrderNoticeCard invite={invite} /> : <RoomOrderPublicNotice summary={item.orderInviteSummary} />}</View>; }} />}
           {error || (tab === "orders" && orderError) ? <Text style={styles.error}>{error || orderError}</Text> : null}
           <View style={styles.capsules}>
             {isAdminRole ? (
-              <>
-                <LobbyCapsule icon={dispatchIcon} label="代客派单" accessibilityLabel="代客派单" onPress={() => router.push({ pathname: "/club/channel-dispatch", params: { roomId: String(room.id) } })} />
-                {/* 连麦管理：交互后续接连麦审批面板，先占位；人数为当前排队长度 */}
-                <LobbyCapsule icon={micCapsuleIcon} label={`连麦管理 ${queueCount}`} accessibilityLabel="连麦管理" />
-              </>
+              <LobbyCapsule icon={dispatchIcon} label="代客派单" accessibilityLabel="代客派单" onPress={() => router.push({ pathname: "/club/channel-dispatch", params: { roomId: String(room.id) } })} />
+            ) : null}
+            {/* 连麦管理：有审批权限的角色（会长/语聊接待）可见可拉起审批面板，人数为当前排队长度 */}
+            {canApproveMic ? (
+              <LobbyCapsule icon={micCapsuleIcon} label={`连麦管理 ${queueCount}`} accessibilityLabel="连麦管理" onPress={() => setMicManageVisible(true)} />
             ) : mic?.micMode === "QUEUE" && queueEntry ? (
-              // 排队中：对齐 PC 端 queueVisible——麦序模式且本人在队列才展示，人数为队列整体长度
-              <LobbyCapsule icon={micCapsuleIcon} label={`排队中 ${queueCount}`} accessibilityLabel="排队中" />
+              // 排队中：对齐 PC 端 queueVisible——麦序模式且本人在队列才展示，人数为队列整体长度；点按拉起排队列表
+              <LobbyCapsule icon={micCapsuleIcon} label={`排队中 ${queueCount}`} accessibilityLabel="排队中" onPress={() => setQueueSheetVisible(true)} />
             ) : null}
             <LobbyCapsule icon={roomListIcon} label="房间列表" accessibilityLabel="打开房间列表" onPress={() => setRoomListVisible(true)} />
           </View>
@@ -383,7 +493,7 @@ export default function ChannelLobbyScreen() {
                 else if (queueEntry?.state === "WAIT_CONFIRM") { operate({ type: "CONFIRM", entryId: queueEntry.entryId, offerId: queueEntry.offerId }); }
                 else if (queueEntry) { operate({ type: "CANCEL", entryId: queueEntry.entryId }); }
                 else { operate({ type: "UP" }); }
-              }}><Text style={styles.upText}>{mic?.seats.some((item) => String(item.userId) === String(user?.id)) ? "下麦" : queueEntry?.state === "WAIT_CONFIRM" ? "确认上麦" : queueEntry ? "取消排队" : "上麦"}</Text></Pressable>
+              }}><Text style={styles.upText}>{mic?.seats.some((item) => String(item.userId) === String(user?.id)) ? "下麦" : queueEntry?.state === "WAIT_CONFIRM" ? "确认上麦" : queueEntry ? "退出排麦" : "上麦"}</Text></Pressable>
             </View>
           )}
           <RoomMemberListSheet
@@ -430,7 +540,7 @@ export default function ChannelLobbyScreen() {
         onClose={() => setRoomListVisible(false)}
         onExited={handleRoomListExited}
       />
-      {/* 密码房输密弹窗挂在根节点：校验通过后带密码切房，密码错误/锁定在弹窗内展示（3308-140560/140567/140574） */}
+      {/* 密码房输密弹窗挂在根节点：校验通过后带密码切房，密码错误/锁定在弹窗内展示（3231-122113 常态/140567/140574） */}
       <ChannelRoomPasswordDialog
         visible={passwordDialogVisible}
         onSubmit={handleRoomPasswordSubmit}
@@ -440,8 +550,32 @@ export default function ChannelLobbyScreen() {
           setPasswordRoom(null);
         }}
       />
+      {/* 进房密码拦截输密弹窗：初始进入/切房被服务端密码拦下时自动弹出，预检通过后带密码重进（3231-122113） */}
+      <ChannelRoomPasswordDialog visible={entryPasswordVisible} onSubmit={handleEntryPasswordSubmit} onClose={closeEntryPassword} />
       {/* 被移动成员确认弹窗挂在根节点：同意后带令牌切入目标房，拒绝原地不动（3329-22881） */}
       <ChannelMoveInviteDialog invite={moveInvite} busy={moveInviteBusy} onAccept={acceptMoveInvite} onReject={rejectMoveInvite} />
+      {/* 排队上麦确认弹窗挂在根节点：管理员同意后自动弹出，确认占位上麦、拒绝顺延退出（3231-121160） */}
+      <ChannelMicOfferDialog visible={micOfferVisible} expiresAt={micOfferEntry?.offerExpiresAt ?? null} onConfirm={confirmMicOffer} onDecline={declineMicOffer} />
+      {/* 连麦管理弹层挂在根节点：切房过程中 room/mic 会短暂置空，挂在内层分支会随分支卸载丢弹层状态 */}
+      <MicManagementSheet
+        visible={micManageVisible}
+        mic={mic}
+        members={members}
+        canApprove={Boolean(permissions?.canApproveMic)}
+        operate={operate}
+        rejectAllMic={rejectAllMic}
+        refreshMic={refreshMic}
+        onClose={() => setMicManageVisible(false)}
+      />
+      {/* 麦序排队列表弹层挂在根节点：非管理角色查看排队名单，本人所在行高亮 */}
+      <ChannelQueueSheet
+        visible={queueSheetVisible}
+        mic={mic}
+        members={members}
+        selfUserId={selfUserId}
+        refreshMic={refreshMic}
+        onClose={() => setQueueSheetVisible(false)}
+      />
     </View>
   );
 }
@@ -453,11 +587,10 @@ const styles = StyleSheet.create({
   title: { color: "#fff", fontSize: 14, lineHeight: 22, fontWeight: "500", flexShrink: 1 }, visibility: { color: "#fff", borderColor: "#fff", borderWidth: 1, borderRadius: 3, paddingHorizontal: 4, fontSize: 10, lineHeight: 14 },
   subtitle: { flexDirection: "row", alignItems: "center", gap: 6 }, subtitleText: { color: "rgba(255,255,255,0.6)", fontSize: 11, lineHeight: 16 }, subtitleDivider: { width: 1, height: 8, backgroundColor: "rgba(255,255,255,0.2)" }, navActions: { flexDirection: "row", alignItems: "center" }, navButton: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 }, centerText: { color: "#fff" }, retry: { color: "#FE1F4C" },
-  // paddingVertical 置 0 抵消 Android TextInput 自带纵向内边距，否则固定高 40 内内容区被挤压、placeholder 被裁切
-  password: { width: 220, height: 40, paddingHorizontal: 12, paddingVertical: 0, textAlignVertical: "center", color: "#fff", fontSize: 14, borderWidth: 1, borderColor: "rgba(255,255,255,0.3)", borderRadius: 8 },
   seatsScroll: { flexGrow: 0, maxHeight: 260 }, seatsContent: { paddingTop: 16, paddingBottom: 16 },
   tabs: { flexDirection: "row", paddingHorizontal: 16, gap: 24 }, tab: { height: 32, alignItems: "center" }, tabText: { fontSize: 14, lineHeight: 22, color: "rgba(255,255,255,0.6)" }, selected: { color: "#fff", fontWeight: "500" }, underline: { position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" },
   messages: { flex: 1, marginHorizontal: 16, marginTop: 12 }, notice: { backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 6, marginBottom: 4 }, noticeTitle: { color: "#FF943D", fontSize: 12, lineHeight: 18, fontWeight: "500" }, messageText: { color: "#fff", fontSize: 14, lineHeight: 22 },
+  noticeSender: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 }, noticeSenderAvatar: { width: 20, height: 20, borderRadius: 10 }, noticeSenderName: { color: "#fff", fontSize: 12, lineHeight: 18, flexShrink: 1 },
   message: { flexDirection: "row", gap: 8, paddingVertical: 6 }, messageAvatar: { width: 36, height: 36, borderRadius: 18 }, messageBody: { flex: 1, gap: 2 }, messageName: { color: "#fff", fontSize: 12, lineHeight: 18 }, bubble: { backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 8, paddingVertical: 6, paddingHorizontal: 8 }, empty: { color: "rgba(255,255,255,0.6)", textAlign: "center", marginTop: 32 },
   messageImage: { width: 80, height: 73, borderRadius: 8 },
   error: { color: "#FF943D", paddingHorizontal: 16, fontSize: 12 }, capsules: { paddingHorizontal: 16, paddingVertical: 4, flexDirection: "row", gap: 8 }, capsule: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderColor: "rgba(255,255,255,0.3)", borderRadius: 20, paddingHorizontal: 8, paddingVertical: 4 }, capsuleIcon: { width: 16, height: 16 }, capsuleText: { color: "#fff", fontSize: 12, lineHeight: 18, fontWeight: "500" }, navIcon: { width: 24, height: 24 },

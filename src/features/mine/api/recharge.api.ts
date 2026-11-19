@@ -23,7 +23,7 @@ export type RechargeConfig = {
   allowCustom?: boolean;
 };
 
-export type RechargePlatform = "ANDROID" | "IOS";
+export type RechargePlatform = "ANDROID" | "IOS" | "WINDOWS";
 
 function requireSuccess<T>(response: ApiEnvelope<T>, fallback: string): T {
   if (response.code !== "SUCCESS" || response.data === undefined) {

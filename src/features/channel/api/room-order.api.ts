@@ -7,6 +7,8 @@ export type DispatchService = { companionServiceId: string; gameId: string; disp
 export type DispatchDraft = { roomId: string; buyerUserId: string; items: { clientItemId: string; companionUserId: string; companionServiceId: string; quantity: number; serviceHours: number; urgent: number; rankRequirement: string }[]; remark: string; rankRequirement: string };
 export type DispatchPreview = { quoteToken: string; itemResults: { clientItemId: string; status: string; error: { message: string } | null }[]; acceptedItemCount: number; totalAmount: string };
 export type DispatchResult = { outcome: "PROCESSING" | "SUCCEEDED" | "REJECTED"; error: { message: string } | null; result: { invite: { inviteId: string } | null } | null };
+export type RoomOrderRecharge = { intentId: string; rechargeStatus: string | null; autoPayStatus: string; orderStr: string | null; qrCode: string | null; payUrl?: string | null; moneyAmount?: string; starAmount?: string; serverTime?: string; autoPayDeadline?: string; expireTime?: number | null; lastError?: { errorCode?: string; message?: string } | null };
+export type RoomOrderRechargeCommand = { requestId: string; expectedVersion: number; moneyAmount: string; payChannel: string; payWay: string };
 async function request<T>(path: string, token: string, action?: object): Promise<T> {
   const response = await apiClient<Envelope<T>>(`/client/v1/room-order${path}`, { method: action ? "POST" : "GET", token, ...(action ? { body: { action } } : {}) });
   if (response.code !== "SUCCESS" || response.data == null) {
@@ -21,4 +23,7 @@ export const roomOrderApi = {
   catalog: (id: string, userId: string, token: string) => request<{ items: DispatchService[] }>(`${roomPath(id)}/companions/${encodeURIComponent(userId)}/catalog`, token),
   preview: (draft: DispatchDraft, token: string) => request<DispatchPreview>("/invites/preview", token, draft),
   create: (requestId: string, quoteToken: string, draft: DispatchDraft, token: string) => request<DispatchResult>("/invites", token, { requestId, quoteToken, draft }),
+  pay: (inviteId: string, token: string, command: { requestId: string; expectedVersion: number }) => request<{ outcome: "PROCESSING" | "SUCCEEDED" | "REJECTED"; result: unknown; error: { errorCode?: string; message: string } | null }>(`/invites/${encodeURIComponent(inviteId)}/pay`, token, command),
+  createRecharge: (inviteId: string, token: string, command: RoomOrderRechargeCommand) => request<{ outcome: "PROCESSING" | "SUCCEEDED" | "REJECTED"; result: RoomOrderRecharge | null; error: { errorCode?: string; message: string } | null }>(`/invites/${encodeURIComponent(inviteId)}/recharges`, token, command),
+  recharge: (intentId: string, token: string) => request<RoomOrderRecharge>(`/recharges/${encodeURIComponent(intentId)}`, token),
 };

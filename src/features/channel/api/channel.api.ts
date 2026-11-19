@@ -38,13 +38,40 @@ export interface ChannelOrderInvite {
   inviteNo?: string;
   creatorUserId: string | number;
   creatorNickname?: string;
+  creatorAvatar?: string | null;
   buyerUserId: string | number;
   buyerNickname?: string;
   inviteStatus?: string;
   tradeStatus?: string;
   dispatchType?: string;
   matchStatus?: string;
+  quickMatchRequestNo?: string | null;
+  serverTime?: string;
+  expireTime?: string | null;
+  payDeadline?: string | null;
+  actions?: string[];
+  version?: number;
+  items?: { itemId: string; companionNickname?: string | null; companionAvatar?: string | null; displayName: string; unitName: string; quantity: number; itemTotal: string }[];
   totalAmount?: string | number;
+}
+
+/** 麦序排队条目（对齐 PC 端 ChannelMicEntry / 后端 ChannelMicQueueEntryDTO） */
+export interface ChannelMicQueueEntry {
+  userId: string;
+  /** 本次排队标识：审批操作凭它定位条目 */
+  entryId: string;
+  /** 连麦申请或满麦等待（后端 ChannelMicQueueTypeEnum），历史快照可能缺省 */
+  type?: "APPLY" | "FULL_WAIT";
+  /** WAIT_APPROVAL 待审批 / WAIT_SEAT 等待空位 / WAIT_CONFIRM 待本人确认 */
+  state: string;
+  /** 指定席位，未指定时由服务端按可用席位选择 */
+  requestedSeatNo?: number;
+  /** WAIT_CONFIRM 时已预留但尚未占用的席位 */
+  offerSeatNo?: number;
+  /** 本轮确认标识（确认上麦时随 CONFIRM 回传） */
+  offerId?: string;
+  /** WAIT_CONFIRM 本轮确认截止时间戳（毫秒）：客户端倒计时展示口径，超时顺延推进由服务端决定 */
+  offerExpiresAt?: number;
 }
 
 export interface ChannelMicState {
@@ -55,7 +82,7 @@ export interface ChannelMicState {
   micMode: "FREE" | "QUEUE";
   queueLimit: number;
   seats: { seatNo: number; userId: string; micId: string; muted: boolean }[];
-  queue: { userId: string; entryId: string; state: string; offerSeatNo?: number; offerId?: string }[];
+  queue: ChannelMicQueueEntry[];
 }
 
 /** 跨房移动凭证（对齐 PC 端 ChannelMove）：IM 命令消息与 /move 系列接口共用 */
@@ -214,6 +241,10 @@ export const channelRoomApi = {
   },
   operateMic(roomId: string, roomVersion: string | number, token: string, action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string; userId?: string; muted?: boolean }) {
     return channelPost<ChannelMicState>("/client/v1/channelRoom/mic", token, { ...action, roomId, roomVersion });
+  },
+  /** 管理员一键拒绝全部待审批连麦申请（对齐 PC 端 useChannelRoom.rejectAllMicApplications），返回最新麦位快照 */
+  rejectAllMic(roomId: string, roomVersion: string | number, token: string) {
+    return channelPost<ChannelMicState>("/client/v1/channelRoom/mic/rejectAll", token, { roomId, roomVersion });
   },
   /** 管理员踢出房间成员（对齐 PC 端 useChannelRoom.kickOut）；成功时后端可能不返回 data */
   async kickOut(roomId: string, roomVersion: string | number, token: string, userId: string) {

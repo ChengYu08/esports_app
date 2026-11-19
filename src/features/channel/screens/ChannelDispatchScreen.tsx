@@ -1,17 +1,18 @@
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
-import { AddCircle24Regular, Checkmark16Regular, ChevronDown16Regular } from "@fluentui/react-native-icons";
+import { AddCircle24Regular, Checkmark16Regular, ChevronDown16Regular, Dismiss24Regular } from "@fluentui/react-native-icons";
 import { randomUUID } from "expo-crypto";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import PagerView from "react-native-pager-view";
 import Animated, { useEvent, useSharedValue } from "react-native-reanimated";
-import { Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { APP_LINKS } from "@/core/config/links";
 import { openInAppWebView } from "@/shared/navigation/open-web-view";
 import { fetchDispatchActiveQuickMatch, fetchQuickMatchGames, publishQuickMatch } from "@/features/match/api/match.api";
 import { isQuickMatchActive, type MatchGame } from "@/features/match/api/match.types";
+import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { roomOrderApi, type DispatchDraft, type DispatchMember, type DispatchService } from "../api/room-order.api";
@@ -23,7 +24,7 @@ import { RoomManagementTabs } from "../components/RoomManagementTabs";
 
 type Card = { key: string; member?: DispatchMember; service?: DispatchService; quantity: number };
 type Option = { label: string; value: string; disabled?: boolean; avatar?: string | null };
-type Picker = { title: string; options: Option[]; choose: (value: string) => void } | null;
+type Picker = { title: string; options: Option[]; selected?: string; choose: (value: string) => void } | null;
 const newCard = (): Card => ({ key: randomUUID(), quantity: 1 });
 const dispatchTabs = [
   { key: "match", label: "非指定派单" },
@@ -74,7 +75,8 @@ function useRemarkAboveKeyboard(keyboardVisible: boolean) {
 }
 
 /** 非指定派单表单的独立状态（与指定大神下单互不共享） */
-type MatchFormState = { buyer?: DispatchMember; game: string; match: ChannelMatchValue | null; remark: string };
+type RankRequirement = "UNLIMITED" | "STAR" | "KING" | "GLORY" | "PEAK";
+type MatchFormState = { buyer?: DispatchMember; game: string; match: ChannelMatchValue | null; remark: string; rankRequirement: RankRequirement };
 /** 指定大神下单表单的独立状态 */
 type DesignatedFormState = { buyer?: DispatchMember; game: string; cards: Card[]; remark: string };
 
@@ -84,6 +86,7 @@ export default function ChannelDispatchScreen() {
   const navigation = useNavigation();
   const allowLeave = useRef(false);
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const [tab, setTab] = useState<"match" | "designated">("match");
   const pagerRef = useRef<PagerView>(null);
   const pagerProgress = useSharedValue(0);
@@ -107,7 +110,7 @@ export default function ChannelDispatchScreen() {
     return () => { showSub.remove(); hideSub.remove(); };
   }, []);
   // 两个 tab 各自独立的表单状态
-  const [matchForm, setMatchForm] = useState<MatchFormState>({ game: "", match: null, remark: "" });
+  const [matchForm, setMatchForm] = useState<MatchFormState>({ game: "", match: null, remark: "", rankRequirement: "UNLIMITED" });
   const [designatedForm, setDesignatedForm] = useState<DesignatedFormState>({ game: "", cards: [newCard()], remark: "" });
   useEffect(() => navigation.addListener("beforeRemove", (event) => {
     if ((busy || pending) && !allowLeave.current) {
@@ -140,6 +143,7 @@ export default function ChannelDispatchScreen() {
   function chooseBuyer() {
     setPicker({
       title: "选择用户",
+      selected: (tab === "match" ? matchForm.buyer : designatedForm.buyer)?.userId,
       options: (buyers.data ?? []).map((m) => ({ label: `${m.nickname}（${m.userId}）`, value: m.userId, disabled: !m.canOrder, avatar: m.avatar })),
       choose: (id) => {
         const member = buyers.data?.find((m) => m.userId === id);
@@ -150,6 +154,7 @@ export default function ChannelDispatchScreen() {
   function chooseCompanion(card: Card) {
     setPicker({
       title: "选择用户",
+      selected: card.member?.userId,
       options: (companions.data ?? []).map((m) => ({ label: `${m.nickname}（${m.userId}）`, value: m.userId, disabled: !m.canOrder || designatedForm.cards.some((other) => other.key !== card.key && other.member?.userId === m.userId), avatar: m.avatar })),
       choose: (id) => updateDesignatedCard(card.key, { member: companions.data?.find((m) => m.userId === id), service: undefined }),
     });
@@ -161,7 +166,7 @@ export default function ChannelDispatchScreen() {
       // 模式选项左侧展示当前游戏的圆形图标（否则是空的头像兜底灰圆）
       const gameIcon = games.data?.find((item) => item.id === designatedForm.game)?.iconUrl ?? null;
       const options = result.items.filter((item) => String(item.gameId) === designatedForm.game);
-      setPicker({ title: "选择模式", options: options.map((item) => ({ label: `${item.displayName}  ${item.unitPrice}星钻/${item.unitName}`, value: item.companionServiceId, avatar: gameIcon })), choose: (id) => updateDesignatedCard(card.key, { service: options.find((item) => item.companionServiceId === id), quantity: 1 }) });
+      setPicker({ title: "选择模式", selected: card.service?.companionServiceId, options: options.map((item) => ({ label: `${item.displayName}  ${item.unitPrice}星钻/${item.unitName}`, value: item.companionServiceId, avatar: gameIcon })), choose: (id) => updateDesignatedCard(card.key, { service: options.find((item) => item.companionServiceId === id), quantity: 1 }) });
     } catch (error) { Alert.alert("加载失败", error instanceof Error ? error.message : "请重试"); }
   }
   const activeForm = tab === "match" ? matchForm : designatedForm;
@@ -178,14 +183,28 @@ export default function ChannelDispatchScreen() {
     let request = pending;
     try {
       if (tab === "match" && matchForm.match && matchForm.buyer && context.data) {
+        const ownerId = useAuthStore.getState().user?.id;
+        const activeRoom = useVoiceRoomSessionStore.getState().activeRoom;
+        if (!ownerId || !activeRoom || activeRoom.roomId !== String(roomId) || activeRoom.roomType !== "CHANNEL") {
+          Alert.alert("无法派单", "当前频道房间已变化，请返回房间后重试");
+          return;
+        }
         const active = await fetchDispatchActiveQuickMatch(token);
         if (active && isQuickMatchActive(active)) {
           Alert.alert("派单进行中", "已有进行中的派单，请先处理后再发起。");
           return;
         }
-        await publishQuickMatch({ clubId: Number(context.data.clubId), buyerUserId: Number(matchForm.buyer.userId), roomId: Number(roomId), publishType: "RECEPTION", gameId: Number(matchForm.game), gameModeId: Number(matchForm.match.gameModeId), gameLevelId: Number(matchForm.match.gameLevelId), gameServiceId: Number(matchForm.match.gameServiceId), genderRequirement: matchForm.match.genderRequirement, quantity: matchForm.match.quantity, needVoice: false, companionPreference: matchForm.match.companionPreference, remark: matchForm.remark.trim() || undefined }, token);
+        const currentRoom = useVoiceRoomSessionStore.getState().activeRoom;
+        if (useAuthStore.getState().accessToken !== token || useAuthStore.getState().user?.id !== ownerId || activeRoom?.roomId !== currentRoom?.roomId || activeRoom?.roomVersion !== currentRoom?.roomVersion) {
+          return;
+        }
+        const result = await publishQuickMatch({ clubId: Number(context.data.clubId), buyerUserId: Number(matchForm.buyer.userId), roomId: Number(roomId), publishType: "RECEPTION", gameId: Number(matchForm.game), gameModeId: Number(matchForm.match.gameModeId), gameLevelId: Number(matchForm.match.gameLevelId), gameServiceId: Number(matchForm.match.gameServiceId), genderRequirement: matchForm.match.genderRequirement, quantity: matchForm.match.quantity, needVoice: false, voiceRequirement: "NONE", rankRequirement: matchForm.rankRequirement, companionPreference: matchForm.match.companionPreference, remark: matchForm.remark.trim() || undefined }, token);
+        const nextRoom = useVoiceRoomSessionStore.getState().activeRoom;
+        if (useAuthStore.getState().accessToken !== token || useAuthStore.getState().user?.id !== ownerId || activeRoom?.roomId !== nextRoom?.roomId || activeRoom?.roomVersion !== nextRoom?.roomVersion) {
+          return;
+        }
         allowLeave.current = true;
-        router.back();
+        router.replace({ pathname: "/match/matching/[requestNo]", params: { requestNo: result.requestNo, ...(result.expireTime ? { expireTime: result.expireTime } : {}) } });
         return;
       }
       if (!request) {
@@ -264,7 +283,14 @@ export default function ChannelDispatchScreen() {
       </View>}
       </KeyboardAvoidingView>
     </>}
-    <BottomSheet visible={!!picker} onClose={() => setPicker(null)} contentStyle={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}><Text style={styles.sheetTitle}>{picker?.title}</Text><ScrollView style={{ maxHeight: 450 }}>{picker?.options.map((item) => <Pressable key={item.value} disabled={item.disabled} style={styles.option} onPress={() => { picker.choose(item.value); setPicker(null); }}><View style={styles.optionAvatar}>{item.avatar ? <CachedImage source={{ uri: item.avatar }} style={styles.optionAvatarImage} /> : <View style={styles.optionAvatarFallback} />}</View><Text style={item.disabled ? styles.disabled : styles.optionLabel} numberOfLines={1}>{item.label}</Text></Pressable>)}</ScrollView></BottomSheet>
+    <BottomSheet visible={!!picker} onClose={() => setPicker(null)} contentStyle={[styles.sheet, { height: windowHeight * 0.85, paddingBottom: insets.bottom + 16 }]}>
+      <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{picker?.title}</Text><Pressable accessibilityLabel="关闭" onPress={() => setPicker(null)} hitSlop={8}><Dismiss24Regular width={24} height={24} color="#656566" /></Pressable></View>
+      <ScrollView style={{ flex: 1 }}>{picker?.options.map((item) => <Pressable key={item.value} disabled={item.disabled} style={styles.option} onPress={() => { picker.choose(item.value); setPicker(null); }}>
+        {picker.title === "选择用户" ? <View style={styles.optionAvatar}>{item.avatar ? <CachedImage source={{ uri: item.avatar }} style={styles.optionAvatarImage} /> : <View style={styles.optionAvatarFallback} />}</View> : null}
+        <Text style={[styles.optionLabel, item.disabled && styles.disabled]} numberOfLines={1}>{item.label}</Text>
+        <View style={[styles.radio, picker.selected === item.value && styles.radioSelected]}>{picker.selected === item.value ? <View style={styles.radioDot} /> : null}</View>
+      </Pressable>)}</ScrollView>
+    </BottomSheet>
   </View>;
 }
 
@@ -331,6 +357,7 @@ function MatchFormPage({ form, patch, games, disabled, keyboardVisible, clubId, 
         <FieldSelect label="下单用户" value={form.buyer?.nickname} avatar={form.buyer?.avatar} disabled={disabled} onPress={onSelectBuyer} />
         <GameField games={games} game={form.game} disabled={disabled} onChange={(id) => { if (id === form.game) { return; } patch({ game: id, match: null }); }} />
         <ChannelMatchForm key={form.game} clubId={clubId} gameId={form.game} token={token} disabled={disabled} onChange={onMatchChange} />
+        <View style={styles.field}><FieldTitle label="段位要求" /><View style={styles.rankList}>{([ ["UNLIMITED", "不限段位"], ["STAR", "星耀"], ["KING", "王者"], ["GLORY", "荣耀王者"], ["PEAK", "巅峰赛"] ] as const).map(([value, label]) => <Pressable key={value} disabled={disabled} style={[styles.rankOption, form.rankRequirement === value && styles.rankSelected]} onPress={() => patch({ rankRequirement: value })}><Text style={[styles.rankText, form.rankRequirement === value && styles.rankTextSelected]}>{label}</Text></Pressable>)}</View></View>
         <RemarkField value={form.remark} disabled={disabled} onChange={(remark) => patch({ remark })} fieldRef={kb.remarkRef} onFocus={kb.onRemarkFocus} onBlur={kb.onRemarkBlur} />
       </View>
     </ScrollView>
@@ -402,6 +429,11 @@ const styles = StyleSheet.create({
   // 一张连续白色表单卡：所有字段间距 16
   card: { backgroundColor: "white", padding: 16, gap: 16 },
   field: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  rankList: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  rankOption: { height: 32, paddingHorizontal: 12, justifyContent: "center", borderRadius: 4, backgroundColor: "#F5F6F7" },
+  rankSelected: { backgroundColor: "#FFF5F7", borderWidth: 0.5, borderColor: "#FE4267" },
+  rankText: { fontSize: 12, color: "#0D0D0F" },
+  rankTextSelected: { color: "#FE1F4C", fontWeight: "500" },
   // 数量行（设计稿 row alignItems center）：与 28 高的步进器垂直居中，标题不用 paddingTop
   fieldCenter: { flexDirection: "row", alignItems: "center", gap: 12 },
   fieldTitle: { width: 65, flexDirection: "row", alignItems: "center", gap: 2, paddingTop: 7 },
@@ -454,11 +486,15 @@ const styles = StyleSheet.create({
   muted: { opacity: 0.4 },
   white: { color: "white", fontSize: 14, lineHeight: 22, fontWeight: "500" },
   sheet: { padding: 16, borderTopLeftRadius: 12, borderTopRightRadius: 12 },
-  sheetTitle: { fontSize: 16, fontWeight: "600", textAlign: "center", color: "#0D0D0F", marginBottom: 16 },
+  sheetHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 },
+  sheetTitle: { fontSize: 16, lineHeight: 24, fontWeight: "600", color: "#0D0D0F" },
   option: { minHeight: 50, flexDirection: "row", alignItems: "center", gap: 8 },
   optionAvatar: { width: 32, height: 32, borderRadius: 16, overflow: "hidden" },
   optionAvatarImage: { width: 32, height: 32, borderRadius: 16 },
   optionAvatarFallback: { flex: 1, backgroundColor: "#D9D9D9" },
-  optionLabel: { fontSize: 12, lineHeight: 18, color: "#0D0D0F", flexShrink: 1 },
+  optionLabel: { fontSize: 14, lineHeight: 22, color: "#0D0D0F", flex: 1 },
+  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 1, borderColor: "#CACACC", alignItems: "center", justifyContent: "center" },
+  radioSelected: { borderColor: "#FE1F4C" },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#FE1F4C" },
   error: { padding: 16, color: "#FE1F4C" },
 });

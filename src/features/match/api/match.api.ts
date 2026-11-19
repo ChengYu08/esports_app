@@ -105,6 +105,8 @@ type ApiRequestDetail = {
 };
 
 type ApiPayable = {
+  requestNo?: string;
+  orders?: { orderId: string | number; companionNickname?: string; companionAvatar?: string; gameName?: string; gameModeName?: string; gameLevelName?: string; serviceName?: string; quantity?: number; billingUnitName?: string; totalPrice?: number | string; realPayAmount?: number | string }[];
   orderCount?: number;
   totalPrice?: number | string;
   discountAmount?: number | string;
@@ -525,6 +527,8 @@ export async function fetchQuickMatchPayable(
   );
   const data = requireSuccess(response, "待支付金额查询失败");
   return {
+    requestNo: data.requestNo,
+    orders: (data.orders ?? []).map((order) => ({ ...order, orderId: String(order.orderId) })),
     orderCount: Number(data.orderCount) || 0,
     totalPrice: toNumber(data.totalPrice),
     discountAmount: toOptionalNumber(data.discountAmount),

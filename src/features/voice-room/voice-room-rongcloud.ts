@@ -29,6 +29,7 @@ type RoomMessage = {
   text: string;
   imageUrl?: string;
   orderInviteId?: string;
+  orderInviteSummary?: string;
   sentAt: number;
 };
 
@@ -127,6 +128,7 @@ export function normalizeRoomMessage(message: RCIMIWMessage): RoomMessage | null
     avatar: message.userInfo?.portrait,
     text: orderInviteId ? '代客下单邀请' : text,
     ...(orderInviteId ? { orderInviteId } : {}),
+    ...(textInvite && text.split('|')[2] ? { orderInviteSummary: text.split('|')[2] } : {}),
     ...(isImage && imageUrl ? { imageUrl } : {}),
     sentAt: message.sentTime || Date.now(),
   };
