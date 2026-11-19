@@ -49,7 +49,7 @@ type Props = { bottomInset: number; initialPage?: "court" | "ticket"; active?: b
 export function CourtHomeScreen({ bottomInset, initialPage = "court", active = true }: Props) {
   const accessToken = useAuthStore((state) => state.accessToken);
   const [pageType, setPageType] = useState<"court" | "ticket">(initialPage);
-  const [scope, setScope] = useState<CourtScope>("LATEST");
+  const [scope, setScope] = useState<CourtScope>("ALL");
   const [ticketMine, setTicketMine] = useState(initialPage === "ticket");
   const [cases, setCases] = useState<CourtCase[]>([]);
   const [tickets, setTickets] = useState<PlatformTicket[]>([]);
