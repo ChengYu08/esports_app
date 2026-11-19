@@ -2,9 +2,11 @@ import { useAuthStore } from "@esports/auth";
 import {
   ChevronLeft24Regular,
   ChevronRight16Regular,
+  Gift24Regular,
   HeadphonesRegular,
 } from "@fluentui/react-native-icons";
 import * as Clipboard from "expo-clipboard";
+import { randomUUID } from "expo-crypto";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -25,6 +27,7 @@ import {
   Text,
   TextInput,
   type TextInputContentSizeChangeEventData,
+  type ViewToken,
   View,
   useWindowDimensions,
 } from "react-native";
@@ -32,6 +35,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EmojiKeyboard, type EmojiType } from "rn-emoji-keyboard";
 import { colors } from "@/shared/theme/tokens";
 
+import { GiftMessageCard } from "@/features/gift/components/GiftMessageCard";
+import { MockGiftAnimation } from "@/features/gift/components/MockGiftAnimation";
+import { PrivateGiftSheet } from "@/features/gift/components/PrivateGiftSheet";
+import {
+  getMockPrivateGiftShop,
+  PRIVATE_GIFT_MOCK_ENABLED,
+  sendMockPrivateGift,
+  useGiftMockStore,
+  type MockGiftMessage,
+} from "@/features/gift/gift.mock";
+import { useMockGiftPlayback } from "@/features/gift/use-mock-gift-playback";
 import type { AfterSaleCardPayload } from "@/features/order/after-sale-card";
 import { afterSaleCardRows } from "@/features/order/after-sale-card";
 import { beginMediaPick } from "@/shared/media-picker/media-picker-session";
@@ -50,7 +64,7 @@ import { openChatImagePreviewSession } from "../chat-image-preview-session";
 import { parseExamNotifyCard } from "../exam-notify-card";
 import { touchCustomerServiceSession } from "../customer-service.api";
 import { resolveConversationAvatar } from "../message-avatar";
-import type { ManagedMessage } from "../message-state";
+import { prependHistory, type ManagedMessage } from "../message-state";
 import { messageStore, useMessageStore } from "../message-store";
 import { useOnlineStatusPolling } from "../hooks/use-online-status-polling";
 import { getConversationDisplayTitle } from "../message-title";
@@ -85,6 +99,8 @@ const chatPhoto = require("../../../../assets/svgs/chat-photo.svg");
 const chatSend = require("../../../../assets/svgs/chat-send.svg");
 const systemNotificationAvatar = require("../../../../assets/svgs/message-system-notice.svg");
 const EMPTY_MESSAGES: ManagedMessage[] = [];
+const EMPTY_MOCK_GIFT_MESSAGES: MockGiftMessage[] = [];
+const GIFT_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 
 type ChatListRow =
   | { key: string; kind: "time"; label: string }
@@ -203,6 +219,7 @@ export function ChatConversation({
   const myAvatarUrl = useAuthStore((state) => state.user?.headImage);
   const myNickname = useAuthStore((state) => state.user?.nickname);
   const [afterSaleSending, setAfterSaleSending] = useState(false);
+  const [giftVisible, setGiftVisible] = useState(false);
   // 复制菜单锚定的气泡窗口坐标与消息文本。菜单用页面内浮层而非 Modal 承载：
   // Android 下 Modal(Dialog) 会抢走输入框焦点导致软键盘收起，浮层不参与焦点，
   // 键盘保持弹起时气泡坐标也不会失效
@@ -229,16 +246,19 @@ export function ChatConversation({
   const messages = useMessageStore(
     (state) => state.messagesByPeerId[conversationId] || EMPTY_MESSAGES,
   );
+  const mockGiftMessages = useGiftMockStore((state) => {
+    if (PRIVATE_GIFT_MOCK_ENABLED && userId) {
+      return state.accounts[userId]?.messagesByPeer[conversationId] ?? EMPTY_MOCK_GIFT_MESSAGES;
+    }
+    return EMPTY_MOCK_GIFT_MESSAGES;
+  });
   const isPeerBlacklisted = useMessageStore((state) =>
     state.blacklistedUserIds.includes(conversationId),
   );
-  const visibleMessages = useMemo(
-    () =>
-      isPeerBlacklisted
-        ? messages.filter((message) => message.isMine)
-        : messages,
-    [isPeerBlacklisted, messages],
-  );
+  const visibleMessages = useMemo(() => {
+    const allMessages = mockGiftMessages.length ? prependHistory(messages, mockGiftMessages) : messages;
+    return isPeerBlacklisted ? allMessages.filter((message) => message.isMine) : allMessages;
+  }, [isPeerBlacklisted, messages, mockGiftMessages]);
   const chatRows = useMemo(
     () => buildChatListRows(visibleMessages, chatRowCache),
     [visibleMessages],
@@ -339,6 +359,29 @@ export function ChatConversation({
   const isPinned = Boolean(conversation?.isPinned);
   // 系统会话没有输入框，加大列表底部留白，避免最后一条消息贴屏幕底不利查看
   const isSystemConversation = isSystemConversationId(conversationId);
+  const canSendGift = !isSheet && !!userId && /^[1-9]\d*$/.test(conversationId)
+    && !isSystemConversation && !isSelfConversation && !isCustomerService && !isPeerBlacklisted;
+  const openGift = useCallback(() => setGiftVisible((visible) => !visible), []);
+  const closeGift = useCallback(() => setGiftVisible(false), []);
+  const openGiftRecharge = useCallback(() => router.push({
+    pathname: "/star-recharge",
+    params: PRIVATE_GIFT_MOCK_ENABLED ? { giftMock: "1" } : {},
+  }), []);
+  const { playingGift, play, finish, updateViewableGifts } = useMockGiftPlayback({
+    userId,
+    conversationId,
+    canPlay: PRIVATE_GIFT_MOCK_ENABLED && canSendGift && active && appStateActive && !settingsVisible && !noteVisible,
+  });
+  const handleViewableItems = useCallback(({ viewableItems }: { viewableItems: ViewToken<ChatListRow>[] }) => {
+    if (!PRIVATE_GIFT_MOCK_ENABLED) {
+      return;
+    }
+    updateViewableGifts(viewableItems.flatMap(({ item, isViewable }) => (
+      isViewable && item.kind === "message" && item.message.kind === "gift" && !item.message.isMine
+        ? [item.message.id]
+        : []
+    )));
+  }, [updateViewableGifts]);
   // 弹窗内 safe-area inset 在 Android Modal 下可能取不到，兜底保证输入条不贴屏幕底
   const bottomInset = isSheet
     ? Math.max(insets.bottom, 28)
@@ -353,6 +396,38 @@ export function ChatConversation({
       scrollFrame.current = null;
     });
   }, []);
+  const handleGiftSent = useCallback((gift?: MockGiftMessage) => {
+    if (gift) {
+      play(gift);
+    }
+    scrollToLatest();
+  }, [play, scrollToLatest]);
+
+  function simulateIncomingGift() {
+    if (!userId || !canSendGift) {
+      return;
+    }
+    const gift = getMockPrivateGiftShop().categories.flatMap((category) => category.gifts)[0];
+    if (!gift) {
+      showToast("暂无可模拟赠送的礼物");
+      return;
+    }
+    try {
+      sendMockPrivateGift({
+        senderId: conversationId,
+        senderName: conversationBaseTitle,
+        receiverId: userId,
+        receiverName: myNickname || "我",
+        giftId: gift.giftId,
+        quantity: 1,
+        requestNo: randomUUID(),
+      });
+      scrollToLatest();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "模拟收礼失败");
+    }
+  }
+
   const handleSendText = useCallback(
     async (text: string) => {
       if (isSelfConversation) {
@@ -531,12 +606,18 @@ export function ChatConversation({
     return () => subscription.remove();
   }, [copyMenu]);
   const renderChatRow = useCallback(
-    ({ item }: { item: ChatListRow }) =>
-      item.kind === "time" ? (
-        <View style={styles.timeSeparator}>
-          <Text style={styles.timeSeparatorText}>{item.label}</Text>
-        </View>
-      ) : (
+    ({ item }: { item: ChatListRow }) => {
+      if (item.kind === "time") {
+        return (
+          <View style={styles.timeSeparator}>
+            <Text style={styles.timeSeparatorText}>{item.label}</Text>
+          </View>
+        );
+      }
+      if (item.message.kind === "gift") {
+        return <GiftMessageCard message={item.message} />;
+      }
+      return (
         <ChatBubble
           item={item.message}
           isPlatformNotification={isPlatformNotification}
@@ -554,14 +635,14 @@ export function ChatConversation({
           onPreviewImage={openImagePreview}
           onOpenCopyMenu={openCopyMenu}
         />
-      ),
+      );
+    },
     [
       canViewProfile,
       conversation?.title,
       conversationAvatar,
       handleEnterRoomInvite,
       handleRetryMessage,
-      insets.top,
       isOrderAssistant,
       isSystemConversation,
       isPlatformNotification,
@@ -701,6 +782,7 @@ export function ChatConversation({
   // iOS：设置弹窗的原生 Modal 退场完成前立刻挂备注弹窗会触发原生呈现竞争导致页面卡死，
   // 先收设置弹窗，等 BottomSheet 的 onExited 下一帧再挂备注
   const pendingNoteEditorRef = useRef(false);
+  const pendingMockGiftRef = useRef(false);
   const openNoteEditor = () => {
     setNoteDraft(conversation?.note || "");
     setSettingsVisible(false);
@@ -847,51 +929,58 @@ export function ChatConversation({
       ]}
     >
       {header}
-      <FlatList
-        key={conversationId}
-        ref={listRef}
-        inverted
-        contentContainerStyle={[
-          styles.messageList,
-          isSystemConversation && styles.messageListSystem,
-        ]}
-        data={chatRows}
-        keyExtractor={(item) => item.key}
-        ListEmptyComponent={
-          isOrderAssistant ? (
-            historyLoading || historyPending ? (
-              <View style={styles.orderAssistantLoading}>
-                <ActivityIndicator color="#FE1F4C" />
-              </View>
-            ) : (
-              <EmptyState
-                message="暂无订单消息"
-                style={styles.orderAssistantEmpty}
-              />
-            )
-          ) : null
-        }
-        renderItem={renderChatRow}
-        showsVerticalScrollIndicator={false}
-        // 键盘弹起时若保持默认 never，列表会在捕获阶段吞掉触摸（只用来收键盘），
-        // 气泡的长按/点击都收不到；handled 让子级处理后不再收键盘
-        keyboardShouldPersistTaps="handled"
-        // 聊天行大多带图，收窄挂载窗口可减少同时挂载、同时解码的图片数量
-        initialNumToRender={8}
-        maxToRenderPerBatch={6}
-        windowSize={7}
-        onContentSizeChange={keepLatestVisible}
-        onLayout={keepLatestVisible}
-        maintainVisibleContentPosition={{
-          minIndexForVisible: 0,
-          autoscrollToTopThreshold: 48,
-        }}
-        onEndReached={handleLoadOlder}
-        onEndReachedThreshold={0.2}
-        onScroll={handleScroll}
-        onScrollBeginDrag={handleScrollBeginDrag}
-        scrollEventThrottle={16}
-      />
+      <View style={styles.messageArea}>
+        <FlatList
+          key={conversationId}
+          ref={listRef}
+          inverted
+          contentContainerStyle={[
+            styles.messageList,
+            isSystemConversation && styles.messageListSystem,
+          ]}
+          data={chatRows}
+          keyExtractor={(item) => item.key}
+          ListEmptyComponent={
+            isOrderAssistant ? (
+              historyLoading || historyPending ? (
+                <View style={styles.orderAssistantLoading}>
+                  <ActivityIndicator color="#FE1F4C" />
+                </View>
+              ) : (
+                <EmptyState
+                  message="暂无订单消息"
+                  style={styles.orderAssistantEmpty}
+                />
+              )
+            ) : null
+          }
+          renderItem={renderChatRow}
+          showsVerticalScrollIndicator={false}
+          // 键盘弹起时若保持默认 never，列表会在捕获阶段吞掉触摸（只用来收键盘），
+          // 气泡的长按/点击都收不到；handled 让子级处理后不再收键盘
+          keyboardShouldPersistTaps="handled"
+          // 聊天行大多带图，收窄挂载窗口可减少同时挂载、同时解码的图片数量
+          initialNumToRender={8}
+          maxToRenderPerBatch={6}
+          windowSize={7}
+          onContentSizeChange={keepLatestVisible}
+          onLayout={keepLatestVisible}
+          maintainVisibleContentPosition={{
+            minIndexForVisible: 0,
+            autoscrollToTopThreshold: 48,
+          }}
+          onEndReached={handleLoadOlder}
+          onEndReachedThreshold={0.2}
+          onScroll={handleScroll}
+          onScrollBeginDrag={handleScrollBeginDrag}
+          scrollEventThrottle={16}
+          onViewableItemsChanged={PRIVATE_GIFT_MOCK_ENABLED ? handleViewableItems : undefined}
+          viewabilityConfig={PRIVATE_GIFT_MOCK_ENABLED ? GIFT_VIEWABILITY : undefined}
+        />
+        {PRIVATE_GIFT_MOCK_ENABLED && canSendGift && (giftVisible || playingGift || mockGiftMessages.length > 0) ? (
+          <MockGiftAnimation gift={playingGift} preload={giftVisible} onFinished={finish} />
+        ) : null}
+      </View>
       {afterSalePayload ? (
         <View style={styles.afterSaleGuide}>
           <View style={styles.afterSaleGuideCopy}>
@@ -943,6 +1032,21 @@ export function ChatConversation({
         <Text style={styles.errorBanner}>{lastError}</Text>
       ) : null}
 
+      {canSendGift && accessToken && userId ? (
+        <PrivateGiftSheet
+          key={`${userId}:${conversationId}`}
+          visible={giftVisible}
+          active={active && appStateActive}
+          token={accessToken}
+          senderId={userId}
+          senderName={myNickname || "我"}
+          receiverId={conversationId}
+          receiverName={conversationBaseTitle}
+          onClose={closeGift}
+          onRecharge={openGiftRecharge}
+          onSent={handleGiftSent}
+        />
+      ) : null}
       {!isSystemConversation ? (
         <ChatComposer
           variant={presentation}
@@ -952,6 +1056,7 @@ export function ChatConversation({
           onSendImage={handleSendImage}
           onBeforeNavigate={navigateWithSheetDismiss}
           onAfterPickImages={onAfterPickImages}
+          onOpenGift={canSendGift && accessToken ? openGift : undefined}
         />
       ) : null}
       {/* 复制菜单浮层：页面内绝对定位而非 Modal，避免抢焦点收起软键盘 */}
@@ -995,9 +1100,14 @@ export function ChatConversation({
         visible={settingsVisible}
         onClose={() => setSettingsVisible(false)}
         onExited={() => {
-          if (!pendingNoteEditorRef.current) return;
-          pendingNoteEditorRef.current = false;
-          setNoteVisible(true);
+          if (pendingMockGiftRef.current) {
+            pendingMockGiftRef.current = false;
+            simulateIncomingGift();
+          }
+          if (pendingNoteEditorRef.current) {
+            pendingNoteEditorRef.current = false;
+            setNoteVisible(true);
+          }
         }}
         scrollable
         contentStyle={[
@@ -1058,6 +1168,18 @@ export function ChatConversation({
                 />
               </View>
             </Pressable>
+            {PRIVATE_GIFT_MOCK_ENABLED && canSendGift ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  pendingMockGiftRef.current = true;
+                  setSettingsVisible(false);
+                }}
+                style={styles.sheetOption}
+              >
+                <Text style={styles.sheetOptionText}>模拟收礼</Text>
+              </Pressable>
+            ) : null}
             {canViewProfile ? (
               <Pressable
                 accessibilityRole="button"
@@ -1155,6 +1277,7 @@ const ChatComposer = memo(function ChatComposer({
   onSendImage,
   onBeforeNavigate,
   onAfterPickImages,
+  onOpenGift,
 }: {
   variant: "page" | "sheet";
   bottomInset: number;
@@ -1164,8 +1287,10 @@ const ChatComposer = memo(function ChatComposer({
   onSendImage: (imageUri: string) => Promise<void>;
   onBeforeNavigate?: (navigate: () => void) => void;
   onAfterPickImages?: () => void;
+  onOpenGift?: () => void;
 }) {
   const isSheet = variant === "sheet";
+  const useCompactComposer = isSheet || Boolean(onOpenGift);
   const [draft, setDraft] = useState("");
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [imageSending, setImageSending] = useState(false);
@@ -1183,10 +1308,10 @@ const ChatComposer = memo(function ChatComposer({
     setInputContentHeight(nextHeight);
   };
 
-  // 弹窗模式：键盘弹出后输入条已被顶到键盘上方，底部安全区留白要撤掉，否则键盘与输入条间多一截灰条
+  // 键盘弹出时撤掉输入栏下方的安全区留白。
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   useEffect(() => {
-    if (isSheet) {
+    if (useCompactComposer) {
       const showSubscription = Keyboard.addListener("keyboardDidShow", () => {
         setKeyboardVisible(true);
       });
@@ -1198,7 +1323,7 @@ const ChatComposer = memo(function ChatComposer({
         hideSubscription.remove();
       };
     }
-  }, [isSheet]);
+  }, [useCompactComposer]);
 
   useEffect(() => {
     if (!isSheet && emojiPickerOpen && Platform.OS === "android") {
@@ -1240,6 +1365,12 @@ const ChatComposer = memo(function ChatComposer({
     setInputContentHeight(COMPOSER_LINE_HEIGHT);
     await onSendText(text);
   };
+
+  function showGifts() {
+    Keyboard.dismiss();
+    setEmojiPickerOpen(false);
+    onOpenGift?.();
+  }
 
   const pickImage = async () => {
     if (imageSending) return;
@@ -1304,77 +1435,79 @@ const ChatComposer = memo(function ChatComposer({
     </View>
   ) : null;
 
-  if (isSheet) {
-    // 弹窗模式按设计稿（1829-78203）：单行白色输入条 + 相册/表情图标，键盘发送键提交
-    // 键盘弹出时输入条与键盘之间保留 12 间隔，不直接贴住键盘
-    const sheetComposerPaddingBottom = emojiPickerOpen
+  if (useCompactComposer) {
+    const composerPaddingBottom = emojiPickerOpen || keyboardVisible
       ? 12
-      : keyboardVisible
-        ? 12
-        : bottomInset;
+      : bottomInset;
     return (
       <View
         style={[
           styles.composer,
           styles.composerSheet,
-          { paddingBottom: sheetComposerPaddingBottom },
+          onOpenGift && styles.giftComposer,
+          { paddingBottom: composerPaddingBottom },
         ]}
       >
-        <View style={styles.composerSheetBar}>
-          <View style={styles.inputWrapSheet}>
-            <TextInput
-              accessibilityLabel="输入消息"
-              multiline
-              onContentSizeChange={handleInputContentSizeChange}
-              onChangeText={setDraft}
-              onFocus={() => setEmojiPickerOpen(false)}
-              onSubmitEditing={() => void sendMessage()}
-              placeholder="发个消息吧～"
-              placeholderTextColor="#CCCCCC"
-              returnKeyType="send"
-              cursorColor="#FE1F4C"
-              style={[styles.input, { height: inputContentHeight }]}
-              submitBehavior="submit"
-              value={draft}
-            />
-          </View>
-          <Pressable
-            accessibilityLabel="图片"
-            accessibilityRole="button"
-            disabled={imageSending}
-            hitSlop={8}
-            onPress={() => void pickImage()}
-            style={[
-              styles.toolButton,
-              styles.toolButtonSheet,
-              imageSending && styles.toolButtonDisabled,
-            ]}
-          >
-            <Image source={chatPhoto} style={styles.toolIcon} />
-          </Pressable>
-          <Pressable
-            accessibilityLabel="表情"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={() => {
-              Keyboard.dismiss();
-              setEmojiPickerOpen((current) => !current);
-            }}
-            style={[styles.toolButton, styles.toolButtonSheet]}
-          >
-            <Image source={chatEmoji} style={styles.toolIcon} />
-          </Pressable>
-          {/* 弹窗模式展开表情面板时键盘已收起，此时没有任何发送入口；
-              草稿非空时补一个发送按钮，空态保持设计稿的单行输入条布局 */}
-          {draft.trim() ? (
+        <View style={onOpenGift ? styles.giftComposerRow : undefined}>
+          <View style={[styles.composerSheetBar, onOpenGift && styles.giftComposerBar]}>
+            <View style={styles.inputWrapSheet}>
+              <TextInput
+                accessibilityLabel="输入消息"
+                multiline
+                onContentSizeChange={handleInputContentSizeChange}
+                onChangeText={setDraft}
+                onFocus={() => setEmojiPickerOpen(false)}
+                onSubmitEditing={sendMessage}
+                placeholder="发个消息吧～"
+                placeholderTextColor={onOpenGift ? "#999999" : "#CCCCCC"}
+                returnKeyType="send"
+                cursorColor="#FE1F4C"
+                style={[styles.input, { height: inputContentHeight }]}
+                submitBehavior="submit"
+                value={draft}
+              />
+            </View>
             <Pressable
-              accessibilityLabel="发送消息"
+              accessibilityLabel="图片"
               accessibilityRole="button"
-              onPress={() => void sendMessage()}
-              style={[styles.sendButton, styles.sendButtonSheet]}
+              disabled={imageSending}
+              hitSlop={8}
+              onPress={pickImage}
+              style={[
+                styles.toolButton,
+                styles.toolButtonSheet,
+                imageSending && styles.toolButtonDisabled,
+              ]}
             >
-              <Text style={styles.sendText}>发送</Text>
-              <Image source={chatSend} style={styles.sendIcon} />
+              <Image source={chatPhoto} style={styles.toolIcon} />
+            </Pressable>
+            <Pressable
+              accessibilityLabel="表情"
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => {
+                Keyboard.dismiss();
+                setEmojiPickerOpen((current) => !current);
+              }}
+              style={[styles.toolButton, styles.toolButtonSheet]}
+            >
+              <Image source={chatEmoji} style={styles.toolIcon} />
+            </Pressable>
+            {draft.trim() ? (
+              <Pressable
+                accessibilityLabel="发送消息"
+                accessibilityRole="button"
+                onPress={sendMessage}
+                style={[styles.sendButton, styles.sendButtonSheet]}
+              >
+                <Text style={styles.sendText}>发送</Text>
+                <Image source={chatSend} style={styles.sendIcon} />
+              </Pressable>
+            ) : null}
+          </View>
+          {onOpenGift ? (
+            <Pressable accessibilityLabel="送礼" accessibilityRole="button" onPress={showGifts} style={styles.giftButton}>
+              <Gift24Regular color={colors.surface} />
             </Pressable>
           ) : null}
         </View>
@@ -1471,7 +1604,7 @@ const ChatBubble = memo(function ChatBubble({
   onPreviewImage,
   onOpenCopyMenu,
 }: {
-  item: ManagedMessage;
+  item: Exclude<ManagedMessage, { kind: "gift" }>;
   isPlatformNotification: boolean;
   peerAvatar: string | number;
   myAvatar: { uri: string } | number;
@@ -1767,6 +1900,7 @@ const styles = StyleSheet.create({
   onlineIcon: { width: 6, height: 6 },
   onlineText: { color: "#2FC273", fontSize: 12 },
   offlineText: { color: "#999999" },
+  messageArea: { flex: 1, overflow: "hidden" },
   messageList: {
     flexGrow: 1,
     // 倒序列表中布局的 flex-end 映射为视觉顶部：内容不满一屏时从顶部开始展示
@@ -1973,6 +2107,18 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     paddingHorizontal: 12,
     gap: 12,
+  },
+  giftComposer: { backgroundColor: "#F2F2F2", paddingHorizontal: 16 },
+  giftComposerRow: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
+  giftComposerBar: { flex: 1, minWidth: 0, borderRadius: 24, gap: 10 },
+  giftButton: {
+    width: 42,
+    height: 42,
+    marginBottom: 1,
+    borderRadius: 21,
+    backgroundColor: colors.brand,
+    alignItems: "center",
+    justifyContent: "center",
   },
   // 页面模式输入框外壳：44 = 单行 22 + 上下内边距 11；左右留白 12
   inputWrapPage: {

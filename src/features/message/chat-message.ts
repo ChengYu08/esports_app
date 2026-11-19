@@ -1,3 +1,4 @@
+import type { GiftAnimationSize } from "../gift/gift.api";
 import type { AfterSaleCardPayload } from "../order/after-sale-card";
 import { AFTER_SALE_CARD_TITLE } from "../order/after-sale-card";
 
@@ -92,7 +93,21 @@ export type CsInviteCardMessage = {
   isMine: boolean;
 };
 
-export type ChatMessage = ChatTextMessage | ChatMarkdownMessage | ChatImageMessage | RoomInviteMessage | AfterSaleCardMessage | OrderNotifyCardMessage | CsInviteCardMessage;
+export type GiftChatMessage = {
+  id: string;
+  kind: "gift";
+  senderName: string;
+  receiverName: string;
+  giftName: string;
+  iconUrl?: string;
+  iconAsset?: number;
+  mockAnimationSize?: GiftAnimationSize;
+  quantity: number;
+  time: string;
+  isMine: boolean;
+};
+
+export type ChatMessage = ChatTextMessage | ChatMarkdownMessage | ChatImageMessage | RoomInviteMessage | AfterSaleCardMessage | OrderNotifyCardMessage | CsInviteCardMessage | GiftChatMessage;
 
 export function messagePreview(message: ChatMessage): string {
   switch (message.kind) {
@@ -105,6 +120,8 @@ export function messagePreview(message: ChatMessage): string {
       return message.title;
     case "csInvite":
       return "[接待邀请]";
+    case "gift":
+      return "[礼物]";
     case "markdown":
       // 与 Web 端一致：摘要剥掉 markdown 标记只留纯文本，空内容回退为 [通知]。
       return message.text.replace(/[*_~`#>]+/g, "").trim() || "[通知]";
@@ -168,6 +185,10 @@ function mergeCustomPayload(fields: Record<string, unknown>, payload: Record<str
   const metadata = new Set(["name", "data", "identifier", "messageIdentifier"]);
   const businessFields = Object.fromEntries(Object.entries(fields).filter(([key]) => !metadata.has(key)));
   return { ...businessFields, ...payload };
+}
+
+function giftText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
 }
 
 /** 融云给的是裸 base64，拼成 data URI 供图片组件直接渲染；空值表示该消息没有缩略图 */
@@ -239,6 +260,25 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
   if (customIdentifier === "RC:CmdMsg") return null;
   const customName = customIdentifier === "RC:CustomMsg" ? String(message.name || fields.name || "") : customIdentifier;
   const customPayload = parsePayload(message.data ?? fields.data);
+
+  if (customName === "GIFT_IM_MESSAGE") {
+    const payload = mergeCustomPayload(fields, customPayload);
+    const quantity = typeof payload.quantity === "number" ? payload.quantity : Number(giftText(payload.quantity));
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 9999) {
+      return null;
+    }
+    return {
+      id: giftText(payload.messageId) || id,
+      kind: "gift",
+      senderName: giftText(parsePayload(payload.sender).nickname) || "匿名用户",
+      receiverName: giftText(parsePayload(payload.receiver).nickname) || "匿名用户",
+      giftName: giftText(payload.giftName) || "礼物",
+      iconUrl: giftText(payload.iconUrl) || giftText(payload.staticResourceUrl) || undefined,
+      quantity,
+      time,
+      isMine,
+    };
+  }
 
   if (customName === "PZAfterSaleApply") {
     const payload = mergeCustomPayload(fields, customPayload) as Partial<AfterSaleCardPayload>;
