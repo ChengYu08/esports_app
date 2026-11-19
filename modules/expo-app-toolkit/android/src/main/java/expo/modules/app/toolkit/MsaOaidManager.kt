@@ -9,6 +9,7 @@ import android.util.Log
 import com.bun.miitmdid.core.MdidSdkHelper
 import com.bun.miitmdid.interfaces.IIdentifierListener
 import com.bun.miitmdid.interfaces.IdSupplier
+import com.umeng.commonsdk.UMConfigure
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -16,6 +17,8 @@ import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import kotlin.coroutines.resume
@@ -38,6 +41,10 @@ object MsaOaidManager {
   private val handler = Handler(Looper.getMainLooper())
   private val waiters = CopyOnWriteArrayList<(String) -> Unit>()
   private val fallbackDeviceIdStore = FallbackDeviceIdStore()
+  private val umengOaidMutex = Mutex()
+
+  @Volatile
+  private var umengOaid = ""
 
   @Volatile
   private var initialized = false
@@ -69,25 +76,86 @@ object MsaOaidManager {
 
   suspend fun getOaid(context: Context): String {
     val appContext = context.applicationContext
-    if (!PrivacyConsentState.isAccepted(appContext)) return ""
-    if (initialized) return currentOaid.ifBlank { getFallbackDeviceId(appContext) }
-    initialize(appContext)
-    val result = withTimeoutOrNull(10_000L) {
-      suspendCancellableCoroutine { continuation ->
-        if (initialized) {
-          continuation.resume(currentOaid)
-        } else {
-          val waiter: (String) -> Unit = { value ->
-            if (continuation.isActive) continuation.resume(value)
+    if (!PrivacyConsentState.isAccepted(appContext)) {
+      debugLog(appContext, "OAID lookup skipped: privacy consent not granted")
+      return ""
+    }
+    debugLog(appContext, "Starting OAID lookup: trying MSA first")
+    val result = if (initialized) currentOaid else {
+      initialize(appContext)
+      withTimeoutOrNull(10_000L) {
+        suspendCancellableCoroutine { continuation ->
+          if (initialized) {
+            continuation.resume(currentOaid)
+          } else {
+            val waiter: (String) -> Unit = { value ->
+              if (continuation.isActive) continuation.resume(value)
+            }
+            waiters.add(waiter)
+            continuation.invokeOnCancellation { waiters.remove(waiter) }
+            if (initialized && waiters.remove(waiter)) waiter(currentOaid)
           }
-          waiters.add(waiter)
-          continuation.invokeOnCancellation { waiters.remove(waiter) }
-          if (initialized && waiters.remove(waiter)) waiter(currentOaid)
+        }
+      }.orEmpty()
+    }
+    if (result.isNotBlank()) {
+      debugLog(appContext, "OAID source: MSA")
+      return result
+    }
+    if (currentOaid.isNotBlank()) {
+      debugLog(appContext, "OAID source: MSA (received after wait)")
+      return currentOaid
+    }
+    debugLog(appContext, "MSA OAID unavailable or timed out; trying Umeng")
+    val umengResult = getUmengOaid(appContext)
+    // 等待期间 MSA 可能返回真实 OAID，仍优先使用 MSA 的结果。
+    val msaResult = currentOaid
+    if (msaResult.isNotBlank()) {
+      debugLog(appContext, "OAID source: MSA (received while waiting for Umeng)")
+      return msaResult
+    }
+    if (umengResult.isNotBlank()) {
+      debugLog(appContext, "OAID source: Umeng")
+      return umengResult
+    }
+    debugLog(appContext, "Umeng OAID unavailable; trying local fallback ID")
+    val fallback = getFallbackDeviceId(appContext)
+    debugLog(appContext, if (fallback.isNotBlank()) "OAID source: local fallback ID" else "OAID lookup failed: local fallback ID unavailable")
+    return fallback
+  }
+
+  private suspend fun getUmengOaid(context: Context): String = umengOaidMutex.withLock {
+    if (umengOaid.isNotBlank()) {
+      debugLog(context, "Using cached Umeng OAID")
+      return@withLock umengOaid
+    }
+    debugLog(context, "Requesting Umeng OAID")
+    val result = withTimeoutOrNull(3_000L) {
+      suspendCancellableCoroutine { continuation ->
+        val completed = AtomicBoolean(false)
+        val finish: (String) -> Unit = { value ->
+          if (completed.compareAndSet(false, true)) continuation.resume(value)
+        }
+        try {
+          UMConfigure.getOaid(context) { value -> finish(value.orEmpty()) }
+        } catch (error: Exception) {
+          debugLog(context, "Umeng OAID request failed: ${error.javaClass.simpleName}")
+          finish("")
+        } catch (error: LinkageError) {
+          debugLog(context, "Umeng OAID linkage failed: ${error.javaClass.simpleName}")
+          finish("")
         }
       }
-    }.orEmpty()
-    // 等待超时不终止 SDK 初始化；晚到的真实 OAID 在后续调用时优先使用。
-    return result.ifBlank { currentOaid.ifBlank { getFallbackDeviceId(appContext) } }
+    }
+    when {
+      result == null -> debugLog(context, "Umeng OAID request timed out")
+      result.isBlank() -> debugLog(context, "Umeng OAID returned empty")
+      else -> {
+        debugLog(context, "Umeng OAID received")
+        umengOaid = result
+      }
+    }
+    result.orEmpty()
   }
 
   private fun getFallbackDeviceId(context: Context): String {
@@ -95,9 +163,16 @@ object MsaOaidManager {
     return runCatching {
       fallbackDeviceIdStore.getOrCreate(
         read = { prefs.getString("device_id", null) },
-        save = { prefs.edit().putString("device_id", it).commit() },
+        save = {
+          val saved = prefs.edit().putString("device_id", it).commit()
+          debugLog(context, if (saved) "Local fallback ID generated and saved" else "Failed to save local fallback ID")
+          saved
+        },
       )
-    }.getOrDefault("")
+    }.getOrElse {
+      debugLog(context, "Failed to read or generate local fallback ID: ${it.javaClass.simpleName}")
+      ""
+    }
   }
 
   @Synchronized
