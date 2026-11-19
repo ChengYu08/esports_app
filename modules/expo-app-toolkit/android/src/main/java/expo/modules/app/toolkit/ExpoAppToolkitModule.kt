@@ -100,6 +100,7 @@ class ExpoAppToolkitModule : Module() {
         ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
       PrivacyConsentState.markAccepted(context)
       RongPushHook.tryInit()
+      UmengConsentHook.tryInit()
       MsaOaidManager.initialize(context)
     }
   }

@@ -64,6 +64,7 @@
       "./plugins/withHonorPush",
       "./plugins/withHuaweiPush",
       "./plugins/withRongCloudAndroidInit",
+      "./plugins/withUmengAndroid",
       "./plugins/withRongCloudAndroidPushClick",
       "./plugins/withRongCloudIosPush",
       [

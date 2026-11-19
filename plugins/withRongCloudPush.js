@@ -35,7 +35,7 @@ const APP_GRADLE_SNIPPET = `
 // @generated begin ${TAG}
 android {
     defaultConfig {
-        manifestPlaceholders = [
+        manifestPlaceholders += [
             RONG_PUSH_ENABLE : "true",
             XIAOMI_APP_ID    : "\\"\${MI_PUSH_APPID}\\"",
             XIAOMI_APP_KEY   : "\\"\${MI_PUSH_APPKEY}\\"",
