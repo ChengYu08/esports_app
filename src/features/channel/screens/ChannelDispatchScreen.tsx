@@ -15,6 +15,7 @@ import { isQuickMatchActive, type MatchGame } from "@/features/match/api/match.t
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { CachedImage } from "@/shared/ui/CachedImage";
+import { showToast } from "@/shared/ui/app-toast";
 import { roomOrderApi, type DispatchDraft, type DispatchMember, type DispatchService } from "../api/room-order.api";
 import { checkDispatchPreview, resolveDispatchResult, type PendingDispatch } from "../dispatch-draft";
 import { ChannelMatchForm, type ChannelMatchValue } from "../components/ChannelMatchForm";
@@ -198,13 +199,15 @@ export default function ChannelDispatchScreen() {
         if (useAuthStore.getState().accessToken !== token || useAuthStore.getState().user?.id !== ownerId || activeRoom?.roomId !== currentRoom?.roomId || activeRoom?.roomVersion !== currentRoom?.roomVersion) {
           return;
         }
-        const result = await publishQuickMatch({ clubId: Number(context.data.clubId), buyerUserId: Number(matchForm.buyer.userId), roomId: Number(roomId), publishType: "RECEPTION", gameId: Number(matchForm.game), gameModeId: Number(matchForm.match.gameModeId), gameLevelId: Number(matchForm.match.gameLevelId), gameServiceId: Number(matchForm.match.gameServiceId), genderRequirement: matchForm.match.genderRequirement, quantity: matchForm.match.quantity, needVoice: false, voiceRequirement: "NONE", rankRequirement: matchForm.rankRequirement, companionPreference: matchForm.match.companionPreference, remark: matchForm.remark.trim() || undefined }, token);
+        await publishQuickMatch({ clubId: Number(context.data.clubId), buyerUserId: Number(matchForm.buyer.userId), roomId: Number(roomId), publishType: "RECEPTION", gameId: Number(matchForm.game), gameModeId: Number(matchForm.match.gameModeId), gameLevelId: Number(matchForm.match.gameLevelId), gameServiceId: Number(matchForm.match.gameServiceId), genderRequirement: matchForm.match.genderRequirement, quantity: matchForm.match.quantity, needVoice: false, voiceRequirement: "NONE", rankRequirement: matchForm.rankRequirement, companionPreference: matchForm.match.companionPreference, remark: matchForm.remark.trim() || undefined }, token);
         const nextRoom = useVoiceRoomSessionStore.getState().activeRoom;
         if (useAuthStore.getState().accessToken !== token || useAuthStore.getState().user?.id !== ownerId || activeRoom?.roomId !== nextRoom?.roomId || activeRoom?.roomVersion !== nextRoom?.roomVersion) {
           return;
         }
+        // 代客派单发布成功：不进匹配页，关页回频道房间（进度可从派单中心/房间通知卡查看）
         allowLeave.current = true;
-        router.replace({ pathname: "/match/matching/[requestNo]", params: { requestNo: result.requestNo, ...(result.expireTime ? { expireTime: result.expireTime } : {}) } });
+        showToast("派单发布成功");
+        router.back();
         return;
       }
       if (!request) {
