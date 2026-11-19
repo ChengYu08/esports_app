@@ -13,11 +13,22 @@ type CircleVideoPlayerProps = {
   post: CircleVideoPost;
   active: boolean;
   shouldPlay: boolean;
+  mixWithVoiceRoom: boolean;
   token?: string;
   /** 当前视图真实首帧就绪后回调。 */
   onFirstFrame: () => void;
   onError: () => void;
 };
+
+/** VideoPlayer 是命令式原生对象，属性写入集中在组件外避免被当作 React props 修改。 */
+function applyPlayerAudioPolicy(
+  player: CircleVideoPlayerProps["player"],
+  mixWithVoiceRoom: boolean,
+) {
+  // 先切混音策略再打开音轨，避免正在播放的 Android 播放器短暂抢占 RTC 音频焦点。
+  player.mixAudioMode = mixWithVoiceRoom ? "mixWithOthers" : "auto";
+  player.muted = false;
+}
 
 export function CircleVideoPlayer({
   player,
@@ -25,6 +36,7 @@ export function CircleVideoPlayer({
   post,
   active,
   shouldPlay,
+  mixWithVoiceRoom,
   token,
   onFirstFrame,
   onError,
@@ -98,18 +110,28 @@ export function CircleVideoPlayer({
   useEvent(player, "onError", onError);
 
   useEffect(() => {
+    // 登录等普通路由返回时会复用同源播放器；已有播放进度说明首帧此前已展示，
+    // 新挂载的 VideoView 不一定再次发送首帧事件，需要直接恢复封面交接状态。
+    if (
+      player.currentTime > 0 &&
+      circlePlayerPool.holdsSource(slot, post.id)
+    ) {
+      frameReadyRef.current = true;
+    }
     // 同一视图在播放窗口内切换激活状态时，保留已经显示的画面。
     revealFirstFrame();
-  }, [revealFirstFrame]);
+  }, [player, post.id, revealFirstFrame, slot]);
 
   useEffect(() => {
+    // 语聊房存续时让视频与 RTC 混音，两路声音同时保留。
+    applyPlayerAudioPolicy(player, mixWithVoiceRoom);
     if (active && shouldPlay) {
       player.play();
     } else {
       player.pause();
       lastProgressAt.current = null;
     }
-  }, [active, player, shouldPlay]);
+  }, [active, mixWithVoiceRoom, player, shouldPlay]);
 
   useEffect(
     () => () => {

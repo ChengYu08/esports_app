@@ -12,7 +12,6 @@ const blurAvailable = requireOptionalNativeModule("ExpoBlur") != null;
 
 const maleIcon = require("../../../assets/svgs/gender-male.svg");
 const femaleIcon = require("../../../assets/svgs/gender-female.svg");
-const diamondIcon = require("../../../assets/message/order-assistant-coin-3f6fcf.webp");
 const emptyAvatar = require("../../../assets/mine/mine-avatar.png");
 const statusPlayingIcon = require("../../../assets/svgs/club-status-playing.svg");
 const statusIdleIcon = require("../../../assets/svgs/club-status-idle.svg");
@@ -190,7 +189,7 @@ export const CompanionCard = memo(function CompanionCard({
         <View style={styles.priceRow}>
           <View style={styles.priceWrap}>
             <Text style={styles.price}>{price}</Text>
-            <CachedImage source={diamondIcon} style={styles.diamond} />
+            <Text style={styles.diamond}>钻石</Text>
           </View>
           <View style={styles.salesWrap}>
             <Text style={styles.salesLabel}>销量</Text>
@@ -336,7 +335,7 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
     textAlignVertical: "center",
   },
-  diamond: { width: 15, height: 13, marginBottom: 5 },
+  diamond: { fontSize: 11, fontWeight: "400", color: "#979799", lineHeight: 16, marginLeft: 2 },
   salesWrap: {
     marginLeft: "auto",
     flexDirection: "row",

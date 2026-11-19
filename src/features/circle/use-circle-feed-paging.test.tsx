@@ -42,7 +42,7 @@ describe("视频列表吸附", () => {
     view.paging.onScrollBeginDrag();
     view.paging.onScrollEndDrag(scrollEvent(1450));
     await advanceTime(200);
-    expect(view.scrollToOffset).toHaveBeenCalledWith({ offset: 1600, animated: false });
+    expect(view.scrollToOffset).toHaveBeenCalledWith({ offset: 1600, animated: true });
     expect(view.onPageChange).toHaveBeenCalledWith(2);
     await view.unmount();
   });
@@ -55,7 +55,7 @@ describe("视频列表吸附", () => {
     await advanceTime(300);
     expect(view.scrollToOffset).not.toHaveBeenCalled();
     view.paging.onMomentumScrollEnd(scrollEvent(1590));
-    expect(view.scrollToOffset).toHaveBeenCalledWith({ offset: 1600, animated: false });
+    expect(view.scrollToOffset).toHaveBeenCalledWith({ offset: 1600, animated: true });
     await view.unmount();
   });
 

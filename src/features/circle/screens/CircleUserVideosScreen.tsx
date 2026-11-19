@@ -19,7 +19,10 @@ import type { CircleVideoPost } from "@/features/circle/circle-data";
 import { circlePlayerPool } from "@/features/circle/circle-player-pool";
 import { CircleVideoCard } from "@/features/circle/components/CircleVideoCard";
 import { useCircleBlockedUserIds } from "@/features/circle/use-circle-blocked-users";
-import { useCircleFeedPaging } from "@/features/circle/use-circle-feed-paging";
+import {
+  CIRCLE_FEED_DRAW_DISTANCE_MULTIPLIER,
+  useCircleFeedPaging,
+} from "@/features/circle/use-circle-feed-paging";
 import { CircleFeedSkeleton } from "@/features/circle/components/CircleFeedSkeleton";
 import { EmptyState } from "@/shared/ui/AsyncStates";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
@@ -54,10 +57,10 @@ export default function CircleUserVideosScreen() {
   const pendingPostIdRef = useRef(postId && postId !== "" ? postId : null);
   const activeRoom = useVoiceRoomSessionStore((state) => state.activeRoom);
   const joiningRoom = useVoiceRoomSessionStore((state) => state.joiningRoom);
-  const shouldPlay = appIsActive && !activeRoom && !joiningRoom;
+  const voiceRoomActive = Boolean(activeRoom || joiningRoom);
   const focused = useIsFocused();
   // 播放资格 = 自身条件 AND 路由焦点：上层再压路由时让出全局播放器池
-  const feedActive = shouldPlay && focused;
+  const feedActive = appIsActive && focused;
   const feedId = useMemo(() => `circle-user:${userId ?? "mine"}`, [userId]);
 
   // 焦点仲裁：聚焦时接管播放器池，失焦时条件释放（仅当自己仍持仲裁权）
@@ -160,6 +163,10 @@ export default function CircleUserVideosScreen() {
     }
   }, [posts, feedHeight, videoQuery]);
 
+  const handlePlaybackChange = useCallback((videoId: string, isPlaying: boolean) => {
+    setManualPlayback({ videoId, isPlaying });
+  }, []);
+
   const renderPost = useCallback(
     ({ item, index }: ListRenderItemInfo<CircleVideoPost>) => {
       // 本页始终由用户在个人主页点选某条视频进入，进入即自动播放（含第一条）
@@ -174,19 +181,26 @@ export default function CircleUserVideosScreen() {
           height={feedHeight}
           active={feedActive && index === visibleActiveIndex}
           playing={isPlaying}
-          onPlaybackChange={(nextPlaying) => {
-            setManualPlayback({ videoId: item.id, isPlaying: nextPlaying });
-          }}
+          mixWithVoiceRoom={voiceRoomActive}
+          onPlaybackChange={handlePlaybackChange}
           shouldPreload={feedActive && index === visibleActiveIndex + 1}
           shouldRetain={feedActive && index === visibleActiveIndex - 1}
         />
       );
     },
-    [visibleActiveIndex, feedId, feedHeight, manualPlayback, feedActive],
+    [
+      feedActive,
+      feedHeight,
+      feedId,
+      handlePlaybackChange,
+      manualPlayback,
+      visibleActiveIndex,
+      voiceRoomActive,
+    ],
   );
   const listExtraData = useMemo(
-    () => ({ visibleActiveIndex, feedId, feedHeight, manualPlayback, feedActive }),
-    [visibleActiveIndex, feedId, feedHeight, manualPlayback, feedActive],
+    () => ({ visibleActiveIndex, feedId, feedHeight, manualPlayback, feedActive, voiceRoomActive }),
+    [visibleActiveIndex, feedId, feedHeight, manualPlayback, feedActive, voiceRoomActive],
   );
 
   const handleEndReached = useCallback(() => {
@@ -228,7 +242,7 @@ export default function CircleUserVideosScreen() {
           keyExtractor={(item) => item.id}
           renderItem={renderPost}
           getItemType={() => "video"}
-          drawDistance={feedHeight * 2}
+          drawDistance={feedHeight * CIRCLE_FEED_DRAW_DISTANCE_MULTIPLIER}
           {...paging}
           showsVerticalScrollIndicator={false}
           onEndReached={handleEndReached}

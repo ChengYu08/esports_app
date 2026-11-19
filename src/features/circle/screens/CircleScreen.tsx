@@ -16,7 +16,10 @@ import type { CircleFeedKind, CircleVideoPost } from "@/features/circle/circle-d
 import { CIRCLE_HOME_FEED_ID, circlePlayerPool } from "@/features/circle/circle-player-pool";
 import { CircleVideoCard } from "@/features/circle/components/CircleVideoCard";
 import { useCircleBlockedUserIds } from "@/features/circle/use-circle-blocked-users";
-import { useCircleFeedPaging } from "@/features/circle/use-circle-feed-paging";
+import {
+  CIRCLE_FEED_DRAW_DISTANCE_MULTIPLIER,
+  useCircleFeedPaging,
+} from "@/features/circle/use-circle-feed-paging";
 import { CircleFeedSkeleton } from "@/features/circle/components/CircleFeedSkeleton";
 import { CircleFeedPaginationStatus } from "@/features/circle/components/CircleFeedPaginationStatus";
 import { EmptyState } from "@/shared/ui/AsyncStates";
@@ -34,6 +37,8 @@ const FEED_KINDS: { key: CircleFeedKind; label: string }[] = [
 const TOP_MASK_HEIGHT = 120;
 const TAB_SWIPE_DISTANCE = 60;
 const TAB_SWIPE_VELOCITY = 700;
+/** 提前加载下一页，给视频滑动和网络请求留出缓冲。 */
+const FEED_PREFETCH_REMAINING = 3;
 
 function circleFeedQueryOptions(kind: CircleFeedKind, accessToken: string | null | undefined) {
   return infiniteQueryOptions({
@@ -81,7 +86,8 @@ export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
   const previousBlockedUserIdsRef = useRef(blockedUserIds);
   const activeRoom = useVoiceRoomSessionStore((state) => state.activeRoom);
   const joiningRoom = useVoiceRoomSessionStore((state) => state.joiningRoom);
-  const shouldPlay = active && appIsActive && !activeRoom && !joiningRoom;
+  const voiceRoomActive = Boolean(activeRoom || joiningRoom);
+  const shouldPlay = active && appIsActive;
   const feedKind = kind === "follow" && !accessToken ? "latest" : kind;
   const activeIndex = activePage.kind === feedKind ? activePage.index : 0;
 
@@ -199,6 +205,13 @@ export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
     [active, feedKind, selectKind],
   );
 
+  const handlePlaybackChange = useCallback((videoId: string, isPlaying: boolean) => {
+    setManualPlayback({ videoId, isPlaying });
+  }, []);
+  const handleBlockSuccess = useCallback(() => {
+    setManualPlayback(null);
+  }, []);
+
   const renderPost = useCallback(
     ({ item, index }: ListRenderItemInfo<CircleVideoPost>) => {
       const isPlaying = manualPlayback?.videoId === item.id
@@ -212,22 +225,28 @@ export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
           height={feedHeight}
           active={shouldPlay && index === visibleActiveIndex}
           playing={isPlaying}
-          onPlaybackChange={(nextPlaying) => {
-            setManualPlayback({ videoId: item.id, isPlaying: nextPlaying });
-          }}
-          onBlockSuccess={() => {
-            setManualPlayback(null);
-          }}
+          mixWithVoiceRoom={voiceRoomActive}
+          onPlaybackChange={handlePlaybackChange}
+          onBlockSuccess={handleBlockSuccess}
           shouldPreload={shouldPlay && index === visibleActiveIndex + 1}
           shouldRetain={shouldPlay && index === visibleActiveIndex - 1}
         />
       );
     },
-    [visibleActiveIndex, bottomInset, feedHeight, manualPlayback, shouldPlay],
+    [
+      bottomInset,
+      feedHeight,
+      handleBlockSuccess,
+      handlePlaybackChange,
+      manualPlayback,
+      shouldPlay,
+      visibleActiveIndex,
+      voiceRoomActive,
+    ],
   );
   const listExtraData = useMemo(
-    () => ({ visibleActiveIndex, feedHeight, manualPlayback, shouldPlay, bottomInset }),
-    [visibleActiveIndex, feedHeight, manualPlayback, shouldPlay, bottomInset],
+    () => ({ visibleActiveIndex, feedHeight, manualPlayback, shouldPlay, voiceRoomActive, bottomInset }),
+    [visibleActiveIndex, feedHeight, manualPlayback, shouldPlay, voiceRoomActive, bottomInset],
   );
 
   const handleEndReached = useCallback(() => {
@@ -235,6 +254,20 @@ export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
       void feedQuery.fetchNextPage();
     }
   }, [feedQuery]);
+
+  useEffect(() => {
+    const remaining = posts.length - visibleActiveIndex - 1;
+    if (
+      active &&
+      posts.length > 0 &&
+      remaining <= FEED_PREFETCH_REMAINING &&
+      feedQuery.hasNextPage &&
+      !feedQuery.isFetchingNextPage &&
+      !feedQuery.isFetchNextPageError
+    ) {
+      void feedQuery.fetchNextPage();
+    }
+  }, [active, feedQuery, posts.length, visibleActiveIndex]);
 
   const paging = useCircleFeedPaging({
     listRef,
@@ -269,7 +302,7 @@ export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
           keyExtractor={(item) => item.id}
           renderItem={renderPost}
           getItemType={() => "video"}
-          drawDistance={feedHeight * 2}
+          drawDistance={feedHeight * CIRCLE_FEED_DRAW_DISTANCE_MULTIPLIER}
           {...paging}
           showsVerticalScrollIndicator={false}
           onEndReached={handleEndReached}
@@ -303,7 +336,6 @@ export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
       {posts.length > 0 ? (
         <CircleFeedPaginationStatus
           bottomInset={bottomInset}
-          loading={feedQuery.isFetchingNextPage}
           failed={feedQuery.isFetchNextPageError}
           hasMore={feedQuery.hasNextPage}
           pageCount={feedQuery.data?.pages.length ?? 1}

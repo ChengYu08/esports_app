@@ -30,7 +30,6 @@ import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import AlipayPayment from "../../../../modules/alipay-payment";
 
-const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
 const headerBg = require("../../../../assets/images/star-recharge-header-bg.png");
 const alipayIcon = require("../../../../assets/images/star-recharge-alipay.png");
 const wechatIcon = require("../../../../assets/images/star-recharge-wechat.png");
@@ -549,12 +548,8 @@ function RechargeOption({
       style={[styles.packageCard, selected && styles.packageCardSelected]}
     >
       <View style={styles.packageAmount}>
-        <Image
-          source={diamondIcon}
-          contentFit="contain"
-          style={styles.packageIcon}
-        />
         <Text style={styles.packageDiamonds}>{formatAmount(diamonds)}</Text>
+        <Text style={styles.diamondUnit}>钻石</Text>
       </View>
       <Text style={styles.packagePrice}>¥{formatAmount(price)}</Text>
     </Pressable>
@@ -649,13 +644,19 @@ const styles = StyleSheet.create({
   },
   packageFiller: { flex: 1 },
   packageAmount: { flexDirection: "row", alignItems: "center", gap: 4 },
-  packageIcon: { width: 16, height: 16 },
   packageDiamonds: {
     color: "#0A0A0A",
     fontSize: 18,
     lineHeight: 22,
     fontVariant: ["tabular-nums"],
     ...getDDinProStyle(600),
+  },
+  diamondUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
   },
   packagePrice: {
     color: "#656566",

@@ -238,11 +238,7 @@ export const OrderCard = memo(function OrderCard({
                   ? formatStar(computeOrderPayableStars(item))
                   : item.totalPrice}
               </Text>
-              <CachedImage
-                source={require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png")}
-                contentFit="contain"
-                style={styles.diamondIcon}
-              />
+              <Text style={styles.diamondUnit}>钻石</Text>
             </View>
           </View>
         </View>
@@ -567,7 +563,13 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     fontWeight: "500",
   },
-  diamondIcon: { width: 14, height: 14 },
+  diamondUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
+  },
   actions: {
     minHeight: 26,
     flexDirection: "row",

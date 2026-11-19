@@ -41,7 +41,6 @@ import { navigateToVoiceRoom } from "@/features/voice-room/navigate-voice-room";
 import { requireLogin } from "@/shared/navigation/require-login";
 
 const avatar = require("../../../../assets/mine/mine-avatar.png");
-const diamondIcon = require("../../../../assets/images/my-diamonds-coin.png");
 const heroBackground = require("../../../../assets/mine/mine-hero-bg.webp");
 const menuClubIcon = require("../../../../assets/svgs/mine-menu-club.svg");
 const settingsIcon = require("../../../../assets/svgs/mine-settings.svg");
@@ -462,7 +461,7 @@ export default function MineScreen() {
               <Text numberOfLines={1} style={styles.walletBalance}>
                 {user?.starBalance ?? "--"}
               </Text>
-              <Image source={diamondIcon} contentFit="contain" style={styles.walletDiamond} />
+              <Text style={styles.gameUnit}>钻石</Text>
             </View>
             <View style={styles.rechargeButton}>
               <Text style={styles.rechargeText}>充值</Text>
@@ -690,9 +689,26 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 12,
   },
-  walletBalanceRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 4 },
-  walletBalance: { flexShrink: 1, color: "#FE1F4C", fontSize: 24, lineHeight: 32, fontWeight: "600" },
-  walletDiamond: { width: 16, height: 16 },
+  walletBalanceRow: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  walletBalance: {
+    flexShrink: 1,
+    color: "#FE1F4C",
+    fontSize: 24,
+    lineHeight: 32,
+    fontWeight: "600",
+  },
+  gameUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
+  },
   rechargeButton: {
     minWidth: 52,
     height: 32,
