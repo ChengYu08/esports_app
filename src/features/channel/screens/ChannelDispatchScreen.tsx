@@ -158,8 +158,10 @@ export default function ChannelDispatchScreen() {
     if (!card.member || !designatedForm.game) { Alert.alert("提示", "请先选择游戏和陪玩"); return; }
     try {
       const result = await roomOrderApi.catalog(roomId, card.member.userId, token);
+      // 模式选项左侧展示当前游戏的圆形图标（否则是空的头像兜底灰圆）
+      const gameIcon = games.data?.find((item) => item.id === designatedForm.game)?.iconUrl ?? null;
       const options = result.items.filter((item) => String(item.gameId) === designatedForm.game);
-      setPicker({ title: "选择模式", options: options.map((item) => ({ label: `${item.displayName}  ${item.unitPrice}星钻/${item.unitName}`, value: item.companionServiceId })), choose: (id) => updateDesignatedCard(card.key, { service: options.find((item) => item.companionServiceId === id), quantity: 1 }) });
+      setPicker({ title: "选择模式", options: options.map((item) => ({ label: `${item.displayName}  ${item.unitPrice}星钻/${item.unitName}`, value: item.companionServiceId, avatar: gameIcon })), choose: (id) => updateDesignatedCard(card.key, { service: options.find((item) => item.companionServiceId === id), quantity: 1 }) });
     } catch (error) { Alert.alert("加载失败", error instanceof Error ? error.message : "请重试"); }
   }
   const activeForm = tab === "match" ? matchForm : designatedForm;
@@ -243,13 +245,18 @@ export default function ChannelDispatchScreen() {
         </View>
       </AnimatedPagerView>
       {keyboardVisible ? null : <View style={[styles.bottom, { paddingBottom: insets.bottom + 16 }]}>
-        <Pressable style={styles.agreement} onPress={() => { if (!pending && !busy) { setAgreed(!agreed); } }}>
-          {agreed ? <View style={styles.checkboxChecked}><Checkmark16Regular color="white" width={12} height={12} /></View> : <View style={styles.checkbox} />}
-          <Text style={styles.agreementText}>已阅读并同意</Text>
-          <Pressable onPress={() => openInAppWebView(APP_LINKS.withdrawAgreement, "提现协议")} hitSlop={4}><Text style={styles.agreementLink}>《提现协议》</Text></Pressable>
-          <Text style={styles.agreementText}>和</Text>
-          <Pressable onPress={() => openInAppWebView(APP_LINKS.companionWithdrawRule, "陪玩提现规则")} hitSlop={4}><Text style={styles.agreementLink}>《陪玩提现规则》</Text></Pressable>
-        </Pressable>
+        <View style={styles.agreement}>
+          <Pressable onPress={() => { if (!pending && !busy) { setAgreed(!agreed); } }} hitSlop={8}>
+            {agreed ? <View style={styles.checkboxChecked}><Checkmark16Regular color="white" width={12} height={12} /></View> : <View style={styles.checkbox} />}
+          </Pressable>
+          {/* 单条 Text 内嵌链接：链接自动继承正文字号行高（一致），JSX 相邻无空白（无空格）；内层链接 onPress 优先于外层文字 */}
+          <Text style={styles.agreementText} onPress={() => { if (!pending && !busy) { setAgreed(!agreed); } }}>
+            已阅读并同意
+            <Text style={styles.agreementLink} onPress={() => openInAppWebView(APP_LINKS.withdrawAgreement, "提现协议")}>《提现协议》</Text>
+            和
+            <Text style={styles.agreementLink} onPress={() => openInAppWebView(APP_LINKS.companionWithdrawRule, "陪玩提现规则")}>《陪玩提现规则》</Text>
+          </Text>
+        </View>
         <View style={styles.footer}>
           <Pressable style={styles.cancel} onPress={close}><Text style={styles.cancelText}>取消</Text></Pressable>
           <Pressable style={[styles.submit, !valid && !pending && styles.muted]} onPress={submit} disabled={busy}><Text style={styles.white}>{busy ? "创建中…" : pending ? "重试创建" : "创建订单"}</Text></Pressable>
@@ -280,11 +287,19 @@ function FieldSelect({ label, value, avatar, disabled, onPress }: { label: strin
   </View>;
 }
 
-/** 游戏选择：图标 + 名称按 2 列瀑布流排布（宽度随值区自适应），选中态浅红底描边红字 */
+/** 游戏选择：垂直列表，一行一个；超过 10 个时内部滚动，默认露出第 11 个的一半提示可滑 */
 function GameField({ games, game, disabled, onChange }: { games: MatchGame[]; game: string; disabled: boolean; onChange: (id: string) => void }) {
+  // 行高 40 + 行距 8：10 行整 + 第 11 行露出 20（半行）= 10.5 * 40 + 10 * 8 = 500
+  const GAME_ROW_HEIGHT = 40;
+  const GAME_ROW_GAP = 8;
+  const listMaxHeight = games.length > 10 ? 10.5 * GAME_ROW_HEIGHT + 10 * GAME_ROW_GAP : undefined;
   return <View style={styles.field}>
     <FieldTitle label="游戏" />
-    <View style={styles.gameList}>{games.map((item) => <Pressable key={item.id} disabled={disabled} onPress={() => onChange(item.id)} style={[styles.game, game === item.id && styles.gameSelected]}>{item.iconUrl ? <CachedImage source={{ uri: item.iconUrl }} style={styles.gameIcon} /> : <View style={styles.gameIconFallback} />}<Text style={game === item.id ? styles.gameSelectedText : styles.gameText} numberOfLines={1}>{item.name}</Text></Pressable>)}</View>
+    <View style={styles.gameListWrap}>
+      <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={listMaxHeight != null ? { maxHeight: listMaxHeight } : undefined} contentContainerStyle={styles.gameList}>
+        {games.map((item) => <Pressable key={item.id} disabled={disabled} onPress={() => onChange(item.id)} style={[styles.game, game === item.id && styles.gameSelected]}>{item.iconUrl ? <CachedImage source={{ uri: item.iconUrl }} style={styles.gameIcon} /> : <View style={styles.gameIconFallback} />}<Text style={game === item.id ? styles.gameSelectedText : styles.gameText} numberOfLines={1}>{item.name}</Text></Pressable>)}
+      </ScrollView>
+    </View>
   </View>;
 }
 
@@ -398,14 +413,15 @@ const styles = StyleSheet.create({
   selectAvatar: { width: 24, height: 24, borderRadius: 12 },
   placeholder: { fontSize: 12, lineHeight: 18, color: "#CACACC" },
   value: { fontSize: 12, lineHeight: 18, color: "#0D0D0F", flexShrink: 1 },
-  // 游戏 2 列瀑布流：wrap + 每项 48% 宽（两列 + 8px 列间距 ≈ 100%），内容居中
-  gameList: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  game: { width: "48%", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 8, paddingVertical: 8, borderRadius: 4, backgroundColor: "#F5F6F7" },
+  // 游戏垂直列表：外层限高（>10 个时内部滚动），一行一个胶囊
+  gameListWrap: { flex: 1 },
+  gameList: { gap: 8 },
+  game: { height: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, borderRadius: 4, backgroundColor: "#F5F6F7" },
   gameSelected: { backgroundColor: "#FFF5F7", borderWidth: 0.5, borderColor: "#FE4267" },
   gameIcon: { width: 24, height: 24, borderRadius: 4 },
   gameIconFallback: { width: 24, height: 24, borderRadius: 4, backgroundColor: "#D9D9D9" },
-  gameText: { fontSize: 12, lineHeight: 18, color: "#0D0D0F" },
-  gameSelectedText: { fontSize: 12, lineHeight: 18, fontWeight: "500", color: "#FE1F4C" },
+  gameText: { fontSize: 12, lineHeight: 18, color: "#0D0D0F", flexShrink: 1 },
+  gameSelectedText: { fontSize: 12, lineHeight: 18, fontWeight: "500", color: "#FE1F4C", flexShrink: 1 },
   cardStack: { gap: 8 },
   orderCardHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   orderCardTitle: { fontSize: 14, lineHeight: 22, fontWeight: "500", color: "#0A0A0A" },
@@ -429,6 +445,7 @@ const styles = StyleSheet.create({
   checkbox: { width: 16, height: 16, borderRadius: 8, borderWidth: 1, borderColor: "#CACACC" },
   checkboxChecked: { width: 16, height: 16, borderRadius: 8, backgroundColor: "#FE1F4C", alignItems: "center", justifyContent: "center" },
   agreementText: { fontSize: 12, lineHeight: 18, color: "#7F7F80" },
+  // 嵌套在 agreementText 内：自动继承 12/18 字号行高，仅覆盖颜色
   agreementLink: { color: "#FE1F4C" },
   footer: { flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingTop: 8 },
   cancel: { width: 104, height: 42, borderRadius: 8, borderWidth: 1, borderColor: "#E9E9EB", backgroundColor: "white", justifyContent: "center", alignItems: "center" },
