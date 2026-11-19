@@ -20,7 +20,6 @@ import {
 } from "@/features/voice-room/ensure-real-name-before-enter";
 import { exitVoiceRoom } from "@/features/voice-room/exit-voice-room";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
-import { ensureVoiceDevice } from "@/features/voice-room/voice-room-device";
 import {
   resolveVoiceRoomId,
   voiceRoomApi,
@@ -130,20 +129,10 @@ function confirmSeckillRoomSwitch(current: VoiceRoomDetail): Promise<boolean> {
 }
 
 /**
- * 参与秒杀 / 恢复进试音房前：先交接跨设备占用，再确认退出本设备语聊房（对齐 PC seckill dispatch）。
- * joined/current 只返回本会话归属，其他设备占用必须先走设备交接，否则后端建房会报「其他设备使用」。
+ * 参与秒杀 / 恢复进试音房前：若已在语聊房则确认并 exit（对齐 PC seckill dispatch）。
  * @returns true 可继续发布/进房；false 已取消或退房失败
  */
 export async function leaveCurrentRoomIfNeeded(token: string): Promise<boolean> {
-  try {
-    await ensureVoiceDevice(token);
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "语音设备状态查询失败，请重试";
-    showToast(message);
-    return false;
-  }
-
   let joined: VoiceRoomDetail | null;
   try {
     joined = await voiceRoomApi.getJoinedRoom(token);
