@@ -1,11 +1,15 @@
 import { useCallback, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useEvent, type VideoPlayer } from "react-native-video";
 
 import { circlePlayerPool, type CirclePoolSlot } from "@/features/circle/circle-player-pool";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
+
+// 原生 onProgress 每 250ms 才回调一次，用线性缓动且时长略大于回调间隔，
+// 让进度条始终处于「追赶下一个目标」的状态，视觉上连续不卡顿。拖动时手势逐帧更新，保持跟手。
+const PROGRESS_EASE = Easing.linear;
 
 type CircleVideoProgressBarProps = {
   player: VideoPlayer;
@@ -53,6 +57,13 @@ export function CircleVideoProgressBar({
   const scrubbingValue = useSharedValue(false);
   const progress = useSharedValue(initialDuration > 0 ? initialPosition / initialDuration : 0);
 
+  const animateProgress = useCallback(
+    (next: number, duration = 260) => {
+      progress.set(withTiming(Math.max(0, Math.min(next, 1)), { duration, easing: PROGRESS_EASE }));
+    },
+    [progress],
+  );
+
   const updateDuration = useCallback((nextDuration: number) => {
     const value = validTime(nextDuration);
     if (value !== durationValue.get()) {
@@ -71,10 +82,10 @@ export function CircleVideoProgressBar({
       const position = validTime(data.currentTime);
       positionValue.set(position);
       if (!scrubbingValue.get()) {
-        progress.set(total > 0 ? Math.min(position / total, 1) : 0);
+        animateProgress(total > 0 ? Math.min(position / total, 1) : 0);
       }
     },
-    [player, positionValue, progress, scrubbingValue, updateDuration, videoUrl],
+    [animateProgress, player, positionValue, scrubbingValue, updateDuration, videoUrl],
   );
 
   const handleProgress = useCallback(
@@ -86,10 +97,10 @@ export function CircleVideoProgressBar({
       const position = validTime(data.currentTime);
       positionValue.set(position);
       if (!scrubbingValue.get()) {
-        progress.set(total > 0 ? Math.min(position / total, 1) : 0);
+        animateProgress(total > 0 ? Math.min(position / total, 1) : 0);
       }
     },
-    [player, positionValue, postId, progress, scrubbingValue, slot, updateDuration],
+    [animateProgress, player, positionValue, postId, scrubbingValue, slot, updateDuration],
   );
 
   useEvent(player, "onLoad", handleLoad);

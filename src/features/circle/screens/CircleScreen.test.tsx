@@ -1,6 +1,6 @@
 import type { ElementType } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CircleScreen } from "./CircleScreen";
 
@@ -18,9 +18,18 @@ const pagination = vi.hoisted(() => ({
   fetchNextPage: vi.fn(),
 }));
 const scrollToOffset = vi.hoisted(() => vi.fn());
+const voiceRoomState = vi.hoisted(() => ({
+  activeRoom: null as { roomId: string } | null,
+  joiningRoom: null as { roomId: string } | null,
+}));
 const ViewHost = "View" as unknown as ElementType;
 const FlashListHost = "FlashList" as unknown as ElementType;
 const PressableHost = "Pressable" as unknown as ElementType;
+
+afterEach(() => {
+  voiceRoomState.activeRoom = null;
+  voiceRoomState.joiningRoom = null;
+});
 
 vi.mock("react-native", () => ({
   AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
@@ -112,8 +121,8 @@ vi.mock("@/features/circle/use-circle-blocked-users", () => ({
   useCircleBlockedUserIds: () => blockedUsers,
 }));
 vi.mock("@/features/voice-room/voice-room-session", () => ({
-  useVoiceRoomSessionStore: (selector: (state: { activeRoom: null; joiningRoom: null }) => unknown) =>
-    selector({ activeRoom: null, joiningRoom: null }),
+  useVoiceRoomSessionStore: (selector: (state: typeof voiceRoomState) => unknown) =>
+    selector(voiceRoomState),
 }));
 vi.mock("@/features/circle/components/CircleVideoCard", () => ({ CircleVideoCard: () => null }));
 vi.mock("@/features/circle/components/CircleFeedSkeleton", () => ({ CircleFeedSkeleton: () => null }));
@@ -123,6 +132,29 @@ vi.mock("@/features/circle/circle.api", () => ({ fetchCircleFeedPage: vi.fn() })
 vi.mock("@/shared/theme/typography", () => ({ SYSTEM_FONT: "System" }));
 
 describe("CircleScreen tab transition", () => {
+  it("语聊房后台运行时当前视频与语聊混音播放", async () => {
+    voiceRoomState.activeRoom = { roomId: "voice-room" };
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => {
+      renderer = create(<CircleScreen active bottomInset={0} />);
+    });
+    await act(async () => {
+      renderer?.root.findAllByType(ViewHost)[0].props.onLayout({
+        nativeEvent: { layout: { height: 800 } },
+      });
+    });
+
+    const list = renderer!.root.findByType(FlashListHost);
+    const currentCard = list.props.renderItem({
+      item: list.props.data[0],
+      index: 0,
+    }).props;
+    expect(currentCard.active).toBe(true);
+    expect(currentCard.mixWithVoiceRoom).toBe(true);
+
+    await act(async () => renderer?.unmount());
+  });
+
   it("切到盼友圈自动播放首条视频，手动暂停后重新进入也自动播放", async () => {
     let renderer: ReactTestRenderer | undefined;
     await act(async () => {
@@ -142,7 +174,7 @@ describe("CircleScreen tab transition", () => {
     expect(firstCard().active).toBe(true);
     expect(firstCard().playing).toBe(true);
 
-    await act(async () => { firstCard().onPlaybackChange(false); });
+    await act(async () => { firstCard().onPlaybackChange("hot-video", false); });
     expect(firstCard().playing).toBe(false);
     await act(async () => { renderer?.update(<CircleScreen active={false} bottomInset={0} />); });
     expect(firstCard().active).toBe(false);
@@ -161,7 +193,7 @@ describe("CircleScreen tab transition", () => {
     await act(async () => {
       renderer?.root.findByType(FlashListHost).props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { y: 350 } } });
     });
-    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: true });
     await act(async () => renderer?.unmount());
   });
 
@@ -239,7 +271,7 @@ describe("CircleScreen tab transition", () => {
 });
 
 describe("CircleScreen pagination feedback", () => {
-  it("展示分页加载、失败重试和刷到底提示", async () => {
+  it("静默加载下一页，并展示失败重试和刷到底提示", async () => {
     pagination.loading = true;
     pagination.failed = false;
     pagination.hasMore = true;
@@ -248,10 +280,7 @@ describe("CircleScreen pagination feedback", () => {
 
     let renderer: ReactTestRenderer | undefined;
     await act(async () => { renderer = create(<CircleScreen active bottomInset={20} />); });
-    const loadingNotice = renderer?.root.findByProps({ accessibilityLabel: "正在加载更多内容" });
-    expect(loadingNotice?.props.accessibilityRole).toBe("progressbar");
-    expect(loadingNotice?.props.pointerEvents).toBe("none");
-    expect(loadingNotice?.props.style[1].bottom).toBe(90);
+    expect(renderer?.root.findAllByProps({ accessibilityLabel: "正在加载更多内容" })).toHaveLength(0);
 
     pagination.loading = false;
     pagination.failed = true;
@@ -273,5 +302,21 @@ describe("CircleScreen pagination feedback", () => {
     pagination.failed = false;
     pagination.hasMore = false;
     pagination.pageCount = 1;
+  });
+
+  it("距离列表末尾三条视频时提前加载下一页", async () => {
+    pagination.loading = false;
+    pagination.failed = false;
+    pagination.hasMore = true;
+    pagination.pageCount = 1;
+    pagination.fetchNextPage.mockClear();
+
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => { renderer = create(<CircleScreen active bottomInset={0} />); });
+
+    expect(pagination.fetchNextPage).toHaveBeenCalledTimes(1);
+    await act(async () => renderer?.unmount());
+
+    pagination.hasMore = false;
   });
 });

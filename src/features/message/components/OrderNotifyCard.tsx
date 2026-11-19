@@ -1,12 +1,10 @@
 import { Fragment, memo } from "react";
-import { Image } from "expo-image";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { CachedImage } from "@/shared/ui/CachedImage";
 
 import type { OrderNotifyCardMessage } from "../chat-message";
 
-const orderAssistantCoin = require("../../../../assets/message/order-assistant-coin-3f6fcf.webp");
 const fallbackGameIcon = require("../../../../assets/svgs/game.svg");
 
 type OrderNotifyCardProps = {
@@ -84,7 +82,7 @@ export const OrderNotifyCard = memo(function OrderNotifyCard({
           {item.totalPriceDesc ? (
             <View style={styles.examRow}>
               <Text style={styles.examLabelShort}>价格</Text>
-              <Text style={styles.examValueText}>{item.totalPriceDesc} 星钻</Text>
+              <Text style={styles.examValueText}>{item.totalPriceDesc} 钻石</Text>
             </View>
           ) : null}
           <View style={styles.examRow}>
@@ -113,10 +111,7 @@ export const OrderNotifyCard = memo(function OrderNotifyCard({
           ) : null}
           {item.totalPriceDesc ? (
             <View style={styles.price}>
-              <Text style={styles.amount}>
-                {item.totalPriceDesc}
-              </Text>
-              <Image source={orderAssistantCoin} style={styles.coin} />
+              <Text style={styles.amount}>{item.totalPriceDesc}</Text>
             </View>
           ) : null}
         </View>
@@ -210,5 +205,4 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     lineHeight: 18,
   },
-  coin: { width: 14, height: 12, flexShrink: 0 },
 });
