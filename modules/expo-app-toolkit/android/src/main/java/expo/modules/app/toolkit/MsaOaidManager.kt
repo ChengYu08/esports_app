@@ -37,6 +37,7 @@ object MsaOaidManager {
   private val initStarted = AtomicBoolean(false)
   private val handler = Handler(Looper.getMainLooper())
   private val waiters = CopyOnWriteArrayList<(String) -> Unit>()
+  private val fallbackDeviceIdStore = FallbackDeviceIdStore()
 
   @Volatile
   private var initialized = false
@@ -67,10 +68,11 @@ object MsaOaidManager {
   }
 
   suspend fun getOaid(context: Context): String {
-    if (!PrivacyConsentState.isAccepted(context.applicationContext)) return ""
-    if (initialized) return currentOaid
-    initialize(context)
-    return withTimeoutOrNull(10_000L) {
+    val appContext = context.applicationContext
+    if (!PrivacyConsentState.isAccepted(appContext)) return ""
+    if (initialized) return currentOaid.ifBlank { getFallbackDeviceId(appContext) }
+    initialize(appContext)
+    val result = withTimeoutOrNull(10_000L) {
       suspendCancellableCoroutine { continuation ->
         if (initialized) {
           continuation.resume(currentOaid)
@@ -83,7 +85,19 @@ object MsaOaidManager {
           if (initialized && waiters.remove(waiter)) waiter(currentOaid)
         }
       }
-    } ?: ""
+    }.orEmpty()
+    // 等待超时不终止 SDK 初始化；晚到的真实 OAID 在后续调用时优先使用。
+    return result.ifBlank { currentOaid.ifBlank { getFallbackDeviceId(appContext) } }
+  }
+
+  private fun getFallbackDeviceId(context: Context): String {
+    val prefs = context.getSharedPreferences("oaid_fallback", Context.MODE_PRIVATE)
+    return runCatching {
+      fallbackDeviceIdStore.getOrCreate(
+        read = { prefs.getString("device_id", null) },
+        save = { prefs.edit().putString("device_id", it).commit() },
+      )
+    }.getOrDefault("")
   }
 
   @Synchronized
@@ -285,7 +299,10 @@ object MsaOaidManager {
     }
   }
 
+  @Synchronized
   private fun finishInitialization(oaid: String) {
+    // 并发回调或超时任务不得用空结果覆盖已经获取到的真实 OAID。
+    if (oaid.isBlank() && currentOaid.isNotBlank()) return
     currentOaid = oaid
     initialized = true
     initStarted.set(true)

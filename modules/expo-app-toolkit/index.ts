@@ -33,7 +33,7 @@ declare class ExpoAppToolkitModule extends NativeModule<ExpoAppToolkitEvents> {
   canRequestPackageInstalls(): boolean;
   /** 流式计算本地文件 MD5，返回小写 32 位 hex；文件不存在时抛错 */
   md5File(uri: string): Promise<string>;
-  /** 在隐私同意后异步获取 OAID；无法获取时返回空字符串 */
+  /** 隐私同意后获取 OAID；不可用时返回持久化的兜底设备标识 */
   getOAID(): Promise<string>;
   /** 隐私同意后读取 Android ID */
   getAndroidId?(): Promise<string>;
