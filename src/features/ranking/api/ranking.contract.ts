@@ -1,4 +1,5 @@
 import type { Game } from "../../home/api/home.types";
+import { getLastWeekCycle } from "../ranking.config.ts";
 import type { LastWeekRanking, MyRanking, RankingFilters, RankingItem } from "./ranking.types";
 
 type Envelope<T> = { code?: string; info?: string; data?: T };
@@ -29,7 +30,12 @@ export function getRankingParams(filters: RankingFilters): RankingFilters {
 
 function queryString(filters: RankingFilters) {
   const params = getRankingParams(filters);
-  return `boardCode=${params.boardCode}&rankType=${params.rankType}&gameId=${encodeURIComponent(params.gameId)}`;
+  const base = `boardCode=${params.boardCode}&rankType=${params.rankType}&gameId=${encodeURIComponent(params.gameId)}`;
+  // 上周榜复用 WEEKLY 周期，额外携带上周一 cycle 定位历史周期
+  if (params.rankType === "LAST_WEEKLY") {
+    return `boardCode=${params.boardCode}&rankType=WEEKLY&gameId=${encodeURIComponent(params.gameId)}&cycle=${getLastWeekCycle()}`;
+  }
+  return base;
 }
 
 export function getRankingProfileParams(item: RankingItem) {
