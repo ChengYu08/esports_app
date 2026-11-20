@@ -124,6 +124,16 @@ steps:
         pkill -9 -f KotlinCompileDaemon 2>/dev/null || true
         find /root/.gradle -name '*.lock' -delete 2>/dev/null || true
 
+        # 清理损坏的 transforms 缓存条目：results.bin 引用的 transformed 目录缺失即视为损坏
+        # （上次构建被超时强杀/取消，或两条流水线并发写同一缓存卷所致；
+        #   不清理则 Gradle 报 immutable workspace modified 30 秒即失败）
+        for transform_entry in /root/.gradle/caches/*/transforms/*/; do
+          if [ -f "$${transform_entry}results.bin" ] && [ ! -d "$${transform_entry}transformed" ]; then
+            echo "清理损坏的 Gradle transforms 缓存: $${transform_entry}"
+            rm -rf "$${transform_entry}"
+          fi
+        done
+
         npm ci --prefer-offline --no-audit --no-fund
 
         # 冷构建可能远超 60 分钟（NDK + 全量 Gradle 依赖），放宽 pipeline 超时后再跑
@@ -429,6 +439,16 @@ steps:
         pkill -9 -f KotlinCompileDaemon 2>/dev/null || true
         find /root/.gradle -name '*.lock' -delete 2>/dev/null || true
 
+        # 清理损坏的 transforms 缓存条目：results.bin 引用的 transformed 目录缺失即视为损坏
+        # （上次构建被超时强杀/取消，或两条流水线并发写同一缓存卷所致；
+        #   不清理则 Gradle 报 immutable workspace modified 30 秒即失败）
+        for transform_entry in /root/.gradle/caches/*/transforms/*/; do
+          if [ -f "$${transform_entry}results.bin" ] && [ ! -d "$${transform_entry}transformed" ]; then
+            echo "清理损坏的 Gradle transforms 缓存: $${transform_entry}"
+            rm -rf "$${transform_entry}"
+          fi
+        done
+
         npm ci --prefer-offline --no-audit --no-fund
 
         # 冷构建可能远超 60 分钟（NDK + 全量 Gradle 依赖），放宽 pipeline 超时后再跑
@@ -714,6 +734,16 @@ steps:
         pkill -9 -f GradleDaemon 2>/dev/null || true
         pkill -9 -f KotlinCompileDaemon 2>/dev/null || true
         find /root/.gradle -name '*.lock' -delete 2>/dev/null || true
+
+        # 清理损坏的 transforms 缓存条目：results.bin 引用的 transformed 目录缺失即视为损坏
+        # （上次构建被超时强杀/取消，或两条流水线并发写同一缓存卷所致；
+        #   不清理则 Gradle 报 immutable workspace modified 30 秒即失败）
+        for transform_entry in /root/.gradle/caches/*/transforms/*/; do
+          if [ -f "$${transform_entry}results.bin" ] && [ ! -d "$${transform_entry}transformed" ]; then
+            echo "清理损坏的 Gradle transforms 缓存: $${transform_entry}"
+            rm -rf "$${transform_entry}"
+          fi
+        done
 
         npm ci --prefer-offline --no-audit --no-fund
 
