@@ -159,7 +159,7 @@ export function ChannelMiniBar() {
               contentFit="cover"
             />
             <View style={styles.copy}>
-              <Text numberOfLines={1} style={styles.roomName}>{room.roomName || "频道大厅"}</Text>
+              <Text numberOfLines={1} style={styles.roomName}>{Array.from(room.roomName || "频道大厅").slice(0, 4).join("")}{Array.from(room.roomName || "频道大厅").length > 4 ? "…" : ""}</Text>
               {clubQuery.data?.name ? <Text numberOfLines={1} style={styles.clubName}>{clubQuery.data.name}</Text> : null}
             </View>
             <Pressable

@@ -71,6 +71,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   // 本人房内操作权限：来自 /rooms/permissions 实时查岗位表，进房/切房/房间事件刷新时重取，
   // 后台中途提权后下一次刷新即生效（KV 岗位标签仅做展示，不承担权限判定）
   const [permissions, setPermissions] = useState<ChannelRoomPermissions | null>(null);
+  const [permissionsReady, setPermissionsReady] = useState(false);
   // 麦克风开麦偏好（对齐 PC 端 micOpenPreference）：未上麦时只记录偏好，上麦后自动对齐服务端席位闭麦状态
   const [micOpenPreference, setMicOpenPreference] = useState(false);
   // 已做过「席位闭麦状态 ↔ 开麦偏好」自动对齐的席位 micId：每个席位会话只同步一次，避免与人工开关互搏
@@ -86,6 +87,8 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     let cancelled = false;
     activeRef.current = true;
     async function enter() {
+      setPermissions(null);
+      setPermissionsReady(false);
       if (!clubId || !channelId || !token || !user?.id) {
         setError("请登录后进入频道");
         setBusy(false);
@@ -351,6 +354,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         if (roomPermissions) {
           setPermissions(roomPermissions);
         }
+        setPermissionsReady(true);
         setMembers(ids.map((id) => {
           const member = roomMembers.find((item) => String(item.userId) === id);
           const role = currentRoles[id];
@@ -359,6 +363,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         return true;
       } catch (cause) {
         if (active) {
+          setPermissionsReady(true);
           setError(cause instanceof Error ? cause.message : "房间状态加载失败");
         }
         return false;
@@ -673,7 +678,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   // 麦克风开关状态（对齐 PC 端 micOpen）：在麦以席位闭麦状态为准，未在麦看开麦偏好
   const selfSeat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
   const micOpen = selfSeat ? !selfSeat.muted : micOpenPreference;
-  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, operate, rejectAllMic, refreshMic, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword: (value: string, blockedRoomId?: string) => { if (blockedRoomId) { setTargetRoomId(blockedRoomId); } setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1), targetRoomId, passwordBlockedRoom };
+  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword: (value: string, blockedRoomId?: string) => { if (blockedRoomId) { setTargetRoomId(blockedRoomId); } setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1), targetRoomId, passwordBlockedRoom };
 }
 
 function joinedIdSafe(room: ChannelRoom, activeRoom: ActiveVoiceRoom | null) {
