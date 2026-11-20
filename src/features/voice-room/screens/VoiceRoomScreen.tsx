@@ -1,4 +1,7 @@
 import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
+import { MockGiftAnimation } from "@/features/gift/components/MockGiftAnimation";
+import type { PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
+import { PRIVATE_GIFT_MOCK_ENABLED, useGiftMockStore, type MockRoomGiftOrder } from "@/features/gift/gift.mock";
 import { fetchActiveQuickMatch } from "@/features/match/api/match.api";
 import {
   isOwnActiveActivityRequest,
@@ -15,9 +18,9 @@ import {
   requestRecordingPermissionsAsync,
 } from "expo-audio";
 import { Image } from "expo-image";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -44,6 +47,7 @@ import { VoiceRoomCommentPanel } from "../components/VoiceRoomCommentPanel";
 import { ChatSheet, type ChatSheetConversation } from "../components/ChatSheet";
 import { VoiceRoomConversationsSheet } from "../components/VoiceRoomConversationsSheet";
 import { VoiceRoomExitDialog } from "../components/VoiceRoomExitDialog";
+import { VoiceRoomGiftPanel } from "../components/VoiceRoomGiftPanel";
 import { VoiceRoomMemberSheet } from "../components/VoiceRoomMemberSheet";
 import { VoiceRoomSpeakingWaves } from "../components/VoiceRoomSpeakingWaves";
 import { VoiceRoomToolbar } from "../components/VoiceRoomToolbar";
@@ -98,6 +102,7 @@ const closeIcon = require("../../../../assets/svgs/navbar-exit.svg");
 const inviteIcon = require("../../../../assets/svgs/toolbar-invite.svg");
 const invitePlaceholderIcon = require("../../../../assets/svgs/game.svg");
 const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
+const EMPTY_GIFT_ORDERS: MockRoomGiftOrder[] = [];
 
 // Android 需手动开启布局动画，用于评论面板与底部工具栏的平滑切换
 if (
@@ -174,6 +179,7 @@ const MemberSlot = memo(function MemberSlot({
 
 export default function VoiceRoomScreen() {
   const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused();
   const params = useLocalSearchParams<{
     id: string | string[];
     v?: string | string[];
@@ -201,6 +207,9 @@ export default function VoiceRoomScreen() {
   const shouldAutoCallService = paramStr(params.callService) === "1";
   const sessionActiveRoom = useVoiceRoomSessionStore((state) => state.activeRoom);
   const [room, setRoom] = useState<VoiceRoomDetail | null>(null);
+  const [openedRoomGift, setOpenedRoomGift] = useState<{ roomKey: string; recipientId?: string } | null>(null);
+  const giftPanelRef = useRef<PrivateGiftSheetHandle>(null);
+  const [giftPlayback, setGiftPlayback] = useState<{ roomKey: string; orders: MockRoomGiftOrder[] } | null>(null);
   const [members, setMembers] = useState<VoiceRoomMember[]>(() =>
     normalizeMembers(undefined, currentUser || undefined),
   );
@@ -335,6 +344,25 @@ export default function VoiceRoomScreen() {
 
   const chatroomId = room?.rongChatroomId;
   const roomTitle = room?.roomName || "语聊房";
+  const roomGiftKey = roomId && room && room.roomType !== "CHANNEL" ? `${roomId}:${room.roomVersion}` : "";
+  const canOpenRoomGift = PRIVATE_GIFT_MOCK_ENABLED && Boolean(roomGiftKey && currentUser?.id && accessToken);
+  const roomGiftVisible = canOpenRoomGift && openedRoomGift?.roomKey === roomGiftKey;
+  const roomGiftOrders = useGiftMockStore((state) => state.roomOrders[roomGiftKey] ?? EMPTY_GIFT_ORDERS);
+  const playingRoomGift = giftPlayback?.roomKey === roomGiftKey ? giftPlayback.orders[0] : undefined;
+  const playingRoomGiftId = playingRoomGift?.id;
+  const dismissRoomGift = useCallback(() => giftPanelRef.current?.dismiss(), []);
+  const closeRoomGift = useCallback(() => setOpenedRoomGift(null), []);
+  const openRoomGift = useCallback((recipientId?: string) => {
+    Keyboard.dismiss();
+    setOpenedRoomGift({ roomKey: roomGiftKey, recipientId });
+  }, [roomGiftKey]);
+  const openRoomGiftFromToolbar = useCallback(() => openRoomGift(), [openRoomGift]);
+  const openRoomGiftRecharge = useCallback(() => router.push({ pathname: "/star-recharge", params: { giftMock: "1" } }), []);
+  const finishRoomGift = useCallback(() => {
+    setGiftPlayback((previous) => previous?.orders[0]?.id === playingRoomGiftId && previous
+      ? { ...previous, orders: previous.orders.slice(1) }
+      : previous);
+  }, [playingRoomGiftId]);
   const memberColumns = members.length <= 2 ? 2 : members.length === 3 ? 3 : 4;
   const seatRowCount = Math.ceil(members.length / memberColumns) || 1;
   const seatNeedsScroll = seatRowCount > SEAT_MAX_ROWS;
@@ -377,6 +405,22 @@ export default function VoiceRoomScreen() {
     handleMessageContentSizeChange,
     followLatestMessage,
   } = useVoiceRoomMessages(roleByUserId, chatroomId);
+  const messagesWithGifts = useMemo(() => {
+    if (!roomGiftOrders.length) {
+      return messages;
+    }
+    const gifts = roomGiftOrders.slice(-80).map((gift): VoiceRoomMessage => ({
+      id: gift.id, kind: "gift", text: gift.gift.name, sentAt: gift.sentAt, gift,
+    }));
+    return [...messages, ...gifts].sort((left, right) => left.sentAt - right.sentAt).slice(-80);
+  }, [messages, roomGiftOrders]);
+  const handleRoomGiftSent = useCallback((order: MockRoomGiftOrder) => {
+    followLatestMessage();
+    setGiftPlayback((previous) => ({
+      roomKey: roomGiftKey,
+      orders: previous?.roomKey === roomGiftKey ? [...previous.orders, order] : [order],
+    }));
+  }, [followLatestMessage, roomGiftKey]);
 
   const isOwner =
     Boolean(currentUser?.id) &&
@@ -1266,36 +1310,54 @@ export default function VoiceRoomScreen() {
           <Text style={styles.roomId}>房间号 {roomId || '--'}</Text>
         </View> */}
 
-        {seatNeedsScroll ? (
-          <ScrollView
-            style={styles.seatScroll}
-            contentContainerStyle={styles.grid}
-            showsVerticalScrollIndicator={false}
-            nestedScrollEnabled
-          >
-            {seatSlots}
-          </ScrollView>
-        ) : (
-          <View style={styles.grid}>{seatSlots}</View>
-        )}
+        <View style={styles.roomContent}>
+          {seatNeedsScroll ? (
+            <ScrollView
+              style={styles.seatScroll}
+              contentContainerStyle={styles.grid}
+              showsVerticalScrollIndicator={false}
+              nestedScrollEnabled
+            >
+              {seatSlots}
+            </ScrollView>
+          ) : (
+            <View style={styles.grid}>{seatSlots}</View>
+          )}
 
-        <View style={styles.chatPanel}>
-          {loading ? (
-            <ActivityIndicator color="#B8C5FF" style={styles.loading} />
+          <View style={[styles.chatPanel, roomGiftVisible && styles.chatPanelWithGift]}>
+            {loading ? (
+              <ActivityIndicator color="#B8C5FF" style={styles.loading} />
+            ) : null}
+            {error ? <Text style={styles.errorText}>{error}</Text> : null}
+            <FlatList
+              ref={messageListRef}
+              data={messagesWithGifts}
+              keyExtractor={messageKeyExtractor}
+              renderItem={renderMessageItem}
+              contentContainerStyle={styles.messageList}
+              showsVerticalScrollIndicator={false}
+              onScroll={handleMessageScroll}
+              scrollEventThrottle={16}
+              onContentSizeChange={handleMessageContentSizeChange}
+              onLayout={handleMessageContentSizeChange}
+            />
+          </View>
+          {roomGiftVisible ? (
+            <Pressable
+              accessibilityLabel="收起语聊房礼物选项"
+              accessibilityRole="button"
+              style={StyleSheet.absoluteFill}
+              onPress={dismissRoomGift}
+            />
           ) : null}
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
-          <FlatList
-            ref={messageListRef}
-            data={messages}
-            keyExtractor={messageKeyExtractor}
-            renderItem={renderMessageItem}
-            contentContainerStyle={styles.messageList}
-            showsVerticalScrollIndicator={false}
-            onScroll={handleMessageScroll}
-            scrollEventThrottle={16}
-            onContentSizeChange={handleMessageContentSizeChange}
-            onLayout={handleMessageContentSizeChange}
-          />
+          {canOpenRoomGift && (roomGiftVisible || playingRoomGift) ? (
+            <MockGiftAnimation
+              gift={playingRoomGift ? { ...playingRoomGift.gift, id: playingRoomGift.id } : null}
+              preload={roomGiftVisible}
+              scene="voice-room"
+              onFinished={finishRoomGift}
+            />
+          ) : null}
         </View>
 
         {/* 评论面板展开时覆盖面板以外区域的点击捕获层：点外部收起键盘并整体关闭面板 */}
@@ -1319,6 +1381,21 @@ export default function VoiceRoomScreen() {
             onSendImage={(imageUri) => sendImage(imageUri)}
             onClose={closeCommentPanel}
           />
+        ) : roomGiftVisible && currentUser && accessToken ? (
+          <VoiceRoomGiftPanel
+            key={roomGiftKey}
+            ref={giftPanelRef}
+            roomKey={roomGiftKey}
+            sender={{ userId: String(currentUser.id), nickname: currentUser.nickname || "我", avatar: currentUser.headImage }}
+            members={members}
+            initialRecipientId={openedRoomGift?.recipientId}
+            bottomInset={insets.bottom}
+            active={isFocused && !leaving && !exitDialogVisible && !memberSheetVisible}
+            token={accessToken}
+            onClose={closeRoomGift}
+            onRecharge={openRoomGiftRecharge}
+            onSent={handleRoomGiftSent}
+          />
         ) : (
           <VoiceRoomToolbar
             bottomInset={insets.bottom}
@@ -1334,6 +1411,7 @@ export default function VoiceRoomScreen() {
             showSelectCompanion={showSelectCompanion}
             selectCompanionGrabCount={selectCompanionGrabCount}
             onCommentPress={openCommentPanel}
+            onOpenGift={canOpenRoomGift ? openRoomGiftFromToolbar : undefined}
             onToggleDistance={() => setDistanceEnabled((prev) => !prev)}
             onToggleMute={() => void toggleMute()}
             onOpenMessages={() => {
@@ -1418,6 +1496,7 @@ export default function VoiceRoomScreen() {
             : undefined
         }
         onClose={() => setMemberSheetVisible(false)}
+        onSendGift={canOpenRoomGift ? openRoomGift : undefined}
         onMemberKicked={(userId) => {
           setMembers((items) =>
             items.filter((member) => member.userId !== userId),
@@ -1523,6 +1602,8 @@ const styles = StyleSheet.create({
   },
   inviteName: { color: "#979799", textShadowColor: "transparent" },
   commentBackdrop: StyleSheet.absoluteFill,
+  roomContent: { flex: 1 },
+  chatPanelWithGift: { minHeight: 0 },
   chatPanel: {
     flex: 1,
     marginTop: 0,

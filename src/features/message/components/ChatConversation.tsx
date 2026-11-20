@@ -176,6 +176,7 @@ type ChatConversationProps = {
   customerService?: string;
   /** 仅聊天页使用：是否从个人主页进入（影响查看主页的返回行为） */
   fromProfile?: string;
+  openGiftOnEntry?: boolean;
   /** page=聊天页全屏；sheet=底部弹窗（语聊房内拉起） */
   presentation?: "page" | "sheet";
   /** 页面聚焦 / 弹窗可见时为 true，驱动已读前台状态与在线状态刷新 */
@@ -200,6 +201,7 @@ export function ChatConversation({
   afterSale,
   customerService,
   fromProfile,
+  openGiftOnEntry = false,
   presentation = "page",
   active = false,
   onBack,
@@ -219,7 +221,7 @@ export function ChatConversation({
   const myAvatarUrl = useAuthStore((state) => state.user?.headImage);
   const myNickname = useAuthStore((state) => state.user?.nickname);
   const [afterSaleSending, setAfterSaleSending] = useState(false);
-  const [giftVisible, setGiftVisible] = useState(false);
+  const [giftVisible, setGiftVisible] = useState(openGiftOnEntry);
   const giftSheetRef = useRef<PrivateGiftSheetHandle>(null);
   // 复制菜单锚定的气泡窗口坐标与消息文本。菜单用页面内浮层而非 Modal 承载：
   // Android 下 Modal(Dialog) 会抢走输入框焦点导致软键盘收起，浮层不参与焦点，

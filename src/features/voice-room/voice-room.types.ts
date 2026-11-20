@@ -1,3 +1,5 @@
+import type { MockRoomGiftOrder } from "@/features/gift/gift.mock";
+
 export type VoiceRoomMemberRole = 'owner' | 'service' | 'player' | 'guest';
 
 export type VoiceRoomMember = {
@@ -16,7 +18,8 @@ export type VoiceRoomMessage = {
   avatar?: string;
   text: string;
   imageUrl?: string;
-  kind?: 'notice' | 'system' | 'chat';
+  kind?: 'notice' | 'system' | 'chat' | 'gift';
+  gift?: MockRoomGiftOrder;
   sentAt: number;
 };
 

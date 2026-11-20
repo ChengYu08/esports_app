@@ -13,22 +13,39 @@ const FIRST_FRAME_TIMEOUT_MS = 1600;
 const STATIC_DURATION_MS = 1500;
 const animation = __DEV__ ? require("../../../../assets/gift/mock-rose-portrait.webp") as number : undefined;
 const audio = __DEV__ ? require("../../../../assets/gift/mock-rose-portrait.m4a") as number : null;
-// 小窗和中窗按当前消息区收缩，宽屏下也限制窗口的最大尺寸。
-const viewportStyles = StyleSheet.create<Record<GiftAnimationSize, ViewStyle>>({
+// 私聊以导航栏与输入区之间的消息区为基准，三个规格共用消息区中心。
+const privateChatViewports = StyleSheet.create<Record<GiftAnimationSize, ViewStyle>>({
+  SMALL: { width: "51.5%", height: "51.5%" },
+  MEDIUM: { width: "76%", height: "76%" },
+  LARGE: { width: "100%", height: "100%" },
+});
+
+const voiceRoomViewports = StyleSheet.create<Record<GiftAnimationSize, ViewStyle>>({
   SMALL: { width: "56%", height: "48%", maxWidth: 176, maxHeight: 224 },
   MEDIUM: { width: "82%", height: "76%", maxWidth: 288, maxHeight: 384 },
   LARGE: { width: "100%", height: "100%" },
 });
 
-type PlaybackProps = { gift: MockGiftMessage; onFinished: () => void };
+type PlaybackGift = Pick<MockGiftMessage, "id" | "iconAsset" | "mockAnimationSize">;
+type PlaybackProps = { gift: PlaybackGift; onFinished: () => void };
+type GiftScene = "private-chat" | "voice-room";
 
 export function MockGiftAnimation({
-  gift, preload, onFinished,
-}: { gift: MockGiftMessage | null; preload: boolean; onFinished: () => void }) {
+  gift, preload, onFinished, scene = "private-chat",
+}: { gift: PlaybackGift | null; preload: boolean; onFinished: () => void; scene?: GiftScene }) {
   const player = useAudioPlayer(audio, { downloadFirst: true });
 
   if (gift) {
-    return <GiftPlayback key={gift.id} gift={gift} player={player} onFinished={onFinished} />;
+    const viewports = scene === "private-chat" ? privateChatViewports : voiceRoomViewports;
+    return (
+      <GiftPlayback
+        key={gift.id}
+        gift={gift}
+        player={player}
+        viewport={viewports[gift.mockAnimationSize ?? "SMALL"]}
+        onFinished={onFinished}
+      />
+    );
   }
   if (preload && animation && Platform.OS !== "web") {
     // 预加载只填充缓存，正式播放挂载新视图，从第一帧自动起播。
@@ -37,7 +54,7 @@ export function MockGiftAnimation({
   return null;
 }
 
-function GiftPlayback({ gift, player, onFinished }: PlaybackProps & { player: AudioPlayer }) {
+function GiftPlayback({ gift, player, viewport, onFinished }: PlaybackProps & { player: AudioPlayer; viewport: ViewStyle }) {
   const [failed, setFailed] = useState(false);
   const size = gift.mockAnimationSize;
   const animated = Boolean(animation && size && !failed);
@@ -82,7 +99,7 @@ function GiftPlayback({ gift, player, onFinished }: PlaybackProps & { player: Au
 
   return (
     <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.stage]}>
-      <View pointerEvents="none" style={[styles.viewport, viewportStyles[size ?? "SMALL"]]}>
+      <View pointerEvents="none" style={[styles.viewport, viewport]}>
         {animated ? (
           <Image
             source={animation}

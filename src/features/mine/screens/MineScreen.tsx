@@ -5,10 +5,8 @@ import {
   ChevronRight16Regular,
   ChevronRight20Regular,
   Dismiss24Regular,
-  Wallet16Regular,
 } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect, type Href } from "expo-router";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import {
@@ -24,11 +22,15 @@ import { showToast } from "@/shared/ui/app-toast";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { clientAuthApi } from "@/features/auth/client-auth.api";
+import { PRIVATE_GIFT_MOCK_ENABLED, useMockGiftBalance } from "@/features/gift/gift.mock";
 import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
+import { MineWalletSummary } from "@/features/mine/components/WalletBalanceCard";
 import { resolveMineMenuKeys, type MineMenuKey } from "@/features/mine/mine-menu";
 import { calculateAge } from "@/features/mine/profile-utils";
 import { useCustomerServiceEntry } from "@/features/mine/hooks/use-customer-service-entry";
 import { useUserFollowCount } from "@/features/mine/hooks/use-user-follow";
+import { useWalletBambooBalance } from "@/features/mine/hooks/use-wallet-bamboo-balance";
+import { openWalletRecharge } from "@/features/mine/wallet-navigation";
 import {
   ensureRealNameBeforeVoiceRoomEnter,
   promptSelfRealNameIfNeeded,
@@ -41,7 +43,6 @@ import { navigateToVoiceRoom } from "@/features/voice-room/navigate-voice-room";
 import { requireLogin } from "@/shared/navigation/require-login";
 
 const avatar = require("../../../../assets/mine/mine-avatar.png");
-const diamondIcon = require("../../../../assets/images/my-diamonds-coin.png");
 const heroBackground = require("../../../../assets/mine/mine-hero-bg.webp");
 const menuClubIcon = require("../../../../assets/svgs/mine-menu-club.svg");
 const settingsIcon = require("../../../../assets/svgs/mine-settings.svg");
@@ -79,6 +80,9 @@ export default function MineScreen() {
     useCustomerServiceEntry();
 
   const userId = user?.id;
+  const mockDiamondBalance = useMockGiftBalance(userId ?? "");
+  const bambooBalance = useWalletBambooBalance();
+  const diamondBalance = PRIVATE_GIFT_MOCK_ENABLED && userId ? mockDiamondBalance : (user?.starBalance ?? null);
 
   useFocusEffect(
     useCallback(() => {
@@ -176,7 +180,7 @@ export default function MineScreen() {
       },
     });
   };
-  const openWalletDetails = () => {
+  const openWallet = () => {
     if (!requireLogin()) {
       return;
     }
@@ -186,7 +190,7 @@ export default function MineScreen() {
     if (!requireLogin()) {
       return;
     }
-    router.push("/star-recharge");
+    openWalletRecharge();
   };
   const openMyRoom = async () => {
     if (!requireLogin() || !accessToken || openingVoiceRoom) return;
@@ -429,46 +433,12 @@ export default function MineScreen() {
             </Pressable>
           </View>
         </View>
-        <View style={styles.walletCard}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="查看钱包明细"
-            onPress={openWalletDetails}
-            style={({ pressed }) => pressed && styles.buttonPressed}
-          >
-            <LinearGradient
-              colors={["#FFE5EA", "#FFFCFD"]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.walletHeader}
-            >
-              <View style={styles.walletHeaderTitle}>
-                <Wallet16Regular color="#0D0D0F" width={16} height={16} />
-                <Text style={styles.walletTitle}>我的钱包</Text>
-              </View>
-              <View style={styles.walletDetails}>
-                <Text style={styles.walletDetailsText}>明细</Text>
-                <ChevronRight20Regular color="#979799" width={20} height={20} />
-              </View>
-            </LinearGradient>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="钻石充值"
-            onPress={openStarRecharge}
-            style={({ pressed }) => [styles.walletBody, pressed && styles.buttonPressed]}
-          >
-            <View style={styles.walletBalanceRow}>
-              <Text numberOfLines={1} style={styles.walletBalance}>
-                {user?.starBalance ?? "--"}
-              </Text>
-              <Image source={diamondIcon} contentFit="contain" style={styles.walletDiamond} />
-            </View>
-            <View style={styles.rechargeButton}>
-              <Text style={styles.rechargeText}>充值</Text>
-            </View>
-          </Pressable>
-        </View>
+        <MineWalletSummary
+          diamondBalance={diamondBalance}
+          bambooBalance={bambooBalance}
+          onWallet={openWallet}
+          onRecharge={openStarRecharge}
+        />
         <View style={styles.menuCard}>
           {menuItems.map(({ key, ...item }) => (
             <MenuRow key={key} {...item} />
@@ -665,44 +635,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
   },
-  walletCard: {
-    marginHorizontal: 12,
-    marginBottom: 8,
-    borderRadius: 12,
-    backgroundColor: "#FFFFFF",
-    overflow: "hidden",
-  },
-  walletHeader: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  walletHeaderTitle: { flexDirection: "row", alignItems: "center", gap: 4 },
-  walletTitle: { color: "#0D0D0F", fontSize: 14, lineHeight: 22, fontWeight: "400" },
-  walletDetails: { flexDirection: "row", alignItems: "center" },
-  walletDetailsText: { color: "#656566", fontSize: 14, lineHeight: 22 },
-  walletBody: {
-    padding: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  walletBalanceRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 4 },
-  walletBalance: { flexShrink: 1, color: "#FE1F4C", fontSize: 24, lineHeight: 32, fontWeight: "600" },
-  walletDiamond: { width: 16, height: 16 },
-  rechargeButton: {
-    minWidth: 52,
-    height: 32,
-    paddingHorizontal: 12,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#FE1F4C",
-  },
-  rechargeText: { color: "#FFFFFF", fontSize: 14, lineHeight: 22, fontWeight: "600" },
   menuCard: {
     marginHorizontal: 12,
     marginTop: 0,

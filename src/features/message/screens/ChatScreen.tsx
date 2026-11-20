@@ -12,6 +12,7 @@ export default function ChatScreen() {
     afterSale,
     customerService,
     fromProfile,
+    openGift,
   } = useLocalSearchParams<{
     id?: string;
     title?: string;
@@ -20,6 +21,7 @@ export default function ChatScreen() {
     afterSale?: string;
     customerService?: string;
     fromProfile?: string;
+    openGift?: string;
   }>();
   const [focused, setFocused] = useState(false);
   useFocusEffect(
@@ -37,6 +39,7 @@ export default function ChatScreen() {
       conversationId={String(id || "")}
       customerService={customerService}
       fromProfile={fromProfile}
+      openGiftOnEntry={openGift === "1"}
       presentation="page"
       title={title}
     />

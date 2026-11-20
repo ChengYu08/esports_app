@@ -9,6 +9,7 @@ import type { VoiceRoomMemberRole, VoiceRoomMessage } from "./voice-room.types";
 
 /** 缺昵称兜底「用户」只打一次，避免 FlatList 重渲染刷屏 */
 const loggedFallbackNicknameIds = new Set<string>();
+const defaultGiftAvatar = require("../../../assets/images/avatar_default.webp");
 
 /**
  * 图片消息渲染（Figma 551:126993 / 组件 51:16950「种类=图片」）：
@@ -76,6 +77,21 @@ export function displayMessage(
   message: VoiceRoomMessage,
   memberRole?: VoiceRoomMemberRole,
 ) {
+  if (message.kind === "gift" && message.gift) {
+    const { sender, recipients, gift, quantity } = message.gift;
+    const recipientNames = recipients.map((recipient) => recipient.nickname).join("、");
+    const avatar = sender.avatar?.trim();
+    return (
+      <View accessible accessibilityLabel={`${sender.nickname}送给${recipientNames}${quantity}份${gift.name}`} style={styles.giftBubble}>
+        <Image source={avatar ? { uri: avatar.startsWith("//") ? `https:${avatar}` : avatar } : defaultGiftAvatar} style={styles.giftAvatar} />
+        <Text numberOfLines={1} style={styles.giftName}>{sender.nickname}</Text>
+        <Text style={styles.giftLabel}>送给</Text>
+        <Text numberOfLines={1} style={styles.giftName}>{recipientNames}</Text>
+        <Image source={gift.iconAsset} style={styles.giftIcon} contentFit="contain" />
+        <Text style={styles.giftQuantity}>×{quantity}</Text>
+      </View>
+    );
+  }
   if (message.kind === "notice") {
     return (
       <View style={styles.noticeBubble}>
@@ -133,6 +149,15 @@ export function displayMessage(
 export const messageKeyExtractor = (item: VoiceRoomMessage) => item.id;
 
 const styles = StyleSheet.create({
+  giftBubble: {
+    alignSelf: "flex-start", maxWidth: "100%", flexDirection: "row", alignItems: "center",
+    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, gap: 4, backgroundColor: "#FFFFFF1A",
+  },
+  giftAvatar: { width: 20, height: 20, borderRadius: 10 },
+  giftName: { minWidth: 20, flexShrink: 1, color: "#FFC0CD", fontSize: 12, lineHeight: 18 },
+  giftLabel: { color: "#FFFFFF", fontSize: 12, lineHeight: 18 },
+  giftIcon: { width: 22, height: 22 },
+  giftQuantity: { color: "#FF6686", fontSize: 12, fontWeight: "600" },
   noticeBubble: {
     alignSelf: "stretch",
     backgroundColor: "rgba(255,255,255,0.08)",

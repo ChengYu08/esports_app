@@ -1,8 +1,8 @@
 import { ChevronDown16Regular, ChevronRight16Regular, GiftRegular } from "@fluentui/react-native-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
-import { ActivityIndicator, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import { ActivityIndicator, AppState, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 
 import { colors } from "@/shared/theme/tokens";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
@@ -11,17 +11,32 @@ import { showToast } from "@/shared/ui/app-toast";
 import { fetchGiftBalance, fetchPrivateGiftShop, GiftSendRejectedError, MAX_GIFT_QUANTITY, sendPrivateGift } from "../gift.api";
 import {
   getMockPrivateGiftShop,
+  getMockRoomGiftShop,
   PRIVATE_GIFT_MOCK_ENABLED,
   sendMockPrivateGift,
+  sendMockRoomGift,
   takeMockGiftOffSale,
   type MockGiftMessage,
+  type MockRoomGiftOrder,
+  type RoomGiftRecipient,
   useMockGiftBalance,
 } from "../gift.mock";
 
 const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
 const BACKPACK = { categoryId: "backpack", name: "背包", gifts: [] };
+const ROOM_GIFT_LONG_PRESS_MS = 450;
+const ROOM_GIFT_REPEAT_MS = 500;
 
 export type PrivateGiftSheetHandle = { dismiss: () => void };
+
+type RoomGiftPanelOptions = {
+  key: string;
+  recipients: RoomGiftRecipient[];
+  recipientBar: ReactNode;
+  senderAvatar?: string;
+  bottomInset: number;
+  onSent: (order: MockRoomGiftOrder) => void;
+};
 
 type PrivateGiftSheetProps = {
   ref?: Ref<PrivateGiftSheetHandle>;
@@ -29,12 +44,12 @@ type PrivateGiftSheetProps = {
   token: string;
   senderId: string;
   senderName: string;
-  receiverId: string;
-  receiverName: string;
   onClose: () => void;
   onRecharge: () => void;
-  onSent: (message?: MockGiftMessage) => void;
-};
+} & (
+  | { room?: undefined; receiverId: string; receiverName: string; onSent: (message?: MockGiftMessage) => void }
+  | { room: RoomGiftPanelOptions; receiverId?: undefined; receiverName?: undefined; onSent?: undefined }
+);
 
 function formatDiamonds(value: number) {
   return value.toLocaleString("zh-CN", { maximumFractionDigits: 8, useGrouping: false });
@@ -65,6 +80,7 @@ function PrivateGiftPanel({
   senderName,
   receiverId,
   receiverName,
+  room,
   onClose,
   onRecharge,
   onSent,
@@ -79,14 +95,17 @@ function PrivateGiftPanel({
   const { height } = useWindowDimensions();
   const queryClient = useQueryClient();
   const [categoryId, setCategoryId] = useState<string | null>(null);
-  const [mockShop, setMockShop] = useState(() => PRIVATE_GIFT_MOCK_ENABLED ? getMockPrivateGiftShop() : null);
+  const getMockShop = room ? getMockRoomGiftShop : getMockPrivateGiftShop;
+  const [mockShop, setMockShop] = useState(() => PRIVATE_GIFT_MOCK_ENABLED ? getMockShop() : null);
   const [giftId, setGiftId] = useState<string | null>(null);
   const [selectedQuantity, setSelectedQuantity] = useState(1);
   const [quantityOpen, setQuantityOpen] = useState(false);
   const [sending, setSending] = useState(false);
+  const [repeating, setRepeating] = useState(false);
   const [customQuantity, setCustomQuantity] = useState<string | null>(null);
   const [prompt, setPrompt] = useState<{ message: string; recharge?: boolean } | null>(null);
   const sendingRef = useRef(false);
+  const roomGiftPress = useRef<"tap" | "holding" | "held">("tap");
   const mockBalance = useMockGiftBalance(senderId);
 
   const shop = useQuery({
@@ -109,10 +128,14 @@ function PrivateGiftPanel({
   const gifts = category?.gifts ?? [];
   const gift = giftId === null ? gifts[0] : gifts.find((item) => item.giftId === giftId);
   const quantities = catalog?.quantities ?? [];
-  const total = gift ? gift.price * selectedQuantity : 0;
-  const gridHeight = Math.min(200, height * 0.30);
-  const requestKey = gift ? `${gift.giftId}:${selectedQuantity}` : "";
+  const recipientCount = room?.recipients.length ?? 1;
+  const total = gift ? gift.price * selectedQuantity * recipientCount : 0;
+  const gridHeight = room ? Math.min(224, height * 0.30) : Math.min(200, height * 0.30);
+  const recipientKey = room?.recipients.map((recipient) => recipient.userId).join(",") ?? "";
+  const requestKey = gift ? `${gift.giftId}:${selectedQuantity}:${recipientKey}` : "";
   const needsRecharge = balance !== undefined && balance < total && !pendingRequests.has(requestKey);
+  const canRepeat = Boolean(room && active && !prompt && gift && recipientCount
+    && balance !== undefined && balance >= total && Number.isSafeInteger(total));
   const customValue = Number(customQuantity);
   const customValid = customQuantity !== null && /^[0-9]+$/.test(customQuantity)
     && Number.isInteger(customValue) && customValue >= 1 && customValue <= MAX_GIFT_QUANTITY;
@@ -172,8 +195,15 @@ function PrivateGiftPanel({
     void queryClient.invalidateQueries({ queryKey: ["pay", "starBalance", token] });
   }
 
-  async function send() {
-    if (!active || !gift || !Number.isSafeInteger(total) || sendingRef.current) {
+  const stopRepeating = useCallback(() => {
+    if (roomGiftPress.current === "holding") {
+      roomGiftPress.current = "held";
+      setRepeating(false);
+    }
+  }, []);
+
+  async function send(fromHold: boolean) {
+    if (!active || !gift || !recipientCount || !Number.isSafeInteger(total) || sendingRef.current) {
       return;
     }
     closeQuantities();
@@ -185,7 +215,11 @@ function PrivateGiftPanel({
         return;
       }
       if (needsRecharge) {
-        recharge();
+        if (fromHold) {
+          stopRepeating();
+        } else {
+          recharge();
+        }
         return;
       }
     }
@@ -194,23 +228,36 @@ function PrivateGiftPanel({
     sendingRef.current = true;
     setSending(true);
     let message: MockGiftMessage | undefined;
+    let roomOrder: MockRoomGiftOrder | undefined;
     try {
-      const action = { giftId: gift.giftId, receiverId, quantity: selectedQuantity, requestNo };
-      if (PRIVATE_GIFT_MOCK_ENABLED) {
-        message = sendMockPrivateGift({ ...action, senderId, senderName, receiverName });
+      const action = { giftId: gift.giftId, quantity: selectedQuantity, requestNo };
+      if (room) {
+        roomOrder = await Promise.resolve(sendMockRoomGift({
+          ...action,
+          roomKey: room.key,
+          sender: { userId: senderId, nickname: senderName, avatar: room.senderAvatar },
+          recipients: room.recipients,
+        }));
+      } else if (PRIVATE_GIFT_MOCK_ENABLED) {
+        message = sendMockPrivateGift({ ...action, receiverId, senderId, senderName, receiverName });
       } else {
-        await sendPrivateGift(token, action);
+        await sendPrivateGift(token, { ...action, receiverId });
       }
     } catch (error) {
       sendingRef.current = false;
       setSending(false);
+      if (fromHold) {
+        stopRepeating();
+      }
       if (error instanceof GiftSendRejectedError) {
         requests.current.delete(requestKey);
-        setPrompt({ message: error.message, recharge: error.insufficientBalance });
+        if (!fromHold || !error.insufficientBalance) {
+          setPrompt({ message: error.message, recharge: error.insufficientBalance });
+        }
         if (error.giftUnavailable) {
           setGiftId(gift.giftId);
           if (PRIVATE_GIFT_MOCK_ENABLED) {
-            setMockShop(getMockPrivateGiftShop());
+            setMockShop(getMockShop());
           } else {
             shop.refetch();
           }
@@ -226,15 +273,70 @@ function PrivateGiftPanel({
     }
     requests.current.delete(requestKey);
     setPendingRequests(new Set(requests.current.keys()));
+    if (room && roomOrder) {
+      sendingRef.current = false;
+      setSending(false);
+      room.onSent(roomOrder);
+      return;
+    }
     refreshBalance();
-    onSent(message);
+    onSent?.(message);
     onClose();
     if (!PRIVATE_GIFT_MOCK_ENABLED) {
       showToast("赠送成功");
     }
   }
 
-  const sendDisabled = sending || !gift || !Number.isSafeInteger(total);
+  function beginGiftPress() {
+    roomGiftPress.current = "tap";
+  }
+
+  function sendOnce() {
+    if (roomGiftPress.current === "tap") {
+      return send(false);
+    }
+  }
+
+  function startRepeating() {
+    // 一次长按已经消费了点击，避免松手产生额外订单。
+    roomGiftPress.current = "held";
+    if (!canRepeat || AppState.currentState !== "active" || sendingRef.current) {
+      return;
+    }
+    roomGiftPress.current = "holding";
+    setRepeating(true);
+    return send(true);
+  }
+
+  const repeatSend = useEffectEvent(() => {
+    if (roomGiftPress.current !== "holding") {
+      return;
+    }
+    if (!canRepeat) {
+      stopRepeating();
+      return;
+    }
+    send(true);
+  });
+
+  useEffect(() => {
+    if (!repeating) {
+      return;
+    }
+    const timer = setInterval(() => repeatSend(), ROOM_GIFT_REPEAT_MS);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") {
+        stopRepeating();
+      }
+    });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [repeating, stopRepeating]);
+
+  const sendDisabled = (sending && !repeating) || !gift || !recipientCount || !Number.isSafeInteger(total);
+  const sendLabel = !recipientCount ? "请选择收礼人" : needsRecharge ? "充值后赠送" : repeating ? "连送中" : sending ? "赠送中" : "赠送";
   const emptyText = isBackpack
     ? "背包暂无礼物"
     : catalog && !catalog.enabled
@@ -242,7 +344,8 @@ function PrivateGiftPanel({
       : "暂无可赠送的礼物";
 
   return (
-    <View style={styles.sheet}>
+    <View style={[styles.sheet, room && [styles.roomSheet, { paddingBottom: Math.max(12, room.bottomInset) }]]}>
+      {room?.recipientBar}
       <View style={styles.header}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabsScroll} contentContainerStyle={styles.tabs}>
           {tabs.map((item) => (
@@ -258,7 +361,7 @@ function PrivateGiftPanel({
               }}
               style={styles.tab}
             >
-              <Text style={[styles.tabText, item === category && styles.activeTab]}>{item.name}</Text>
+              <Text style={[styles.tabText, room && styles.roomMuted, item === category && (room ? styles.roomActiveTab : styles.activeTab)]}>{item.name}</Text>
               {item === category ? <View style={styles.tabUnderline} /> : null}
             </Pressable>
           ))}
@@ -269,7 +372,7 @@ function PrivateGiftPanel({
               <Text style={styles.retry}>刷新余额</Text>
             </Pressable>
           ) : (
-            <Text style={styles.balance}>{balance === undefined ? "--" : formatDiamonds(balance)}</Text>
+            <Text style={[styles.balance, room && styles.roomText]}>{balance === undefined ? "--" : formatDiamonds(balance)}</Text>
           )}
           <CachedImage source={diamondIcon} style={styles.balanceDiamond} />
           <Pressable
@@ -296,7 +399,7 @@ function PrivateGiftPanel({
             </Pressable>
           </View>
         ) : !gifts.length ? (
-          <View style={styles.empty}><Text style={styles.emptyText}>{emptyText}</Text></View>
+          <View style={styles.empty}><Text style={[styles.emptyText, room && styles.roomMuted]}>{emptyText}</Text></View>
         ) : (
           <FlatList
             key={category?.categoryId}
@@ -336,9 +439,9 @@ function PrivateGiftPanel({
                     {item.tagImageUrl ? (
                       <CachedImage contentFit="contain" source={{ uri: item.tagImageUrl }} style={styles.tag} />
                     ) : null}
-                    <Text numberOfLines={1} style={styles.giftName}>{item.name}</Text>
+                    <Text numberOfLines={1} style={[styles.giftName, room && styles.roomText]}>{item.name}</Text>
                     <View style={styles.price}>
-                      <Text numberOfLines={1} style={styles.priceText}>{formatDiamonds(item.price)}</Text>
+                      <Text numberOfLines={1} style={[styles.priceText, room && styles.roomMuted]}>{formatDiamonds(item.price)}</Text>
                       <CachedImage source={diamondIcon} style={styles.priceDiamond} />
                     </View>
                   </Pressable>
@@ -357,9 +460,9 @@ function PrivateGiftPanel({
           style={StyleSheet.absoluteFill}
         />
       ) : null}
-      <View pointerEvents="box-none" style={styles.footer}>
+      <View pointerEvents="box-none" style={[styles.footer, room && styles.roomFooter]}>
         <View pointerEvents="none" style={styles.total}>
-          <Text style={styles.totalLabel}>合计</Text>
+          <Text style={[styles.totalLabel, room && styles.roomMuted]}>合计</Text>
           <Text numberOfLines={1} style={styles.totalValue}>{formatDiamonds(total)}</Text>
           <CachedImage source={diamondIcon} style={styles.totalDiamond} />
         </View>
@@ -372,22 +475,31 @@ function PrivateGiftPanel({
             onPress={quantityOpen ? closeQuantities : () => setQuantityOpen(true)}
             style={styles.quantity}
           >
-            <Text style={styles.quantityText}>{selectedQuantity}</Text>
+            <Text style={[styles.quantityText, room && styles.roomText]}>{selectedQuantity}</Text>
             <ChevronDown16Regular color={colors.textMuted} width={12} height={12} />
           </Pressable>
           <Pressable
-            accessibilityLabel={needsRecharge ? "充值后赠送" : "赠送礼物"}
+            accessibilityLabel={sendLabel === "赠送" ? "赠送礼物" : sendLabel}
             accessibilityRole="button"
+            accessibilityState={{ busy: sending || repeating }}
             disabled={sendDisabled}
-            onPress={send}
+            onPress={sendOnce}
+            onPressIn={room ? beginGiftPress : undefined}
+            onLongPress={room ? startRepeating : undefined}
+            onPressOut={room ? stopRepeating : undefined}
+            delayLongPress={room ? ROOM_GIFT_LONG_PRESS_MS : undefined}
             style={[styles.send, sendDisabled && styles.sendDisabled]}
           >
-            <Text style={styles.sendText}>{sending ? "赠送中" : needsRecharge ? "充值后赠送" : "赠送"}</Text>
+            <Text style={styles.sendText}>{sendLabel}</Text>
           </Pressable>
         </View>
       </View>
       {quantityOpen ? (
-        <View style={[styles.quantityMenu, customQuantity !== null && styles.customMenu]}>
+        <View style={[
+          styles.quantityMenu,
+          room && [styles.roomQuantityMenu, { bottom: Math.max(12, room.bottomInset) + 45 }],
+          customQuantity !== null && styles.customMenu,
+        ]}>
           {customQuantity === null ? (
             <ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
               {quantities.map((value) => (
@@ -401,11 +513,11 @@ function PrivateGiftPanel({
                   }}
                   style={styles.quantityOption}
                 >
-                  <Text style={[styles.quantityText, value === selectedQuantity && styles.retry]}>{value}</Text>
+                <Text style={[styles.quantityText, room && styles.roomText, value === selectedQuantity && styles.retry]}>{value}</Text>
                 </Pressable>
               ))}
               <Pressable accessibilityRole="button" onPress={() => setCustomQuantity(String(selectedQuantity))} style={styles.quantityOption}>
-                <Text style={styles.quantityText}>自定义</Text>
+              <Text style={[styles.quantityText, room && styles.roomText]}>自定义</Text>
               </Pressable>
             </ScrollView>
           ) : (
@@ -416,10 +528,11 @@ function PrivateGiftPanel({
                 accessibilityLabel="自定义赠送数量"
                 keyboardType="number-pad"
                 placeholder="1–9999"
+                placeholderTextColor={room ? "#A6A6AD" : undefined}
                 value={customQuantity}
                 onChangeText={setCustomQuantity}
                 onSubmitEditing={confirmCustomQuantity}
-                style={styles.customInput}
+                style={[styles.customInput, room && styles.roomText]}
               />
               <Pressable
                 accessibilityRole="button"
@@ -449,6 +562,15 @@ function PrivateGiftPanel({
 
 const styles = StyleSheet.create({
   sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, backgroundColor: colors.surface, paddingBottom: 12, flexShrink: 1 },
+  roomSheet: {
+    borderTopLeftRadius: 32, borderTopRightRadius: 32, backgroundColor: "rgba(37,37,42,0.89)",
+    borderTopWidth: 1, borderTopColor: "#FFFFFF33",
+  },
+  roomText: { color: "#FFFFFF" },
+  roomMuted: { color: "#A6A6AD" },
+  roomActiveTab: { color: "#FFFFFF", fontWeight: "500" },
+  roomFooter: { backgroundColor: "#25252AE6" },
+  roomQuantityMenu: { backgroundColor: "#34343C", borderColor: "#FFFFFF26" },
   header: { paddingTop: 12, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   tabsScroll: { flex: 1 },
   tabs: { flexDirection: "row", gap: 20 },
