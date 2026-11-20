@@ -8,6 +8,9 @@ import { create } from 'zustand';
 export type VoiceRoomScene = 'audition' | 'quickMatchCreated';
 
 export type ActiveVoiceRoom = {
+  roomType?: 'PERSONAL' | 'CHANNEL';
+  clubId?: string;
+  channelId?: string;
   roomId: string;
   roomVersion: string;
   rongChatroomId: string;

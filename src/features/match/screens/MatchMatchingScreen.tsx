@@ -20,7 +20,7 @@ import {
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { fetchClubGameServices, fetchQuickMatchPaymentPreview, raiseQuickMatchPrice } from "@/features/match/api/match.api";
+import { fetchClubGameServices, fetchQuickMatchPaymentPreview, raiseQuickMatchPrice, selectAndCreateOrder } from "@/features/match/api/match.api";
 import {
   isMultiCompanionRequest,
   isQuickMatchActive,
@@ -125,7 +125,7 @@ export default function MatchMatchingScreen({
 
   function canRaisePriceFor(detail: QuickMatchRequestDetail | null): boolean {
     return Boolean(token && userId && detail?.requestNo === requestNo && detail.buyerUserId === String(userId)
-      && isQuickMatchActive(detail) && detail.publishSource !== "ACTIVITY"
+      && isQuickMatchActive(detail) && detail.publishType !== "RECEPTION" && detail.publishSource !== "ACTIVITY"
       && !detail.activityCode && !session.orderPending);
   }
 
@@ -240,6 +240,22 @@ export default function MatchMatchingScreen({
     const surchargeAtPreview = session.detailRef.current?.surchargeAmount ?? 0;
     session.setSubmitting(true);
     try {
+      const detail = session.detailRef.current;
+      if (detail?.publishType === "RECEPTION" && detail.dispatcherUserId === String(userId) && detail.buyerUserId !== String(userId)) {
+        session.setOrderPending(true);
+        try {
+          await selectAndCreateOrder(requestNo, [...session.selectedGrabIds], token, surchargeAtPreview);
+        } catch (error) {
+          session.setOrderPending(false);
+          throw error;
+        }
+        if (useAuthStore.getState().accessToken !== token || String(useAuthStore.getState().user?.id) !== String(userId)) {
+          return;
+        }
+        showToast("订单已创建，等待老板支付");
+        leaveMatchFlow();
+        return;
+      }
       const preview = await fetchQuickMatchPaymentPreview(
         requestNo,
         [...session.selectedGrabIds],
@@ -260,7 +276,7 @@ export default function MatchMatchingScreen({
     } finally {
       session.setSubmitting(false);
     }
-  }, [requestNo, session, token]);
+  }, [requestNo, session, token, userId, leaveMatchFlow]);
 
   /** 支付弹窗关闭：未建单回匹配继续选人；已建单提示去订单中心补付 */
   const handlePaySheetClose = useCallback(

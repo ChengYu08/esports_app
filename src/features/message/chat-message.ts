@@ -1,6 +1,7 @@
 import type { GiftAnimationSize } from "../gift/gift.api";
 import type { AfterSaleCardPayload } from "../order/after-sale-card";
 import { AFTER_SALE_CARD_TITLE } from "../order/after-sale-card";
+import { parseRoomOrderMessage } from "./room-order-message";
 
 export type ChatTextMessage = {
   id: string;
@@ -37,6 +38,23 @@ export type RoomInviteMessage = {
   kind: "roomInvite";
   roomId: string;
   roomVersion: string;
+  time: string;
+  isMine: boolean;
+};
+
+export type ChannelInviteMessage = {
+  id: string;
+  kind: "channelInvite";
+  clubId: string;
+  roomId: string;
+  time: string;
+  isMine: boolean;
+};
+
+export type RoomOrderInviteMessage = {
+  id: string;
+  kind: "roomOrderInvite";
+  inviteId: string;
   time: string;
   isMine: boolean;
 };
@@ -107,7 +125,17 @@ export type GiftChatMessage = {
   isMine: boolean;
 };
 
-export type ChatMessage = ChatTextMessage | ChatMarkdownMessage | ChatImageMessage | RoomInviteMessage | AfterSaleCardMessage | OrderNotifyCardMessage | CsInviteCardMessage | GiftChatMessage;
+export type ChatMessage =
+  | ChatTextMessage
+  | ChatMarkdownMessage
+  | ChatImageMessage
+  | RoomInviteMessage
+  | ChannelInviteMessage
+  | RoomOrderInviteMessage
+  | AfterSaleCardMessage
+  | OrderNotifyCardMessage
+  | CsInviteCardMessage
+  | GiftChatMessage;
 
 export function messagePreview(message: ChatMessage): string {
   switch (message.kind) {
@@ -115,6 +143,10 @@ export function messagePreview(message: ChatMessage): string {
       return "[图片]";
     case "roomInvite":
       return "[语聊房邀请]";
+    case "channelInvite":
+      return "[频道大厅邀请]";
+    case "roomOrderInvite":
+      return "[代客下单邀请]";
     case "afterSale":
     case "orderNotify":
       return message.title;
@@ -206,6 +238,17 @@ export function parseRoomInviteLink(text: string): { roomId: string; roomVersion
 }
 
 /**
+ * 频道大厅邀请链接（对齐 PC 端 parseRoomInviteLink 的 CHANNEL 分支与 buildChannelRoomInviteLink 生成格式）：
+ * 仅整条消息为链接才转卡片，域名不校验（[^/]+，测试/正式多域名互认），
+ * tab 与 roomId 各出现一次、允许两种参数顺序、不接受额外参数与 hash（正则以 $ 收口）。
+ */
+export function parseChannelInviteLink(text: string): { clubId: string; roomId: string } | null {
+  const match = text.trim().match(/^https?:\/\/[^/]+\/clubs\/(\d+)\/?\?(?:tab=channel&roomId=(\d+)|roomId=(\d+)&tab=channel)$/);
+  if (!match) return null;
+  return { clubId: match[1], roomId: match[2] ?? match[3] };
+}
+
+/**
  * 融云 App 端发出的图片消息会把发送方的 localPath 序列化进消息体（RC:ImgMsg 的
  * localPath 字段），接收方拿到的 local 是对方设备上的文件路径、本机并不存在；
  * 只有自己发出的消息 local 才指向本机文件。因此接收方向必须优先远端 URL。
@@ -280,6 +323,14 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
     };
   }
 
+  const roomOrder = parseRoomOrderMessage(message);
+  if (roomOrder) {
+    return { id, kind: "roomOrderInvite", inviteId: roomOrder.inviteId, time, isMine };
+  }
+  if (customName === "ROOM_ORDER_INVITE" || customPayload.commandName === "ROOM_ORDER_INVITE") {
+    return null;
+  }
+
   if (customName === "PZAfterSaleApply") {
     const payload = mergeCustomPayload(fields, customPayload) as Partial<AfterSaleCardPayload>;
     return { id, kind: "afterSale", title: AFTER_SALE_CARD_TITLE, payload, time, isMine };
@@ -341,5 +392,7 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
   if (isCustomNotification && text) return { id, kind: "markdown", text, time, isMine };
   const roomInvite = text ? parseRoomInviteLink(text) : null;
   if (roomInvite) return { id, kind: "roomInvite", ...roomInvite, time, isMine };
+  const channelInvite = text ? parseChannelInviteLink(text) : null;
+  if (channelInvite) return { id, kind: "channelInvite", ...channelInvite, time, isMine };
   return text ? { id, kind: "text", text, time, isMine } : null;
 }

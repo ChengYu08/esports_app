@@ -8,6 +8,7 @@ import {
   sendVoiceChatRoomMessage,
   subscribeVoiceChatMessages,
   subscribeVoiceChatMembers,
+  normalizeRoomMessage,
 } from "./voice-room-rongcloud";
 import {
   appendCachedVoiceChatMessage,
@@ -15,6 +16,17 @@ import {
   getCachedVoiceChatMessages,
 } from "./voice-room-message-cache";
 
+describe("频道发单通知", () => {
+  it("识别公屏文本中的邀请编号", () => {
+    const message = { text: "【代客下单】123|单号|摘要|100", messageUId: "m1", sentTime: 1 };
+    expect(normalizeRoomMessage(message as never)?.orderInviteId).toBe("123");
+  });
+
+  it("识别聊天室原生自定义邀请", () => {
+    const message = { fields: { msgType: "ROOM_ORDER_INVITE", msgFields: JSON.stringify({ inviteId: "456" }) }, messageUId: "m2", sentTime: 2 };
+    expect(normalizeRoomMessage(message as never)?.orderInviteId).toBe("456");
+  });
+});
 vi.mock("@/core/logging/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 
 // 转发回调与假引擎需在 vi.mock 工厂外可访问，用 hoisted 容器持有

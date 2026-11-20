@@ -79,13 +79,13 @@ export function BottomSheet({
     Animated.parallel([
       Animated.timing(backdropOpacity, {
         toValue: 1,
-        duration: 180,
+        duration: 150,
         easing: Easing.out(Easing.quad),
         useNativeDriver: true,
       }),
       Animated.timing(sheetTranslateY, {
         toValue: 0,
-        duration: 260,
+        duration: 200,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),

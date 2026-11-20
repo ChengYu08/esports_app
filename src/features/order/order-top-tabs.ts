@@ -4,7 +4,15 @@ import type { ExamOrderFilter, ExamRole } from "./exam-order-query";
 /** 订单页顶部一级 tab：普通订单按范围，考核订单按角色；filters 为该 tab 的二级筛选配置。 */
 export type OrderTopTab =
   | { key: string; kind: "scope"; scope: OrderScope; label: string; filters: readonly { value: OrderFilter; label: string }[] }
-  | { key: string; kind: "exam"; role: ExamRole; label: string; filters: readonly { value: ExamOrderFilter; label: string }[] };
+  | { key: string; kind: "exam"; role: ExamRole; label: string; filters: readonly { value: ExamOrderFilter; label: string }[] }
+  | { key: string; kind: "proxy"; dispatchType: "MATCH" | "DESIGNATED"; label: string; filters: readonly { value: ProxyFilter; label: string }[] };
+
+export type ProxyFilter = "all" | "matching" | "paid" | "cancelled" | "expired";
+const PROXY_FILTERS: readonly { value: ProxyFilter; label: string }[] = [
+  { value: "all", label: "全部" }, { value: "matching", label: "匹配中" },
+  { value: "paid", label: "已支付" }, { value: "cancelled", label: "已取消" },
+  { value: "expired", label: "已过期" },
+];
 
 const SCOPE_FILTERS: Record<OrderScope, readonly { value: OrderFilter; label: string }[]> = {
   dispatch: [
@@ -49,15 +57,22 @@ const TAB_PLACE: OrderTopTab = { key: "place", kind: "scope", scope: "place", la
 const TAB_EXAMINEE: OrderTopTab = { key: "exam-EXAMINEE", kind: "exam", role: "EXAMINEE", label: "考生订单", filters: examFiltersForRole("EXAMINEE") };
 
 /** 按身份构建顶部 tab 序列，顺序与原顶部栏一致：派单中心 / 我的接单 / 考官订单 / 我的订单 / 考生订单。 */
-export function buildOrderTopTabs(isCompanion: boolean, isExaminer: boolean): OrderTopTab[] {
+export function buildOrderTopTabs(isCompanion: boolean, isExaminer: boolean, isReception = false): OrderTopTab[] {
   const tabs: OrderTopTab[] = [];
+  if (isCompanion || isReception) {
+    tabs.push(TAB_DISPATCH);
+  }
   if (isCompanion) {
-    tabs.push(TAB_DISPATCH, TAB_ACCEPT);
+    tabs.push(TAB_ACCEPT);
   }
   if (isExaminer) {
     tabs.push(TAB_EXAMINER);
   }
   tabs.push(TAB_PLACE, TAB_EXAMINEE);
+  tabs.push(
+    { key: "proxy-match", kind: "proxy", dispatchType: "MATCH", label: "代客发单", filters: PROXY_FILTERS },
+    { key: "proxy-designated", kind: "proxy", dispatchType: "DESIGNATED", label: "代客下单", filters: PROXY_FILTERS },
+  );
   return tabs;
 }
 

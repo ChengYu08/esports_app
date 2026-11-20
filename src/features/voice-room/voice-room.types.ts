@@ -18,6 +18,8 @@ export type VoiceRoomMessage = {
   avatar?: string;
   text: string;
   imageUrl?: string;
+  orderInviteId?: string;
+  orderInviteSummary?: string;
   kind?: 'notice' | 'system' | 'chat' | 'gift';
   gift?: MockRoomGiftOrder;
   sentAt: number;
@@ -39,6 +41,7 @@ export type VoiceRoomDetail = {
   rtcChannelName?: string;
   creatorUserId?: string | number;
   clubId?: string | number;
+  channelId?: string | number;
   serviceUserId?: string | number;
   members?: VoiceRoomMember[];
 };
