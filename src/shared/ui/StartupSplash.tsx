@@ -1,65 +1,94 @@
 import { Image } from "expo-image";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { useEvent, useVideoPlayer, VideoView } from "react-native-video";
+import { useReducedMotion } from "react-native-reanimated";
 
 const splashImage = require("../../../assets/images/splash-screen.png");
-const MIN_DISPLAY_MS = 1000;
-const IMAGE_TIMEOUT_MS = 8000;
+const splashVideo = require("../../../assets/videos/startup.mp4");
+const VIDEO_TIMEOUT_MS = 20_000;
+const REDUCED_MOTION_DISPLAY_MS = 1000;
 
 type Props = {
   onFinished: () => void;
 };
 
 export function StartupSplash({ onFinished }: Props) {
-  const [imageState, setImageState] = useState<
-    "loading" | "displayed" | "failed"
-  >("loading");
+  const reduceMotion = useReducedMotion();
+  const finishedRef = useRef(false);
+  const [videoReady, setVideoReady] = useState(false);
+  const player = useVideoPlayer(splashVideo, (currentPlayer) => {
+    currentPlayer.loop = false;
+    currentPlayer.muted = true;
+    currentPlayer.playInBackground = false;
+    currentPlayer.playWhenInactive = false;
+    currentPlayer.disableAudioSessionManagement = true;
+  });
+
+  const finish = useCallback(() => {
+    if (finishedRef.current) {
+      return;
+    }
+    finishedRef.current = true;
+    onFinished();
+  }, [onFinished]);
+
+  const revealVideo = useCallback(() => {
+    setVideoReady(true);
+  }, []);
+
+  useEvent(player, "onReadyToDisplay", revealVideo);
+  useEvent(player, "onEnd", finish);
+  useEvent(player, "onError", finish);
 
   useEffect(() => {
-    if (imageState !== "loading") return;
-    // An image error or missing native callback must not trap users at launch.
-    const timer = setTimeout(() => setImageState("failed"), IMAGE_TIMEOUT_MS);
-    return () => clearTimeout(timer);
-  }, [imageState]);
+    if (reduceMotion) {
+      const timer = setTimeout(finish, REDUCED_MOTION_DISPLAY_MS);
+      return () => clearTimeout(timer);
+    }
 
-  useEffect(() => {
-    if (imageState === "loading") return;
-    // 原生层 windowBackground 已铺同一张图，这里等图片绘制完成后计最小展示时长。
-    const timer = setTimeout(
-      onFinished,
-      imageState === "displayed" ? MIN_DISPLAY_MS : 0,
-    );
-    return () => clearTimeout(timer);
-  }, [imageState, onFinished]);
+    player.play();
+    // 视频解码或原生回调异常时不能让用户永久停在启动页。
+    const timer = setTimeout(finish, VIDEO_TIMEOUT_MS);
+    return () => {
+      clearTimeout(timer);
+      player.pause();
+    };
+  }, [finish, player, reduceMotion]);
 
   return (
     <SafeAreaProvider style={styles.provider}>
       <View style={styles.screen}>
-        <Image
-          accessibilityIgnoresInvertColors
-          contentFit="fill"
-          onDisplay={() => setImageState("displayed")}
-          onError={() => setImageState("failed")}
-          source={splashImage}
-          style={styles.image}
-          transition={0}
+        <VideoView
+          controls={false}
+          keepScreenAwake={false}
+          player={player}
+          pointerEvents="none"
+          resizeMode="cover"
+          style={StyleSheet.absoluteFill}
         />
+        {!videoReady || reduceMotion ? (
+          <Image
+            accessibilityIgnoresInvertColors
+            contentFit="fill"
+            source={splashImage}
+            style={StyleSheet.absoluteFill}
+            transition={0}
+          />
+        ) : null}
       </View>
     </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  // Android edge-to-edge insets are measured from this provider; without it the
-  // first frame falls back to a window that excludes the system bars, so the
-  // image renders "fill"-fitted into a smaller area and leaves letterboxes.
+  // Android 全屏边到边需由这个 Provider 测量系统栏，避免首帧被压缩后留黑边。
   // contentFit 用 fill：与原生 windowBackground 的 bitmap gravity fill 几何完全
   // 一致（拉伸铺满窗口），两层重叠时零位移，避免 cover 裁剪导致的启动图抖动。
-  // 透明底：图片解码完成前由原生 windowBackground 的同图透出，避免图→白→图闪烁。
+  // 静态图覆盖到视频真实首帧上屏，避免原生启动图与视频之间闪白。
   provider: {
     flex: 1,
   },
   screen: { flex: 1 },
-  image: { flex: 1, width: "100%" },
 });
