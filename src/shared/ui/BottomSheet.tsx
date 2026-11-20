@@ -68,6 +68,13 @@ export function BottomSheet({
   const exitSeqRef = useRef(0);
   const [backdropOpacity] = useState(() => new Animated.Value(0));
   const [sheetTranslateY] = useState(() => new Animated.Value(windowHeight));
+  const modalShownRef = useRef(false);
+  const startEntrance = useCallback(() => {
+    Animated.parallel([
+      Animated.timing(backdropOpacity, { toValue: 1, duration: 150, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(sheetTranslateY, { toValue: 0, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+    ]).start();
+  }, [backdropOpacity, sheetTranslateY]);
   // Android 的 Modal 是独立 Dialog 窗口，键盘避让没有可靠的静态公式：
   // 键盘弹出后系统把 Dialog 窗口原生缩小（底边上移），但 JS 布局树的 onLayout /
   // Dimensions 全部停留在旧值，任何用「布局高度」推 pad 的公式都会失真。
@@ -164,20 +171,9 @@ export function BottomSheet({
       sheetTranslateY.stopAnimation();
       backdropOpacity.setValue(0);
       sheetTranslateY.setValue(windowHeight);
-      Animated.parallel([
-        Animated.timing(backdropOpacity, {
-          toValue: 1,
-          duration: 180,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(sheetTranslateY, {
-          toValue: 0,
-          duration: 260,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]).start();
+      if (modalShownRef.current) {
+        startEntrance();
+      }
       return;
     }
 
@@ -197,6 +193,7 @@ export function BottomSheet({
       }),
     ]).start(({ finished }) => {
       if (finished) {
+        modalShownRef.current = false;
         setMounted(false);
         // Modal 卸载提交后的下一帧再派发：调用方接着挂载下一个弹窗，
         // 呈现请求才会落在卸载提交之后的原生事务里
@@ -209,7 +206,7 @@ export function BottomSheet({
     });
   // `mounted` must not restart the entrance animation after it is set.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backdropOpacity, sheetTranslateY, visible, windowHeight]);
+  }, [backdropOpacity, sheetTranslateY, visible, windowHeight, startEntrance]);
 
   if (!mounted) return null;
 
@@ -267,6 +264,7 @@ export function BottomSheet({
       animationType="none"
       statusBarTranslucent
       visible
+      onShow={() => { modalShownRef.current = true; if (visible) { startEntrance(); } }}
       onRequestClose={onRequestClose ?? onClose}
     >
       {/* Toast 需挂到 Modal 窗口内，否则会被原生 Modal 挡住 */}

@@ -80,6 +80,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   // 麦位状态手动刷新入口：弹窗（连麦管理/排队列表）打开时补拉一次最新快照（对齐 PC 端打开即 refresh）；
   // 返回本次补拉是否成功，弹窗据此展示失败重试态
   const refreshMicRef = useRef<(() => Promise<boolean>) | null>(null);
+  const memberRolesRef = useRef<{ chatroomId: string; roles: Awaited<ReturnType<typeof fetchChannelMemberRoles>> } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -325,7 +326,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         const [snapshot, memberSnapshot, roles, stats, roomPermissions] = await Promise.all([
           channelRoomApi.micState(roomId, accessToken),
           voiceRoomApi.getRoomMembers(roomId, roomVersion, accessToken).catch(() => null),
-          fetchChannelMemberRoles(chatroomId).catch(() => ({} as Awaited<ReturnType<typeof fetchChannelMemberRoles>>)),
+          fetchChannelMemberRoles(chatroomId).catch(() => null),
           clubId ? channelRoomApi.stats(clubId).catch(() => null) : Promise.resolve(null),
           channelRoomApi.permissions(roomId, accessToken).catch(() => null),
         ]);
@@ -335,6 +336,10 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         if (!active) {
           return false;
         }
+        if (roles) {
+          memberRolesRef.current = { chatroomId, roles };
+        }
+        const currentRoles = roles ?? (memberRolesRef.current?.chatroomId === chatroomId ? memberRolesRef.current.roles : {});
         const profiles = useUserProfileStore.getState().byId;
         setMic((current) => acceptChannelMicState(current, snapshot, roomId, roomVersion));
         setError("");
@@ -348,7 +353,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         }
         setMembers(ids.map((id) => {
           const member = roomMembers.find((item) => String(item.userId) === id);
-          const role = roles[id];
+          const role = currentRoles[id];
           return { userId: id, nickname: profiles[id]?.nickname || member?.nickname, headImage: profiles[id]?.headImage || member?.avatar, roleName: role?.name, roleCode: role?.code, roleWeight: role?.weight ?? 0 };
         }));
         return true;

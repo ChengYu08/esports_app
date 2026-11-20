@@ -4,6 +4,8 @@ import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Modal,
   Platform,
   Pressable,
@@ -14,6 +16,7 @@ import {
 } from "react-native";
 import { RootSiblingParent } from "react-native-root-siblings";
 import { useQueries, useQuery } from "@tanstack/react-query";
+import { ChevronLeft16Regular, ChevronRight16Regular } from "@fluentui/react-native-icons";
 
 import { fetchProfileDetail, fetchProfileGameDetail } from "@/features/mine/api/profile.api";
 import type { ProfileDetail } from "@/features/mine/api/profile.types";
@@ -98,6 +101,7 @@ function AdminActionButton({ label, onPress, disabled }: { label: string; onPres
  * - 普通用户看非陪玩师：仅主页
  */
 export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, micState, operate, onMove, onExited, onClose }: MemberProfileCardProps) {
+  const [cardEntrance] = useState(() => new Animated.Value(0));
   const user = useAuthStore((state) => state.user);
   const [lastMember, setLastMember] = useState(member);
   // 渲染期同步：关闭退场/重新打开期间保留最后一次内容
@@ -193,6 +197,8 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   const [busy, setBusy] = useState(false);
   // 服务卡横滑轨道宽度：用于计算两列卡宽（单卡时铺满单列）
   const [servicesTrackWidth, setServicesTrackWidth] = useState(0);
+  const [servicesOffset, setServicesOffset] = useState(0);
+  const servicesRef = useRef<ScrollView>(null);
 
   function toggleFollow() {
     if (followBusy || !token) {
@@ -313,12 +319,12 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   const avatar = detail?.headImage || current?.avatar;
 
   return (
-    <Modal transparent visible={visible} animationType="fade" statusBarTranslucent onRequestClose={onClose} onDismiss={handleCardDismissed}>
+    <Modal transparent visible={visible} animationType="fade" statusBarTranslucent onRequestClose={onClose} onDismiss={handleCardDismissed} onShow={() => { cardEntrance.setValue(0); Animated.timing(cardEntrance, { toValue: 1, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }}>
       <RootSiblingParent>
-        <Pressable accessibilityLabel="关闭成员信息" style={styles.backdrop} onPress={onClose}>
-          <View style={styles.centerWrap}>
-            {/* 卡片本体拦截点击，避免误触遮罩关闭 */}
-            <Pressable style={[styles.card, styles.cardWidth, showAdminRow && styles.cardWithAdminRow]} onPress={(event) => event.stopPropagation()}>
+        <View style={styles.backdrop}>
+          <Pressable accessibilityLabel="关闭成员信息" style={StyleSheet.absoluteFill} onPress={onClose} />
+          <View style={styles.centerWrap} pointerEvents="box-none">
+            <Animated.View style={[styles.card, styles.cardWidth, showAdminRow && styles.cardWithAdminRow, { opacity: cardEntrance, transform: [{ translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
               {/* 头部：头像/昵称/性别年龄/ID/签名，右上角悬浮聊天+关注 */}
               <View style={styles.header}>
                 <View style={styles.hoverRow}>
@@ -356,9 +362,15 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
               {!selfView && serviceCards.length > 0 ? (
                 <View style={styles.servicesRow}>
                   <ScrollView
+                    key={targetUserId}
+                    ref={servicesRef}
                     horizontal
+                    style={styles.servicesViewport}
+                    nestedScrollEnabled
                     showsHorizontalScrollIndicator={false}
                     onLayout={(event) => setServicesTrackWidth(event.nativeEvent.layout.width)}
+                    onScroll={(event) => setServicesOffset(event.nativeEvent.contentOffset.x)}
+                    scrollEventThrottle={32}
                     contentContainerStyle={styles.servicesTrack}
                   >
                     {serviceCards.map((card) => {
@@ -373,7 +385,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                             <Text numberOfLines={1} style={styles.serviceGameName}>{card.gameName}</Text>
                           </View>
                           <View style={styles.servicePriceRow}>
-                            <Text numberOfLines={1} style={styles.serviceLabel}>{label}</Text>
+                            <Text numberOfLines={1} ellipsizeMode="tail" style={styles.serviceLabel}>{label}</Text>
                             <View style={styles.servicePrice}>
                               <Text style={styles.servicePriceText}>{card.price}</Text>
                               <Image source={diamondIcon} style={styles.diamond} contentFit="contain" />
@@ -383,6 +395,8 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                       );
                     })}
                   </ScrollView>
+                  {serviceCards.length > 2 && servicesTrackWidth > 0 && servicesOffset > 2 ? <Pressable accessibilityRole="button" accessibilityLabel="查看上一个服务" onPress={() => servicesRef.current?.scrollTo({ x: Math.max(0, servicesOffset - (servicesTrackWidth + 8) / 2), animated: true })} style={[styles.serviceArrow, styles.serviceArrowLeft]}><ChevronLeft16Regular color="#656566" /></Pressable> : null}
+                  {serviceCards.length > 2 && servicesTrackWidth > 0 && servicesOffset < (serviceCards.length - 2) * (servicesTrackWidth + 8) / 2 - 2 ? <Pressable accessibilityRole="button" accessibilityLabel="查看更多服务" onPress={() => servicesRef.current?.scrollTo({ x: Math.min((serviceCards.length - 2) * (servicesTrackWidth + 8) / 2, servicesOffset + (servicesTrackWidth + 8) / 2), animated: true })} style={[styles.serviceArrow, styles.serviceArrowRight]}><ChevronRight16Regular color="#656566" /></Pressable> : null}
                 </View>
               ) : null}
 
@@ -415,9 +429,9 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                   <ActivityIndicator size="small" color="#FE1F4C" />
                 </View>
               ) : null}
-            </Pressable>
+            </Animated.View>
           </View>
-        </Pressable>
+        </View>
       </RootSiblingParent>
     </Modal>
   );
@@ -458,7 +472,7 @@ const styles = StyleSheet.create({
   hoverRow: {
     position: "absolute",
     top: -12,
-    right: 24,
+    right: 12,
     flexDirection: "row",
     gap: 8,
     zIndex: 2,
@@ -523,11 +537,16 @@ const styles = StyleSheet.create({
     color: "#656566",
     fontSize: 14,
     lineHeight: 22,
-    textAlign: "center",
+    textAlign: "left",
+    alignSelf: "stretch",
   },
   servicesRow: {
     paddingHorizontal: 16,
   },
+  servicesViewport: { width: "100%", flexGrow: 0, flexShrink: 1 },
+  serviceArrow: { position: "absolute", top: "50%", marginTop: -16, width: 16, height: 32, alignItems: "center", justifyContent: "center" },
+  serviceArrowLeft: { left: 0 },
+  serviceArrowRight: { right: 0 },
   servicesTrack: {
     flexDirection: "row",
     gap: 8,
@@ -538,6 +557,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     gap: 4,
+    flexShrink: 0,
   },
   serviceGameRow: {
     flexDirection: "row",
@@ -560,17 +580,21 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
+    minWidth: 0,
   },
   serviceLabel: {
     color: "#656566",
     fontSize: 12,
     lineHeight: 18,
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
   },
   servicePrice: {
     flexDirection: "row",
     alignItems: "center",
     gap: 2,
+    flexShrink: 0,
   },
   servicePriceText: {
     color: "#FE1F4C",

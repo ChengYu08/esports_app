@@ -3,12 +3,15 @@ import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { ChannelMicState } from "../api/channel.api";
+import { ROLE_TAG_COLORS } from "../channel-member-roles";
 
 type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string };
 
 /** 空闲麦位占位图与闭麦角标（Figma 3308-141750 切图） */
 const SEAT_EMPTY = require("../../../../assets/images/channel/seat-empty.svg");
 const SEAT_MUTED = require("../../../../assets/images/channel/seat-muted.svg");
+const SEAT_MIC_ON = require("../../../../assets/images/channel/seat-mic-on.svg");
+const SEAT_MIC_IDLE = require("../../../../assets/images/channel/seat-mic-off.svg");
 
 export const ChannelSeats = memo(function ChannelSeats({ state, members, speaking, onSeatPress, onMemberPress }: {
   state: ChannelMicState;
@@ -24,6 +27,7 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
         const number = index + 1;
         const seat = state.seats.find((item) => item.seatNo === number);
         const member = seat && members.find((item) => String(item.userId) === String(seat.userId));
+        const roleColor = member?.roleCode ? ROLE_TAG_COLORS[member.roleCode] : undefined;
         const reserved = state.queue.some((entry) => entry.state === "WAIT_CONFIRM" && entry.offerSeatNo === number);
         const enabled = !seat && !reserved && state.micMode === "FREE";
         const isSpeaking = !!seat && !seat.muted && speaking.includes(String(seat.userId));
@@ -52,7 +56,7 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
                     </>
                   ) : null}
                   <Image source={member?.headImage ? { uri: member.headImage } : require("../../../../assets/images/avatar_default.webp")} style={styles.avatar} contentFit="cover" />
-                  {seat.muted ? <Image source={SEAT_MUTED} style={styles.muted} /> : null}
+                  {seat.muted ? <Image source={SEAT_MUTED} style={styles.muted} /> : <Image source={isSpeaking ? SEAT_MIC_ON : SEAT_MIC_IDLE} style={styles.micStatus} />}
                 </>
               ) : (
                 <Image source={SEAT_EMPTY} style={styles.emptyAvatar} />
@@ -60,7 +64,7 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
             </View>
             <View style={styles.nameRow}>
               <Text numberOfLines={1} style={styles.name}>{seat ? member?.nickname || `用户${seat.userId}` : reserved ? "" : "空闲"}</Text>
-              {member?.roleName ? <View style={[styles.tag, member.roleCode === "CLUB_OWNER" && styles.ownerTag]}><Text style={[styles.tagText, member.roleCode === "CLUB_OWNER" && styles.ownerTagText]}>{member.roleName}</Text></View> : null}
+              {member?.roleName && roleColor ? <View style={[styles.tag, { backgroundColor: roleColor.bg }]}><Text style={[styles.tagText, { color: roleColor.text }]}>{member.roleName}</Text></View> : null}
             </View>
           </Pressable>
         );
@@ -78,11 +82,10 @@ const styles = StyleSheet.create({
   speakingMid: { position: "absolute", left: 0, top: 0, width: 48, height: 48, borderRadius: 24, borderWidth: 0.5, borderColor: "rgba(47,194,115,0.3)" },
   speakingInner: { position: "absolute", left: 3, top: 3, width: 42, height: 42, borderRadius: 21, borderWidth: 0.5, borderColor: "rgba(47,194,115,0.5)" },
   muted: { position: "absolute", right: 0, bottom: 6, width: 14, height: 14 },
+  micStatus: { position: "absolute", right: -4, top: 0, width: 14, height: 14 },
   emptyAvatar: { width: 48, height: 48 },
   nameRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2, maxWidth: "100%" },
   name: { color: "#fff", fontSize: 10, lineHeight: 14, flexShrink: 1 },
-  tag: { backgroundColor: "#E5EDFF", borderRadius: 2, paddingHorizontal: 2 },
-  tagText: { color: "#1E5EFF", fontSize: 8, lineHeight: 12 },
-  ownerTag: { backgroundColor: "#FFF4EB" },
-  ownerTagText: { color: "#FF943D" },
+  tag: { borderRadius: 2, paddingHorizontal: 2 },
+  tagText: { fontSize: 8, lineHeight: 12 },
 });

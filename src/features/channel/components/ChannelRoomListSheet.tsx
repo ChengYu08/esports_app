@@ -23,6 +23,14 @@ const ACCESS_TAGS = {
   PASSWORD: { label: "密码", bg: "#FFF4EB", text: "#FF943D" },
 } as const;
 
+const defaultRoomCover = require("../../../../assets/images/channel/room-cover-default.svg");
+
+function RoomCover({ url }: { url?: string }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const source = url && /^https?:\/\//i.test(url) && url !== failedUrl ? { uri: url } : defaultRoomCover;
+  return <Image source={source} style={styles.cover} contentFit="cover" onError={() => { if (url) { setFailedUrl(url); } }} />;
+}
+
 type Props = {
   visible: boolean;
   clubId?: string;
@@ -135,11 +143,7 @@ export function ChannelRoomListSheet({ visible, clubId, currentRoomId, onEnterRo
                   onPress={() => pressRoom(item.node)}
                   style={styles.card}
                 >
-                  <Image
-                    source={room.backgroundUrl ? { uri: room.backgroundUrl } : null}
-                    style={styles.cover}
-                    contentFit="cover"
-                  />
+                  <RoomCover url={room.backgroundUrl} />
                   <View style={styles.info}>
                     <View style={styles.titleArea}>
                       <Text numberOfLines={1} style={styles.roomName}>{item.node.nodeName}</Text>

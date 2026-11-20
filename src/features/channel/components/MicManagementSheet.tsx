@@ -263,7 +263,7 @@ export function MicManagementSheet({ visible, mic, members, canApprove, operate,
                         style={[styles.actionButton, styles.approveButton, approveDisabled ? styles.approveDisabled : null]}
                         onPress={() => reviewEntry("APPROVE", item)}
                       >
-                        <Text style={[styles.approveText, approveDisabled && styles.approveDisabledText]}>同意</Text>
+                        <Text style={styles.approveText}>同意</Text>
                       </Pressable>
                     </View>
                   ) : (
@@ -310,8 +310,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: "row", alignItems: "center", gap: 12 },
   actionButton: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 15, borderWidth: 0.5, borderColor: "#CACACC", backgroundColor: "#fff" },
   approveButton: { borderWidth: 0, backgroundColor: "#FE1F4C" },
-  approveDisabled: { backgroundColor: "#F3F3F3" },
-  approveDisabledText: { color: "#888888" },
+  approveDisabled: { backgroundColor: "#FF708D" },
   rejectText: { color: "#0D0D0F", fontSize: 12, lineHeight: 18, fontWeight: "500" },
   approveText: { color: "#fff", fontSize: 12, lineHeight: 18, fontWeight: "500" },
   statusText: { color: "#979799", fontSize: 12, lineHeight: 18 },
