@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   post: vi.fn(), get: vi.fn(), set: vi.fn(),
   info: vi.fn(), oaid: vi.fn(), androidId: vi.fn(), ua: vi.fn(), channel: vi.fn(),
-  env: { environment: "development" },
+  env: { environment: "development" }, warn: vi.fn(),
 }));
-vi.mock("axios", () => ({ default: { post: mocks.post } }));
+vi.mock("axios", () => ({ default: { post: mocks.post }, isAxiosError: (error: unknown) => Boolean((error as { isAxiosError?: boolean })?.isAxiosError) }));
 vi.mock("@/core/config/env", () => ({ env: mocks.env }));
 vi.mock("@/core/storage/storage", () => ({ storage: { get: mocks.get, set: mocks.set } }));
-vi.mock("@/core/logging/logger", () => ({ logger: { debug: vi.fn(), warn: vi.fn() } }));
+vi.mock("@/core/logging/logger", () => ({ logger: { debug: vi.fn(), warn: mocks.warn } }));
 vi.mock("../../../modules/expo-app-toolkit", () => ({ default: {
   getAttributionAppInfo: mocks.info, getOAID: mocks.oaid,
   getAndroidId: mocks.androidId, getWebViewUserAgent: mocks.ua, getPzChannel: mocks.channel,
@@ -70,5 +70,14 @@ describe("Android 激活归因", () => {
     await vi.waitFor(() => { reportActivation(); expect(mocks.post).toHaveBeenCalledTimes(2); });
     await vi.waitFor(() => expect(mocks.set).toHaveBeenCalledOnce());
     expect(mocks.post.mock.calls[0][0]).toMatch(/^https:\/\/api\.pzds\.com\//);
+  });
+
+  it("记录网络失败阶段和状态码", async () => {
+    mocks.post.mockRejectedValue(Object.assign(new Error("failed"), { isAxiosError: true, code: "ERR_NETWORK", response: { status: 403 } }));
+    const { reportActivation } = await import("./activation.android");
+    reportActivation();
+    await vi.waitFor(() => expect(mocks.warn).toHaveBeenCalledWith("attribution.activation_failed", {
+      stage: "request", errorType: "Error", errorCode: "ERR_NETWORK", status: 403,
+    }));
   });
 });
