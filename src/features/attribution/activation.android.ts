@@ -37,8 +37,8 @@ async function withDeadline<T>(task: Promise<T>): Promise<T> {
 
 async function report(): Promise<void> {
   reportStage = "prepare";
-  const eventTime = localDateTime(new Date());
-  const date = eventTime.slice(0, 10);
+  const eventTime = Date.now();
+  const date = localDateTime(new Date(eventTime)).slice(0, 10);
   if (await storage.get(REPORT_DATE_KEY) === date) return;
   const toolkit = ExpoAppToolkit;
   if (!toolkit?.getAttributionAppInfo) {

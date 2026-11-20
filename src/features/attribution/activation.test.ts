@@ -32,6 +32,7 @@ beforeEach(() => {
 describe("Android 激活归因", () => {
   it("发送设备信息到测试环境，成功后记录日期并合并并发调用", async () => {
     const { reportActivation } = await import("./activation.android");
+    const before = Date.now();
     reportActivation();
     reportActivation();
     await vi.waitFor(() => expect(mocks.set).toHaveBeenCalledOnce());
@@ -39,7 +40,9 @@ describe("Android 激活归因", () => {
     const [url, body, options] = mocks.post.mock.calls[0];
     expect(url).toBe("http://api.yingbowl.com/api/app-client/v2/user/public/attributionReportV2");
     expect(JSON.parse(body)).toMatchObject({ appCode: "PZDJ", callbackType: 0, apkType: 0, channelSource: "store", oaid: "oaid-value", androidId: "android-id", ua: "webview-ua", firstInstallTime: 123456, packageName: "com.example", versionCode: 123 });
-    expect(JSON.parse(body).eventTime).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    expect(typeof JSON.parse(body).eventTime).toBe("number");
+    expect(JSON.parse(body).eventTime).toBeGreaterThanOrEqual(before);
+    expect(JSON.parse(body).eventTime).toBeLessThanOrEqual(Date.now());
     expect(options.headers.Sign).toMatch(/^[a-f0-9]{32}$/);
     expect(options.headers).toMatchObject({ oaid: "oaid-value", androidId: "android-id", ua: "webview-ua" });
   });
