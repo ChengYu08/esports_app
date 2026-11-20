@@ -104,7 +104,7 @@ export async function publishActivity(
     token,
     body: { action: { activityId: Number(activityId) } },
     signal,
-    // 未实名由活动进房流弹「去实名」，不走全局自动跳转
+    // 未实名/三要素/人脸由活动参与流按缺口分流引导，不走全局自动跳转
     suppressRealNameRedirect: true,
   });
   const data = requireSuccess(response, "参与活动失败");

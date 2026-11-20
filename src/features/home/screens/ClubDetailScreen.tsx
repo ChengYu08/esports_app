@@ -17,7 +17,9 @@ import { CachedImage } from "@/shared/ui/CachedImage";
 import { CompanionCard } from "@/shared/ui/CompanionCard";
 import { useAuthStore } from "@esports/auth";
 import {
+  Certificate24Regular,
   ChevronLeft24Regular,
+  MoreHorizontal24Regular,
   Search24Regular,
 } from "@fluentui/react-native-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -324,7 +326,7 @@ const ClubMemberPane = memo(function ClubMemberPane({
 
 export default function ClubDetailScreen() {
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const { id, fromUserId, fromSearch } = useLocalSearchParams<{
     id?: string;
     fromUserId?: string | string[];
@@ -351,6 +353,9 @@ export default function ClubDetailScreen() {
   const [isFilterSheetVisible, setFilterSheetVisible] = useState(false);
   const [showPriceEmptyModal, setShowPriceEmptyModal] = useState(false);
   const [quickMatchVisible, setQuickMatchVisible] = useState(false);
+  const [moreMenuVisible, setMoreMenuVisible] = useState(false);
+  const [moreMenuPosition, setMoreMenuPosition] = useState({ top: 0, right: 0 });
+  const moreButtonRef = useRef<View | null>(null);
   // 背景图只需覆盖到白色列表面板顶部（导航+信息区+游戏页签），收敛高度避免整屏位图常驻；
   // 未量出前先按整屏高度渲染，量出后 listWrap 顶部 y 即背景图应有高度
   const [bgHeight, setBgHeight] = useState(0);
@@ -442,6 +447,30 @@ export default function ClubDetailScreen() {
     if (restored) return;
     setQuickMatchVisible(true);
   }, [restoreActiveOrContinue]);
+
+  const toggleMoreMenu = useCallback(() => {
+    // 已展开时再点三点直接收起
+    if (moreMenuVisible) {
+      setMoreMenuVisible(false);
+      return;
+    }
+    // 菜单锚定到右上角「更多」按钮正下方，先量按钮在窗口中的位置再弹出
+    moreButtonRef.current?.measureInWindow((x, y, width, height) => {
+      setMoreMenuPosition({
+        top: y + height + 4,
+        right: windowWidth - x - width,
+      });
+      setMoreMenuVisible(true);
+    });
+  }, [moreMenuVisible, windowWidth]);
+
+  const handleQualificationPress = useCallback(() => {
+    setMoreMenuVisible(false);
+    router.push({
+      pathname: "/club/qualification",
+      params: { id: club?.id },
+    });
+  }, [club?.id]);
   const tagsQuery = useQuery({
     queryKey: ["companion-tags", club?.id],
     queryFn: ({ signal }) => fetchCompanionTags(club!.id, signal),
@@ -896,6 +925,20 @@ export default function ClubDetailScreen() {
           >
             <Image source={customerIcon} style={{ width: 24, height: 24 }} />
           </Pressable>
+          <View ref={moreButtonRef} collapsable={false}>
+            <Pressable
+              accessibilityLabel="更多操作"
+              hitSlop={10}
+              style={styles.navActionButton}
+              onPress={toggleMoreMenu}
+            >
+              <MoreHorizontal24Regular
+                color={COLORS.white}
+                width={24}
+                height={24}
+              />
+            </Pressable>
+          </View>
         </View>
       </View>
       {/* 俱乐部信息区（毛玻璃面板，圆角 12 顶部） */}
@@ -1258,6 +1301,37 @@ export default function ClubDetailScreen() {
         }))}
         initialGameId={selectedGame || undefined}
       />
+      {moreMenuVisible ? (
+        <>
+          <Pressable
+            accessibilityLabel="关闭更多操作"
+            onPress={() => setMoreMenuVisible(false)}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              styles.moreMenu,
+              {
+                top: moreMenuPosition.top,
+                right: moreMenuPosition.right,
+              },
+            ]}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="营业资质"
+              style={({ pressed }) => [
+                styles.moreMenuItem,
+                pressed && styles.moreMenuItemPressed,
+              ]}
+              onPress={handleQualificationPress}
+            >
+              <Certificate24Regular color={COLORS.textDark} width={18} height={18} />
+              <Text style={styles.moreMenuItemText}>营业资质</Text>
+            </Pressable>
+          </View>
+        </>
+      ) : null}
     </View>
   );
 }
@@ -1665,6 +1739,37 @@ const styles = StyleSheet.create({
   // 客服图标相对搜索图标视觉下移 1pt，对齐设计稿
   navActionCustomer: {
     marginTop: 1,
+  },
+  // 右上角「更多」下拉菜单：白底圆角浮层，锚定在三点图标正下方
+  moreMenu: {
+    position: "absolute",
+    zIndex: 20,
+    minWidth: 136,
+    borderRadius: 12,
+    backgroundColor: COLORS.white,
+    paddingVertical: 6,
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  moreMenuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+  },
+  moreMenuItemPressed: {
+    backgroundColor: COLORS.railBg,
+  },
+  moreMenuItemText: {
+    color: COLORS.textDark,
+    fontFamily: SYSTEM_FONT,
+    fontSize: 14,
+    fontWeight: "500",
+    lineHeight: 20,
   },
   // 俱乐部信息区
   infoSection: {

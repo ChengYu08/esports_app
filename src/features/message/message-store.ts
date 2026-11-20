@@ -63,8 +63,8 @@ export type MessageAdapter = {
   isConnected?: () => boolean;
   getConversations: () => Promise<MessageConversation[]>;
   getMessages: (peerId: string, beforeSentTime?: number) => Promise<MessageHistoryPage>;
-  sendText: (peerId: string, text: string) => Promise<ManagedMessage>;
-  sendImage: (peerId: string, path: string) => Promise<ManagedMessage>;
+  sendText: (peerId: string, text: string, useChatPush?: boolean) => Promise<ManagedMessage>;
+  sendImage: (peerId: string, path: string, useChatPush?: boolean) => Promise<ManagedMessage>;
   downloadImage?: (message: ManagedMessage) => Promise<string>;
   sendAfterSaleCard?: (peerId: string, payload: AfterSaleCardPayload) => Promise<ManagedMessage>;
   markRead: (peerId: string) => Promise<boolean>;
@@ -105,15 +105,17 @@ export type MessageStoreState = {
   /** 兜底：进入消息页发现列表为空时，延迟重读一次快照（每次登录会话最多一次） */
   retryIfEmpty: (token: string) => Promise<void>;
   initialize: (token: string) => Promise<void>;
+  /** 回前台唤醒时重置自动重连退避：后台待久了连接已断，且自动重连可能已耗尽，唤醒后重新获得完整重连机会 */
+  resetReconnectBackoff: () => void;
   setChatForeground: (visible: boolean) => void;
   openConversation: (conversation: Pick<MessageConversation, 'id' | 'title' | 'avatar' | 'clubId' | 'isCustomerService'>) => Promise<void>;
   /** 确保会话历史已加载：markRead + 首次拉取，嵌套打开同一会话的各层共用、不重复请求 */
   ensureConversationHistory: (peerId: string) => Promise<void>;
   closeConversation: (peerId?: string) => void;
   loadOlder: (peerId: string) => Promise<void>;
-  sendText: (peerId: string, text: string) => Promise<void>;
+  sendText: (peerId: string, text: string, useChatPush?: boolean) => Promise<void>;
   sendAfterSaleCard: (peerId: string, payload: import('@/features/order/after-sale-card').AfterSaleCardPayload) => Promise<boolean>;
-  sendImage: (peerId: string, path: string) => Promise<void>;
+  sendImage: (peerId: string, path: string, useChatPush?: boolean) => Promise<void>;
   resolveImagePreview: (message: ManagedMessage) => Promise<string>;
   retryMessage: (peerId: string, clientId: string) => Promise<void>;
   markRead: (peerId: string) => Promise<void>;
@@ -124,6 +126,10 @@ export type MessageStoreState = {
 };
 
 const unavailableMessage = '当前版本暂不支持即时消息';
+// 发送时未就绪的兜底文案：只有运行环境真不支持（native 模块缺失）才提示「暂不支持」，
+// 连接流程中/已中断一律给真实连接态文案，避免后台唤醒后误报版本问题
+const connectingMessage = '消息服务连接中，请稍后重试';
+const disconnectedMessage = '消息服务连接中断，请稍后重试';
 // 自动重连上限：达到后停止调度，避免连接不可用时无限请求 im/token。
 const MAX_RECONNECT_ATTEMPTS = 10;
 let clientSequence = 0;
@@ -141,16 +147,16 @@ function makeClientId() {
   return `local-${now()}-${clientSequence}`;
 }
 
-function createPendingText(peerId: string, text: string): ManagedMessage {
+function createPendingText(peerId: string, text: string, useChatPush?: boolean): ManagedMessage {
   const sentAt = now();
   const clientId = makeClientId();
-  return { id: clientId, clientId, kind: 'text', text, time: formatTime(sentAt), isMine: true, status: 'pending', sentAt, retryPayload: { kind: 'text', text } };
+  return { id: clientId, clientId, kind: 'text', text, time: formatTime(sentAt), isMine: true, status: 'pending', sentAt, retryPayload: { kind: 'text', text, useChatPush } };
 }
 
-function createPendingImage(path: string): ManagedMessage {
+function createPendingImage(path: string, useChatPush?: boolean): ManagedMessage {
   const sentAt = now();
   const clientId = makeClientId();
-  return { id: clientId, clientId, kind: 'image', imageUrl: path, time: formatTime(sentAt), isMine: true, status: 'pending', sentAt, retryPayload: { kind: 'image', path } };
+  return { id: clientId, clientId, kind: 'image', imageUrl: path, time: formatTime(sentAt), isMine: true, status: 'pending', sentAt, retryPayload: { kind: 'image', path, useChatPush } };
 }
 
 function toConversationShell(conversation: Pick<MessageConversation, 'id' | 'title' | 'avatar' | 'isCustomerService'>): MessageConversation {
@@ -416,6 +422,17 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
       }, delayMs);
     };
 
+    // 发送时 IM 未就绪的统一入口：顺带触发一次幂等重连（后台唤醒/断线后不必退出聊天页
+    // 干等重连调度），再按真实连接态给文案——重连已在进行，统一提示连接中，
+    // 不回填过期的 lastError；只有运行环境真不支持才提示「暂不支持」
+    const rejectSendWhileNotReady = () => {
+      const { connectionState } = get();
+      if (connectionState !== 'unavailable' && onlineStatusToken) {
+        void get().initialize(onlineStatusToken);
+      }
+      set({ lastError: connectionState === 'unavailable' ? unavailableMessage : connectingMessage });
+    };
+
     const watchConnectionStatus = () => {
       if (stopConnectionStatusSubscription) return;
       const stopListening = adapter.subscribeConnectionStatus?.((signal) => {
@@ -441,15 +458,17 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         }
         if (signal === 'timeout') {
           if (get().connectionState === 'idle' || get().connectionState === 'unavailable') return;
-          // 连接失败且已达上限时重置 attempts，让用户点重试/下次进入时重新计数。
-          set({ connectionState: 'error', lastError: '即时消息连接超时，正在自动重连' });
           if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+            // 自动重连已耗尽：不再谎称「正在自动重连」，
+            // 等用户回前台（resetReconnectBackoff）或下次进入聊天页时重新触发
+            set({ connectionState: 'error', lastError: '即时消息连接失败，请检查网络后重试' });
             logger.warn('RongCloud reconnect limit reached after timeout', {
               stage: 'reconnect-timeout',
               attempts: reconnectAttempts,
             });
             return;
           }
+          set({ connectionState: 'error', lastError: '即时消息连接超时，正在自动重连' });
           scheduleReconnect();
           return;
         }
@@ -597,6 +616,18 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         }
       },
 
+      resetReconnectBackoff: () => {
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = undefined;
+        }
+        if (reconnectAttempts === 0) return;
+        reconnectAttempts = 0;
+        logger.info('RongCloud reconnect backoff reset for wake-up', {
+          stage: 'reconnect-backoff-reset',
+        });
+      },
+
       initialize: async (token) => {
         // 同步闸门：在任何 await 之前先占位，避免 useEffect / 多个调用方重入。
         // 否则在 await readBlacklist 期间,RootLayout 的 effect 可能再次触发 initialize,
@@ -679,7 +710,10 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
               stage: 'adapter-initialize',
               attempt: reconnectAttempts,
             });
-            set({ connectionState: 'error', lastError: '消息服务连接中断，请稍后重试' });
+            set({ connectionState: 'error', lastError: disconnectedMessage });
+            // 失败兜底：resetReconnectBackoff 可能刚清掉 pending timer（回前台/进聊天页触发），
+            // 这里补一次调度，避免 SDK 未广播超时时停在错误态后无任何自动重试
+            scheduleReconnect();
             return;
           }
           // List restoration can fail while the IM connection remains usable.
@@ -719,7 +753,9 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
             attempt: reconnectAttempts,
             errorName: error instanceof Error ? error.name : typeof error,
           });
-          set({ connectionState: 'error', lastError: error instanceof Error ? error.message : '消息服务连接中断，请稍后重试' });
+          set({ connectionState: 'error', lastError: error instanceof Error ? error.message : disconnectedMessage });
+          // 同 initialize 返回 false 的兜底：异常路径也可能没有 SDK 超时广播
+          scheduleReconnect();
         }
       },
 
@@ -801,15 +837,15 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         try { await loadHistory(peerId, history.nextCursor || undefined); } catch (error) { set((state) => state.openPeerIds.includes(peerId) ? ({ historyByPeerId: { ...state.historyByPeerId, [peerId]: { ...history, loading: false } }, lastError: error instanceof Error ? error.message : '历史消息加载失败' }) : state); }
       },
 
-      sendText: async (peerId, text) => {
+      sendText: async (peerId, text, useChatPush) => {
         const value = text.trim();
         if (!value) return;
-        if (get().connectionState !== 'ready') { set({ lastError: unavailableMessage }); return; }
-        const pending = createPendingText(peerId, value);
+        if (get().connectionState !== 'ready') { rejectSendWhileNotReady(); return; }
+        const pending = createPendingText(peerId, value, useChatPush);
         set((state) => ({ messagesByPeerId: { ...state.messagesByPeerId, [peerId]: mergeMessages(state.messagesByPeerId[peerId] || [], pending) } }));
         updateLocalPreview(peerId, pending);
         try {
-          const sent = await adapter.sendText(peerId, value);
+          const sent = await adapter.sendText(peerId, value, useChatPush);
           set((state) => ({ messagesByPeerId: { ...state.messagesByPeerId, [peerId]: replacePendingMessage(state.messagesByPeerId[peerId] || [], pending.clientId || pending.id, sent) } }));
           updateLocalPreview(peerId, sent);
         } catch (error) {
@@ -817,13 +853,13 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         }
       },
 
-      sendImage: async (peerId, path) => {
-        if (get().connectionState !== 'ready') { set({ lastError: unavailableMessage }); return; }
-        const pending = createPendingImage(path);
+      sendImage: async (peerId, path, useChatPush) => {
+        if (get().connectionState !== 'ready') { rejectSendWhileNotReady(); return; }
+        const pending = createPendingImage(path, useChatPush);
         set((state) => ({ messagesByPeerId: { ...state.messagesByPeerId, [peerId]: mergeMessages(state.messagesByPeerId[peerId] || [], pending) } }));
         updateLocalPreview(peerId, pending);
         try {
-          const sent = await adapter.sendImage(peerId, path);
+          const sent = await adapter.sendImage(peerId, path, useChatPush);
           set((state) => ({ messagesByPeerId: { ...state.messagesByPeerId, [peerId]: replacePendingMessage(state.messagesByPeerId[peerId] || [], pending.clientId || pending.id, sent) } }));
           updateLocalPreview(peerId, sent);
         } catch (error) {
@@ -842,7 +878,7 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
       },
 
       sendAfterSaleCard: async (peerId, payload) => {
-        if (get().connectionState !== 'ready') { set({ lastError: unavailableMessage }); return false; }
+        if (get().connectionState !== 'ready') { rejectSendWhileNotReady(); return false; }
         try {
           const sendCard = adapter.sendAfterSaleCard;
           if (!sendCard) { set({ lastError: '当前版本暂不支持售后卡片' }); return false; }
@@ -858,7 +894,7 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         if (!item?.retryPayload) return;
         set((state) => ({ messagesByPeerId: { ...state.messagesByPeerId, [peerId]: state.messagesByPeerId[peerId].map((message) => message.clientId === clientId ? { ...message, status: 'pending' as const } : message) } }));
         try {
-          const sent = item.retryPayload.kind === 'text' ? await adapter.sendText(peerId, item.retryPayload.text) : await adapter.sendImage(peerId, item.retryPayload.path);
+          const sent = item.retryPayload.kind === 'text' ? await adapter.sendText(peerId, item.retryPayload.text, item.retryPayload.useChatPush) : await adapter.sendImage(peerId, item.retryPayload.path, item.retryPayload.useChatPush);
           set((state) => ({ messagesByPeerId: { ...state.messagesByPeerId, [peerId]: replacePendingMessage(state.messagesByPeerId[peerId] || [], clientId, sent) } }));
           updateLocalPreview(peerId, sent);
         } catch (error) {

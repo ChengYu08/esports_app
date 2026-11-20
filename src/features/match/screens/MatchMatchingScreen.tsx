@@ -1,9 +1,9 @@
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
+import { Checkmark16Regular, ChevronLeft24Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
 import * as Crypto from "expo-crypto";
-import { Stack, router } from "expo-router";
+import { Stack, router, useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -23,22 +23,35 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchClubGameServices, fetchQuickMatchPaymentPreview, raiseQuickMatchPrice, selectAndCreateOrder } from "@/features/match/api/match.api";
 import {
   isMultiCompanionRequest,
+  isQuickMatchActive,
   type MatchGame,
   type QuickMatchCreatedOrder,
+  type QuickMatchGrabItem,
   type QuickMatchPaymentPreview,
+  type QuickMatchRequestDetail,
 } from "@/features/match/api/match.types";
 import { MatchCelebrationOverlay } from "@/features/match/components/MatchCelebrationOverlay";
 import { MatchPaySheet } from "@/features/match/components/MatchPaySheet";
 import { MatchingGrabListView } from "@/features/match/components/MatchingGrabListView";
 import { MatchingWaitingView } from "@/features/match/components/MatchingWaitingView";
 import { useQuickMatchSession } from "@/features/match/hooks/use-quick-match-session";
-import { isValidSurcharge } from "@/features/order/surcharge";
+import { filterSurchargeInput, isValidSurcharge } from "@/features/order/surcharge";
 import { afterOrderPaidOpenChat, afterQuickMatchPaidOpenRoom } from "@/features/order/notify-order-paid";
 import { parseServerDateTime } from "@/shared/time/server-date";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { showToast } from "@/shared/ui/app-toast";
 
-const remindedRequests = new Set<string>();
+const SURCHARGE_REMINDER_DELAY_MS = 15_000;
+type SurchargeReminder = "disabled" | "shown" | number;
+type SurchargeDialog = {
+  reminderKey: string;
+  previousReminder: SurchargeReminder | undefined;
+  reminderChecked: boolean;
+  idempotencyKey: string;
+};
+
+// 按用户和派单记录本次运行的提醒状态，离开匹配页再返回仍然有效。
+const surchargeReminders = new Map<string, SurchargeReminder>();
 
 const bgPublishDark = require("../../../../assets/images/bg_publish_dark.webp");
 
@@ -55,6 +68,7 @@ export default function MatchMatchingScreen({
 }: MatchMatchingScreenProps) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
+  const focused = useIsFocused();
   const token = useAuthStore((state) => state.accessToken);
   const userId = useAuthStore((state) => state.user?.id);
   const [payVisible, setPayVisible] = useState(false);
@@ -65,12 +79,12 @@ export default function MatchMatchingScreen({
   /** 每次发起预览自增，作为支付弹窗的 key 强制重置内部状态 */
   const [paySessionId, setPaySessionId] = useState(0);
   const [cancelPromptVisible, setCancelPromptVisible] = useState(false);
-  const [surchargeVisible, setSurchargeVisible] = useState(false);
+  const [surchargeDialog, setSurchargeDialog] = useState<SurchargeDialog | null>(null);
   const [surchargeDraft, setSurchargeDraft] = useState("10");
   const [surchargeError, setSurchargeError] = useState("");
   const [raisingPrice, setRaisingPrice] = useState(false);
   const surchargeBusyRef = useRef(false);
-  const surchargeKey = useRef("");
+  const openSurchargeScopeRef = useRef<string | null>(null);
   const [surchargeSnapshot, setSurchargeSnapshot] = useState(0);
   /** 首位候选人出现的短暂庆祝动效 */
   const [celebrating, setCelebrating] = useState(false);
@@ -83,13 +97,16 @@ export default function MatchMatchingScreen({
     else router.replace("/(tabs)");
   }, []);
 
+  const reminderKey = `${userId}:${requestNo}`;
   const handleEnded = useCallback(() => {
+    surchargeReminders.delete(reminderKey);
     leaveMatchFlow();
-  }, [leaveMatchFlow]);
+  }, [leaveMatchFlow, reminderKey]);
 
   const session = useQuickMatchSession(requestNo, {
     expireTime: expireTime || undefined,
     onEnded: handleEnded,
+    onGrabListUpdated: handleSurchargeReminder,
   });
 
   const levelId = session.detail?.gameLevelId;
@@ -102,33 +119,75 @@ export default function MatchMatchingScreen({
   const selectedService = servicesQuery.data?.find((service) => service.id === serviceId);
 
   const hasCandidates = session.candidates.length > 0;
-  const canRaisePrice = Boolean(token && userId && session.detail?.buyerUserId === String(userId)
-    && session.detail?.status === "MATCHING" && session.detail.publishType !== "RECEPTION" && session.detail.publishSource !== "ACTIVITY"
-    && !session.detail.activityCode && !session.orderPending);
+  const canRaisePrice = canRaisePriceFor(session.detail);
   const currentSurcharge = session.detail?.surchargeAmount ?? 0;
+  const reminderChecked = surchargeDialog?.reminderChecked ?? false;
 
-  const openSurcharge = useCallback(() => {
-    remindedRequests.add(`${userId}:${requestNo}`);
-    surchargeKey.current = Crypto.randomUUID();
+  function canRaisePriceFor(detail: QuickMatchRequestDetail | null): boolean {
+    return Boolean(token && userId && detail?.requestNo === requestNo && detail.buyerUserId === String(userId)
+      && isQuickMatchActive(detail) && detail.publishType !== "RECEPTION" && detail.publishSource !== "ACTIVITY"
+      && !detail.activityCode && !session.orderPending);
+  }
+
+  const closeSurcharge = useCallback(() => {
+    openSurchargeScopeRef.current = null;
+    setSurchargeDialog(null);
+  }, []);
+
+  useFocusEffect(useCallback(() => closeSurcharge, [closeSurcharge]));
+
+  function openSurcharge(detail: QuickMatchRequestDetail | null, auto: boolean) {
+    if (!focused || payVisible || cancelPromptVisible || session.submitting || surchargeBusyRef.current
+      || openSurchargeScopeRef.current === reminderKey || !canRaisePriceFor(detail)) {
+      return;
+    }
+    const reminder = surchargeReminders.get(reminderKey);
+    const idempotencyKey = Crypto.randomUUID();
+    if (auto) {
+      surchargeReminders.set(reminderKey, "shown");
+    }
+    openSurchargeScopeRef.current = reminderKey;
     setSurchargeDraft("10");
     setSurchargeError("");
-    setSurchargeVisible(true);
-  }, [requestNo, userId]);
+    setSurchargeDialog({
+      reminderKey,
+      previousReminder: auto || reminder === "disabled" ? "shown" : reminder,
+      reminderChecked: reminder === "disabled",
+      idempotencyKey,
+    });
+  }
 
-  useEffect(() => {
-    if (!canRaisePrice || hasCandidates || payVisible || surchargeVisible || session.submitting || remindedRequests.has(`${userId}:${requestNo}`)) {
+  function handleSurchargeReminder(detail: QuickMatchRequestDetail, grabs: QuickMatchGrabItem[]): void {
+    const reminder = surchargeReminders.get(reminderKey);
+    if (reminder === "disabled" || reminder === "shown" || grabs.some((grab) => grab.grabStatus !== "FAILED")) {
       return;
     }
-    const created = parseServerDateTime(session.detail?.createTime);
-    if (!Number.isFinite(created)) {
+    const dueAt = reminder ?? parseServerDateTime(detail.createTime) + SURCHARGE_REMINDER_DELAY_MS;
+    if (Date.now() >= dueAt) {
+      openSurcharge(detail, true);
+    }
+  }
+
+  function openManualSurcharge() {
+    openSurcharge(session.detail, false);
+  }
+
+  function toggleSurchargeReminder() {
+    if (!surchargeDialog || surchargeBusyRef.current) {
       return;
     }
-    const timer = setTimeout(openSurcharge, Math.max(0, created + 15000 - Date.now()));
-    return () => clearTimeout(timer);
-  }, [canRaisePrice, hasCandidates, openSurcharge, payVisible, requestNo, session.detail?.createTime, session.submitting, surchargeVisible, userId]);
+    const checked = !surchargeDialog.reminderChecked;
+    const reminder = checked ? "disabled" : surchargeDialog.previousReminder;
+    if (reminder === undefined) {
+      surchargeReminders.delete(reminderKey);
+    } else {
+      surchargeReminders.set(reminderKey, reminder);
+    }
+    setSurchargeDialog({ ...surchargeDialog, reminderChecked: checked });
+  }
 
   async function confirmSurcharge() {
-    if (!token || !canRaisePrice || surchargeBusyRef.current) {
+    if (!token || !surchargeDialog || !canRaisePrice || surchargeBusyRef.current) {
       return;
     }
     if (!isValidSurcharge(surchargeDraft)) {
@@ -139,9 +198,12 @@ export default function MatchMatchingScreen({
     setSurchargeError("");
     setRaisingPrice(true);
     try {
-      const detail = await raiseQuickMatchPrice(requestNo, Number(surchargeDraft), surchargeKey.current, token);
+      const detail = await raiseQuickMatchPrice(requestNo, Number(surchargeDraft), surchargeDialog.idempotencyKey, token);
       session.updateDetail(detail);
-      setSurchargeVisible(false);
+      if (surchargeReminders.get(reminderKey) !== "disabled") {
+        surchargeReminders.set(reminderKey, Date.now() + SURCHARGE_REMINDER_DELAY_MS);
+      }
+      closeSurcharge();
       showToast("加价成功");
     } catch (error) {
       setSurchargeError(error instanceof Error ? error.message : "加价失败，请重试");
@@ -335,7 +397,7 @@ export default function MatchMatchingScreen({
       {canRaisePrice && !payVisible ? (
         <View style={styles.surchargeBar}>
           <Text style={styles.surchargeText}>{currentSurcharge > 0 ? `已加价 ${currentSurcharge} 钻石/人` : "高峰期可尝试加价派单"}</Text>
-          <Pressable accessibilityRole="button" disabled={session.submitting || raisingPrice} onPress={openSurcharge} style={styles.surchargeButton}>
+          <Pressable accessibilityRole="button" disabled={session.submitting || raisingPrice} onPress={openManualSurcharge} style={styles.surchargeButton}>
             <Text style={styles.surchargeButtonText}>{currentSurcharge > 0 ? "继续加价" : "加价"}</Text>
           </Pressable>
         </View>
@@ -387,7 +449,16 @@ export default function MatchMatchingScreen({
         onPaid={handlePaid}
       />
 
-      <Modal transparent visible={surchargeVisible && canRaisePrice && !payVisible} animationType="fade" onRequestClose={() => { if (!raisingPrice) { setSurchargeVisible(false); } }}>
+      <Modal
+        transparent
+        visible={surchargeDialog?.reminderKey === reminderKey && focused && canRaisePrice && !payVisible && !cancelPromptVisible}
+        animationType="fade"
+        onRequestClose={() => {
+          if (!raisingPrice) {
+            closeSurcharge();
+          }
+        }}
+      >
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={styles.modalBackdrop}>
           <View style={styles.surchargeDialog}>
             <Text style={styles.dialogTitle}>订单加价</Text>
@@ -398,16 +469,29 @@ export default function MatchMatchingScreen({
               editable={!raisingPrice}
               value={surchargeDraft}
               onChangeText={(value) => {
-                setSurchargeDraft(value);
+                setSurchargeDraft(filterSurchargeInput(value));
                 setSurchargeError("");
               }}
               placeholder="输入10～1000000钻石数量"
+              cursorColor="#FE1F4C"
               style={styles.surchargeInput}
             />
             <Text style={styles.dialogHint}>加价金额按每位陪玩分别计算，最多两位小数</Text>
             {surchargeError ? <Text accessibilityRole="alert" style={styles.surchargeError}>{surchargeError}</Text> : null}
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: reminderChecked, disabled: raisingPrice }}
+              disabled={raisingPrice}
+              onPress={toggleSurchargeReminder}
+              style={styles.reminderRow}
+            >
+              <View style={[styles.reminderCheckbox, reminderChecked && styles.reminderCheckboxChecked]}>
+                {reminderChecked ? <Checkmark16Regular color="#FFFFFF" width={14} height={14} /> : null}
+              </View>
+              <Text style={styles.reminderLabel}>不再提示</Text>
+            </Pressable>
             <View style={styles.dialogActions}>
-              <Pressable disabled={raisingPrice} onPress={() => setSurchargeVisible(false)} style={styles.dialogAction}><Text>取消</Text></Pressable>
+              <Pressable disabled={raisingPrice} onPress={closeSurcharge} style={styles.dialogAction}><Text>取消</Text></Pressable>
               <Pressable disabled={raisingPrice} onPress={confirmSurcharge} style={[styles.dialogAction, styles.dialogConfirm]}><Text style={styles.surchargeButtonText}>{raisingPrice ? "加价中..." : "确认加价"}</Text></Pressable>
             </View>
           </View>
@@ -489,6 +573,10 @@ const styles = StyleSheet.create({
   dialogHint: { color: "#888888", fontSize: 12, lineHeight: 18 },
   surchargeError: { color: "#FE1F4C", fontSize: 12, lineHeight: 18 },
   surchargeInput: { backgroundColor: "#F5F6F7", borderRadius: 8, paddingHorizontal: 12, height: 44, color: "#111111" },
+  reminderRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 },
+  reminderCheckbox: { width: 18, height: 18, borderWidth: 1, borderColor: "#72727A", borderRadius: 4, alignItems: "center", justifyContent: "center" },
+  reminderCheckboxChecked: { backgroundColor: "#D9164B", borderColor: "#D9164B" },
+  reminderLabel: { color: "#52525B", fontSize: 13, lineHeight: 18 },
   dialogActions: { flexDirection: "row", gap: 12 },
   dialogAction: { flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 8, height: 42, backgroundColor: "#F5F6F7" },
   dialogConfirm: { backgroundColor: "#FE4267" },

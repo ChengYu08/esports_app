@@ -1,5 +1,6 @@
 import type { Game } from "../../home/api/home.types";
-import type { MyRanking, RankingFilters, RankingItem } from "./ranking.types";
+import { getLastWeekCycle } from "../ranking.config.ts";
+import type { LastWeekRanking, MyRanking, RankingFilters, RankingItem } from "./ranking.types";
 
 type Envelope<T> = { code?: string; info?: string; data?: T };
 type Requester = <T>(path: string, options?: { token?: string; signal?: AbortSignal }) => Promise<Envelope<T>>;
@@ -29,18 +30,44 @@ export function getRankingParams(filters: RankingFilters): RankingFilters {
 
 function queryString(filters: RankingFilters) {
   const params = getRankingParams(filters);
-  return `boardCode=${params.boardCode}&rankType=${params.rankType}&gameId=${encodeURIComponent(params.gameId)}`;
+  const base = `boardCode=${params.boardCode}&rankType=${params.rankType}&gameId=${encodeURIComponent(params.gameId)}`;
+  // 上周榜复用 WEEKLY 周期，额外携带上周一 cycle 定位历史周期
+  if (params.rankType === "LAST_WEEKLY") {
+    return `boardCode=${params.boardCode}&rankType=WEEKLY&gameId=${encodeURIComponent(params.gameId)}&cycle=${getLastWeekCycle()}`;
+  }
+  return base;
 }
 
 export function getRankingProfileParams(item: RankingItem) {
-  if (!item.clubId || Number(item.clubId) <= 0 || Number(item.userId) <= 0) {
+  if (!/^\d+$/.test(item.userId) || !/[1-9]/.test(item.userId)) {
     return null;
   }
-  return { userId: item.userId, clubId: item.clubId };
+  return { userId: item.userId, ...(item.clubId && /^\d+$/.test(item.clubId) && /[1-9]/.test(item.clubId) ? { clubId: item.clubId } : {}) };
 }
 
 export function createRankingContract(request: Requester) {
   return {
+    async fetchLastWeek(signal?: AbortSignal): Promise<LastWeekRanking> {
+      const data = requireSuccess(
+        await request<{ weekStart: string; weekEnd: string; god: ApiItem[]; orderReceive: ApiItem[]; turnover: ApiItem[] } | null>(
+          "/client/v1/rank/lastWeekTop3", signal ? { signal } : undefined,
+        ),
+        "上周榜单加载失败，请重试",
+      );
+      if (!data) {
+        throw new Error("上周榜单加载失败，请重试");
+      }
+      const normalize = (items: ApiItem[] | null | undefined): RankingItem[] =>
+        (Array.isArray(items) ? items : []).slice(0, 3).map((item) => ({
+          ...item, userId: String(item.userId), nickname: item.nickname || "未命名用户",
+          clubId: item.clubId == null ? null : String(item.clubId), clubName: item.clubName || null,
+          metricValue: Number(item.metricValue),
+          distanceToPrev: item.distanceToPrev == null ? null : Number(item.distanceToPrev),
+        }));
+      return { weekStart: data.weekStart, weekEnd: data.weekEnd, boards: {
+        GOD: normalize(data.god), ORDER_RECEIVE: normalize(data.orderReceive), TURNOVER: normalize(data.turnover),
+      } };
+    },
     async fetchTop(filters: RankingFilters, signal?: AbortSignal): Promise<RankingItem[]> {
       const data = requireSuccess(
         await request<ApiItem[] | null>(`/client/v1/rank/top?${queryString(filters)}`, signal ? { signal } : undefined),

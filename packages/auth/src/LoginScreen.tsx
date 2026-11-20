@@ -203,6 +203,7 @@ export function LoginScreen({
                   placeholder="请输入手机号"
                   placeholderTextColor="#ccc"
                   selectionColor="#e01b28"
+                  cursorColor="#FE1F4C"
                   onSubmitEditing={() => credentialInputRef.current?.focus()}
                   returnKeyType="next"
                   style={styles.input}
@@ -224,6 +225,7 @@ export function LoginScreen({
                   placeholder={isPasswordMode ? "请输入密码" : "请输入验证码"}
                   placeholderTextColor="#ccc"
                   selectionColor="#e01b28"
+                  cursorColor="#FE1F4C"
                   secureTextEntry={isPasswordMode && !passwordVisible}
                   autoCapitalize="none"
                   autoCorrect={false}

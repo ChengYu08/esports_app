@@ -1,3 +1,4 @@
+import { ensureVoiceDevice } from '@/features/voice-room/voice-room-device';
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { useAuthStore } from "@esports/auth";
 import {
@@ -11,7 +12,6 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect, type Href } from "expo-router";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   AppState,
   Modal,
   Pressable,
@@ -27,7 +27,6 @@ import { clientAuthApi } from "@/features/auth/client-auth.api";
 import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
 import { resolveMineMenuKeys, type MineMenuKey } from "@/features/mine/mine-menu";
 import { calculateAge } from "@/features/mine/profile-utils";
-import { useSaveQrCode } from "@/features/mine/hooks/use-save-qr-code";
 import { useCustomerServiceEntry } from "@/features/mine/hooks/use-customer-service-entry";
 import { useUserFollowCount } from "@/features/mine/hooks/use-user-follow";
 import {
@@ -42,14 +41,12 @@ import { navigateToVoiceRoom } from "@/features/voice-room/navigate-voice-room";
 import { requireLogin } from "@/shared/navigation/require-login";
 
 const avatar = require("../../../../assets/mine/mine-avatar.png");
-const diamondIcon = require("../../../../assets/images/my-diamonds-coin.png");
 const heroBackground = require("../../../../assets/mine/mine-hero-bg.webp");
 const menuClubIcon = require("../../../../assets/svgs/mine-menu-club.svg");
 const settingsIcon = require("../../../../assets/svgs/mine-settings.svg");
 const clubFlag = require("../../../../assets/svgs/mine-club-flag.svg");
 const maleIcon = require("../../../../assets/svgs/gender-male.svg");
 const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
-const clubEntryQrCode = require("../../../../assets/coms/qrcode-jlb.webp");
 const menuRoomIcon = require("../../../../assets/svgs/mine-menu-room.svg");
 const menuCompanionIcon = require("../../../../assets/svgs/mine-menu-companion.svg");
 const menuSettingsIcon = require("../../../../assets/svgs/mine-menu-settings.svg");
@@ -75,7 +72,6 @@ export default function MineScreen() {
   const { data: followCount, refetch: refetchFollowCount } = useUserFollowCount(
     user?.id,
   );
-  const [clubQrCodeVisible, setClubQrCodeVisible] = useState(false);
   const [clubAdminModalVisible, setClubAdminModalVisible] = useState(false);
   const [openingVoiceRoom, setOpeningVoiceRoom] = useState(false);
   const { entering: enteringCustomerService, openCustomerService } =
@@ -196,9 +192,10 @@ export default function MineScreen() {
     if (!(await ensureRealNameBeforeVoiceRoomEnter())) return;
     setOpeningVoiceRoom(true);
     try {
-      let room = await voiceRoomApi
-        .getJoinedRoom(accessToken)
-        .catch(() => null);
+      let room = await ensureVoiceDevice(accessToken);
+      if (!room) {
+        room = await voiceRoomApi.getJoinedRoom(accessToken);
+      }
       if (!resolveVoiceRoomId(room))
         room = await voiceRoomApi.createRoom("我的语聊房", accessToken);
       const roomId = resolveVoiceRoomId(room);
@@ -251,7 +248,11 @@ export default function MineScreen() {
           key,
           title: "俱乐部入驻",
           icon: menuIcon(menuClubIcon),
-          onPress: () => setClubQrCodeVisible(true),
+          onPress: () => {
+            if (requireLogin()) {
+              router.push("/club-apply");
+            }
+          },
         };
       case "BECOME_PLAYMATE":
         return {
@@ -280,7 +281,7 @@ export default function MineScreen() {
           key,
           title: "我的订单",
           icon: menuIcon(menuOrderIcon),
-          onPress: () => router.push("/order"),
+          onPress: () => router.push("/order/list"),
         };
     }
   };
@@ -460,7 +461,7 @@ export default function MineScreen() {
               <Text numberOfLines={1} style={styles.walletBalance}>
                 {user?.starBalance ?? "--"}
               </Text>
-              <Image source={diamondIcon} contentFit="contain" style={styles.walletDiamond} />
+              <Text style={styles.gameUnit}>钻石</Text>
             </View>
             <View style={styles.rechargeButton}>
               <Text style={styles.rechargeText}>充值</Text>
@@ -473,79 +474,11 @@ export default function MineScreen() {
           ))}
         </View>
       </ScrollView>
-      <ClubQrModal
-        visible={clubQrCodeVisible}
-        onClose={() => setClubQrCodeVisible(false)}
-      />
       <ClubAdminNoticeModal
         visible={clubAdminModalVisible}
         onClose={() => setClubAdminModalVisible(false)}
       />
     </View>
-  );
-}
-
-function ClubQrModal({
-  visible,
-  onClose,
-}: {
-  visible: boolean;
-  onClose: () => void;
-}) {
-  const { saving, save } = useSaveQrCode(clubEntryQrCode);
-
-  return (
-    <Modal
-      animationType="fade"
-      transparent
-      visible={visible}
-      onRequestClose={onClose}
-    >
-      <View style={styles.qrModalBackdrop}>
-        <Pressable
-          accessibilityLabel="关闭二维码弹窗"
-          onPress={onClose}
-          style={StyleSheet.absoluteFill}
-        />
-        {/* 与成为陪玩师弹窗同版式：标题 + 说明 + 120 二维码 + 保存按钮，无关闭叉号 */}
-        <View accessibilityViewIsModal style={styles.qrEntryCard}>
-          <View style={styles.qrEntryContent}>
-            <Text style={styles.qrEntryTitle}>俱乐部入驻</Text>
-            <Text style={styles.qrEntryBody}>
-              扫码联系工作人员，申请俱乐部入驻
-            </Text>
-            <View style={styles.qrEntryImageWrap}>
-              <Image
-                accessibilityLabel="俱乐部入驻二维码"
-                contentFit="contain"
-                source={clubEntryQrCode}
-                style={styles.qrEntryCode}
-              />
-            </View>
-          </View>
-          <View style={styles.qrEntryActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="保存二维码"
-              accessibilityState={{ disabled: saving, busy: saving }}
-              disabled={saving}
-              onPress={save}
-              style={({ pressed }) => [
-                styles.qrSaveButton,
-                pressed && styles.buttonPressed,
-                saving && styles.qrSaveButtonDisabled,
-              ]}
-            >
-              {saving ? (
-                <ActivityIndicator color="#FE1F4C" size="small" />
-              ) : (
-                <Text style={styles.qrSaveText}>保存二维码</Text>
-              )}
-            </Pressable>
-          </View>
-        </View>
-      </View>
-    </Modal>
   );
 }
 
@@ -756,9 +689,26 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 12,
   },
-  walletBalanceRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 4 },
-  walletBalance: { flexShrink: 1, color: "#FE1F4C", fontSize: 24, lineHeight: 32, fontWeight: "600" },
-  walletDiamond: { width: 16, height: 16 },
+  walletBalanceRow: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  walletBalance: {
+    flexShrink: 1,
+    color: "#FE1F4C",
+    fontSize: 24,
+    lineHeight: 32,
+    fontWeight: "600",
+  },
+  gameUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
+  },
   rechargeButton: {
     minWidth: 52,
     height: 32,
@@ -829,62 +779,6 @@ const styles = StyleSheet.create({
     height: 28,
     alignItems: "center",
     justifyContent: "center",
-  },
-  // 入驻二维码弹窗（设计稿 571-59485）：295 宽白卡，内容 16/16/20，按钮区 4/16/16
-  qrEntryCard: {
-    width: "100%",
-    maxWidth: 295,
-    borderRadius: 12,
-    backgroundColor: "#FFFFFF",
-    overflow: "hidden",
-  },
-  qrEntryContent: {
-    paddingTop: 16,
-    paddingHorizontal: 16,
-    paddingBottom: 20,
-    gap: 12,
-  },
-  qrEntryTitle: {
-    color: "#333333",
-    fontSize: 16,
-    lineHeight: 24,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-  qrEntryBody: {
-    color: "#666666",
-    fontSize: 14,
-    lineHeight: 22,
-    textAlign: "center",
-  },
-  // 二维码容器：纯白底托住圆角图片，居中展示
-  qrEntryImageWrap: {
-    width: 120,
-    height: 120,
-    alignSelf: "center",
-    backgroundColor: "#FFFFFF",
-  },
-  qrEntryCode: { width: 120, height: 120, borderRadius: 8 },
-  qrEntryActions: {
-    paddingTop: 4,
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-  },
-  qrSaveButton: {
-    height: 36,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "#FE1F4C",
-    borderRadius: 8,
-    backgroundColor: "#FFFFFF",
-  },
-  qrSaveButtonDisabled: { opacity: 0.6 },
-  qrSaveText: {
-    color: "#FE1F4C",
-    fontSize: 14,
-    lineHeight: 22,
-    fontWeight: "600",
   },
   clubAdminNoticeText: {
     marginTop: 20,

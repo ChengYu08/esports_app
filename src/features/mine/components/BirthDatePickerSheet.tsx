@@ -26,6 +26,12 @@ const NEAR_COLOR = "#999999";
 const FAR_COLOR = "#CACACA";
 
 type Selection = { y: number; m: number; d: number };
+type WheelKey = "year" | "month" | "day";
+type ScrollingWheels = Record<WheelKey, boolean>;
+
+function initialScrollingWheels(): ScrollingWheels {
+  return { year: false, month: false, day: false };
+}
 
 /** 单列滚轮：ScrollView snapToInterval 定位，settle 后回调选中下标。 */
 function WheelColumn({
@@ -33,11 +39,13 @@ function WheelColumn({
   format,
   selectedIndex,
   onSelect,
+  onScrollingChange,
 }: {
   items: number[];
   format: (value: number) => string;
   selectedIndex: number;
   onSelect: (index: number) => void;
+  onScrollingChange: (scrolling: boolean) => void;
 }) {
   const ref = useRef<ScrollView>(null);
   const paddingVertical = (WHEEL_HEIGHT - ITEM_HEIGHT) / 2;
@@ -59,7 +67,24 @@ function WheelColumn({
     if (index !== selectedIndex) {
       onSelect(index);
     }
-    ref.current?.scrollTo({ y: index * ITEM_HEIGHT, animated: false });
+  };
+
+  const settleAfterDrag = (
+    event: NativeSyntheticEvent<NativeScrollEvent>,
+  ) => {
+    const { contentOffset, targetContentOffset, velocity } = event.nativeEvent;
+    const hasVelocity = Math.abs(velocity?.y ?? 0) > 0.01;
+    const hasPendingTarget =
+      targetContentOffset !== undefined &&
+      Math.abs(targetContentOffset.y - contentOffset.y) > 1;
+
+    // iOS 快速滑动时拖拽结束后还会继续惯性滚动，此时强制定位会与原生动画争抢位置。
+    if (hasVelocity || hasPendingTarget) {
+      onScrollingChange(true);
+      return;
+    }
+    settle(event);
+    onScrollingChange(false);
   };
 
   return (
@@ -69,8 +94,17 @@ function WheelColumn({
         showsVerticalScrollIndicator={false}
         snapToInterval={ITEM_HEIGHT}
         decelerationRate="fast"
-        onMomentumScrollEnd={settle}
-        onScrollEndDrag={settle}
+        onScrollBeginDrag={() => {
+          onScrollingChange(true);
+        }}
+        onMomentumScrollBegin={() => {
+          onScrollingChange(true);
+        }}
+        onMomentumScrollEnd={(event) => {
+          settle(event);
+          onScrollingChange(false);
+        }}
+        onScrollEndDrag={settleAfterDrag}
         contentContainerStyle={{
           paddingVertical,
         }}
@@ -113,6 +147,9 @@ export function BirthDatePickerSheet({
   const [selection, setSelection] = useState<Selection>(() =>
     parseBirth(birth, { y: 2000, m: 1, d: 1 }),
   );
+  const [scrollingWheels, setScrollingWheels] = useState<ScrollingWheels>(
+    initialScrollingWheels,
+  );
 
   const today = useMemo(() => new Date(), []);
   const { years, months } = useMemo(
@@ -126,6 +163,21 @@ export function BirthDatePickerSheet({
 
   const yearIndex = Math.max(0, years.indexOf(selection.y));
   const monthIndex = selection.m - 1;
+  const isWheelScrolling = Object.values(scrollingWheels).some(Boolean);
+
+  const updateWheelScrolling = (wheel: WheelKey, scrolling: boolean) => {
+    setScrollingWheels((current) => {
+      if (current[wheel] === scrolling) {
+        return current;
+      }
+      return { ...current, [wheel]: scrolling };
+    });
+  };
+
+  const close = () => {
+    setScrollingWheels(initialScrollingWheels());
+    onCancel();
+  };
 
   const selectYear = (index: number) => {
     const y = years[index];
@@ -150,23 +202,27 @@ export function BirthDatePickerSheet({
   };
 
   const confirm = () => {
+    if (isWheelScrolling) {
+      return;
+    }
     const day = clampDay(selection.y, selection.m, selection.d);
     const mm = String(selection.m).padStart(2, "0");
     const dd = String(day).padStart(2, "0");
+    setScrollingWheels(initialScrollingWheels());
     onConfirm(`${selection.y}-${mm}-${dd}`);
   };
 
   return (
     <BottomSheet
       visible={visible}
-      onClose={onCancel}
+      onClose={close}
       contentStyle={styles.sheetCard}
     >
       <View style={styles.header}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="取消"
-          onPress={onCancel}
+          onPress={close}
           style={styles.headerSide}
         >
           <Text style={styles.cancelText}>取消</Text>
@@ -175,10 +231,19 @@ export function BirthDatePickerSheet({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="确定"
+          accessibilityState={{ disabled: isWheelScrolling }}
+          disabled={isWheelScrolling}
           onPress={confirm}
           style={styles.headerSide}
         >
-          <Text style={styles.confirmText}>确定</Text>
+          <Text
+            style={[
+              styles.confirmText,
+              isWheelScrolling ? styles.confirmTextDisabled : null,
+            ]}
+          >
+            确定
+          </Text>
         </Pressable>
       </View>
       <View style={styles.wheelArea}>
@@ -188,18 +253,27 @@ export function BirthDatePickerSheet({
             format={(value) => `${value}年`}
             selectedIndex={yearIndex}
             onSelect={selectYear}
+            onScrollingChange={(scrolling) => {
+              updateWheelScrolling("year", scrolling);
+            }}
           />
           <WheelColumn
             items={months}
             format={(value) => `${value}月`}
             selectedIndex={monthIndex}
             onSelect={selectMonth}
+            onScrollingChange={(scrolling) => {
+              updateWheelScrolling("month", scrolling);
+            }}
           />
           <WheelColumn
             items={days}
             format={(value) => `${value}日`}
             selectedIndex={dayIndex}
             onSelect={selectDay}
+            onScrollingChange={(scrolling) => {
+              updateWheelScrolling("day", scrolling);
+            }}
           />
         </View>
       </View>
@@ -241,6 +315,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 22,
   },
+  confirmTextDisabled: { color: "#CACACA" },
   wheelArea: {
     backgroundColor: "#FFFFFF",
     paddingVertical: 12,

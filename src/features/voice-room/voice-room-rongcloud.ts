@@ -19,6 +19,10 @@ import { appendCachedVoiceChatMessage, clearVoiceChatMessageCache, confirmCached
 const JOIN_CHATROOM_MESSAGE_COUNT = -1;
 /** 云端历史单页上限（融云约束 0 < count ≤ 50） */
 const CHATROOM_HISTORY_PAGE_SIZE = 50;
+/** SDK 退出回调等待上限，超时交由设备释放流程重试。 */
+const CHATROOM_LEAVE_TIMEOUT_MS = 10_000;
+/** 已不在聊天室或聊天室不存在，均视为已完成退出。 */
+const CHATROOM_ABSENT_CODES = new Set([23406, 23410]);
 
 type RongSdk = typeof import('@rongcloud/react-native-im-wrapper');
 type RoomMessage = {
@@ -176,7 +180,33 @@ export async function leaveVoiceChatRoom(chatroomId: string) {
   bufferedMemberActions.delete(chatroomId);
   // 真正退房才清消息缓存；最小化只卸载屏组件、不退房，记录保留供重进恢复
   clearVoiceChatMessageCache(chatroomId);
-  if (engine) await engine.leaveChatRoom(chatroomId);
+  if (!engine) {
+    return;
+  }
+  // Promise 返回0只表示调用已受理；实际退出必须等待 onChatRoomLeft。
+  await new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => finish(new Error('退出语聊房超时，请稍后重试')), CHATROOM_LEAVE_TIMEOUT_MS);
+    function finish(error?: unknown) {
+      clearTimeout(timeout);
+      if (error) {
+        reject(error);
+      } else {
+        resolve();
+      }
+    }
+    function complete(code: number) {
+      if (code === 0 || CHATROOM_ABSENT_CODES.has(code)) {
+        finish();
+      } else {
+        finish(new Error(`退出语聊房失败（${code}）`));
+      }
+    }
+    engine.leaveChatRoom(chatroomId, { onChatRoomLeft: complete }).then((code) => {
+      if (code !== 0) {
+        complete(code);
+      }
+    }).catch(finish);
+  });
 }
 
 export async function getVoiceChatHistory(chatroomId: string) {

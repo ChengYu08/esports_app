@@ -1,5 +1,11 @@
 import { JoinClubEntry } from "@/features/mine/components/JoinClubEntry";
 import { CachedImage } from "@/shared/ui/CachedImage";
+import { createHorizontalSwipeLock } from "@/shared/ui/horizontal-swipe-lock";
+import {
+  HorizontalSwipePriorityContext,
+  useHorizontalSwipePriority,
+} from "@/shared/ui/HorizontalSwipePriority";
+import { createPagerSelection } from "@/shared/ui/pager-selection";
 import { useAuthStore } from "@esports/auth";
 import {
   ChevronLeft24Regular,
@@ -21,7 +27,15 @@ import {
   type ComponentProps,
   type ReactElement,
 } from "react";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Dimensions,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import PagerView from "react-native-pager-view";
 import Animated, {
   Extrapolation,
   interpolate,
@@ -33,10 +47,15 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import PagerView from "react-native-pager-view";
-import { createHorizontalSwipeLock } from "@/shared/ui/horizontal-swipe-lock";
-import { HorizontalSwipePriorityContext, useHorizontalSwipePriority } from "@/shared/ui/HorizontalSwipePriority";
-import { createPagerSelection } from "@/shared/ui/pager-selection";
+
+import { useQueryClient } from "@tanstack/react-query";
+
+import { formatCircleCount } from "@/features/circle/circle-data";
+import type { ProfileCirclePost } from "@/features/circle/circle.api";
+import { deleteMyCircleVideo } from "@/features/circle/circle.api";
+import { CircleCommentHeartIcon } from "@/features/circle/components/CircleActionIcons";
+import { useCircleBlockedUserIds } from "@/features/circle/use-circle-blocked-users";
+import { SYSTEM_FONT } from "@/shared/theme/typography";
 
 import {
   getFirstProfileGameId,
@@ -58,11 +77,13 @@ import {
 import { CompanionOrderSheet } from "@/features/mine/components/CompanionOrderSheet";
 import { ProfileActionsSheet } from "@/features/mine/components/ProfileActionsSheet";
 import {
+  ProfileCircleSkeleton,
   ProfileGameSkeleton,
   ProfileSkeleton,
 } from "@/features/mine/components/ProfileSkeleton";
 import { StarPaymentSheet } from "@/features/mine/components/StarPaymentSheet";
 import {
+  useProfileCirclePosts,
   useProfileDetail,
   useProfileGameDetail,
   useProfileReviews,
@@ -90,15 +111,15 @@ const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
 const backIcon = require("../../../../assets/svgs/icon-back.svg");
 const clubIcon = require("../../../../assets/svgs/profile-club-flag.svg");
 const arrowDownIcon = require("../../../../assets/svgs/intro-toggle.svg");
-const diamondIcon = require("../../../../assets/message/order-assistant-coin-3f6fcf.webp");
+const gameFallbackIcon = require("../../../../assets/svgs/game.svg");
 const idleStatusIcon = require("../../../../assets/svgs/club-status-idle.svg");
 const playingStatusIcon = require("../../../../assets/svgs/club-status-playing.svg");
 const NAV_BAR_CONTENT_HEIGHT = 44;
 const PROFILE_IDENTITY_TOP_GAP = 12;
 // 共享头部的标签行高度（styles.tabsBar），用于头部塌陷位移与列表内容 padding 的计算
 const PROFILE_TABS_BAR_HEIGHT = 48;
-type ProfileTab = "技能" | "评价";
-const PROFILE_TABS: ProfileTab[] = ["技能", "评价"];
+type ProfileTab = "技能" | "评价" | "盼友圈";
+const PROFILE_TABS: ProfileTab[] = ["技能", "评价", "盼友圈"];
 type ProfileListItem = { key: string; content: ReactElement };
 
 const profileKeyExtractor = (item: ProfileListItem) => item.key;
@@ -113,6 +134,7 @@ const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
 function useHeaderFade(
   scrollSkill: SharedValue<number>,
   scrollReview: SharedValue<number>,
+  scrollCircle: SharedValue<number>,
   pagerProgress: SharedValue<number>,
   coverHeight: number,
   topInset: number,
@@ -135,13 +157,27 @@ function useHeaderFade(
       [0, 1],
       Extrapolation.CLAMP,
     );
+    const circleProgress = interpolate(
+      scrollCircle.value,
+      [fadeStart - 1, fadeStart],
+      [0, 1],
+      Extrapolation.CLAMP,
+    );
     const progress = interpolate(
       pagerProgress.value,
-      [0, 1],
-      [skillProgress, reviewProgress],
+      [0, 1, 2],
+      [skillProgress, reviewProgress, circleProgress],
     );
     return { opacity: inverse ? 1 - progress : progress };
-  }, [coverHeight, inverse, pagerProgress, scrollReview, scrollSkill, topInset]);
+  }, [
+    coverHeight,
+    inverse,
+    pagerProgress,
+    scrollCircle,
+    scrollReview,
+    scrollSkill,
+    topInset,
+  ]);
 }
 
 export default function ProfileScreen() {
@@ -168,19 +204,30 @@ export default function ProfileScreen() {
   // 订单/支付弹层的 token：正规 selector 订阅；JSX 里直接写 useAuthStore.getState() 会被 React Compiler
   // 视为「hook 被当普通值引用」而放弃优化整个组件
   const accessToken = useAuthStore((state) => state.accessToken);
+  const blockedUserIds = useCircleBlockedUserIds();
+  const isProfileBlocked =
+    !isMine && blockedUserIds?.has(routeParams?.userId ?? "") === true;
   const [tab, setTab] = useState<ProfileTab>("技能");
   const [coverHeight, setCoverHeight] = useState(0);
-  // 技能/评价两页各有独立的滚动位置与紧凑头部翻转状态，pager 每页一份互不干扰
+  // 各内容页独立记录滚动位置与紧凑头部状态。
   const [skillCompactActive, setSkillCompactActive] = useState(false);
   const [reviewCompactActive, setReviewCompactActive] = useState(false);
+  const [circleCompactActive, setCircleCompactActive] = useState(false);
   const [navBgShown, setNavBgShown] = useState(false);
-  const compactActive = tab === "技能" ? skillCompactActive : reviewCompactActive;
+  const compactActive =
+    tab === "技能"
+      ? skillCompactActive
+      : tab === "评价"
+        ? reviewCompactActive
+        : circleCompactActive;
   // 滚动偏移与「上次阈值翻转结果」放 UI 线程共享值：每帧只在工作线程比对，
   // 仅跨越阈值时才回 JS 线程 setState 一次（原先每帧经原生驱动回调 JS listener）
   const skillScrollY = useSharedValue(0);
   const reviewScrollY = useSharedValue(0);
+  const circleScrollY = useSharedValue(0);
   const skillCompactFlipped = useSharedValue(false);
   const reviewCompactFlipped = useSharedValue(false);
+  const circleCompactFlipped = useSharedValue(false);
   // 紧凑头部切换阈值：列表内标签行（两侧圆角的技能/评价栏）与固定标签行对齐时立刻切换。
   // 用 1px 行程做阶跃淡入淡出，达到阈值即默认头部马上隐藏、紧凑头部马上出现，
   // 不做渐变过渡（渐变会在两头部间产生同屏叠显）。封面未布局完成前不淡入，防止闪现。
@@ -188,8 +235,10 @@ export default function ProfileScreen() {
   const handleCompactFlip = useCallback((page: ProfileTab, active: boolean) => {
     if (page === "技能") {
       setSkillCompactActive(active);
-    } else {
+    } else if (page === "评价") {
       setReviewCompactActive(active);
+    } else {
+      setCircleCompactActive(active);
     }
     // 导航栏封面副本懒挂载：首次翻过阈值才挂载，之后常驻避免来回挂卸
     if (active) {
@@ -218,14 +267,32 @@ export default function ProfileScreen() {
     },
     [fadeStart, handleCompactFlip, reviewCompactFlipped, reviewScrollY],
   );
+  const handleCircleScroll = useAnimatedScrollHandler(
+    (event) => {
+      circleScrollY.value = event.contentOffset.y;
+      const active = event.contentOffset.y >= fadeStart;
+      if (active !== circleCompactFlipped.value) {
+        circleCompactFlipped.value = active;
+        runOnJS(handleCompactFlip)("盼友圈", active);
+      }
+    },
+    [circleCompactFlipped, circleScrollY, fadeStart, handleCompactFlip],
+  );
   // 顶部标签 ↔ pager 双向同步：点击标签 setPage，滑动结束回写标签。
   const pagerProgress = useSharedValue(0);
-  const onPageScroll = useEvent<{ eventName: string; position: number; offset: number }>((event) => {
-    "worklet";
-    if (event.eventName.endsWith("onPageScroll")) {
-      pagerProgress.value = event.position + event.offset;
-    }
-  }, ["onPageScroll"]);
+  const onPageScroll = useEvent<{
+    eventName: string;
+    position: number;
+    offset: number;
+  }>(
+    (event) => {
+      "worklet";
+      if (event.eventName.endsWith("onPageScroll")) {
+        pagerProgress.value = event.position + event.offset;
+      }
+    },
+    ["onPageScroll"],
+  );
   const pagerRef = useRef<PagerView>(null);
   const pagerIndexRef = useRef(0);
   const [pagerSelection] = useState(createPagerSelection);
@@ -233,13 +300,18 @@ export default function ProfileScreen() {
     pagerRef.current?.setScrollEnabled(enabled);
   }, []);
   const [swipeLock] = useState(createHorizontalSwipeLock);
-  const setSwipeLocked = useCallback((owner: symbol, acquire: boolean) => {
-    const changed = acquire ? swipeLock.acquire(owner) : swipeLock.release(owner);
-    if (changed) {
-      setPagerEnabled(!acquire);
-    }
-  }, [setPagerEnabled, swipeLock]);
-  const activeTabIndex = tab === "技能" ? 0 : 1;
+  const setSwipeLocked = useCallback(
+    (owner: symbol, acquire: boolean) => {
+      const changed = acquire
+        ? swipeLock.acquire(owner)
+        : swipeLock.release(owner);
+      if (changed) {
+        setPagerEnabled(!acquire);
+      }
+    },
+    [setPagerEnabled, swipeLock],
+  );
+  const activeTabIndex = PROFILE_TABS.indexOf(tab);
   useEffect(() => {
     if (pagerIndexRef.current === activeTabIndex) {
       return;
@@ -270,6 +342,13 @@ export default function ProfileScreen() {
   const [paymentSheetVisible, setPaymentSheetVisible] = useState(false);
   const [profileActionsVisible, setProfileActionsVisible] = useState(false);
   const [blacklistPromptVisible, setBlacklistPromptVisible] = useState(false);
+  const [circleDeleteTarget, setCircleDeleteTarget] = useState<{
+    post: ProfileCirclePost;
+    rect: { x: number; y: number; width: number; height: number };
+  } | null>(null);
+  const [circleDeletePost, setCircleDeletePost] =
+    useState<ProfileCirclePost | null>(null);
+  const [circleDeleting, setCircleDeleting] = useState(false);
   const [blacklistStatus, setBlacklistStatus] = useState({
     userId: "",
     isBlacklisted: false,
@@ -308,6 +387,22 @@ export default function ProfileScreen() {
     routeParams ? { companionUserId: routeParams.userId } : null,
     focused,
   );
+  // 盼友圈仅在选中 tab 时拉取，避免无谓请求
+  const circleQuery = useProfileCirclePosts(
+    tab === "盼友圈" &&
+      routeParams &&
+      blockedUserIds !== null &&
+      !isProfileBlocked
+      ? {
+          userId: routeParams.userId,
+          isMine,
+          token: user?.id
+            ? (useAuthStore.getState().accessToken ?? undefined)
+            : undefined,
+        }
+      : null,
+    focused,
+  );
   const gameDetailLoading = gameDetailQuery.isLoading;
   const gameDetailError = gameDetailQuery.isError;
   // 切换游戏时的占位数据（keepPreviousData，内容还是上一个游戏的）：降透明度并禁用下单防误购
@@ -317,10 +412,89 @@ export default function ProfileScreen() {
   const reviewError = reviewQuery.isError;
   const reviewItems = reviewQuery.data?.items;
   const refetchReviews = reviewQuery.refetch;
+  const circlePosts = useMemo(
+    () =>
+      blockedUserIds === null || isProfileBlocked
+        ? []
+        : (circleQuery.data?.pages.flatMap((page) => page.list) ?? []),
+    [circleQuery.data, blockedUserIds, isProfileBlocked],
+  );
+  const circleLoading =
+    blockedUserIds === null || (!isProfileBlocked && circleQuery.isLoading);
+  const circleError = !isProfileBlocked && circleQuery.isError;
+  const circleHasMore = circleQuery.hasNextPage;
+  const circleIsFetchingNextPage = circleQuery.isFetchingNextPage;
+  const circleFetchNextPage = circleQuery.fetchNextPage;
+  const refetchCircle = circleQuery.refetch;
+  const loadMoreCircle = useCallback(() => {
+    if (circleIsFetchingNextPage || !circleHasMore) {
+      return;
+    }
+    void circleFetchNextPage();
+  }, [circleIsFetchingNextPage, circleHasMore, circleFetchNextPage]);
+  const circleTargetUserId = routeParams?.userId ?? String(user?.id ?? "");
+  const handleCircleCardPress = useCallback(
+    (post: ProfileCirclePost) => {
+      router.push({
+        pathname: "/circle/user-videos",
+        params: {
+          userId: circleTargetUserId,
+          postId: post.id,
+          nickname: detail?.nickname ?? "",
+          avatar: detail?.headImage ?? "",
+        },
+      });
+    },
+    [circleTargetUserId, detail?.nickname, detail?.headImage],
+  );
+  const handleCircleCardLongPress = useCallback(
+    (
+      post: ProfileCirclePost,
+      rect: { x: number; y: number; width: number; height: number },
+    ) => {
+      setCircleDeleteTarget({ post, rect });
+    },
+    [],
+  );
+  const queryClient = useQueryClient();
+  const handleCircleDeleteConfirm = useCallback(async () => {
+    const post = circleDeletePost;
+    if (!post || circleDeleting) {
+      return;
+    }
+    const token = useAuthStore.getState().accessToken;
+    if (!token) {
+      setCircleDeletePost(null);
+      return;
+    }
+    setCircleDeleting(true);
+    try {
+      await deleteMyCircleVideo({ videoId: post.id, token });
+      setCircleDeletePost(null);
+      showToast("已删除");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["profile-circle"] }),
+        queryClient.invalidateQueries({ queryKey: ["circle-user-videos"] }),
+      ]);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "删除失败");
+    } finally {
+      setCircleDeleting(false);
+    }
+  }, [circleDeletePost, circleDeleting, queryClient]);
   const localProfile = useMemo(() => toLocalProfile(user), [user]);
-  const profile = useMemo(() => isMine && detail
-    ? { ...detail, clubId: localProfile.clubId, clubName: localProfile.clubName, logoUrl: localProfile.logoUrl }
-    : detail ?? localProfile, [detail, isMine, localProfile]);
+  const profile = useMemo(
+    () =>
+      isMine && detail
+        ? {
+            ...detail,
+            clubId: localProfile.clubId,
+            clubName: localProfile.clubName,
+            logoUrl: localProfile.logoUrl,
+          }
+        : (detail ?? localProfile),
+    [detail, isMine, localProfile],
+  );
   const measureCover = useCallback((height: number) => {
     setCoverHeight((prev) => (Math.abs(height - prev) > 1 ? height : prev));
   }, []);
@@ -521,6 +695,7 @@ export default function ProfileScreen() {
   const navbarBgFadeStyle = useHeaderFade(
     skillScrollY,
     reviewScrollY,
+    circleScrollY,
     pagerProgress,
     coverHeight,
     insets.top,
@@ -529,6 +704,7 @@ export default function ProfileScreen() {
   const compactIdentityFadeStyle = useHeaderFade(
     skillScrollY,
     reviewScrollY,
+    circleScrollY,
     pagerProgress,
     coverHeight,
     insets.top,
@@ -537,6 +713,7 @@ export default function ProfileScreen() {
   const navTabsFadeStyle = useHeaderFade(
     skillScrollY,
     reviewScrollY,
+    circleScrollY,
     pagerProgress,
     coverHeight,
     insets.top,
@@ -546,28 +723,35 @@ export default function ProfileScreen() {
   const listTabsInverseFadeStyle = useHeaderFade(
     skillScrollY,
     reviewScrollY,
+    circleScrollY,
     pagerProgress,
     coverHeight,
     insets.top,
     true,
   );
 
-  // 共享头部（封面 + 技能/评价标签行）的塌陷位移：取当前页滚动量（夹在 0 与头部总高之间），
-  // 横滑时按 pager 进度在两页滚动量间插值，两页内容从同一份头部下方滑过，不再是两份封面对切
+  // 共享头部（封面 + 标签行）的塌陷位移：取当前页滚动量并按 pager 进度插值。
   const headerTranslateStyle = useAnimatedStyle(() => {
     if (coverHeight === 0) {
       return { transform: [{ translateY: 0 }] };
     }
     const headerHeight = coverHeight + PROFILE_TABS_BAR_HEIGHT;
     const skillOffset = Math.min(Math.max(skillScrollY.value, 0), headerHeight);
-    const reviewOffset = Math.min(Math.max(reviewScrollY.value, 0), headerHeight);
+    const reviewOffset = Math.min(
+      Math.max(reviewScrollY.value, 0),
+      headerHeight,
+    );
+    const circleOffset = Math.min(
+      Math.max(circleScrollY.value, 0),
+      headerHeight,
+    );
     const offset = interpolate(
       pagerProgress.value,
-      [0, 1],
-      [skillOffset, reviewOffset],
+      [0, 1, 2],
+      [skillOffset, reviewOffset, circleOffset],
     );
     return { transform: [{ translateY: -offset }] };
-  }, [coverHeight, pagerProgress, reviewScrollY, skillScrollY]);
+  }, [circleScrollY, coverHeight, pagerProgress, reviewScrollY, skillScrollY]);
 
   const skillItems = useMemo<ProfileListItem[]>(() => {
     if (games.length === 0) {
@@ -645,7 +829,7 @@ export default function ProfileScreen() {
         content: (
           <View style={[styles.scrollBody, dimStyle]}>
             <Text style={[styles.sectionTitle, styles.serviceTitle]}>
-              陪玩服务
+              大神服务
             </Text>
           </View>
         ),
@@ -661,6 +845,7 @@ export default function ProfileScreen() {
               <ServiceCard
                 card={card}
                 iconUrl={gameDetail.iconUrl ?? null}
+                gameName={gameDetail.gameName}
                 first={index === 0}
                 orderDisabled={gameDetailStale}
                 onOrder={openOrder}
@@ -741,9 +926,83 @@ export default function ProfileScreen() {
     }));
   }, [reviewLoading, reviewError, reviewItems, refetchReviews]);
 
-  // 两个 pager 页只承载标签下方的内容；封面与标签行是共享头部，不随页面横滑复制
+  // pager 页只承载标签下方的内容；封面与标签行由共享头部呈现。
   const skillPageItems = skillItems;
   const reviewPageItems = reviewListItems;
+  // 盼友圈 tab 独立 memo，结构与 skillItems/reviewListItems 对齐
+  const circleItems = useMemo<ProfileListItem[]>(() => {
+    if (circleLoading && circlePosts.length === 0) {
+      return [
+        {
+          key: "circle-loading",
+          content: <ProfileCircleSkeleton />,
+        },
+      ];
+    }
+    if (circleError && circlePosts.length === 0) {
+      return [
+        {
+          key: "circle-error",
+          content: (
+            <View style={styles.scrollBody}>
+              <InlineState
+                text="盼友圈加载失败"
+                actionLabel="重试"
+                onAction={() => void refetchCircle()}
+              />
+            </View>
+          ),
+        },
+      ];
+    }
+    if (circlePosts.length === 0) {
+      return [
+        {
+          key: "circle-empty",
+          content: (
+            <View style={styles.scrollBody}>
+              <EmptyState
+                message={isProfileBlocked ? "已拉黑该用户" : "暂时没有作品哦～"}
+                {...(isMine
+                  ? {
+                      actionLabel: "去发布",
+                      onAction: () => router.push("/circle/publish"),
+                    }
+                  : {})}
+              />
+            </View>
+          ),
+        },
+      ];
+    }
+    return [
+      {
+        key: "circle-grid",
+        content: (
+          <ProfileCircleGrid
+            posts={circlePosts}
+            isMine={isMine}
+            onPress={handleCircleCardPress}
+            onLongPress={isMine ? handleCircleCardLongPress : undefined}
+            onEndReached={loadMoreCircle}
+            hasMore={circleHasMore}
+          />
+        ),
+      },
+    ];
+  }, [
+    circleLoading,
+    circleError,
+    circlePosts,
+    isProfileBlocked,
+    circleHasMore,
+    refetchCircle,
+    loadMoreCircle,
+    handleCircleCardPress,
+    handleCircleCardLongPress,
+    isMine,
+  ]);
+  const circlePageItems = circleItems;
 
   if (routeParams && (detailQuery.isLoading || (!focused && !detail))) {
     return (
@@ -783,19 +1042,27 @@ export default function ProfileScreen() {
   return (
     <View style={styles.screen}>
       <StatusBar style="light" />
-      {/* 技能/评价两页左右滑动切换：pager 全屏铺开，每页只放标签下方的内容 */}
+      {/* 技能、评价和盼友圈左右滑动切换；共享头部悬浮在 pager 上方。 */}
       <HorizontalSwipePriorityContext.Provider value={setSwipeLocked}>
         <AnimatedPagerView
           ref={pagerRef}
           style={styles.scrollView}
           initialPage={0}
-          onPageScroll={onPageScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>}
+          onPageScroll={
+            onPageScroll as unknown as NonNullable<
+              React.ComponentProps<typeof PagerView>["onPageScroll"]
+            >
+          }
           onPageScrollStateChanged={(event) => {
             if (event.nativeEvent.pageScrollState === "dragging") {
               pagerSelection.beginDrag();
             }
           }}
-          onPageSelected={onPageSelected as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageSelected"]>}
+          onPageSelected={
+            onPageSelected as unknown as NonNullable<
+              React.ComponentProps<typeof PagerView>["onPageSelected"]
+            >
+          }
         >
           <View style={styles.pane} collapsable={false}>
             <Animated.FlatList
@@ -835,11 +1102,33 @@ export default function ProfileScreen() {
               }}
             />
           </View>
+          <View style={styles.pane} collapsable={false}>
+            <Animated.FlatList
+              style={styles.scrollView}
+              data={circlePageItems}
+              keyExtractor={profileKeyExtractor}
+              renderItem={profileRenderItem}
+              initialNumToRender={6}
+              maxToRenderPerBatch={5}
+              windowSize={5}
+              onScroll={handleCircleScroll}
+              scrollEventThrottle={16}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{
+                flexGrow: 1,
+                paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
+                paddingBottom: 88 + insets.bottom,
+              }}
+            />
+          </View>
         </AnimatedPagerView>
       </HorizontalSwipePriorityContext.Provider>
       {/* 共享头部：封面 + 技能/评价标签行，悬浮在 pager 之上；
           随当前页滚动整体上移塌陷，横滑时按 pager 进度在两页滚动量间插值 */}
-      <Animated.View style={[styles.profileHeader, headerTranslateStyle]} pointerEvents="box-none">
+      <Animated.View
+        style={[styles.profileHeader, headerTranslateStyle]}
+        pointerEvents="box-none"
+      >
         <ProfileCover
           topInset={insets.top}
           profile={profile}
@@ -984,6 +1273,27 @@ export default function ProfileScreen() {
           </>
         )}
       </View>
+      {circleDeleteTarget ? (
+        <CircleDeletePopover
+          target={circleDeleteTarget}
+          onClose={() => setCircleDeleteTarget(null)}
+          onSelect={() => {
+            setCircleDeletePost(circleDeleteTarget.post);
+            setCircleDeleteTarget(null);
+          }}
+        />
+      ) : null}
+      <AppPrompt
+        visible={circleDeletePost !== null}
+        title="删除视频"
+        message="删除后将不展示这条视频，确定删除吗？"
+        cancelText="取消"
+        confirmText="确定"
+        onCancel={() => setCircleDeletePost(null)}
+        onConfirm={() => {
+          void handleCircleDeleteConfirm();
+        }}
+      />
       {!isMine ? (
         <ProfileActionsSheet
           visible={profileActionsVisible}
@@ -1140,7 +1450,7 @@ const ProfileTabs = memo(function ProfileTabs({
 }) {
   return (
     <View style={styles.tabs}>
-      {(["技能", "评价"] as ProfileTab[]).map((item) => (
+      {(["技能", "评价", "盼友圈"] as ProfileTab[]).map((item) => (
         <Pressable
           key={item}
           accessibilityRole="tab"
@@ -1547,12 +1857,14 @@ function ImageGallery({ images }: { images: string[] }) {
 const ServiceCard = memo(function ServiceCard({
   card,
   iconUrl,
+  gameName,
   first,
   orderDisabled,
   onOrder,
 }: {
   card: ProfileSkillCard;
   iconUrl: string | null;
+  gameName: string;
   first: boolean;
   orderDisabled: boolean;
   onOrder: (card: ProfileSkillCard) => void;
@@ -1564,21 +1876,28 @@ const ServiceCard = memo(function ServiceCard({
           {iconUrl ? (
             <CachedImage source={{ uri: iconUrl }} style={styles.gameLogo} />
           ) : (
-            <Image source={diamondIcon} style={styles.gameLogo} />
+            <Image source={gameFallbackIcon} style={styles.gameLogo} />
           )}
-          <Text numberOfLines={1} style={styles.serviceName}>
-            {card.modeName}-{card.levelName}
-          </Text>
-        </View>
-
-        <View style={styles.serviceMeta}>
-          <Text style={styles.price}>{card.price}</Text>
-          {/* <Text style={styles.diamond}>◇</Text> */}
-          <Image source={diamondIcon} style={styles.gameUnit} />
-          <Text style={styles.metaText}>销量 {card.orderCount}</Text>
-          {card.goodRate !== null && card.goodRate !== undefined ? (
-            <Text style={styles.metaText}>{card.goodRate}%好评</Text>
-          ) : null}
+          <View style={styles.serviceInfo}>
+            <Text numberOfLines={1} style={styles.serviceGameTitle}>
+              {gameName}
+            </Text>
+            <Text numberOfLines={1} style={styles.serviceName}>
+              {card.modeName}-{card.levelName}
+            </Text>
+            <View style={styles.serviceMeta}>
+              <Text style={styles.price}>{card.price}</Text>
+              <Text style={styles.gameUnit}>钻石</Text>
+              <Text numberOfLines={1} style={styles.metaText}>
+                销量 {card.orderCount}
+              </Text>
+              {card.goodRate !== null && card.goodRate !== undefined ? (
+                <Text numberOfLines={1} style={styles.metaText}>
+                  {card.goodRate}%好评
+                </Text>
+              ) : null}
+            </View>
+          </View>
         </View>
       </View>
       <Pressable
@@ -1759,6 +2078,400 @@ function formatReviewDate(value?: string) {
   const pad = (number: number) => String(number).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
+
+/** 封面宽高比夹在设计稿两种比例之间（4:3 ≈ 0.6，3:4 ≈ 1.333）。 */
+const MIN_COVER_ASPECT = 0.6;
+const MAX_COVER_ASPECT = 4 / 3;
+const DEFAULT_COVER_ASPECT = 4 / 3;
+const CIRCLE_GRID_GAP = 8;
+const CIRCLE_GRID_PADDING = 8;
+const CIRCLE_CARD_WIDTH =
+  (Dimensions.get("window").width - CIRCLE_GRID_PADDING * 2 - CIRCLE_GRID_GAP) /
+  2;
+const CIRCLE_DELETE_POPOVER_WIDTH = 96;
+const CIRCLE_DELETE_POPOVER_HEIGHT = 44;
+
+function formatDuration(seconds?: number): string {
+  if (!seconds || seconds <= 0) {
+    return "";
+  }
+  const total = Math.round(seconds);
+  const minutes = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+/** 审核状态标签配色 */
+function getStatusBadge(status: string): { label: string; bg: string } | null {
+  if (status === "REVIEWING") {
+    return { label: "审核中", bg: "rgba(0, 0, 0, 0.7)" };
+  }
+  if (status === "REJECTED") {
+    return { label: "审核不通过", bg: "rgba(0, 0, 0, 0.7)" };
+  }
+  return null;
+}
+
+/** 长按卡片弹出的删除气泡（含指向卡片的小三角），点击空白处关闭。 */
+function CircleDeletePopover({
+  target,
+  onClose,
+  onSelect,
+}: {
+  target: {
+    post: ProfileCirclePost;
+    rect: { x: number; y: number; width: number; height: number };
+  };
+  onClose: () => void;
+  onSelect: () => void;
+}) {
+  const windowWidth = Dimensions.get("window").width;
+  const centerX = target.rect.x + target.rect.width / 2;
+  const left = Math.min(
+    Math.max(centerX - CIRCLE_DELETE_POPOVER_WIDTH / 2, 8),
+    windowWidth - CIRCLE_DELETE_POPOVER_WIDTH - 8,
+  );
+  // 卡片离顶部太近（被导航栏遮挡）时气泡改放卡片下方，三角朝上
+  const above = target.rect.y - CIRCLE_DELETE_POPOVER_HEIGHT - 4 > 64;
+  const top = above
+    ? target.rect.y - CIRCLE_DELETE_POPOVER_HEIGHT - 4
+    : target.rect.y + target.rect.height + 4;
+
+  return (
+    <Pressable
+      accessibilityLabel="关闭删除菜单"
+      style={circleStyles.deleteOverlay}
+      onPress={onClose}
+    >
+      <View style={[circleStyles.deletePopover, { left, top }]}>
+        {above ? null : <View style={circleStyles.deleteTriangleUp} />}
+        <Pressable
+          accessibilityRole="menuitem"
+          accessibilityLabel="删除视频"
+          style={circleStyles.deleteMenuItem}
+          onPress={onSelect}
+        >
+          <Text style={circleStyles.deleteMenuText}>删除</Text>
+        </Pressable>
+        {above ? <View style={circleStyles.deleteTriangleDown} /> : null}
+      </View>
+    </Pressable>
+  );
+}
+
+/** 个人主页盼友圈双列瀑布流卡片 */
+const ProfileCircleCard = memo(function ProfileCircleCard({
+  post,
+  isMine,
+  onPress,
+  onLongPress,
+}: {
+  post: ProfileCirclePost;
+  isMine: boolean;
+  onPress: (post: ProfileCirclePost) => void;
+  onLongPress?: (
+    post: ProfileCirclePost,
+    rect: { x: number; y: number; width: number; height: number },
+  ) => void;
+}) {
+  const [coverAspect, setCoverAspect] = useState(DEFAULT_COVER_ASPECT);
+  const duration = formatDuration(post.likeCount > 0 ? undefined : undefined);
+  const statusBadge = isMine ? getStatusBadge(post.status) : null;
+  const cardRef = useRef<View>(null);
+  const handleLongPress = useCallback(() => {
+    if (!onLongPress) {
+      return;
+    }
+    cardRef.current?.measureInWindow((x, y, width, height) => {
+      onLongPress(post, { x, y, width, height });
+    });
+  }, [onLongPress, post]);
+
+  return (
+    <Pressable
+      ref={cardRef}
+      accessibilityRole="button"
+      onLongPress={onLongPress ? handleLongPress : undefined}
+      onPress={() => {
+        onPress(post);
+      }}
+      style={circleStyles.card}
+    >
+      <View style={circleStyles.coverWrap}>
+        <Image
+          source={post.cover}
+          style={[circleStyles.cover, { aspectRatio: coverAspect }]}
+          contentFit="cover"
+          onLoad={(event) => {
+            const source = event.source as { width?: number; height?: number };
+            if (!source.width || !source.height) {
+              return;
+            }
+            const aspect = source.width / source.height;
+            const next = Math.min(
+              Math.max(aspect, MIN_COVER_ASPECT),
+              MAX_COVER_ASPECT,
+            );
+            if (Math.abs(next - coverAspect) > 0.01) {
+              setCoverAspect(next);
+            }
+          }}
+        />
+        {statusBadge ? (
+          <View
+            style={[
+              circleStyles.statusBadge,
+              { backgroundColor: statusBadge.bg },
+            ]}
+          >
+            <Text style={circleStyles.statusText}>{statusBadge.label}</Text>
+          </View>
+        ) : null}
+        {duration ? (
+          <View style={circleStyles.durationBadge}>
+            <Text style={circleStyles.durationText}>{duration}</Text>
+          </View>
+        ) : null}
+      </View>
+      <View style={circleStyles.body}>
+        <Text style={circleStyles.title} numberOfLines={2}>
+          {post.title || post.content}
+        </Text>
+        <View style={circleStyles.metaRow}>
+          <View style={circleStyles.likeRow}>
+            <CircleCommentHeartIcon
+              filled={post.liked}
+              color={post.liked ? "#FE1F4C" : "#656566"}
+            />
+            <Text style={circleStyles.likeCount}>
+              {formatCircleCount(post.likeCount)}
+            </Text>
+          </View>
+          <Text style={circleStyles.publishTime}>{post.publishedAt}</Text>
+        </View>
+      </View>
+    </Pressable>
+  );
+});
+
+/** 个人主页盼友圈双列瀑布流 */
+function ProfileCircleGrid({
+  posts,
+  isMine,
+  onPress,
+  onLongPress,
+  onEndReached,
+  hasMore,
+}: {
+  posts: ProfileCirclePost[];
+  isMine: boolean;
+  onPress: (post: ProfileCirclePost) => void;
+  onLongPress?: (
+    post: ProfileCirclePost,
+    rect: { x: number; y: number; width: number; height: number },
+  ) => void;
+  onEndReached: () => void;
+  hasMore: boolean;
+}) {
+  const leftColumn: ProfileCirclePost[] = [];
+  const rightColumn: ProfileCirclePost[] = [];
+  posts.forEach((post, index) => {
+    if (index % 2 === 0) {
+      leftColumn.push(post);
+    } else {
+      rightColumn.push(post);
+    }
+  });
+
+  return (
+    <View style={circleStyles.grid}>
+      <View style={circleStyles.column}>
+        {leftColumn.map((post) => (
+          <ProfileCircleCard
+            key={post.id}
+            post={post}
+            isMine={isMine}
+            onPress={onPress}
+            onLongPress={onLongPress}
+          />
+        ))}
+      </View>
+      <View style={circleStyles.column}>
+        {rightColumn.map((post) => (
+          <ProfileCircleCard
+            key={post.id}
+            post={post}
+            isMine={isMine}
+            onPress={onPress}
+            onLongPress={onLongPress}
+          />
+        ))}
+      </View>
+      {hasMore ? (
+        <View style={circleStyles.loadMore}>
+          <Text style={circleStyles.loadMoreText}>加载中...</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const circleStyles = StyleSheet.create({
+  grid: {
+    flexDirection: "row",
+    paddingHorizontal: CIRCLE_GRID_PADDING,
+    gap: CIRCLE_GRID_GAP,
+  },
+  column: {
+    flex: 1,
+    gap: CIRCLE_GRID_GAP,
+  },
+  card: {
+    width: CIRCLE_CARD_WIDTH,
+    borderRadius: 8,
+    backgroundColor: "#FFFFFF",
+    overflow: "hidden",
+  },
+  coverWrap: {
+    position: "relative",
+  },
+  cover: {
+    width: "100%",
+    backgroundColor: "#F0F1F2",
+  },
+  statusBadge: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingVertical: 4,
+    alignItems: "center",
+  },
+  statusText: {
+    fontFamily: SYSTEM_FONT,
+    color: "#FFFFFF",
+    fontSize: 12,
+    lineHeight: 18,
+    fontWeight: "500",
+    textAlign: "center",
+  },
+  durationBadge: {
+    position: "absolute",
+    right: 6,
+    bottom: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 27,
+    backgroundColor: "rgba(0, 0, 0, 0.4)",
+  },
+  durationText: {
+    fontFamily: SYSTEM_FONT,
+    color: "#FFFFFF",
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: "400",
+  },
+  body: {
+    padding: 8,
+    gap: 8,
+  },
+  title: {
+    fontFamily: SYSTEM_FONT,
+    color: "#0D0D0F",
+    fontSize: 14,
+    lineHeight: 22,
+    fontWeight: "400",
+  },
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  likeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+  },
+  likeCount: {
+    fontFamily: SYSTEM_FONT,
+    color: "#656566",
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: "400",
+  },
+  publishTime: {
+    fontFamily: SYSTEM_FONT,
+    color: "#979799",
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: "400",
+  },
+  loadMore: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  loadMoreText: {
+    fontFamily: SYSTEM_FONT,
+    color: "#979799",
+    fontSize: 12,
+  },
+  deleteOverlay: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 20,
+  },
+  deletePopover: {
+    position: "absolute",
+    width: CIRCLE_DELETE_POPOVER_WIDTH,
+    padding: 4,
+    borderRadius: 8,
+    backgroundColor: "#FFFFFF",
+    shadowColor: "#000",
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 8,
+  },
+  deleteMenuItem: {
+    height: 32,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  deleteMenuText: {
+    fontFamily: SYSTEM_FONT,
+    color: "#0A0A0A",
+    fontSize: 12,
+    lineHeight: 18,
+    fontWeight: "400",
+  },
+  deleteTriangleDown: {
+    alignSelf: "center",
+    marginBottom: -4,
+    width: 0,
+    height: 0,
+    borderLeftWidth: 6,
+    borderRightWidth: 6,
+    borderTopWidth: 6,
+    borderLeftColor: "transparent",
+    borderRightColor: "transparent",
+    borderTopColor: "#FFFFFF",
+  },
+  deleteTriangleUp: {
+    alignSelf: "center",
+    marginTop: -4,
+    width: 0,
+    height: 0,
+    borderLeftWidth: 6,
+    borderRightWidth: 6,
+    borderBottomWidth: 6,
+    borderLeftColor: "transparent",
+    borderRightColor: "transparent",
+    borderBottomColor: "#FFFFFF",
+  },
+});
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#fff" },
@@ -2182,8 +2895,19 @@ const styles = StyleSheet.create({
     borderColor: "#FE4267",
     backgroundColor: "#FFF5F7",
   },
-  gameLogo: { width: 20, height: 20, borderRadius: 2 },
-  gameUnit: { width: 15, height: 12.8, borderRadius: 4 },
+  gameLogo: { width: 64, height: 64, borderRadius: 4 },
+  serviceInfo: {
+    flex: 1,
+    minWidth: 0,
+    marginLeft: 8,
+  },
+  gameUnit: {
+    fontSize: 11,
+    fontWeight: 400,
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
+  },
   gameTagIcon: { width: 20, height: 20, borderRadius: 4 },
   gameText: {
     color: "#656566",
@@ -2277,7 +3001,7 @@ const styles = StyleSheet.create({
   serviceTitle: { marginTop: 28 },
   serviceCard: {
     minHeight: 67,
-    // 卡片之间间距 8；首张与上方「陪玩服务」标题间距 12
+    // 卡片之间间距 8；首张与上方「大神服务」标题间距 12
     marginTop: 8,
     padding: 12,
     borderRadius: 8,
@@ -2296,12 +3020,23 @@ const styles = StyleSheet.create({
     gap: 6,
     marginRight: 12,
   },
-  serviceName: {
+  serviceGameTitle: {
     color: "#0A0A0A",
     fontSize: 14,
     fontWeight: "400",
+    lineHeight: 22,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
   },
-  serviceMeta: { flexDirection: "row", alignItems: "center", gap: 7 },
+  serviceName: {
+    color: "#656566",
+    fontSize: 12,
+    fontWeight: "400",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    lineHeight: 18,
+  },
+  serviceMeta: { flexDirection: "row", alignItems: "center", minWidth: 0 },
   price: {
     color: "#FE1F4C",
     fontSize: 18,
@@ -2313,6 +3048,8 @@ const styles = StyleSheet.create({
     color: "#979799",
     fontSize: 11,
     lineHeight: 16,
+    marginLeft: 8,
+    flexShrink: 1,
   },
   orderButton: {
     flexShrink: 0,
@@ -2322,6 +3059,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FE1F4C",
     alignItems: "center",
     justifyContent: "center",
+    marginLeft: 2,
   },
   orderText: {
     color: "#fff",

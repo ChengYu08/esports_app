@@ -1,6 +1,5 @@
 import { useAuthStore } from "@esports/auth";
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
-import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -47,10 +46,10 @@ import {
   ensureRealNameBeforeVoiceRoomEnter,
   promptSelfRealNameIfNeeded,
 } from "@/features/voice-room/ensure-real-name-before-enter";
-import { exitVoiceRoom } from "@/features/voice-room/exit-voice-room";
+import { exitOccupiedVoiceRoom } from "@/features/voice-room/exit-voice-room";
+import { getOccupiedVoiceRoom } from "@/features/voice-room/voice-room-device";
 import {
   resolveVoiceRoomId,
-  voiceRoomApi,
 } from "@/features/voice-room/voice-room.api";
 import type { VoiceRoomDetail } from "@/features/voice-room/voice-room.types";
 import { getDDinProStyle } from "@/shared/theme/typography";
@@ -58,8 +57,6 @@ import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { LightOptionChip } from "@/shared/ui/LightOptionChip";
 import { showToast } from "@/shared/ui/app-toast";
-
-const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
 
 const PUBLISH_GRADIENT = ["#FF1F2E", "#FF1F69"] as const;
 
@@ -331,7 +328,7 @@ export function ClubQuickMatchSheet({
       joinedRoomRef.current = null;
       const joinedRoomId = joinedRoom ? resolveVoiceRoomId(joinedRoom) : null;
       if (!isReception && needVoice && joinedRoom && joinedRoomId && user?.id) {
-        await exitVoiceRoom(
+        await exitOccupiedVoiceRoom(
           {
             roomId: joinedRoomId,
             roomVersion: joinedRoom.roomVersion ?? "1",
@@ -460,7 +457,7 @@ export function ClubQuickMatchSheet({
     if (checkingJoinedRoomRef.current || submitting) return;
     checkingJoinedRoomRef.current = true;
     try {
-      const joined = await voiceRoomApi.getJoinedRoom(form.token);
+      const joined = await getOccupiedVoiceRoom(form.token);
       const joinedId = resolveVoiceRoomId(joined);
       if (joined && joinedId) {
         joinedRoomRef.current = joined;
@@ -497,7 +494,7 @@ export function ClubQuickMatchSheet({
             inline
             visible={exitRoomPromptVisible}
             title="提示"
-            message="您当前正在语音房中，发布试音需求将退出或解散当前房间，是否继续？"
+            message="发布试音需求将退出或关闭当前语聊房及原设备语音，房主关闭时其他成员也将退出，然后在本设备开启新的试音房，是否继续？"
             confirmText="继续"
             cancelText="取消"
             onCancel={() => {
@@ -720,7 +717,7 @@ export function ClubQuickMatchSheet({
             <LightFieldLabel label="预估价格" required />
             <View style={styles.priceRow}>
               <Text style={styles.priceText}>{form.estimatedPriceText}</Text>
-              <Image source={diamondIcon} style={styles.diamondIcon} />
+              <Text style={styles.diamondUnit}>钻石</Text>
             </View>
           </View>
         </ScrollView>
@@ -943,9 +940,12 @@ const styles = StyleSheet.create({
     color: "#0D0D0F",
     ...getDDinProStyle(600),
   },
-  diamondIcon: {
-    width: 16,
-    height: 16,
+  diamondUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
   },
   footer: {
     paddingTop: 8,

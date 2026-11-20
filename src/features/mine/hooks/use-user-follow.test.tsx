@@ -1,9 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactElement } from "react";
+import { useEffect, type ReactElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useUserFollowPage } from "./use-user-follow";
+import {
+  syncUserFollowState,
+  useToggleUserFollow,
+  useUserFollowPage,
+} from "./use-user-follow";
 
 const { apiMock, authState, focusState } = vi.hoisted(() => ({
   apiMock: {
@@ -30,6 +34,16 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 function Harness({ userId }: { userId?: string }): ReactElement | null {
   useUserFollowPage(userId, "fans");
+  return null;
+}
+
+let toggleFollow: ReturnType<typeof useToggleUserFollow>["mutateAsync"] | undefined;
+
+function ToggleHarness(): ReactElement | null {
+  const mutation = useToggleUserFollow();
+  useEffect(() => {
+    toggleFollow = mutation.mutateAsync;
+  }, [mutation.mutateAsync]);
   return null;
 }
 
@@ -145,5 +159,59 @@ describe("useUserFollowPage 焦点门控", () => {
       await flush();
     });
     expect(apiMock.fetchUserFollowPage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useToggleUserFollow 盼友圈同步", () => {
+  it("盼友圈关注成功后同步个人主页关注状态", () => {
+    syncUserFollowState(
+      queryClient!,
+      {
+        followUserId: "author",
+        viewerUserId: "viewer",
+      },
+      { followed: true, mutual: false, fansCount: 3, followCount: 4 },
+    );
+
+    expect(
+      queryClient!.getQueryData([
+        "user-follow-state",
+        "author",
+        "viewer",
+      ]),
+    ).toEqual({
+      followed: true,
+      mutual: false,
+      fansCount: 3,
+      followCount: 4,
+    });
+  });
+
+  it("个人主页关注成功后更新视频状态并使关注列表失效", async () => {
+    apiMock.followUser.mockResolvedValue({ followed: true, fansCount: 3, followCount: 4 });
+    queryClient!.setQueryData(["circle-feed", "follow", "token"], {
+      pages: [{ list: [{ id: "video-1", authorId: "author", followed: false }] }],
+      pageParams: [null],
+    });
+    await act(async () => {
+      renderer = create(
+        <QueryClientProvider client={queryClient!}>
+          <ToggleHarness />
+        </QueryClientProvider>,
+      );
+    });
+    await act(async () => {
+      await toggleFollow?.({
+        followUserId: "author",
+        currentlyFollowed: false,
+        token: "token",
+        viewerUserId: "viewer",
+      });
+    });
+    const data = queryClient!.getQueryData<{ pages: { list: { followed: boolean }[] }[] }>(
+      ["circle-feed", "follow", "token"],
+    );
+    expect(data?.pages[0].list[0].followed).toBe(true);
+    expect(queryClient!.getQueryState(["circle-feed", "follow", "token"])?.isInvalidated).toBe(true);
   });
 });

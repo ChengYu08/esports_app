@@ -13,9 +13,9 @@
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.FOREGROUND_SERVICE",
-        "android.permission.REQUEST_INSTALL_PACKAGES"
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.CAMERA"
       ],
-      "blockedPermissions": ["android.permission.CAMERA"],
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#FFFFFF"
@@ -54,9 +54,11 @@
         }
       ],
       "./plugins/withNodeCommandUtf8",
+      "./plugins/withAndroidOverridePathCheck",
       "./plugins/withAndroidReleaseBuild",
       "./plugins/withPushyDeepLink",
       "./plugins/withPzOneClickLibs",
+      "./plugins/withAliFaceVerifyLibs",
       "./plugins/withVoiceRoomBackground",
       "./plugins/withRongCloudPush",
       "./plugins/withHonorPush",
@@ -69,7 +71,7 @@
         {
           "photosPermission": "允许盼之电竞访问你的照片，用于选择头像及上传图片。",
           "savePhotosPermission": "允许盼之电竞保存图片到你的相册。",
-          "granularPermissions": ["photo"]
+          "granularPermissions": ["photo", "video"]
         }
       ]
     ],
@@ -91,7 +93,7 @@
       "infoPlist": {
         "UIBackgroundModes": ["audio", "remote-notification"],
         "NSMicrophoneUsageDescription": "用于在语聊房中进行语音交流。",
-        "NSCameraUsageDescription": "允许盼之电竞访问相机，用于拍摄照片并发送。"
+        "NSCameraUsageDescription": "允许盼之电竞访问相机，用于人脸认证、拍摄照片并发送。"
       }
     },
     "icon": "./assets/images/icon.png"

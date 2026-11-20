@@ -1,3 +1,4 @@
+import { ensureVoiceDevice, getOccupiedVoiceRoom } from './voice-room-device';
 /**
  * 客服接单后的安全切房协调流程（对齐 PC useCustomerServiceRoomFlow）
  */
@@ -7,7 +8,7 @@ import { showToast } from "@/shared/ui/app-toast";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 
 import { ensureRealNameBeforeVoiceRoomEnter, promptSelfRealNameIfNeeded } from "./ensure-real-name-before-enter";
-import { exitVoiceRoom } from "./exit-voice-room";
+import { exitOccupiedVoiceRoom } from "./exit-voice-room";
 import { navigateToVoiceRoom } from "./navigate-voice-room";
 import { resolveVoiceRoomId, voiceRoomApi } from "./voice-room.api";
 import type { VoiceRoomDetail } from "./voice-room.types";
@@ -66,7 +67,7 @@ async function leaveExpectedRoom(
   target: { id: string; roomVersion: string },
   token: string,
 ) {
-  const latestCurrent = await voiceRoomApi.getJoinedRoom(token);
+  const latestCurrent = await getOccupiedVoiceRoom(token);
   if (isSameRoom(latestCurrent, target)) return;
   if (!latestCurrent) return;
   if (
@@ -84,7 +85,7 @@ async function leaveExpectedRoom(
 
   const sessionRoom = useVoiceRoomSessionStore.getState().activeRoom;
   const userId = String(useAuthStore.getState().user?.id || "");
-  await exitVoiceRoom(
+  await exitOccupiedVoiceRoom(
     {
       roomId: latestId,
       roomVersion: latestCurrent.roomVersion ?? sessionRoom?.roomVersion ?? "1",
@@ -95,7 +96,7 @@ async function leaveExpectedRoom(
     token,
   );
 
-  const remained = await voiceRoomApi.getJoinedRoom(token);
+  const remained = await getOccupiedVoiceRoom(token);
   if (remained && !isSameRoom(remained, target)) {
     throw new Error("暂时无法退出当前语聊房，请稍后重试");
   }
@@ -118,7 +119,7 @@ export async function claimAndEnterCustomerServiceRoom(
       return { status: "cancelled" };
     }
 
-    const current = await voiceRoomApi.getJoinedRoom(accessToken);
+    const current = await getOccupiedVoiceRoom(accessToken);
     const targetRef = { id: params.roomId, roomVersion: params.roomVersion };
     const expectedCurrent =
       current && !isSameRoom(current, targetRef) ? current : null;
@@ -151,6 +152,7 @@ export async function claimAndEnterCustomerServiceRoom(
 
     try {
       await leaveExpectedRoom(expectedCurrent, { id: targetId, roomVersion: targetVersion }, accessToken);
+      await ensureVoiceDevice(accessToken, { id: targetId, roomVersion: targetVersion });
       navigateToVoiceRoom({ id: targetId, v: targetVersion });
       return { status: "entered" };
     } catch (error) {

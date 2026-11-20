@@ -1,5 +1,5 @@
 export type RankingBoard = "GOD" | "ORDER_RECEIVE" | "TURNOVER";
-export type RankingPeriod = "DAILY" | "WEEKLY";
+export type RankingPeriod = "DAILY" | "WEEKLY" | "LAST_WEEKLY";
 
 export type RankingFilters = {
   boardCode: RankingBoard;
@@ -22,4 +22,10 @@ export type MyRanking = {
   visible: boolean;
   rankNo: number | null;
   metricValue: number;
+};
+
+export type LastWeekRanking = {
+  weekStart: string;
+  weekEnd: string;
+  boards: Record<RankingBoard, RankingItem[]>;
 };

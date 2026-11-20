@@ -155,8 +155,8 @@ export function RoomOrderPaymentSheet({ inviteId, onClose }: { inviteId: string 
           </View>
         </View>)}
       </View> : null}
-      <View style={styles.totalRow}><Text style={styles.totalLabel}>订单合计</Text><View style={styles.totalValue}><Text style={styles.totalAmount}>{invite?.totalAmount ?? "—"}</Text><CachedImage source={require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png")} style={styles.diamond} /></View></View>
-      <View style={styles.totalRow}><Text style={styles.totalLabel}>我的钻石</Text><View style={styles.totalValue}><Text style={styles.balanceAmount}>{balance.data ?? "加载中"}</Text><CachedImage source={require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png")} style={styles.diamond} /></View></View>
+      <View style={styles.totalRow}><Text style={styles.totalLabel}>订单合计</Text><View style={styles.totalValue}><Text style={styles.totalAmount}>{invite?.totalAmount ?? "—"}</Text></View></View>
+      <View style={styles.totalRow}><Text style={styles.totalLabel}>我的钻石</Text><View style={styles.totalValue}><Text style={styles.balanceAmount}>{balance.data ?? "加载中"}</Text></View></View>
       {showRecharge ? <><Text style={styles.line}>选择充值金额</Text><View style={styles.choices}>{config.data?.plans?.map((plan, index) => <Pressable key={String(plan.moneyAmount)} onPress={() => setPlanIndex(index)} style={[styles.choice, index === planIndex && styles.selected]}><Text>{plan.moneyAmount} 元</Text></Pressable>)}</View><Text style={styles.line}>选择支付方式</Text><View style={styles.choices}>{config.data?.channels?.map((channel, index) => <Pressable key={channel.key || String(index)} onPress={() => setChannelIndex(index)} style={[styles.choice, index === channelIndex && styles.selected]}><Text>{channel.label}</Text></Pressable>)}</View></> : null}
       {qr ? <View style={styles.qr}><QRCode value={qr} size={190} /><Text style={styles.hint}>请使用支付应用扫码，完成后返回查看状态</Text></View> : null}
       {error || query.isError || balance.isError || config.isError ? <Text style={styles.error}>{error || "加载失败，请关闭后重试"}</Text> : null}
@@ -185,7 +185,6 @@ const styles = StyleSheet.create({
   totalValue: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
   totalAmount: { color: "#0D0D0F", fontSize: 14, lineHeight: 22, fontWeight: "500" },
   balanceAmount: { color: "#FE1F4C", fontSize: 14, lineHeight: 22, fontWeight: "500" },
-  diamond: { width: 16, height: 16 },
   line: { fontSize: 14, color: "#0D0D0F" },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
   choice: { padding: 8, borderWidth: 1, borderColor: "#E9E9EB", borderRadius: 6 },

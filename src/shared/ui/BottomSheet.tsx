@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 type BottomSheetProps = {
   visible: boolean;
   onClose: () => void;
+  onClosed?: () => void;
   /** 安卓返回键的关闭行为，缺省同 onClose；多层弹窗时内层可传自定义处理 */
   onRequestClose?: () => void;
   /**
@@ -45,6 +46,7 @@ type BottomSheetProps = {
 export function BottomSheet({
   visible,
   onClose,
+  onClosed,
   onRequestClose,
   onExited,
   children,
@@ -59,6 +61,7 @@ export function BottomSheet({
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const [mounted, setMounted] = useState(visible);
+  const modalShownRef = useRef(false);
   // 经 ref 读最新回调：退场完成时机在动画回调里，避免闭包拿到旧 props
   const onExitedRef = useRef(onExited);
   useEffect(() => {
@@ -68,21 +71,34 @@ export function BottomSheet({
   const exitSeqRef = useRef(0);
   const [backdropOpacity] = useState(() => new Animated.Value(0));
   const [sheetTranslateY] = useState(() => new Animated.Value(windowHeight));
-  const modalShownRef = useRef(false);
   const startEntrance = useCallback(() => {
+    backdropOpacity.stopAnimation();
+    sheetTranslateY.stopAnimation();
+    backdropOpacity.setValue(0);
+    sheetTranslateY.setValue(windowHeight);
     Animated.parallel([
-      Animated.timing(backdropOpacity, { toValue: 1, duration: 150, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-      Animated.timing(sheetTranslateY, { toValue: 0, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(backdropOpacity, {
+        toValue: 1,
+        duration: 150,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(sheetTranslateY, {
+        toValue: 0,
+        duration: 200,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
     ]).start();
-  }, [backdropOpacity, sheetTranslateY]);
+  }, [backdropOpacity, sheetTranslateY, windowHeight]);
   // Android 的 Modal 是独立 Dialog 窗口，键盘避让没有可靠的静态公式：
   // 键盘弹出后系统把 Dialog 窗口原生缩小（底边上移），但 JS 布局树的 onLayout /
   // Dimensions 全部停留在旧值，任何用「布局高度」推 pad 的公式都会失真。
   // 实测（调试浮层）：键盘事件 screenY（eY）是准确的键盘顶边；
   // measureInWindow 走原生窗口坐标，返回的是真实的可视底边。
-  // 所以用反馈收敛：初始 pad = 键盘高度，之后每轮 pad += (sheet 实测底边 − eY)，
-  // 底边贴住键盘顶边后差值为 0 自然停止；未缩窗的设备上 pad = eH 即稳定。
-  const keyboardHeightRef = useRef(0);
+  // 所以用反馈收敛：初始 pad 取「窗口底边到键盘顶边」与键盘高度的较大值，
+  // 之后每轮 pad += (sheet 实测底边 − eY)，底边贴住键盘顶边后自然停止。
+  // 部分安卓设备的键盘 height 不包含底部导航区，不能把修正值限制在 height 内。
   const keyboardTopRef = useRef<number | null>(null);
   const sheetRef = useRef<View>(null);
   // padding 的镜像 ref：measureInWindow 异步回调里读最新值，state 读到的是旧闭包
@@ -125,7 +141,7 @@ export function BottomSheet({
         }
         const next = Math.min(
           Math.max(keyboardPaddingRef.current + delta, 0),
-          keyboardHeightRef.current,
+          windowHeight,
         );
         if (Math.abs(next - keyboardPaddingRef.current) <= 1) {
           return;
@@ -134,7 +150,7 @@ export function BottomSheet({
       });
     });
     return () => cancelAnimationFrame(rafId);
-  }, [alignNonce, androidKeyboardPadding, applyKeyboardPadding, keyboardAvoiding]);
+  }, [alignNonce, androidKeyboardPadding, applyKeyboardPadding, keyboardAvoiding, windowHeight]);
 
   useEffect(() => {
     if (!keyboardAvoiding || Platform.OS !== "android") {
@@ -143,10 +159,14 @@ export function BottomSheet({
     const showSubscription = Keyboard.addListener(
       "keyboardDidShow",
       (event) => {
-        keyboardHeightRef.current = event.endCoordinates.height;
         keyboardTopRef.current = event.endCoordinates.screenY;
         alignAttemptsRef.current = 0;
-        applyKeyboardPadding(event.endCoordinates.height);
+        const keyboardPadding = Math.max(
+          event.endCoordinates.height,
+          windowHeight - event.endCoordinates.screenY,
+          0,
+        );
+        applyKeyboardPadding(keyboardPadding);
         setAlignNonce((n) => n + 1);
       },
     );
@@ -158,19 +178,16 @@ export function BottomSheet({
       showSubscription.remove();
       hideSubscription.remove();
     };
-  }, [keyboardAvoiding, applyKeyboardPadding]);
+  }, [keyboardAvoiding, applyKeyboardPadding, windowHeight]);
 
   useEffect(() => {
     if (visible) {
       // 重新拉起使尚未派发的 onExited 失效
       exitSeqRef.current += 1;
-      // Keep the native Modal mounted while the entrance animation starts.
+      // 等原生 Modal 显示后再启动入场，避免复杂弹窗跳过前半段动画。
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setMounted(true);
-      backdropOpacity.stopAnimation();
-      sheetTranslateY.stopAnimation();
-      backdropOpacity.setValue(0);
-      sheetTranslateY.setValue(windowHeight);
+
       if (modalShownRef.current) {
         startEntrance();
       }
@@ -195,6 +212,7 @@ export function BottomSheet({
       if (finished) {
         modalShownRef.current = false;
         setMounted(false);
+        onClosed?.();
         // Modal 卸载提交后的下一帧再派发：调用方接着挂载下一个弹窗，
         // 呈现请求才会落在卸载提交之后的原生事务里
         const exitSeq = exitSeqRef.current;
@@ -206,7 +224,7 @@ export function BottomSheet({
     });
   // `mounted` must not restart the entrance animation after it is set.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backdropOpacity, sheetTranslateY, visible, windowHeight, startEntrance]);
+  }, [backdropOpacity, onClosed, sheetTranslateY, startEntrance, visible, windowHeight]);
 
   if (!mounted) return null;
 
@@ -264,7 +282,12 @@ export function BottomSheet({
       animationType="none"
       statusBarTranslucent
       visible
-      onShow={() => { modalShownRef.current = true; if (visible) { startEntrance(); } }}
+      onShow={() => {
+        modalShownRef.current = true;
+        if (visible) {
+          startEntrance();
+        }
+      }}
       onRequestClose={onRequestClose ?? onClose}
     >
       {/* Toast 需挂到 Modal 窗口内，否则会被原生 Modal 挡住 */}

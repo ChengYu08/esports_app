@@ -45,16 +45,15 @@ import {
   ensureRealNameBeforeVoiceRoomEnter,
   promptSelfRealNameIfNeeded,
 } from "@/features/voice-room/ensure-real-name-before-enter";
-import { exitVoiceRoom } from "@/features/voice-room/exit-voice-room";
+import { exitOccupiedVoiceRoom } from "@/features/voice-room/exit-voice-room";
+import { getOccupiedVoiceRoom } from "@/features/voice-room/voice-room-device";
 import {
   resolveVoiceRoomId,
-  voiceRoomApi,
 } from "@/features/voice-room/voice-room.api";
 import type { VoiceRoomDetail } from "@/features/voice-room/voice-room.types";
 import { getDDinProStyle } from "@/shared/theme/typography";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 
-const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
 const bgPublishDark = require("../../../../assets/images/bg_publish_dark.webp");
 
 const PUBLISH_GRADIENT = ["#FF1F2E", "#FF1F69"] as const;
@@ -193,7 +192,7 @@ export default function MatchPublishScreen() {
       joinedRoomRef.current = null;
       const joinedRoomId = joinedRoom ? resolveVoiceRoomId(joinedRoom) : null;
       if (needVoice && joinedRoom && joinedRoomId && user?.id) {
-        await exitVoiceRoom(
+        await exitOccupiedVoiceRoom(
           {
             roomId: joinedRoomId,
             roomVersion: joinedRoom.roomVersion ?? "1",
@@ -309,7 +308,7 @@ export default function MatchPublishScreen() {
     if (checkingJoinedRoomRef.current || submitting) return;
     checkingJoinedRoomRef.current = true;
     try {
-      const joined = await voiceRoomApi.getJoinedRoom(form.token);
+      const joined = await getOccupiedVoiceRoom(form.token);
       const joinedId = resolveVoiceRoomId(joined);
       if (joined && joinedId) {
         joinedRoomRef.current = joined;
@@ -591,7 +590,7 @@ export default function MatchPublishScreen() {
                     <Text style={styles.priceText}>
                       {form.estimatedPriceText}
                     </Text>
-                    <Image source={diamondIcon} style={styles.diamondIcon} />
+                    <Text style={styles.diamondUnit}>钻石</Text>
                   </View>
                 </View>
               </ScrollView>
@@ -650,7 +649,7 @@ export default function MatchPublishScreen() {
       <AppPrompt
         visible={exitRoomPromptVisible}
         title="提示"
-        message="您当前正在语音房中，发布试音需求将退出或解散当前房间，是否继续？"
+        message="发布试音需求将退出或关闭当前语聊房及原设备语音，房主关闭时其他成员也将退出，然后在本设备开启新的试音房，是否继续？"
         confirmText="继续"
         cancelText="取消"
         onCancel={() => {
@@ -787,9 +786,12 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     ...getDDinProStyle(600),
   },
-  diamondIcon: {
-    width: 16,
-    height: 16,
+  diamondUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
   },
   footer: {
     paddingTop: 8,

@@ -126,6 +126,8 @@ type ApiClubDetail = { clubNo?: string;
   followCount?: number;
   intro?: string;
   pageConfigGroupId?: string;
+  businessLicenseUrl?: string;
+  settledTime?: string;
   clubGames?: { id: number; clubId: number; gameId: number; gameName?: string; iconUrl?: string; backgroundUrl?: string; gameCategory?: number; status?: number }[];
 };
 type ApiMode = { id: number; clubId?: number; gameId?: number; modeName?: string; status?: number };
@@ -184,6 +186,8 @@ export async function fetchClubDetail(id: string, signal?: AbortSignal): Promise
     id: String(data.id), clubCode: data.clubNo ?? String(data.id), name: data.clubName || "未命名俱乐部", clubTag: data.clubTag || undefined, logoUrl: data.logoUrl,
     intro: data.intro || "暂无俱乐部简介", memberCount: data.memberCount ?? 0, followCount: data.followCount ?? 0,
     pageConfigGroupId: data.pageConfigGroupId,
+    businessLicenseUrl: data.businessLicenseUrl,
+    settledTime: data.settledTime,
     games: (data.clubGames ?? []).filter((item) => item.status !== 0).map((item): ClubDetailGame => ({
       id: item.gameId, name: item.gameName || "未命名游戏", iconUrl: item.iconUrl, backgroundUrl: item.backgroundUrl,
       category: item.gameCategory, clubGameId: item.id, clubId: item.clubId, status: item.status ?? 1,

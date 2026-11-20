@@ -30,10 +30,11 @@ export const RANKING_BOARDS = [
 export const RANKING_PERIODS = [
   { key: "DAILY", label: "日榜" },
   { key: "WEEKLY", label: "周榜" },
+  { key: "LAST_WEEKLY", label: "上周榜" },
 ] as const;
 
 export const DEFAULT_RANKING_FILTERS: RankingFilters = {
-  boardCode: "ORDER_RECEIVE",
+  boardCode: "GOD",
   rankType: "DAILY",
   gameId: "0",
 };
@@ -42,9 +43,18 @@ export function getRankingBoard(board: RankingBoard) {
   return RANKING_BOARDS.find((item) => item.key === board)!;
 }
 
+/** 上周一（北京时间，yyyy-MM-dd）：作为「上周榜」请求的 cycle 参数，与后端 lastWeekTop3 口径一致。 */
+export function getLastWeekCycle(now: number = Date.now()): string {
+  const beijing = new Date(now + 8 * 60 * 60 * 1000);
+  const daysSinceMonday = (beijing.getUTCDay() + 6) % 7;
+  beijing.setUTCDate(beijing.getUTCDate() - daysSinceMonday - 7);
+  return beijing.toISOString().slice(0, 10);
+}
+
 export function getRankingRulesTitle(board: RankingBoard, period: RankingPeriod) {
   if (board === "GOD") return "榜单说明";
-  return `${getRankingBoard(board).label}（${period === "DAILY" ? "日榜" : "周榜"}）规则`;
+  const periodLabel = RANKING_PERIODS.find((item) => item.key === period)?.label ?? "周榜";
+  return `${getRankingBoard(board).label}（${periodLabel}）规则`;
 }
 
 /** 接口已返回展示数值（不是分），这里只负责按移动端榜单样式缩写。 */

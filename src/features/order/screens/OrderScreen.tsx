@@ -30,6 +30,7 @@ import { OrderListPage } from "../components/OrderListPage";
 import { ProxyOrderPanel } from "../components/ProxyOrderPanel";
 import { OrderCompleteConfirmSheet } from "../components/OrderCompleteConfirmSheet";
 import { OrderFreeConfirmFlow } from "../components/OrderFreeConfirmFlow";
+import { OrderHeader } from "../components/OrderHeader";
 import { FILTER_BAR_HEIGHT, FilterPills } from "../components/FilterPills";
 import { OrderFilterBarLayer, OrderTopTabs } from "../components/OrderTopTabs";
 import { fetchDispatchDetail } from "../dispatch.api";
@@ -82,7 +83,7 @@ import {
 
 const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
 
-export default function OrderScreen() {
+export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   const focused = useIsFocused();
   const games = useHomeGames(focused);
   const gameIconsByName = useMemo(() => {
@@ -538,6 +539,7 @@ export default function OrderScreen() {
     <View style={styles.screen}>
       <StatusBar style="dark" />
       <View style={[styles.stickyHeader, { paddingTop: insets.top }]}>
+        {onBack ? <OrderHeader onBack={onBack} /> : null}
         <OrderTopTabs
           tabs={topTabs}
           progress={pagerProgress}

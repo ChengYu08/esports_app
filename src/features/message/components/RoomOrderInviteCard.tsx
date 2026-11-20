@@ -7,7 +7,6 @@ import { channelRoomApi } from "@/features/channel/api/channel.api";
 import { roomOrderPresentation } from "@/features/channel/room-order-status";
 import { RoomOrderPaymentSheet } from "@/features/order/room-order-payment";
 import { MatchBatchPaymentSheet } from "@/features/match/batch-payment";
-import { CachedImage } from "@/shared/ui/CachedImage";
 
 export function RoomOrderInviteCard({ inviteId }: { inviteId: string }) {
   const token = useAuthStore((state) => state.accessToken);
@@ -64,7 +63,7 @@ export function RoomOrderInviteCard({ inviteId }: { inviteId: string }) {
       {query.isError ? <Text style={styles.label}>订单加载失败</Text> : (
         <View style={styles.row}>
           <Text style={styles.label}>合计</Text>
-          <CachedImage source={require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png")} style={styles.diamond} />
+
           <Text style={styles.amount}>{invite?.totalAmount ?? "--"}</Text>
         </View>
       )}
@@ -83,6 +82,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   label: { color: "#656566", fontSize: 12 },
   amount: { color: "#FE1F4C", fontSize: 18, fontWeight: "700" },
-  diamond: { width: 14, height: 14 },
   action: { color: "#FE1F4C", fontSize: 12, lineHeight: 18 },
 });

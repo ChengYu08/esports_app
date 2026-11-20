@@ -208,11 +208,11 @@ function removeAndroidDirectory() {
  * 改为写入 gradle.properties，效果等价且跨平台。
  */
 /**
- * 国内 CI（无法直连 services.gradle.org）改用腾讯云镜像下载 Gradle 发行版。
+ * 国内 CI（无法直连 services.gradle.org）改用华为云镜像下载 Gradle 发行版。
  * 环境变量 GRADLE_DIST_MIRROR 可覆盖；传 none 恢复官方源。
  */
 function rewriteGradleDistUrl() {
-  const mirror = process.env.GRADLE_DIST_MIRROR ?? 'https://mirrors.cloud.tencent.com/gradle';
+  const mirror = process.env.GRADLE_DIST_MIRROR ?? 'https://mirrors.huaweicloud.com/gradle';
   if (mirror === 'none') return;
   const file = path.join(root, 'android', 'gradle', 'wrapper', 'gradle-wrapper.properties');
   let text = fs.readFileSync(file, 'utf8');

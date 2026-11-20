@@ -1,3 +1,5 @@
+import { createSessionCheck } from "@/features/auth/session-monitor";
+import { subscribeRongConnectionStatus } from "@/features/message/rongcloud-im";
 import { handlePendingPushClick } from "@/features/message/push-click-handler";
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
@@ -18,7 +20,9 @@ import {
 } from "@/core/network/api-client";
 import { queryClient } from "@/core/query/query-client";
 import { useNetworkRecovery } from "@/core/query/use-network-recovery";
+import { logger } from "@/core/logging/logger";
 import { AppUpgradeHost } from "@/features/app-upgrade/AppUpgradeHost";
+import AliFaceVerify from "../../modules/ali-face-verify";
 import { toAuthUser } from "@/features/auth/client-auth-flow";
 import { clientAuthApi } from "@/features/auth/client-auth.api";
 import {
@@ -44,6 +48,7 @@ import { VoiceRoomKickListener } from "@/features/voice-room/components/VoiceRoo
 import { VoiceRoomMiniPlayer } from "@/features/voice-room/components/VoiceRoomMiniPlayer";
 import { ChannelMiniBar } from "@/features/channel/components/ChannelMiniBar";
 import { VoiceRoomJoinedSyncHost } from "@/features/voice-room/use-sync-joined-voice-room";
+import { checkVoiceDeviceRelease } from "@/features/voice-room/voice-room-device";
 import { leaveVoiceChatRoom } from "@/features/voice-room/voice-room-rongcloud";
 import { leaveVoiceRtc } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
@@ -63,6 +68,7 @@ function requestNotificationPermissionIfNeeded() {
 }
 
 const STARTUP_TIMEOUT_MS = 8000;
+const SESSION_CHECK_INTERVAL_MS = 60_000;
 
 function withStartupTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
   return new Promise((resolve) => {
@@ -197,16 +203,51 @@ export default function RootLayout() {
   }, [accessToken]);
 
   useEffect(() => {
-    // 回前台时确认融云长连接：后台挂起/互踢断开后 SDK 未必自动恢复，
-    // 以登录态为前提触发一次幂等重连（实际已连接时 initialize 会直接跳过）
-    const subscription = AppState.addEventListener("change", (appState) => {
-      if (appState !== "active") return;
-      const token = useAuthStore.getState().accessToken;
-      if (!token) return;
-      void messageStore.getState().initialize(token);
+    if (!accessToken) {
+      return;
+    }
+    const check = createSessionCheck(async (token) => {
+      const status = await clientAuthApi.checkSession(token);
+      if (useAuthStore.getState().accessToken === token && status.voiceReleaseRequired) {
+        await checkVoiceDeviceRelease(token, true);
+      }
+    }, () => useAuthStore.getState().accessToken);
+    check().catch(() => undefined);
+    const interval = setInterval(() => {
+      if (AppState.currentState === "active") {
+        check().catch(() => undefined);
+      }
+    }, SESSION_CHECK_INTERVAL_MS);
+    const stop = subscribeRongConnectionStatus((signal) => {
+      if (signal === "terminal") {
+        check().catch(() => undefined);
+      }
     });
-    return () => subscription.remove();
-  }, []);
+    // 回前台时确认融云长连接：后台挂起/互踢断开后 SDK 未必自动恢复，
+    // 以登录态为前提触发一次幂等重连（实际已连接时 initialize 会直接跳过）。
+    // 先重置自动重连退避：后台待久了自动重连可能已耗尽，唤醒后要重新获得完整机会
+    const subscription = AppState.addEventListener("change", (appState) => {
+      if (appState !== "active") {
+        return;
+      }
+      const token = useAuthStore.getState().accessToken;
+      if (!token) {
+        return;
+      }
+      check().then((valid) => {
+        if (valid && useAuthStore.getState().accessToken === token) {
+          // 先重置自动重连退避：后台待久了自动重连可能已耗尽，唤醒后要重新获得完整机会
+          messageStore.getState().resetReconnectBackoff();
+          messageStore.getState().initialize(token).catch(() => undefined);
+        }
+      }).catch(() => undefined);
+    });
+    return () => {
+      clearInterval(interval);
+      stop();
+      subscription.remove();
+    };
+  }, [accessToken]);
 
   useEffect(() => {
     let active = true;
@@ -225,6 +266,18 @@ export default function RootLayout() {
       }
       // 老版本用户仅在 JS 侧留有同意记录：补写原生标记并初始化推送 SDK（进程内幂等）
       ExpoAppToolkit?.markPrivacyConsentAccepted();
+      // 阿里云人脸认证 SDK 预热：合规要求须在同意隐私后初始化；失败不阻断启动
+      if (Platform.OS === "android" || Platform.OS === "ios") {
+        AliFaceVerify?.install()
+          .then((ok) => {
+            if (!ok) logger.warn("face_verify.install_failed", {});
+          })
+          .catch((error) => {
+            logger.warn("face_verify.install_error", {
+              message: error instanceof Error ? error.message : String(error),
+            });
+          });
+      }
       const session = await withStartupTimeout(readAuthSession(), null);
       if (!session) {
         if (active) setSessionReady(true);

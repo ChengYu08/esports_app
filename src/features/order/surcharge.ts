@@ -10,3 +10,8 @@ export function isValidSurcharge(value: string, optional = false): boolean {
 export function addSurcharge(base: number, surcharge: number): number {
   return Math.round((base + surcharge) * 100) / 100;
 }
+/** 过滤输入法或粘贴带入的非金额字符，金额范围仍由提交校验处理。 */
+export function filterSurchargeInput(value: string): string {
+  return value.replace(/[^0-9.]/g, "");
+}
+

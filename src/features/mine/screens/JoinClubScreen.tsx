@@ -122,7 +122,7 @@ function JoinClubContent() {
       ) : (
         <>
           <View style={styles.searchRow}>
-            <TextInput accessibilityLabel="搜索俱乐部" value={search} onChangeText={setSearch} onSubmitEditing={searchClubs} editable={!busy} placeholder="请输入俱乐部名称" maxLength={50} returnKeyType="search" style={styles.input} />
+            <TextInput accessibilityLabel="搜索俱乐部" value={search} onChangeText={setSearch} onSubmitEditing={searchClubs} editable={!busy} placeholder="请输入俱乐部名称" maxLength={50} returnKeyType="search" cursorColor="#FE1F4C" style={styles.input} />
             <Pressable accessibilityRole="button" onPress={searchClubs} style={styles.searchButton}><Text style={styles.link}>搜索</Text></Pressable>
           </View>
           {stateQuery.data?.status === "REJECTED" ? <Text style={styles.rejected}>上次申请被拒绝，可重新提交申请</Text> : null}

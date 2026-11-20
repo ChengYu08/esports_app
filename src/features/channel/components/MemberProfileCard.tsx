@@ -32,7 +32,6 @@ import { useAuthStore } from "@esports/auth";
 
 import { channelRoomApi, type ChannelMicState, type ChannelRoomPermissions } from "../api/channel.api";
 
-const diamondIcon = require("../../../../assets/message/order-assistant-coin-3f6fcf.webp");
 
 /** 性别图标：设计稿 semi-icons，fluentui 无对应样式故本地实现 */
 function GenderIcon({ sex }: { sex?: number }) {
@@ -388,7 +387,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                             <Text numberOfLines={1} ellipsizeMode="tail" style={styles.serviceLabel}>{label}</Text>
                             <View style={styles.servicePrice}>
                               <Text style={styles.servicePriceText}>{card.price}</Text>
-                              <Image source={diamondIcon} style={styles.diamond} contentFit="contain" />
+
                             </View>
                           </View>
                         </View>

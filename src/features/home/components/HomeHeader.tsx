@@ -295,7 +295,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  topTabs: { flexDirection: "row", gap: 20, height: "100%" },
+  // 四个频道。
+  topTabs: { flexDirection: "row", gap: 16, height: "100%" },
   tab: { justifyContent: "center", minWidth: 42, position: "relative" },
   tabText: {
     fontFamily: SYSTEM_FONT,
@@ -306,7 +307,7 @@ const styles = StyleSheet.create({
   },
   tabSelected: {
     fontFamily: SYSTEM_FONT,
-    color: "#0D0D0F",
+    color: "#FE1F4C",
     fontSize: 20,
     lineHeight: 28,
     fontWeight: "700",

@@ -363,7 +363,7 @@ export function ChatConversation({
         return;
       }
       scrollToLatest();
-      await sendText(conversationId, text);
+      await sendText(conversationId, text, !isCustomerService);
       if (isCustomerService && accessToken) {
         await touchCustomerServiceSession(accessToken).catch(() => undefined);
       }
@@ -380,9 +380,9 @@ export function ChatConversation({
   const handleSendImage = useCallback(
     (imageUri: string) => {
       scrollToLatest();
-      return sendImage(conversationId, imageUri);
+      return sendImage(conversationId, imageUri, !isCustomerService);
     },
-    [conversationId, scrollToLatest, sendImage],
+    [conversationId, isCustomerService, scrollToLatest, sendImage],
   );
   const handleRetryMessage = useCallback(
     (clientId: string) => {
@@ -676,6 +676,18 @@ export function ChatConversation({
     isSheet,
     openConversation,
   ]);
+
+  // 进入聊天页时 IM 停在未启动/错误态（后台唤醒后自动重连已耗尽、或首连尚未触发）：
+  // 先清退避计数再主动触发一次幂等重连，避免用户停在聊天页永远等不到恢复
+  useEffect(() => {
+    if (!accessToken || !conversationId || isSelfConversation) return;
+    const state = messageStore.getState();
+    if (state.connectionState !== "idle" && state.connectionState !== "error") {
+      return;
+    }
+    state.resetReconnectBackoff();
+    void state.refreshConversations(accessToken);
+  }, [accessToken, conversationId, isSelfConversation]);
 
   // 进入聊天页时 IM 尚未 ready：openConversation 只记账不拉历史，
   // 连接就绪后在这里补开一次；ensureConversationHistory 内部按历史记录存在性判重，
@@ -1128,6 +1140,7 @@ export function ChatConversation({
                 onChangeText={setNoteDraft}
                 placeholder="请输入备注"
                 placeholderTextColor="#CCCCCC"
+                cursorColor="#FE1F4C"
                 style={styles.noteInput}
                 value={noteDraft}
               />
@@ -1352,6 +1365,7 @@ const ChatComposer = memo(function ChatComposer({
               placeholder="发个消息吧～"
               placeholderTextColor="#CCCCCC"
               returnKeyType="send"
+              cursorColor="#FE1F4C"
               style={[styles.input, { height: inputContentHeight }]}
               submitBehavior="submit"
               value={draft}
@@ -1419,6 +1433,7 @@ const ChatComposer = memo(function ChatComposer({
             onFocus={() => setEmojiPickerOpen(false)}
             placeholder="输入消息"
             placeholderTextColor="#CCCCCC"
+            cursorColor="#FE1F4C"
             style={[styles.input, { height: inputContentHeight }]}
             value={draft}
           />

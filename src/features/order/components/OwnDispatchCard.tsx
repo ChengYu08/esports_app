@@ -93,7 +93,7 @@ export function OwnDispatchCard({ item, countdownSec, gameIcon, canCancel, cance
         </View>
         <Row label="要求" value={requirement} />
         <Row label="时长" value={item.quantity ? `${item.quantity} ${item.billingUnitName || "小时"}` : null} />
-        {item.surchargeAmount ? <View style={styles.row}><Text style={styles.rowLabel}>加价</Text><View style={styles.surcharge}><CachedImage source={require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png")} style={styles.diamond} /><Text style={styles.surchargeText}>{item.surchargeAmount} / 人</Text></View></View> : null}
+        {item.surchargeAmount ? <View style={styles.row}><Text style={styles.rowLabel}>加价</Text><View style={styles.surcharge}><Text style={styles.surchargeText}>{item.surchargeAmount} / 人</Text></View></View> : null}
         <Row label="备注" value={item.remark} />
       </View>
       <View style={styles.footer}>
@@ -126,7 +126,6 @@ const styles = StyleSheet.create({
   rowLabel: { minWidth: 44, flexShrink: 0, color: "#999999", fontSize: 12, lineHeight: 18 },
   rowValue: { flex: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 },
   surcharge: { flexDirection: "row", alignItems: "center", gap: 4, flex: 1 },
-  diamond: { width: 14, height: 14 },
   surchargeText: { color: "#FE1F4C", fontSize: 12, lineHeight: 18, flexShrink: 1 },
   personRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   personAvatar: { width: 14, height: 14, borderRadius: 7 },

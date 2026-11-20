@@ -97,6 +97,10 @@ export type ClubDetail = {
   memberCount: number;
   followCount: number;
   pageConfigGroupId?: string;
+  /** 营业执照图片地址，未配置时为空（右上角「营业资质」入口据此隐藏） */
+  businessLicenseUrl?: string;
+  /** 开店时间（入驻成功时间），后端 LocalDateTime 序列化为 ISO 字符串；未入驻时为空 */
+  settledTime?: string;
   games: ClubDetailGame[];
 };
 
