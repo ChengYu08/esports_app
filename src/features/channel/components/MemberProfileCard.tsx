@@ -385,10 +385,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                           </View>
                           <View style={styles.servicePriceRow}>
                             <Text numberOfLines={1} ellipsizeMode="tail" style={styles.serviceLabel}>{label}</Text>
-                            <View style={styles.servicePrice}>
-                              <Text style={styles.servicePriceText}>{card.price}</Text>
-
-                            </View>
+                            <Text style={styles.servicePriceText}>{card.price}</Text>
                           </View>
                         </View>
                       );
@@ -589,21 +586,12 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     minWidth: 0,
   },
-  servicePrice: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    flexShrink: 0,
-  },
   servicePriceText: {
     color: "#FE1F4C",
     fontSize: 16,
     lineHeight: 20,
     fontWeight: "600",
-  },
-  diamond: {
-    width: 12,
-    height: 12,
+    flexShrink: 0,
   },
   actionRow: {
     flexDirection: "row",
