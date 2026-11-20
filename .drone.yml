@@ -14,7 +14,8 @@
 #
 # 缓存：仓库已设为 Trusted，通过 host 卷挂载持久化 Gradle / npm / NDK 缓存，
 # 首次构建仍需冷启动写入，之后构建速度大幅提升。
-# 注意：并发构建共享同一卷可能冲突（Gradle 自带文件锁基本安全）。
+# Gradle 缓存：prod 单独使用 gradle-prod，其余流水线共用 gradle，
+# 避免 prod 与 test 并发写同一 transforms 导致 immutable workspace 损坏。
 # =============================================================================
 
 kind: pipeline
@@ -648,7 +649,7 @@ image_pull_secrets:
 volumes:
   - name: gradle-cache
     host:
-      path: /var/lib/drone/cache/esportsapp/gradle
+      path: /var/lib/drone/cache/esportsapp/gradle-prod
   - name: npm-cache
     host:
       path: /var/lib/drone/cache/esportsapp/npm
