@@ -35,6 +35,7 @@ export interface ChannelRoom {
 
 export interface ChannelOrderInvite {
   inviteId: string | number;
+  roomId?: string | number;
   inviteNo?: string;
   creatorUserId: string | number;
   creatorNickname?: string;
@@ -200,6 +201,14 @@ async function channelPost<T>(path: string, token: string, action: object): Prom
 }
 
 export const channelRoomApi = {
+  async pendingOrders(token: string, cursor?: string) {
+    const suffix = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+    const response = await apiClient<ApiEnvelope<{ items: ChannelOrderInvite[]; nextCursor: string | null }>>(`/client/v1/room-order/invites/pending?limit=50${suffix}`, { method: "GET", token });
+    if (response.code !== "SUCCESS" || !response.data) {
+      throw new Error(response.info || "待支付邀请加载失败");
+    }
+    return response.data;
+  },
   async orderInvite(inviteId: string, token: string) {
     const response = await apiClient<ApiEnvelope<ChannelOrderInvite>>(`/client/v1/room-order/invites/${encodeURIComponent(inviteId)}`, { method: "GET", token });
     if (response.code !== "SUCCESS" || !response.data) {

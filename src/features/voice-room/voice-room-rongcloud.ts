@@ -2,6 +2,7 @@ import { sendRongMessage } from '@/features/message/send-rong-message';
 import type { RCIMIWEngine, RCIMIWMessage, RCIMIWTextMessage } from '@rongcloud/react-native-im-wrapper';
 import { logger } from '@/core/logging/logger';
 import { pickRongImageUrl, type RongSdkMessage } from '@/features/message/chat-message';
+import { parseRoomOrderMessage } from '@/features/message/room-order-message';
 
 import {
   initializeRongCloud,
@@ -94,18 +95,8 @@ export function normalizeRoomMessage(message: RCIMIWMessage): RoomMessage | null
   const sdkMessage = message as RCIMIWTextMessage & RongSdkMessage;
   const isImage = sdk != null && sdkMessage.messageType === sdk.RCIMIWMessageType.IMAGE;
   const text = sdkMessage.text ?? "";
-  const parseObject = (value: unknown): Record<string, unknown> => {
-    if (typeof value === 'string') {
-      try { return JSON.parse(value) as Record<string, unknown>; } catch { return {}; }
-    }
-    return value && typeof value === 'object' ? value as Record<string, unknown> : {};
-  };
-  const fields = { ...parseObject(sdkMessage.rawData), ...parseObject(sdkMessage.fields) };
-  const name = String(fields.msgType || fields.name || sdkMessage.name || sdkMessage.identifier || sdkMessage.messageIdentifier || '');
-  const payload = { ...fields, ...parseObject(fields.msgFields), ...parseObject(fields.data), ...parseObject(sdkMessage.data) };
-  const textInvite = /^【代客下单】(\d+)(?:\||$)/.exec(text)?.[1];
-  const candidate = name === 'ROOM_ORDER_INVITE' || payload.commandName === 'ROOM_ORDER_INVITE' ? String(payload.inviteId || '') : textInvite;
-  const orderInviteId = candidate && /^\d+$/.test(candidate) ? candidate : undefined;
+  const orderNotice = parseRoomOrderMessage(sdkMessage);
+  const orderInviteId = orderNotice?.inviteId;
   // App 端发送的图片会把发送方的 localPath 带进消息体，接收方必须优先 remote；
   // 聊天室不会回显自己发的消息，这里再按 direction 兜底区分本地/远端优先级
   const isMine = sdk != null && message.direction === sdk.RCIMIWMessageDirection.SEND;
@@ -128,7 +119,7 @@ export function normalizeRoomMessage(message: RCIMIWMessage): RoomMessage | null
     avatar: message.userInfo?.portrait,
     text: orderInviteId ? '代客下单邀请' : text,
     ...(orderInviteId ? { orderInviteId } : {}),
-    ...(textInvite && text.split('|')[2] ? { orderInviteSummary: text.split('|')[2] } : {}),
+    ...(orderNotice?.summary ? { orderInviteSummary: orderNotice.summary } : {}),
     ...(isImage && imageUrl ? { imageUrl } : {}),
     sentAt: message.sentTime || Date.now(),
   };

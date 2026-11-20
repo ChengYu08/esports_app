@@ -11,7 +11,7 @@ import { channelRoomApi, type ChannelOrderInvite } from "../api/channel.api";
 
 /** 房间其他成员没有邀请详情权限，仅展示公屏消息中的公开摘要。 */
 export function RoomOrderPublicNotice({ summary }: { summary?: string }) {
-  return <View style={styles.card}><View style={styles.icon}><Text style={styles.iconText}>¥</Text></View><View style={styles.content}><Text style={styles.title}>代客派单</Text>{summary ? <Text style={styles.amount}>{summary}</Text> : null}</View></View>;
+  return <View style={styles.card}><View style={styles.icon}><Text style={styles.iconText}>¥</Text></View><View style={styles.content}><Text style={styles.title}>代客下单邀请</Text>{summary ? <Text style={styles.amount}>{summary}</Text> : null}</View></View>;
 }
 
 /** 房内订单邀请状态。 */

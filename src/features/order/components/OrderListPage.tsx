@@ -18,6 +18,7 @@ import { showToast } from "@/shared/ui/app-toast";
 
 import { OrderCard } from "./OrderCard";
 import { OwnDispatchCard } from "./OwnDispatchCard";
+import { PendingProxyOrders } from "./PendingProxyOrders";
 import { useOrderClubNames } from "../hooks/use-order-club-names";
 import { useOrderPage } from "../hooks/use-order-page";
 import type { OrderActionKey, OrderFilter, OrderItemModel, OrderScope } from "../order.types";
@@ -60,6 +61,7 @@ export const OrderListPage = memo(function OrderListPage({
   const insets = useSafeAreaInsets();
   const offline = useIsOffline();
   const enabled = focused && active;
+  const [pendingProxyCount, setPendingProxyCount] = useState(0);
   const isCompanion = useAuthStore((state) => state.isCompanion);
   const orders = useOrderPage(scope, filter, enabled && (scope !== "dispatch" || isCompanion));
   const token = useAuthStore((state) => state.accessToken);
@@ -231,7 +233,9 @@ export const OrderListPage = memo(function OrderListPage({
           { paddingBottom: 80 + insets.bottom },
         ]}
         data={items}
-        ListHeaderComponent={
+        ListHeaderComponent={<>
+          {scope === "place" && (filter === "all" || filter === "inProgress") ? <PendingProxyOrders active={enabled} onCountChange={setPendingProxyCount} /> : null}
+          {
           matching ? (
             <Pressable style={styles.matchCard} onPress={() => router.push({ pathname: "/match/matching/[requestNo]", params: { requestNo: matching.requestNo, ...(matching.expireTime ? { expireTime: matching.expireTime } : {}) } })}>
               <View style={styles.matchHeader}><Text style={styles.matchTitle}>代客派单</Text><Text style={styles.matchStatus}>匹配中</Text></View>
@@ -249,10 +253,10 @@ export const OrderListPage = memo(function OrderListPage({
               onPress={openOwnDispatchProgress}
               onCancel={openCancelPrompt}
             />
-          ) : null}
+          ) : null}</>}
         ItemSeparatorComponent={OrderSeparator}
         keyExtractor={(item) => item.id}
-        ListEmptyComponent={matching || own ? null : listEmpty}
+        ListEmptyComponent={matching || own || (scope === "place" && (filter === "all" || filter === "inProgress") && pendingProxyCount > 0) ? null : listEmpty}
         ListFooterComponent={
           items.length > 0 ? (
             <PaginationFooter

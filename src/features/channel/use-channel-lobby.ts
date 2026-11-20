@@ -1,5 +1,6 @@
 import { useAuthStore } from "@esports/auth";
 import { randomUUID } from "expo-crypto";
+import { useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
 
@@ -7,7 +8,7 @@ import { useUserProfileStore } from "@/features/auth/user-profile-store";
 import { uploadChatImage } from "@/features/message/chat-image-upload";
 import { initializeRongCloud, subscribeRongChatRoomEntries } from "@/features/message/rongcloud-im";
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
-import { setCachedVoiceChatMessages } from "@/features/voice-room/voice-room-message-cache";
+import { getCachedVoiceChatMessages, setCachedVoiceChatMessages } from "@/features/voice-room/voice-room-message-cache";
 import { joinVoiceChatRoom, leaveVoiceChatRoom, getVoiceChatHistory, sendVoiceChatImage, sendVoiceChatMessage, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
 import { joinVoiceRtc, leaveVoiceRtc, muteVoiceRtc } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from "@/features/voice-room/voice-room-session";
@@ -30,6 +31,7 @@ function chatSender(user: { id?: string | number; nickname?: string; headImage?:
 }
 
 export function useChannelLobby(clubId?: string, channelId?: string, initialRoomId?: string) {
+  const queryClient = useQueryClient();
   const token = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
   const [room, setRoom] = useState<ChannelRoom | null>(null);
@@ -50,6 +52,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     });
   }, []);
   const [orders, setOrders] = useState<ChannelOrderInvite[]>([]);
+  const orderScopeRef = useRef("");
   const [onlineCount, setOnlineCount] = useState<number | null>(null);
   const [speaking, setSpeaking] = useState<string[]>([]);
   const [orderError, setOrderError] = useState("");
@@ -254,6 +257,16 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   const currentRoomId = room?.id != null ? String(room.id) : undefined;
   const currentRoomVersion = room?.roomVersion != null ? String(room.roomVersion) : undefined;
   useFocusEffect(useCallback(() => {
+    const chatroomId = room?.rongChatroomId;
+    if (!chatroomId) { return; }
+    const cached = getCachedVoiceChatMessages(chatroomId);
+    setMessages((current) => {
+      const known = new Set(current.map((item) => item.orderInviteId).filter(Boolean));
+      const missing = cached.filter((item) => item.id.startsWith("room-order-created:") && item.orderInviteId && !known.has(item.orderInviteId));
+      return missing.length ? [...current, ...missing].sort((a, b) => a.sentAt - b.sentAt).slice(-200) : current;
+    });
+  }, [room?.rongChatroomId, setMessages]));
+  useFocusEffect(useCallback(() => {
     if (!clubId || !currentRoomId || !currentRoomVersion) {
       return;
     }
@@ -369,45 +382,77 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     const stopMembers = subscribeVoiceChatMembers((id) => { if (id === chatroomId) { refresh(); } });
     const unsubscribe = subscribeVoiceChatMessages((targetId, message) => {
       if (targetId === chatroomId) {
+        if (message.orderInviteId) {
+          queryClient.invalidateQueries({ queryKey: ["room-order-invite", message.orderInviteId, user?.id] });
+        }
         // localId 一并去重：自己发送的消息回执到达时替换掉本地回显，避免重复
-        setMessages((items) => [...items.filter((item) => item.id !== message.id && item.id !== message.localId), { ...message, kind: "chat" as const }].slice(-200));
+        setMessages((items) => [...items.filter((item) => item.id !== message.id && item.id !== message.localId && !(message.orderInviteId && item.orderInviteId === message.orderInviteId)), { ...message, kind: "chat" as const }].slice(-200));
       }
     });
     getVoiceChatHistory(chatroomId).then((history) => {
       if (active) {
-        setMessages((items) => [...new Map([...history.map((item) => ({ ...item, kind: "chat" as const })), ...items].map((item) => [item.id, item])).values()].sort((a, b) => a.sentAt - b.sentAt).slice(-200));
+        setMessages((items) => {
+          const combined = [...history.map((item) => ({ ...item, kind: "chat" as const })), ...items];
+          const realInviteIds = new Set(combined.filter((item) => item.orderInviteId && !item.id.startsWith("room-order-restored:")).map((item) => item.orderInviteId));
+          return [...new Map(combined.filter((item) => !item.id.startsWith("room-order-restored:") || !realInviteIds.has(item.orderInviteId)).map((item) => [item.orderInviteId ? `invite:${item.orderInviteId}` : item.id, item])).values()].sort((a, b) => a.sentAt - b.sentAt).slice(-200);
+        });
       }
     }).catch(() => {});
     return () => { active = false; messagesRoomRef.current = undefined; refreshMicRef.current = null; stopEntries(); stopMembers(); unsubscribe(); };
-  }, [room, token, clubId]);
+  }, [room, token, clubId, queryClient, user?.id, setMessages]);
 
+  const orderMessageIds = JSON.stringify([...new Set(messages.flatMap((message) => message.orderInviteId ? [message.orderInviteId] : []))].sort());
   useEffect(() => {
-    if (!token || !user?.id) {
+    if (!token || !user?.id || !room?.id) {
       return;
     }
     let active = true;
-    let request = 0;
-    const ids = [...new Set(messages.flatMap((message) => message.orderInviteId ? [message.orderInviteId] : []))];
+    let refreshing = false;
+    const orderScope = `${user.id}:${room.id}:${room.roomVersion}`;
+    const ids = JSON.parse(orderMessageIds) as string[];
     const refreshOrders = () => {
-      const currentRequest = ++request;
-      Promise.allSettled(ids.map((id) => channelRoomApi.orderInvite(id, token))).then((results) => {
-        if (!active || currentRequest !== request) {
+      if (refreshing) {
+        return;
+      }
+      refreshing = true;
+      Promise.allSettled([channelRoomApi.orderInvites(String(room.id), token), ...ids.map((id) => channelRoomApi.orderInvite(id, token))]).then((results) => {
+        if (!active) {
           return;
         }
-        const fetched = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+        const fetched = results.flatMap((result) => result.status === "fulfilled" ? Array.isArray(result.value) ? result.value : [result.value] : []);
+        const visible = fetched.filter((item) => String(item.roomId) === String(room.id) && (String(item.creatorUserId) === String(user.id) || String(item.buyerUserId) === String(user.id)));
+        if (visible.length) {
+          setMessages((current) => {
+            const known = new Set(current.map((item) => item.orderInviteId).filter(Boolean));
+            const missing = visible.filter((item) => !known.has(String(item.inviteId)));
+            if (!missing.length) {
+              return current;
+            }
+            const now = Date.now();
+            const restored = missing.reverse().map((item, index) => ({ id: `room-order-restored:${item.inviteId}`, orderInviteId: String(item.inviteId), userId: String(item.creatorUserId), nickname: item.creatorNickname, avatar: item.creatorAvatar || undefined, text: "代客下单邀请", kind: "chat" as const, sentAt: now + index }));
+            return [...current, ...restored].slice(-200);
+          });
+        }
         setOrders((current) => {
-          const byId = new Map(current.map((item) => [String(item.inviteId), item]));
-          fetched.forEach((item) => byId.set(String(item.inviteId), item));
-          return ids.flatMap((id) => { const item = byId.get(id); return item && (String(item.creatorUserId) === String(user.id) || String(item.buyerUserId) === String(user.id)) ? [item] : []; });
+          const previous = orderScopeRef.current === orderScope ? current : [];
+          orderScopeRef.current = orderScope;
+          const byId = new Map(previous.filter((item) => String(item.roomId) === String(room.id)).map((item) => [String(item.inviteId), item]));
+          fetched.filter((item) => String(item.roomId) === String(room.id)).forEach((item) => {
+            const existing = byId.get(String(item.inviteId));
+            if (!existing || Number(item.version ?? 0) >= Number(existing.version ?? 0)) {
+              byId.set(String(item.inviteId), item);
+            }
+          });
+          return [...byId.values()].filter((item) => String(item.creatorUserId) === String(user.id) || String(item.buyerUserId) === String(user.id));
         });
         // 未参与派单的房间成员没有邀请详情权限，公屏使用消息摘要展示。
         setOrderError(results.some((result) => result.status === "rejected" && !(result.reason instanceof Error && result.reason.message === "邀请不存在") && !(result.reason instanceof ApiError && (result.reason.status === 403 || result.reason.status === 404 || result.reason.code === "RESOURCE_NOT_FOUND"))) ? "部分发单通知加载失败" : "");
-      });
+      }).finally(() => { refreshing = false; });
     };
     refreshOrders();
     const timer = setInterval(refreshOrders, 10000);
     return () => { active = false; clearInterval(timer); };
-  }, [messages, token, user?.id]);
+  }, [orderMessageIds, token, user?.id, room?.id, room?.roomVersion, setMessages]);
 
   // 麦位操作：返回操作后的最新快照（失败/被并发丢弃时返回 null），
   // 连麦审批的批量同意依赖返回值逐条推进，与 PC 端 mutate(accept(result)) 同口径

@@ -1,7 +1,7 @@
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { channelRoomApi } from "@/features/channel/api/channel.api";
 import { roomOrderPresentation } from "@/features/channel/room-order-status";
@@ -28,6 +28,15 @@ export function RoomOrderInviteCard({ inviteId }: { inviteId: string }) {
   const invite = query.data as (typeof query.data & { tradeStatus?: string; dispatchType?: string; matchStatus?: string }) | undefined;
   const state = invite ? roomOrderPresentation(invite, Math.max(0, now - query.dataUpdatedAt)) : null;
   const remaining = state?.remaining;
+  const previousRemaining = useRef<number | null>(null);
+  const refetchInvite = query.refetch;
+  useEffect(() => {
+    const previous = previousRemaining.current;
+    previousRemaining.current = remaining ?? null;
+    if (previous != null && previous > 0 && remaining === 0 && token) {
+      refetchInvite();
+    }
+  }, [remaining, token, refetchInvite]);
   const isBuyer = Boolean(userId && String(invite?.buyerUserId) === String(userId));
   const paid = invite?.tradeStatus === "PAID" || invite?.inviteStatus === "PAID";
   const matchRequestNo = invite?.dispatchType === "MATCH" ? invite.quickMatchRequestNo : null;
@@ -60,6 +69,7 @@ export function RoomOrderInviteCard({ inviteId }: { inviteId: string }) {
         </View>
       )}
       {matchUsable && invite?.matchStatus === "MATCHING" ? <Text style={styles.action}>查看派单进度</Text> : null}
+      {isBuyer && invite?.dispatchType !== "MATCH" && state?.payable ? <Text style={styles.action}>查看并支付</Text> : null}
       {isBuyer && (paid || (matchUsable && invite?.matchStatus === "ORDERED")) ? <Text style={styles.action}>{paid ? "查看订单" : "查看并支付"}</Text> : null}
       {paymentOpen ? <RoomOrderPaymentSheet inviteId={inviteId} onClose={() => { setPaymentOpen(false); query.refetch(); }} /> : null}
       {batchOpen && matchRequestNo ? <MatchBatchPaymentSheet requestNo={matchRequestNo} onClose={() => { setBatchOpen(false); query.refetch(); }} /> : null}

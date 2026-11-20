@@ -1,6 +1,6 @@
 import type { DispatchDraft, DispatchPreview, DispatchResult } from "./api/room-order.api";
 
-export type PendingDispatch = { requestId: string; draft: DispatchDraft; quoteToken: string };
+export type PendingDispatch = { requestId: string; draft: DispatchDraft; quoteToken: string; ownerId: string; roomVersion: string };
 export function checkDispatchPreview(preview: DispatchPreview): string | null {
   const rejected = preview.itemResults.find((item) => item.status !== "ACCEPTED");
   if (rejected || !preview.acceptedItemCount || !preview.quoteToken) {

@@ -73,6 +73,19 @@ function PersonRow({ label, person }: { label: string; person: Person }) {
   </View>;
 }
 
+/** 统一记录接口只返回文本摘要；不能解析时保留原文。 */
+function DesignatedSummary({ summary }: { summary: string }) {
+  const match = /^(.*?) · (\d+)小时 · (\d+(?:\.\d+)?)钻$/.exec(summary);
+  if (!match) {
+    return <Text style={styles.detailTitle}>{summary}</Text>;
+  }
+  return <View style={styles.summaryItem}>
+    <View style={styles.personRow}><CachedImage source={require("../../../../assets/images/avatar_default.webp")} style={styles.personAvatar} /><Text style={styles.personName} numberOfLines={1}>{match[1]}</Text></View>
+    <Row label="时长" value={`${match[2]} 小时`} />
+    <View style={styles.row}><Text style={styles.rowLabel}>价格</Text><View style={styles.priceRow}><CachedImage source={require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png")} style={styles.diamond} /><Text style={styles.price}>{match[3]}</Text></View></View>
+  </View>;
+}
+
 function Card({ item, now, creator, buyer, gameIcon, onCancel }: { item: ProxyOrderRecord; now: number; creator: Person; buyer: Person; gameIcon?: string; onCancel: (item: ProxyOrderRecord) => void }) {
   const status = statusOf(item, now);
   const remaining = item.expireTime ? Math.max(0, Math.floor((Date.parse(item.expireTime) - now) / 1000)) : NaN;
@@ -93,7 +106,7 @@ function Card({ item, now, creator, buyer, gameIcon, onCancel }: { item: ProxyOr
         <Row label="时长" value={item.quantity ? `${item.quantity} 小时` : null} />
         <Row label="备注" value={item.remark} />
       </> : <>
-        {(item.itemSummary ? item.itemSummary.split("；") : ["—"]).map((summary, index) => <Text key={`${index}-${summary}`} style={styles.detailTitle}>{summary}</Text>)}
+        {(item.itemSummary ? item.itemSummary.split("；") : ["—"]).map((summary, index) => <DesignatedSummary key={`${index}-${summary}`} summary={summary} />)}
         {item.orderNo ? <OrderNumberRow orderNo={item.orderNo} /> : null}
         <View style={styles.row}><Text style={styles.rowLabel}>价格</Text><View style={styles.priceRow}><CachedImage source={require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png")} style={styles.diamond} /><Text style={styles.price}>{item.amount ?? "—"}</Text></View></View>
       </>}
@@ -182,6 +195,7 @@ const styles = StyleSheet.create({
   status: { color: "#999999", fontSize: 11, lineHeight: 16, fontWeight: "500" }, statusActive: { color: "#1E5EFF" }, statusPaid: { color: "#FF943D" }, row: { flexDirection: "row", gap: 8, alignItems: "flex-start" }, rowLabel: { minWidth: 44, flexShrink: 0, color: "#999999", fontSize: 12, lineHeight: 18 }, rowValue: { flex: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 },
   personRow: { flexDirection: "row", alignItems: "center", gap: 4 }, personAvatar: { width: 14, height: 14, borderRadius: 7 }, personText: { flexDirection: "row", flexShrink: 1, alignItems: "center" }, personName: { flexShrink: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 }, personId: { flexShrink: 0, color: "#0A0A0A", fontSize: 12, lineHeight: 18 },
   gameRow: { flexDirection: "row", alignItems: "center", gap: 6 }, gameIcon: { width: 20, height: 20, borderRadius: 4 }, gameTitle: { flex: 1, color: "#0A0A0A", fontSize: 14, lineHeight: 22, fontWeight: "500" }, priceRow: { flexDirection: "row", alignItems: "center", gap: 4, flex: 1 }, diamond: { width: 14, height: 14 }, price: { color: "#FE1F4C", fontSize: 12, lineHeight: 18, flexShrink: 1 },
+  summaryItem: { gap: 6 },
   orderNumberValue: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }, orderNumberText: { flexShrink: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 },
   detail: { backgroundColor: "#F7F7F7", borderRadius: 8, paddingVertical: 12, paddingHorizontal: 16, gap: 8 }, detailTitle: { color: "#0A0A0A", fontSize: 14, lineHeight: 22, fontWeight: "500" },
   cardFooter: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 26 }, time: { color: "#656566", fontSize: 12 }, button: { borderRadius: 999, backgroundColor: "#FE1F4C", paddingHorizontal: 12, paddingVertical: 4 }, buttonText: { color: "#FFFFFF", fontSize: 12, lineHeight: 18, fontWeight: "500" },

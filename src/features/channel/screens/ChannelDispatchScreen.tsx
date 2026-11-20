@@ -13,6 +13,8 @@ import { openInAppWebView } from "@/shared/navigation/open-web-view";
 import { fetchDispatchActiveQuickMatch, fetchQuickMatchGames, publishQuickMatch } from "@/features/match/api/match.api";
 import { isQuickMatchActive, type MatchGame } from "@/features/match/api/match.types";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
+import { appendCachedVoiceChatMessage } from "@/features/voice-room/voice-room-message-cache";
+import { RoomOrderPaymentSheet } from "@/features/order/room-order-payment";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { showToast } from "@/shared/ui/app-toast";
@@ -98,6 +100,7 @@ export default function ChannelDispatchScreen() {
     }
   }, ["onPageScroll"]);
   const [picker, setPicker] = useState<Picker>(null);
+  const [createdPaymentId, setCreatedPaymentId] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<PendingDispatch | null>(null);
@@ -141,13 +144,29 @@ export default function ChannelDispatchScreen() {
     router.back();
   }
   // 下单用户选择弹框：选中的用户写入当前所在 tab 的独立表单
-  function chooseBuyer() {
+  async function chooseBuyer() {
+    const activeRoom = useVoiceRoomSessionStore.getState().activeRoom;
+    const ownerId = useAuthStore.getState().user?.id;
+    if (!activeRoom || activeRoom.roomId !== String(roomId) || !ownerId) {
+      Alert.alert("无法选择用户", "当前频道房间已变化，请返回房间后重试");
+      return;
+    }
+    const result = await buyers.refetch({ cancelRefetch: true });
+    const currentRoom = useVoiceRoomSessionStore.getState().activeRoom;
+    if (currentRoom?.roomId !== activeRoom.roomId || currentRoom?.roomVersion !== activeRoom.roomVersion || useAuthStore.getState().user?.id !== ownerId || useAuthStore.getState().accessToken !== token) {
+      return;
+    }
+    if (result.isError || !result.data) {
+      Alert.alert("加载失败", "获取房间用户失败，请重试");
+      return;
+    }
+    const latestBuyers = result.data;
     setPicker({
       title: "选择用户",
       selected: (tab === "match" ? matchForm.buyer : designatedForm.buyer)?.userId,
-      options: (buyers.data ?? []).map((m) => ({ label: `${m.nickname}（${m.userId}）`, value: m.userId, disabled: !m.canOrder, avatar: m.avatar })),
+      options: latestBuyers.map((m) => ({ label: `${m.nickname}（${m.userId}）`, value: m.userId, disabled: !m.canOrder, avatar: m.avatar })),
       choose: (id) => {
-        const member = buyers.data?.find((m) => m.userId === id);
+        const member = latestBuyers.find((m) => m.userId === id);
         if (tab === "match") { patchMatchForm({ buyer: member }); } else { patchDesignatedForm({ buyer: member }); }
       },
     });
@@ -180,6 +199,17 @@ export default function ChannelDispatchScreen() {
   async function submit() {
     if (busy) { return; }
     if (!valid && !pending) { Alert.alert("提示", "信息缺失，请检查必填项"); return; }
+    const submitOwner = useAuthStore.getState().user?.id;
+    const submitRoom = useVoiceRoomSessionStore.getState().activeRoom;
+    const sessionValid = () => {
+      const current = useVoiceRoomSessionStore.getState().activeRoom;
+      return Boolean(submitOwner && submitRoom && submitRoom.roomType === "CHANNEL" && submitRoom.roomId === String(roomId) && useAuthStore.getState().accessToken === token && useAuthStore.getState().user?.id === submitOwner && current?.roomId === submitRoom.roomId && current?.roomVersion === submitRoom.roomVersion);
+    };
+    if (!sessionValid()) { Alert.alert("无法派单", "当前频道房间已变化，请返回房间后重试"); return; }
+    if (pending && (pending.ownerId !== String(submitOwner) || pending.draft.roomId !== String(roomId) || pending.roomVersion !== String(submitRoom?.roomVersion))) {
+      Alert.alert("结果待确认", "当前账号或房间已变化，请回到原房间确认派单结果");
+      return;
+    }
     setBusy(true);
     let request = pending;
     try {
@@ -213,13 +243,31 @@ export default function ChannelDispatchScreen() {
       if (!request) {
         const draft: DispatchDraft = { roomId, buyerUserId: designatedForm.buyer!.userId, items: designatedForm.cards.map((card) => ({ clientItemId: randomUUID(), companionUserId: card.member!.userId, companionServiceId: card.service!.companionServiceId, quantity: card.quantity, serviceHours: 1, urgent: 0, rankRequirement: "UNLIMITED" })), remark: designatedForm.remark.trim(), rankRequirement: "UNLIMITED" };
         const quote = await roomOrderApi.preview(draft, token);
+        if (!sessionValid()) { return; }
         const error = checkDispatchPreview(quote);
         if (error) { Alert.alert("无法创建订单", error); return; }
-        request = { requestId: randomUUID(), draft, quoteToken: quote.quoteToken };
+        request = { requestId: randomUUID(), draft, quoteToken: quote.quoteToken, ownerId: String(submitOwner), roomVersion: String(submitRoom?.roomVersion) };
         setPending(request);
       }
-      const result = resolveDispatchResult(await roomOrderApi.create(request.requestId, request.quoteToken, request.draft, token));
-      if (result.done) { setPending(null); allowLeave.current = true; Alert.alert("提示", result.message, [{ text: "确定", onPress: () => router.back() }]); }
+      const response = await roomOrderApi.create(request.requestId, request.quoteToken, request.draft, token);
+      if (!sessionValid()) {
+        return;
+      }
+      const result = resolveDispatchResult(response);
+      if (result.done) {
+        const user = useAuthStore.getState().user;
+        const activeRoom = useVoiceRoomSessionStore.getState().activeRoom;
+        const inviteId = response.result?.invite?.inviteId;
+        if (inviteId && user?.id && sessionValid() && activeRoom?.roomId === String(roomId) && activeRoom.rongChatroomId) {
+          appendCachedVoiceChatMessage(activeRoom.rongChatroomId, { id: `room-order-created:${inviteId}`, userId: String(user.id), nickname: user.nickname, avatar: user.headImage, text: "代客下单邀请", orderInviteId: String(inviteId), kind: "chat", sentAt: Date.now() });
+        }
+        setPending(null); allowLeave.current = true;
+        if (inviteId && String(request.draft.buyerUserId) === String(user?.id)) {
+          setCreatedPaymentId(String(inviteId));
+        } else {
+          Alert.alert("提示", result.message, [{ text: "确定", onPress: () => router.back() }]);
+        }
+      }
       else { if (!result.retry) { setPending(null); } Alert.alert("提示", result.message); }
     } catch (error) { Alert.alert("请求失败", `${error instanceof Error ? error.message : "请重试"}${request ? "，请使用原请求重试" : ""}`); } finally { setBusy(false); }
   }
@@ -286,6 +334,7 @@ export default function ChannelDispatchScreen() {
       </View>}
       </KeyboardAvoidingView>
     </>}
+    {createdPaymentId ? <RoomOrderPaymentSheet inviteId={createdPaymentId} onClose={() => { setCreatedPaymentId(null); router.back(); }} /> : null}
     <BottomSheet visible={!!picker} onClose={() => setPicker(null)} contentStyle={[styles.sheet, { height: windowHeight * 0.85, paddingBottom: insets.bottom + 16 }]}>
       <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{picker?.title}</Text><Pressable accessibilityLabel="关闭" onPress={() => setPicker(null)} hitSlop={8}><Dismiss24Regular width={24} height={24} color="#656566" /></Pressable></View>
       <ScrollView style={{ flex: 1 }}>{picker?.options.map((item) => <Pressable key={item.value} disabled={item.disabled} style={styles.option} onPress={() => { picker.choose(item.value); setPicker(null); }}>

@@ -1,5 +1,6 @@
 import type { AfterSaleCardPayload } from "../order/after-sale-card";
 import { AFTER_SALE_CARD_TITLE } from "../order/after-sale-card";
+import { parseRoomOrderMessage } from "./room-order-message";
 
 export type ChatTextMessage = {
   id: string;
@@ -272,13 +273,12 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
   const customName = customIdentifier === "RC:CustomMsg" ? String(message.name || fields.name || "") : customIdentifier;
   const customPayload = parsePayload(message.data ?? fields.data);
 
-  const roomOrderPayload = mergeCustomPayload(fields, customPayload);
-  if (customName === "ROOM_ORDER_INVITE" || roomOrderPayload.commandName === "ROOM_ORDER_INVITE") {
-    const inviteId = String(roomOrderPayload.inviteId || "");
-    if (!/^\d+$/.test(inviteId)) {
-      return null;
-    }
-    return { id, kind: "roomOrderInvite", inviteId, time, isMine };
+  const roomOrder = parseRoomOrderMessage(message);
+  if (roomOrder) {
+    return { id, kind: "roomOrderInvite", inviteId: roomOrder.inviteId, time, isMine };
+  }
+  if (customName === "ROOM_ORDER_INVITE" || customPayload.commandName === "ROOM_ORDER_INVITE") {
+    return null;
   }
 
   if (customName === "PZAfterSaleApply") {

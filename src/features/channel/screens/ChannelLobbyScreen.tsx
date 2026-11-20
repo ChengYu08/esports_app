@@ -172,6 +172,12 @@ export default function ChannelLobbyScreen() {
   // 排队人数：对齐 PC 端 currentQueueCount，取当前麦序队列整体长度
   const queueCount = mic?.queue.length ?? 0;
   const noticeMessages = messages.filter((message) => Boolean(message.orderInviteId));
+  const noticeIds = new Set(noticeMessages.map((message) => message.orderInviteId));
+  for (const invite of orders) {
+    if (!noticeIds.has(String(invite.inviteId))) {
+      noticeMessages.push({ id: `room-order-restored:${invite.inviteId}`, orderInviteId: String(invite.inviteId), nickname: invite.creatorNickname, avatar: invite.creatorAvatar || undefined, text: "代客下单邀请", sentAt: 0 });
+    }
+  }
 
   const close = useCallback(async () => {
     try {
