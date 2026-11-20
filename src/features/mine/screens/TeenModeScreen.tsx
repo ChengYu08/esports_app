@@ -254,7 +254,7 @@ function TeenModeScreenSession({
               <View style={styles.bulletRow}>
                 <Image source={starIcon} style={styles.bulletIcon} />
                 <Text style={styles.bulletText}>
-                  为保障未成年人的充足休息与健康作息，开启未成年人模式后将限制访问盼之社区
+                  为保障未成年人的充足休息与健康作息，开启未成年人模式后将限制访问盼之电竞
                 </Text>
               </View>
             </>
