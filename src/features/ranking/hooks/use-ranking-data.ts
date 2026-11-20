@@ -30,7 +30,8 @@ export function useRankingData(filters: RankingFilters, active = true) {
   const myRank = useQuery({
     queryKey: ["ranking", "my", user?.id, token, params],
     queryFn: ({ signal }) => rankingApi.fetchMyRank(params, token!, signal),
-    enabled: active && isAuthenticated,
+    // 上周榜为历史周期，myRank 接口不支持 cycle 参数，不请求也不展示
+    enabled: active && isAuthenticated && params.rankType !== "LAST_WEEKLY",
     // Private data must not remain in an inactive account's cache.
     gcTime: 0,
     retry: false,

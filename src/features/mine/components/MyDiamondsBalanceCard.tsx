@@ -4,7 +4,6 @@ import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 const walletCardBg = require("../../../../assets/images/my-diamonds-wallect-card.png");
-const diamondIcon = require("../../../../assets/images/my-diamonds-coin.png");
 const payIcon = require("../../../../assets/svgs/my-diamonds-pay.svg");
 const arrowRightIcon = require("../../../../assets/svgs/my-diamonds-arrow-right.svg");
 
@@ -30,9 +29,11 @@ export const MyDiamondsBalanceCard = memo(function MyDiamondsBalanceCard({
           style={StyleSheet.absoluteFill}
           contentFit="contain"
         />
-        <Image source={diamondIcon} style={styles.diamond} contentFit="contain" />
         <Text style={styles.label}>钻石收益</Text>
-        <Text style={styles.balance}>{formatBalance(balance)}</Text>
+        <View style={styles.balanceRow}>
+          <Text style={styles.balance}>{formatBalance(balance)}</Text>
+          <Text style={styles.gameUnit}>钻石</Text>
+        </View>
       </View>
       <Pressable
         accessibilityRole="button"
@@ -76,26 +77,30 @@ const styles = StyleSheet.create({
     position: "relative",
     overflow: "hidden",
   },
-  diamond: {
-    position: "absolute",
-    right: 20,
-    top: 48,
-    width: 70,
-    height: 70,
-  },
   label: {
     color: "#0D0D0F",
     fontSize: 16,
     lineHeight: 24,
     fontWeight: "500",
   },
-  balance: {
+  balanceRow: {
     marginTop: 8,
+    flexDirection: "row",
+    alignItems: "baseline",
+  },
+  balance: {
     color: "#6B0F22",
     fontSize: 32,
     lineHeight: 38,
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
+  },
+  gameUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
   },
   action: {
     flexDirection: "row",

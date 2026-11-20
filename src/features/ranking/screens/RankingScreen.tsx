@@ -125,7 +125,8 @@ export default function RankingScreen({
         top.refetch(),
         lastWeek.refetch(),
         ...(board.hasGame ? [games.refetch()] : []),
-        ...(isAuthenticated ? [myRank.refetch()] : []),
+        // 上周榜不请求我的排名（refetch 会绕过 enabled，需显式排除）
+        ...(isAuthenticated && filters.rankType !== "LAST_WEEKLY" ? [myRank.refetch()] : []),
       ]);
     } finally {
       setRefreshing(false);

@@ -47,8 +47,8 @@ describe("快速匹配详情：活动字段透传", () => {
         activityCode: " SECKILL001 ",
         activityType: " SECKILL ",
         cardItems: [
-          { label: " 活动名称 ", value: { text: " 电竞陪玩秒杀 " } },
-          { label: "活动价", value: { text: "9.9 星钻/小时" } },
+          { label: " 活动名称 ", value: { text: " 电竞陪练秒杀 " } },
+          { label: "活动价", value: { text: "9.9 钻石/小时" } },
         ],
         discountAmount: "5.00",
         realPayAmount: "9.9",
@@ -67,8 +67,8 @@ describe("快速匹配详情：活动字段透传", () => {
     expect(result.activityType).toBe("SECKILL");
     expect(result.publishSource).toBe("ACTIVITY");
     expect(result.cardItems).toEqual([
-      { label: "活动名称", value: { text: "电竞陪玩秒杀" } },
-      { label: "活动价", value: { text: "9.9 星钻/小时" } },
+      { label: "活动名称", value: { text: "电竞陪练秒杀" } },
+      { label: "活动价", value: { text: "9.9 钻石/小时" } },
     ]);
     expect(result.discountAmount).toBe(5);
     expect(result.realPayAmount).toBe(9.9);

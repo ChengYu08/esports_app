@@ -1,14 +1,24 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/core/network/api-client";
 import {
   deleteMyCircleVideo,
   fetchCircleFeedPage,
+  fetchCircleSearchPage,
   fetchUserCirclePage,
   profileCirclePostToFeedPost,
 } from "@/features/circle/circle.api";
 
+const platformState = vi.hoisted(() => ({ os: "android" as "android" | "ios" }));
+
 vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
+vi.mock("react-native", () => ({
+  Platform: {
+    get OS() {
+      return platformState.os;
+    },
+  },
+}));
 
 describe("fetchCircleFeedPage", () => {
   it("视频描述优先使用服务端返回的带位置 @用户 引用", async () => {
@@ -90,5 +100,72 @@ describe("deleteMyCircleVideo", () => {
     await expect(
       deleteMyCircleVideo({ videoId: "3", token: "t" }),
     ).rejects.toThrow("无权删除该视频");
+  });
+});
+
+describe("fetchCircleSearchPage", () => {
+  beforeEach(() => {
+    platformState.os = "android";
+  });
+
+  it("iOS 话题精确搜索把展示词还原为后端原始词", async () => {
+    platformState.os = "ios";
+    vi.mocked(apiClient).mockResolvedValueOnce({
+      code: "SUCCESS",
+      data: { list: [], hasMore: false },
+    });
+
+    await fetchCircleSearchPage({
+      keyword: "颜值大神的一天",
+      keywordType: 1,
+      cursor: null,
+    });
+
+    expect(apiClient).toHaveBeenLastCalledWith(
+      "/client/v1/moments/video/search",
+      expect.objectContaining({
+        body: expect.objectContaining({ keyword: "颜值陪玩的一天", keywordType: 1 }),
+      }),
+    );
+  });
+
+  it("iOS 普通关键词搜索不做反向映射", async () => {
+    platformState.os = "ios";
+    vi.mocked(apiClient).mockResolvedValueOnce({
+      code: "SUCCESS",
+      data: { list: [], hasMore: false },
+    });
+
+    await fetchCircleSearchPage({
+      keyword: "颜值大神的一天",
+      cursor: null,
+    });
+
+    expect(apiClient).toHaveBeenLastCalledWith(
+      "/client/v1/moments/video/search",
+      expect.objectContaining({
+        body: expect.objectContaining({ keyword: "颜值大神的一天", keywordType: "" }),
+      }),
+    );
+  });
+
+  it("Android 话题精确搜索保持展示词不变", async () => {
+    vi.mocked(apiClient).mockResolvedValueOnce({
+      code: "SUCCESS",
+      data: { list: [], hasMore: false },
+    });
+
+    await fetchCircleSearchPage({
+      keyword: "颜值大神的一天",
+      keywordType: 1,
+      cursor: null,
+    });
+
+    expect(apiClient).toHaveBeenLastCalledWith(
+      "/client/v1/moments/video/search",
+      expect.objectContaining({
+        body: expect.objectContaining({ keyword: "颜值大神的一天", keywordType: 1 }),
+      }),
+    );
   });
 });

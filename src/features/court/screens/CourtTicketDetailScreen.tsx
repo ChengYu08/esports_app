@@ -20,15 +20,16 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import {
+  KeyboardAwareScrollView,
+  KeyboardStickyView,
+} from "react-native-keyboard-controller";
 import { showToast } from "@/shared/ui/app-toast";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -40,6 +41,7 @@ export default function CourtTicketDetailScreen() {
   const [loadError, setLoadError] = useState("");
   const [imageWidth, setImageWidth] = useState(62);
   const [reply, setReply] = useState("");
+  const [replyBoxHeight, setReplyBoxHeight] = useState(0);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const isMine = mine === "1";
@@ -137,19 +139,17 @@ export default function CourtTicketDetailScreen() {
         </View>
       ) : (
         <>
-          <KeyboardAvoidingView
+          <KeyboardAwareScrollView
             style={styles.flex}
-            behavior={Platform.OS === "ios" ? "padding" : "height"}
-            keyboardVerticalOffset={insets.top + 44}
+            extraKeyboardSpace={replyBoxHeight}
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[
+              styles.content,
+              { paddingBottom: Math.max(insets.bottom, 24) },
+            ]}
           >
-            <ScrollView
-              style={styles.flex}
-              contentContainerStyle={[
-                styles.content,
-                { paddingBottom: Math.max(insets.bottom, 24) },
-              ]}
-              keyboardShouldPersistTaps="handled"
-            >
             {ticket && (
               <>
                 <View style={styles.summary}>
@@ -271,10 +271,12 @@ export default function CourtTicketDetailScreen() {
                 )}
               </>
             )}
-            </ScrollView>
-          </KeyboardAvoidingView>
+          </KeyboardAwareScrollView>
           {canReply && (
-            <View
+            <KeyboardStickyView
+              onLayout={(event) =>
+                setReplyBoxHeight(event.nativeEvent.layout.height)
+              }
               style={[
                 styles.replyBox,
                 { paddingBottom: Math.max(insets.bottom, 12) },
@@ -300,7 +302,7 @@ export default function CourtTicketDetailScreen() {
                   {submitting ? "提交中" : "发送"}
                 </Text>
               </Pressable>
-            </View>
+            </KeyboardStickyView>
           )}
         </>
       )}

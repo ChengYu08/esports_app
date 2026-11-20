@@ -37,9 +37,19 @@ describe("CircleVideoPlayer 首帧交接", () => {
     holdsSource.mockReturnValue(true);
   });
 
-  async function setup(active = true) {
+  async function setup(
+    active = true,
+    mixWithVoiceRoom = false,
+    currentTime = 0,
+  ) {
     const onFirstFrame = vi.fn();
-    const player = { play: vi.fn(), pause: vi.fn() };
+    const player = {
+      play: vi.fn(),
+      pause: vi.fn(),
+      currentTime,
+      muted: false,
+      mixAudioMode: "auto",
+    };
     const render = (nextActive: boolean) => (
       <CircleVideoPlayer
         player={player as unknown as Parameters<typeof CircleVideoPlayer>[0]["player"]}
@@ -47,16 +57,25 @@ describe("CircleVideoPlayer 首帧交接", () => {
         post={{ id: "video" } as CircleVideoPost}
         active={nextActive}
         shouldPlay={nextActive}
+        mixWithVoiceRoom={mixWithVoiceRoom}
         onFirstFrame={onFirstFrame}
         onError={vi.fn()}
       />
     );
     let renderer: ReactTestRenderer;
     await act(async () => { renderer = create(render(active)); });
-    return { onFirstFrame, update: async (next: boolean) => {
+    return { onFirstFrame, player, update: async (next: boolean) => {
       await act(async () => { renderer.update(render(next)); });
     }, unmount: async () => { await act(async () => renderer.unmount()); } };
   }
+
+  it("语聊房后台运行时视频与语聊同时出声，不抢占音频焦点", async () => {
+    const view = await setup(true, true);
+    expect(view.player.muted).toBe(false);
+    expect(view.player.mixAudioMode).toBe("mixWithOthers");
+    expect(view.player.play).toHaveBeenCalledTimes(1);
+    await view.unmount();
+  });
 
   it("仅播放进度推进时不撤封面，真实首帧到达后才交接", async () => {
     const view = await setup();
@@ -76,6 +95,15 @@ describe("CircleVideoPlayer 首帧交接", () => {
     await view.update(false);
     await view.update(true);
     expect(view.onFirstFrame).toHaveBeenCalledTimes(1);
+    await view.unmount();
+  });
+
+  it("登录返回复用已有进度的播放器时无需等待新的首帧事件", async () => {
+    const view = await setup(true, false, 4.2);
+
+    expect(view.player.play).toHaveBeenCalledTimes(1);
+    expect(view.onFirstFrame).toHaveBeenCalledTimes(1);
+
     await view.unmount();
   });
 

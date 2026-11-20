@@ -1,5 +1,4 @@
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
-import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -12,7 +11,6 @@ import { useStarBalance } from "@/features/mine/hooks/use-star-balance";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 
-const starDiamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
 const CONFIRM_GRADIENT = ["#FF1F2E", "#FF1F69"] as const;
 
 type StarPaymentSheetProps = {
@@ -158,7 +156,7 @@ export function StarPaymentSheet({
             <Text style={styles.paymentRowLabel}>订单金额</Text>
             <View style={styles.paymentRowValue}>
               <Text style={styles.paymentTotalValue}>{order.total}</Text>
-              <Image source={starDiamondIcon} style={styles.paymentDiamond} />
+              <Text style={styles.diamondUnit}>钻石</Text>
             </View>
           </View>
           <View style={styles.paymentRow}>
@@ -167,7 +165,7 @@ export function StarPaymentSheet({
               <Text style={styles.paymentBalanceValue}>
                 {balance === null ? (balanceFailed ? "加载失败" : "...") : balance}
               </Text>
-              <Image source={starDiamondIcon} style={styles.paymentDiamond} />
+              <Text style={styles.diamondUnit}>钻石</Text>
             </View>
           </View>
         </View>
@@ -276,9 +274,12 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     textAlign: "right",
   },
-  paymentDiamond: {
-    width: 16,
-    height: 16,
+  diamondUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
   },
   paySubmitWrap: {
     marginHorizontal: 16,

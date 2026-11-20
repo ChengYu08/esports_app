@@ -20,7 +20,9 @@ import {
 } from "@/core/network/api-client";
 import { queryClient } from "@/core/query/query-client";
 import { useNetworkRecovery } from "@/core/query/use-network-recovery";
+import { logger } from "@/core/logging/logger";
 import { AppUpgradeHost } from "@/features/app-upgrade/AppUpgradeHost";
+import AliFaceVerify from "../../modules/ali-face-verify";
 import { toAuthUser } from "@/features/auth/client-auth-flow";
 import { clientAuthApi } from "@/features/auth/client-auth.api";
 import {
@@ -269,6 +271,18 @@ export default function RootLayout() {
       initializeDeviceHeaders();
       reportActivation();
       void checkOaidCertificateUpdate();
+      // 阿里云人脸认证 SDK 预热：合规要求须在同意隐私后初始化；失败不阻断启动
+      if (Platform.OS === "android" || Platform.OS === "ios") {
+        AliFaceVerify?.install()
+          .then((ok) => {
+            if (!ok) logger.warn("face_verify.install_failed", {});
+          })
+          .catch((error) => {
+            logger.warn("face_verify.install_error", {
+              message: error instanceof Error ? error.message : String(error),
+            });
+          });
+      }
       const session = await withStartupTimeout(readAuthSession(), null);
       if (!session) {
         if (active) setSessionReady(true);

@@ -140,6 +140,7 @@ export function useRestoreActiveMatch() {
 type UseQuickMatchSessionOptions = {
   expireTime?: string;
   onEnded?: (reason: MatchEndReason) => void;
+  onGrabListUpdated?: (detail: QuickMatchRequestDetail, grabs: QuickMatchGrabItem[]) => void;
 };
 
 /** 关闭关联试音房；调用方负责 catch */
@@ -195,7 +196,7 @@ export function useQuickMatchSession(
 ) {
   const token = useAuthStore((state) => state.accessToken);
   const userId = useAuthStore((state) => state.user?.id);
-  const { expireTime, onEnded } = options;
+  const { expireTime, onEnded, onGrabListUpdated } = options;
 
   const [detail, setDetail] = useState<QuickMatchRequestDetail | null>(null);
   const [candidates, setCandidates] = useState<QuickMatchGrabItem[]>([]);
@@ -224,6 +225,7 @@ export function useQuickMatchSession(
   const requestNoRef = useRef(requestNo);
   const orderPendingRef = useRef(false);
   const onEndedRef = useRef(onEnded);
+  const onGrabListUpdatedRef = useRef(onGrabListUpdated);
   const endedRef = useRef(false);
   const detailRef = useRef<QuickMatchRequestDetail | null>(null);
   /** 上一次轮询的候选人 id，用于 diff 出新出现的 */
@@ -242,6 +244,10 @@ export function useQuickMatchSession(
   useEffect(() => {
     onEndedRef.current = onEnded;
   }, [onEnded]);
+
+  useEffect(() => {
+    onGrabListUpdatedRef.current = onGrabListUpdated;
+  }, [onGrabListUpdated]);
 
   useEffect(() => {
     detailRef.current = detail;
@@ -381,6 +387,9 @@ export function useQuickMatchSession(
         }, 1500);
       } else {
         setNewCandidateIds(new Set());
+      }
+      if (detailRevision === detailRevisionRef.current) {
+        onGrabListUpdatedRef.current?.(nextDetail, list);
       }
     } catch {
       // 网络失败保留视图，等待下次轮询

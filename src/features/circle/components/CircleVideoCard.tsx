@@ -10,10 +10,9 @@ import {
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import {
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextLayoutEvent,
@@ -74,20 +73,22 @@ type CircleVideoCardProps = {
   height: number;
   active: boolean;
   playing: boolean;
-  onPlaybackChange: (playing: boolean) => void;
+  mixWithVoiceRoom?: boolean;
+  onPlaybackChange: (videoId: string, playing: boolean) => void;
   shouldPreload: boolean;
   /** 上一页卡片保留播放器，把卸载开销从翻页落定瞬间错开。 */
   shouldRetain: boolean;
   onBlockSuccess?: () => void;
 };
 
-export function CircleVideoCard({
+export const CircleVideoCard = memo(function CircleVideoCard({
   feedId,
   post,
   bottomInset,
   height,
   active,
   playing,
+  mixWithVoiceRoom = false,
   onPlaybackChange,
   shouldPreload,
   shouldRetain,
@@ -111,13 +112,19 @@ export function CircleVideoCard({
     post.id,
     post.commentCount,
   ]);
-  const [expanded, setExpanded] = useRecyclingState(false, [post.id]);
   const [needsExpand, setNeedsExpand] = useRecyclingState(false, [post.id]);
   const [commentSheetVisible, setCommentSheetVisible] = useRecyclingState(
     false,
     [post.id],
   );
+  const [commentSheetMounted, setCommentSheetMounted] = useRecyclingState(
+    false,
+    [post.id],
+  );
   const [moreActionsVisible, setMoreActionsVisible] = useRecyclingState(false, [
+    post.id,
+  ]);
+  const [moreActionsMounted, setMoreActionsMounted] = useRecyclingState(false, [
     post.id,
   ]);
   const pendingActionRef = useRef<{
@@ -218,8 +225,7 @@ export function CircleVideoCard({
     },
   });
   const followMutation = useToggleUserFollow();
-  const actionBarBottom =
-    TAB_CONTENT_HEIGHT + bottomInset + BOTTOM_INFO_HEIGHT + (expanded ? 76 : 0);
+  const actionBarBottom = TAB_CONTENT_HEIGHT + bottomInset + BOTTOM_INFO_HEIGHT;
   const bottomPadding = TAB_CONTENT_HEIGHT + bottomInset + 12;
   const progressBottom = TAB_CONTENT_HEIGHT + bottomInset - 8;
   const contentTopics = new Set(
@@ -268,19 +274,19 @@ export function CircleVideoCard({
   const handlePlayerError = useCallback(() => {
     frameReadyRef.current = false;
     setPlayError(true);
-    onPlaybackChange(false);
+    onPlaybackChange(post.id, false);
     cancelAnimation(coverOpacity);
     coverOpacity.set(1);
-  }, [coverOpacity, onPlaybackChange, setPlayError]);
+  }, [coverOpacity, onPlaybackChange, post.id, setPlayError]);
 
   const handlePlay = () => {
     if (playError) {
       setPlayError(false);
       setPlayerAttempt((attempt) => attempt + 1);
-      onPlaybackChange(true);
+      onPlaybackChange(post.id, true);
       return;
     }
-    onPlaybackChange(!playing);
+    onPlaybackChange(post.id, !playing);
   };
   const handleLike = () => {
     if (!requireLogin() || likeMutation.isPending) {
@@ -290,9 +296,11 @@ export function CircleVideoCard({
   };
   const handleComment = () => {
     // 弹窗是 Modal 覆盖层，不改变卡片尺寸；跳过父列表重排，避免上滑动画起始帧与整树布局抢主线程导致卡顿
+    setCommentSheetMounted(true, true);
     setCommentSheetVisible(true, true);
   };
   const handleMoreActions = () => {
+    setMoreActionsMounted(true, true);
     setMoreActionsVisible(true, true);
   };
   const handleReport = () => {
@@ -400,7 +408,7 @@ export function CircleVideoCard({
 
   return (
     <View style={[styles.card, { height }]}>
-      {poolPlayer && poolSlot !== null ? (
+      {poolPlayer && poolSlot !== null && (active || shouldPreload) ? (
         <CircleVideoPlayer
           key={`${post.id}:${poolSlot}:${playerAttempt}`}
           player={poolPlayer}
@@ -408,6 +416,7 @@ export function CircleVideoCard({
           post={post}
           active={active}
           shouldPlay={active && playing}
+          mixWithVoiceRoom={mixWithVoiceRoom}
           token={token ?? undefined}
           onFirstFrame={handlePlayerReady}
           onError={handlePlayerError}
@@ -423,7 +432,6 @@ export function CircleVideoCard({
       >
         <Image
           source={post.cover}
-          recyclingKey={post.id}
           transition={0}
           style={StyleSheet.absoluteFill}
           contentFit="contain"
@@ -458,7 +466,7 @@ export function CircleVideoCard({
                 if (!post.authorId) {
                   return;
                 }
-                onPlaybackChange(false);
+                onPlaybackChange(post.id, false);
                 router.push({
                   pathname: "/profile",
                   params: { userId: post.authorId },
@@ -549,15 +557,9 @@ export function CircleVideoCard({
               <Text style={styles.headline}>{post.headline}</Text>
             ) : null}
             <View style={styles.contentRow}>
-              <ScrollView
-                nestedScrollEnabled
-                scrollEnabled={expanded}
-                showsVerticalScrollIndicator={expanded}
-                style={[
-                  styles.contentContainer,
-                  styles.collapsedContent,
-                  expanded && styles.expandedContent,
-                ]}
+              <View
+                testID="circle-content-text"
+                style={[styles.contentContainer, styles.collapsedContent]}
               >
                 <CircleContentText
                   content={post.content}
@@ -567,17 +569,13 @@ export function CircleVideoCard({
                   mentions={post.mentions}
                   tags={extraTags}
                 />
-              </ScrollView>
+              </View>
               {needsExpand ? (
                 <Pressable
-                  accessibilityLabel={expanded ? "收起全文" : "展开全文"}
-                  onPress={() => {
-                    setExpanded((current) => !current);
-                  }}
+                  accessibilityLabel="展开全文"
+                  onPress={handleComment}
                 >
-                  <Text style={styles.expand}>
-                    {expanded ? "收起" : "展开"}
-                  </Text>
+                  <Text style={styles.expand}>展开</Text>
                 </Pressable>
               ) : null}
               <View pointerEvents="none" style={styles.contentMeasure}>
@@ -603,7 +601,6 @@ export function CircleVideoCard({
       ) : null}
 
       {active &&
-      !playing &&
       poolPlayer &&
       poolSlot !== null &&
       post.videoUrl ? (
@@ -620,38 +617,48 @@ export function CircleVideoCard({
         />
       ) : null}
 
-      <CircleCommentSheet
-        visible={commentSheetVisible}
-        onClose={() => {
-          setCommentSheetVisible(false, true);
-        }}
-        post={post}
-        commentCount={commentCount}
-        onCommentPublished={() => {
-          const nextCommentCount = commentCount + 1;
-          setCommentCount(nextCommentCount);
-          updateFeedPosts((item) => ({
-            ...item,
-            commentCount: nextCommentCount,
-          }));
-          updateProfilePosts((item) => ({
-            ...item,
-            commentCount: nextCommentCount,
-          }));
-        }}
-        followed={followed}
-        onToggleFollow={handleFollow}
-        token={token ?? undefined}
-      />
-      <CircleMoreActionsSheet
-        visible={moreActionsVisible}
-        onClose={() => {
-          setMoreActionsVisible(false, true);
-        }}
-        onExited={handleMoreActionsExited}
-        onReport={handleReport}
-        onBlock={handleBlock}
-      />
+      {commentSheetMounted ? (
+        <CircleCommentSheet
+          visible={commentSheetVisible}
+          onClose={() => {
+            setCommentSheetVisible(false, true);
+          }}
+          onExited={() => {
+            setCommentSheetMounted(false, true);
+          }}
+          post={post}
+          commentCount={commentCount}
+          onCommentPublished={() => {
+            const nextCommentCount = commentCount + 1;
+            setCommentCount(nextCommentCount);
+            updateFeedPosts((item) => ({
+              ...item,
+              commentCount: nextCommentCount,
+            }));
+            updateProfilePosts((item) => ({
+              ...item,
+              commentCount: nextCommentCount,
+            }));
+          }}
+          followed={followed}
+          onToggleFollow={handleFollow}
+          token={token ?? undefined}
+        />
+      ) : null}
+      {moreActionsMounted ? (
+        <CircleMoreActionsSheet
+          visible={moreActionsVisible}
+          onClose={() => {
+            setMoreActionsVisible(false, true);
+          }}
+          onExited={() => {
+            setMoreActionsMounted(false, true);
+            handleMoreActionsExited();
+          }}
+          onReport={handleReport}
+          onBlock={handleBlock}
+        />
+      ) : null}
       {blockTarget ? (
         <AppPrompt
           visible
@@ -667,10 +674,11 @@ export function CircleVideoCard({
       ) : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: { width: "100%", backgroundColor: "#000000", overflow: "hidden" },
+  // 保留旧封面直到新图加载完成，避免复用卡片时出现黑帧或旧视频帧。
   coverOverlay: { zIndex: 1 },
   playButton: {
     position: "absolute",
@@ -781,9 +789,8 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontWeight: "400",
   },
-  // 收起态用固定两行高度 + overflow 裁剪，替代 numberOfLines（后者会让嵌套话题/用户的 onPress 失效）。
-  collapsedContent: { height: 44, overflow: "hidden" },
-  expandedContent: { height: 120 },
+  // 收起态最多展示两行，短文案按实际高度收缩，避免与发布时间之间出现额外留白。
+  collapsedContent: { maxHeight: 44, overflow: "hidden" },
   tags: { color: "#99B6FF" },
   // 深色视频背景上 @用户 用金色高亮（对齐 PC），与浅蓝话题区分且可读。
   mention: { color: "#FFD04D", fontWeight: "500" },
