@@ -5,7 +5,11 @@ const { withAppBuildGradle, withProjectBuildGradle, withAndroidManifest, withMai
 const marker = 'with-umeng-android';
 const init = `    // with-umeng-android: 用户同意隐私政策后初始化
     UmengConsentHook.initializer = {
-      UMConfigure.preInit(this, "6afd6d2d6545637cd66ff42d", null)
+      val channel = runCatching {
+        packageManager.getApplicationInfo(packageName, android.content.pm.PackageManager.GET_META_DATA)
+          .metaData?.get("PZ_CHANNEL")?.toString()
+      }.getOrNull()?.takeIf { it.isNotBlank() } ?: "PZDJ"
+      UMConfigure.preInit(this, "6afd6d2d6545637cd66ff42d", channel)
       UMConfigure.submitPolicyGrantResult(this, true)
       val bundle = Bundle().apply {
         putBoolean(UMCrash.KEY_ENABLE_CRASH_JAVA, true)
@@ -22,7 +26,7 @@ const init = `    // with-umeng-android: 用户同意隐私政策后初始化
         putLong(UMCrash.KEY_PA_TIMEOUT_TIME, 2000L)
       }
       UMCrash.initConfig(bundle)
-      UMConfigure.init(this, "6afd6d2d6545637cd66ff42d", null, UMConfigure.DEVICE_TYPE_PHONE, null)
+      UMConfigure.init(this, "6afd6d2d6545637cd66ff42d", channel, UMConfigure.DEVICE_TYPE_PHONE, null)
     }
     if (PrivacyConsentState.isAccepted(this)) {
       UmengConsentHook.tryInit()
@@ -38,15 +42,12 @@ module.exports = function withUmengAndroid(config) {
   });
   config = withAppBuildGradle(config, mod => {
     if (!mod.modResults.contents.includes(`// ${marker}: gradle`)) {
-      mod.modResults.contents += `\n// ${marker}: gradle\napply plugin: 'com.efs.sdk.plugin'\nefs {\n    enable = true\n    whiteList = ["com.esportsapp.apps"]\n    blackList = []\n}\nandroid.defaultConfig.manifestPlaceholders.umengChannel = findProperty('UMENG_CHANNEL') ?: 'pzdj'\ndependencies {\n    implementation 'com.umeng.umsdk:common:10.0.1'\n    implementation 'com.umeng.umsdk:asms:1.8.7.2'\n    implementation 'com.umeng.umsdk:apm:2.1.0'\n}\n`;
+      mod.modResults.contents += `\n// ${marker}: gradle\napply plugin: 'com.efs.sdk.plugin'\nefs {\n    enable = true\n    whiteList = ["com.esportsapp.apps"]\n    blackList = []\n}\ndependencies {\n    implementation 'com.umeng.umsdk:common:10.0.1'\n    implementation 'com.umeng.umsdk:asms:1.8.7.2'\n    implementation 'com.umeng.umsdk:apm:2.1.0'\n}\n`;
     }
     return mod;
   });
   config = withAndroidManifest(config, mod => {
     const manifest = mod.modResults.manifest;
-    const app = manifest.application[0];
-    app['meta-data'] = (app['meta-data'] || []).filter(item => item.$['android:name'] !== 'UMENG_CHANNEL');
-    app['meta-data'].push({ $: { 'android:name': 'UMENG_CHANNEL', 'android:value': '${umengChannel}' } });
     manifest['uses-permission'] = manifest['uses-permission'] || [];
     for (const name of ['android.permission.ACCESS_NETWORK_STATE', 'android.permission.ACCESS_WIFI_STATE']) {
       if (!manifest['uses-permission'].some(item => item.$['android:name'] === name)) {
