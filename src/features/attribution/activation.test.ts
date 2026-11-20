@@ -38,7 +38,7 @@ describe("Android 激活归因", () => {
     const [url, body, options] = mocks.post.mock.calls[0];
     expect(url).toBe("http://api.yingbowl.com/api/app-client/v2/user/public/attributionReportV2");
     expect(JSON.parse(body)).toMatchObject({ appCode: "PZDJ", callbackType: 0, apkType: 0, channelSource: "store", oaid: "oaid-value", androidId: "android-id", ua: "webview-ua", firstInstallTime: 123456, packageName: "com.example", versionCode: 123 });
-    expect(JSON.parse(body).eventTime).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/);
+    expect(JSON.parse(body).eventTime).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
     expect(options.headers.Sign).toMatch(/^[a-f0-9]{32}$/);
   });
 
