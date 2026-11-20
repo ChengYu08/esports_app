@@ -29,6 +29,9 @@
 -dontwarn com.google.firebase.messaging.RemoteMessage
 -dontwarn com.heytap.msp.push.HeytapPushManager
 -dontwarn com.heytap.msp.push.callback.ICallBackResultService
+# OPPO OpenID（oppo_sdk）引用 ColorOS 私有类，标准 SDK 不存在，R8 需忽略
+-dontwarn android.app.OplusNotificationManager
+-dontwarn com.android.id.impl.IdProviderImpl
 # 荣耀通道已集成；保留 SDK 及回调，缺失依赖时应让构建失败。
 -keep class com.hihonor.push.** { *; }
 -dontwarn com.huawei.agconnect.config.AGConnectServicesConfig
