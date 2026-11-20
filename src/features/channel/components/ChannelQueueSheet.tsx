@@ -95,6 +95,7 @@ export function ChannelQueueSheet({ visible, mic, members, selfUserId, refreshMi
               return (
                 <ChannelQueueRow
                   rank={index + 1}
+                  userId={String(item.userId)}
                   nickname={member?.nickname || `用户${item.userId}`}
                   avatar={member?.headImage}
                   sex={sexes.get(String(item.userId))}

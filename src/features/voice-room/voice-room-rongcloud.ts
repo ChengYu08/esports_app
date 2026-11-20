@@ -78,7 +78,13 @@ function installRoomListeners() {
     roomMemberListeners.forEach((listener) => listener(targetId, actions));
   });
   subscribeRongChatRoomMessages((_targetId, message: RCIMIWMessage) => {
-    const normalized = normalizeRoomMessage(message);
+    let normalized: RoomMessage | null;
+    try {
+      normalized = normalizeRoomMessage(message);
+    } catch {
+      logger.warn('voice_room.invalid_chat_message', { chatroomId: _targetId });
+      return;
+    }
     if (!normalized) return;
     // 屏幕最小化期间屏内订阅已断开，这里把消息累积到会话级缓存，重进时可恢复
     if (joinedChatroomIds.has(_targetId)) {
@@ -91,10 +97,11 @@ function installRoomListeners() {
 // PC 端语聊房会发 RC:ImgMsg（融云 ImageMessage，imageUri 在 remote 上），
 // 只认 text 会把图片消息整个丢弃，这里按 SDK 枚举识别图片类型
 export function normalizeRoomMessage(message: RCIMIWMessage): RoomMessage | null {
+  if (!message || typeof message !== 'object') return null;
   const sdk = loadSdk();
   const sdkMessage = message as RCIMIWTextMessage & RongSdkMessage;
   const isImage = sdk != null && sdkMessage.messageType === sdk.RCIMIWMessageType.IMAGE;
-  const text = sdkMessage.text ?? "";
+  const text = typeof sdkMessage.text === 'string' ? sdkMessage.text : '';
   const orderNotice = parseRoomOrderMessage(sdkMessage);
   const orderInviteId = orderNotice?.inviteId;
   // App 端发送的图片会把发送方的 localPath 带进消息体，接收方必须优先 remote；
@@ -213,7 +220,9 @@ export function fetchVoiceChatHistory(
         onSuccess: (messages) => {
           const rawCount = messages?.length ?? 0;
           const mapped = (messages || [])
-            .map(normalizeRoomMessage)
+            .map((message) => {
+              try { return normalizeRoomMessage(message); } catch { return null; }
+            })
             .filter((message): message is RoomMessage => Boolean(message))
             .sort((left, right) => left.sentAt - right.sentAt);
           logger.info('voice_room.history_fetch_success', {

@@ -200,6 +200,13 @@ async function channelPost<T>(path: string, token: string, action: object): Prom
   return response.data;
 }
 
+function requireMicState(state: ChannelMicState): ChannelMicState {
+  if (!state || !Array.isArray(state.seats) || !Array.isArray(state.queue) || !Number.isInteger(state.micCount) || state.micCount < 0 || state.micCount > 100 || !Number.isFinite(state.stateVersion) || state.roomId == null || state.roomVersion == null || state.seats.some((seat) => !seat || typeof seat !== "object") || state.queue.some((entry) => !entry || typeof entry !== "object")) {
+    throw new Error("麦位状态数据异常，请稍后重试");
+  }
+  return state;
+}
+
 export const channelRoomApi = {
   async pendingOrders(token: string, cursor?: string) {
     const suffix = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
@@ -238,7 +245,7 @@ export const channelRoomApi = {
     return channelPost<ChannelRoom>("/client/v1/channel/rooms/join", token, { roomId, requestId, password, moveToken });
   },
   micState(roomId: string, token: string) {
-    return channelPost<ChannelMicState>("/client/v1/channelRoom/mic/state", token, { roomId });
+    return channelPost<ChannelMicState>("/client/v1/channelRoom/mic/state", token, { roomId }).then(requireMicState);
   },
   members(roomId: string, token: string) {
     // 对齐 PC 端 ChannelMember：sex 用于性别图标，birth（yyyy-MM-dd）由前端按当前日期算年龄展示
@@ -249,11 +256,11 @@ export const channelRoomApi = {
     return channelPost<ChannelRoomPermissions>("/client/v1/channel/rooms/permissions", token, { roomId });
   },
   operateMic(roomId: string, roomVersion: string | number, token: string, action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string; userId?: string; muted?: boolean }) {
-    return channelPost<ChannelMicState>("/client/v1/channelRoom/mic", token, { ...action, roomId, roomVersion });
+    return channelPost<ChannelMicState>("/client/v1/channelRoom/mic", token, { ...action, roomId, roomVersion }).then(requireMicState);
   },
   /** 管理员一键拒绝全部待审批连麦申请（对齐 PC 端 useChannelRoom.rejectAllMicApplications），返回最新麦位快照 */
   rejectAllMic(roomId: string, roomVersion: string | number, token: string) {
-    return channelPost<ChannelMicState>("/client/v1/channelRoom/mic/rejectAll", token, { roomId, roomVersion });
+    return channelPost<ChannelMicState>("/client/v1/channelRoom/mic/rejectAll", token, { roomId, roomVersion }).then(requireMicState);
   },
   /** 管理员踢出房间成员（对齐 PC 端 useChannelRoom.kickOut）；成功时后端可能不返回 data */
   async kickOut(roomId: string, roomVersion: string | number, token: string, userId: string) {

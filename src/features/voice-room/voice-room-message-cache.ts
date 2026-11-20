@@ -1,7 +1,7 @@
 import type { VoiceRoomMessage } from './voice-room.types';
 
-/** 缓存条目上限，与屏内消息列表 slice(-80) 保持一致 */
-const MAX_CACHED_MESSAGES = 80;
+/** 每个房间保留最近的消息，限制长时间使用的内存占用。 */
+const MAX_CACHED_MESSAGES = 500;
 
 /**
  * 语聊房消息会话级缓存（chatroomId → 消息列表）。

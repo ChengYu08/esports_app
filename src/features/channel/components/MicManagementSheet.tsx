@@ -235,8 +235,10 @@ export function MicManagementSheet({ visible, mic, members, canApprove, operate,
             renderItem={({ item, index }) => {
               const member = members.find((row) => String(row.userId) === String(item.userId));
               const pending = isPendingMicApproval(item);
+              const approveDisabled = processing || !canReview || !hasAvailableChannelSeat(mic, item.requestedSeatNo);
               return (
                 <ChannelQueueRow
+                  userId={String(item.userId)}
                   rank={index + 1}
                   nickname={member?.nickname || `用户${item.userId}`}
                   avatar={member?.headImage}
@@ -256,10 +258,12 @@ export function MicManagementSheet({ visible, mic, members, canApprove, operate,
                       </Pressable>
                       <Pressable
                         accessibilityLabel={`同意 ${member?.nickname || item.userId}`}
-                        style={[styles.actionButton, styles.approveButton, processing || !canReview ? styles.disabled : null]}
+                        accessibilityState={{ disabled: approveDisabled }}
+                        disabled={approveDisabled}
+                        style={[styles.actionButton, styles.approveButton, approveDisabled ? styles.approveDisabled : null]}
                         onPress={() => reviewEntry("APPROVE", item)}
                       >
-                        <Text style={styles.approveText}>同意</Text>
+                        <Text style={[styles.approveText, approveDisabled && styles.approveDisabledText]}>同意</Text>
                       </Pressable>
                     </View>
                   ) : (
@@ -306,6 +310,8 @@ const styles = StyleSheet.create({
   actions: { flexDirection: "row", alignItems: "center", gap: 12 },
   actionButton: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 15, borderWidth: 0.5, borderColor: "#CACACC", backgroundColor: "#fff" },
   approveButton: { borderWidth: 0, backgroundColor: "#FE1F4C" },
+  approveDisabled: { backgroundColor: "#F3F3F3" },
+  approveDisabledText: { color: "#888888" },
   rejectText: { color: "#0D0D0F", fontSize: 12, lineHeight: 18, fontWeight: "500" },
   approveText: { color: "#fff", fontSize: 12, lineHeight: 18, fontWeight: "500" },
   statusText: { color: "#979799", fontSize: 12, lineHeight: 18 },

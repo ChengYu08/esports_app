@@ -1,6 +1,6 @@
+import { showToast, toastDurations } from "@/shared/ui/app-toast";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { showToast, toastDurations } from "@/shared/ui/app-toast";
 import { useEffect, useRef, useState } from "react";
 import {
   Pressable,
@@ -14,21 +14,21 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "@esports/auth";
 
 import {
+  teenModeApi,
+} from "@/features/mine/api/teen-mode.api";
+import type { TeenModeStatus } from "@/features/mine/api/teen-mode.contract";
+import {
   TEEN_MODE_PASSWORD_LENGTH,
   filterDigits,
   isPasswordComplete,
 } from "@/features/mine/teen-mode";
 import {
-  teenModeApi,
-} from "@/features/mine/api/teen-mode.api";
-import type { TeenModeStatus } from "@/features/mine/api/teen-mode.contract";
-import {
   publishTeenModeStatus,
   saveLastTeenEnabled,
 } from "@/features/mine/teen-mode-store";
 import { createTeenRequestGuard } from "@/features/mine/teen-request-guard";
-import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import { colors } from "@/shared/theme/tokens";
+import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 
 const backIcon = require("../../../../assets/svgs/icon-back.svg");
 const closedIllustration = require("../../../../assets/svgs/teen-mode-closed.svg");
@@ -254,7 +254,7 @@ function TeenModeScreenSession({
               <View style={styles.bulletRow}>
                 <Image source={starIcon} style={styles.bulletIcon} />
                 <Text style={styles.bulletText}>
-                  为保障未成年人的充足休息与健康作息，开启未成年人模式后将限制访问盼之社区
+                  为保障未成年人的充足休息与健康作息，开启未成年人模式后将限制访问盼之电竞
                 </Text>
               </View>
             </>

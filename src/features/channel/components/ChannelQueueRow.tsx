@@ -1,8 +1,10 @@
 import { Image } from "expo-image";
+import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { getMemberAge } from "@/features/voice-room/member-profile";
+import { fetchProfileDetail } from "@/features/mine/api/profile.api";
 import { getDDinProStyle } from "@/shared/theme/typography";
 
 import { ROLE_TAG_COLORS } from "../channel-member-roles";
@@ -15,6 +17,7 @@ type ChannelQueueRowProps = {
   /** 排队序号（从 1 开始，设计稿 D-DIN 数字样式） */
   rank: number;
   nickname: string;
+  userId: string;
   avatar?: string;
   /** 成员资料 sex：1 男 / 2 女 */
   sex?: number | null;
@@ -29,8 +32,15 @@ type ChannelQueueRowProps = {
 };
 
 /** 频道麦序排队行（设计稿 3231-123713/3036-129499：序号 + 头像 + 昵称性别年龄 + 角色 tag），连麦管理与排队列表共用 */
-export function ChannelQueueRow({ rank, nickname, avatar, sex, birth, roleName, roleCode, highlighted, children }: ChannelQueueRowProps) {
-  const age = getMemberAge(birth ?? undefined);
+export function ChannelQueueRow({ rank, nickname, userId, avatar, sex, birth, roleName, roleCode, highlighted, children }: ChannelQueueRowProps) {
+  const profile = useQuery({
+    queryKey: ["channel-queue-member-profile", userId],
+    queryFn: ({ signal }) => fetchProfileDetail({ userId }, signal),
+    enabled: !birth && /^\d+$/.test(userId),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const age = getMemberAge(birth || profile.data?.birth || undefined);
   const roleColor = roleCode ? ROLE_TAG_COLORS[roleCode] : undefined;
   return (
     <View style={[styles.row, highlighted ? styles.highlighted : null]}>

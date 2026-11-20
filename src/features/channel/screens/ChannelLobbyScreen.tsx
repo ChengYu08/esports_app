@@ -418,7 +418,7 @@ export default function ChannelLobbyScreen() {
 
   return (
     <View style={styles.screen}>
-      <Image source={room?.backgroundUrl ? { uri: room.backgroundUrl } : require("../../../../assets/images/channel/lobby-background.png")} style={StyleSheet.absoluteFill} contentFit="fill" />
+      <Image source={room?.backgroundUrl && !room.backgroundUrl.startsWith("theme:") ? { uri: room.backgroundUrl } : require("../../../../assets/images/channel/lobby-background.png")} style={StyleSheet.absoluteFill} contentFit="fill" />
       <View style={[styles.header, { paddingTop: insets.top }]}>
         <View style={styles.roomTitle}>
           <Image source={clubQuery.data?.logoUrl ? { uri: clubQuery.data.logoUrl } : require("../../../../assets/images/channel/club-icon.png")} style={styles.clubIcon} contentFit="cover" />

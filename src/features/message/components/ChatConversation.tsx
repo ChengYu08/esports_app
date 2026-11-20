@@ -1658,15 +1658,15 @@ const ChatBubble = memo(function ChatBubble({
             </View>
           </Pressable>
         ) : item.kind === "channelInvite" ? (
-          // 频道大厅邀请卡：结构与语聊房邀请一致，图标/配色做区分（蓝系），文案为「频道大厅邀请」
+          // 频道大厅邀请卡沿用语聊房邀请的配色
           <Pressable
             accessibilityLabel={`进入${item.isMine ? myName : peerName}分享的频道大厅`}
             accessibilityRole="button"
             onPress={() => onEnterChannelInvite(item.clubId, item.roomId)}
             style={styles.roomInviteCard}
           >
-            <View style={styles.channelInviteIconWrap}>
-              <Channel20Regular width={21} height={21} color="#1E5EFF" />
+            <View style={styles.roomInviteIconWrap}>
+              <Channel20Regular width={21} height={21} color="#FE1F4C" />
             </View>
             <View style={styles.roomInviteBody}>
               <Text numberOfLines={1} style={styles.roomInviteTitle}>
@@ -1683,7 +1683,7 @@ const ChatBubble = memo(function ChatBubble({
                 </Text>
               </View>
             </View>
-            <View style={styles.channelInviteButton}>
+            <View style={styles.roomInviteButton}>
               <Text style={styles.roomInviteButtonText}>进入</Text>
             </View>
           </Pressable>
@@ -1968,23 +1968,6 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFF2F5",
     alignItems: "center",
     justifyContent: "center",
-  },
-  // 频道大厅邀请卡：图标底与按钮改用蓝系（#1E5EFF，项目进行中语义色），与语聊房邀请的粉红系区分
-  channelInviteIconWrap: {
-    width: 42,
-    height: 42,
-    flexShrink: 0,
-    borderRadius: 21,
-    backgroundColor: "#EAF2FF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  channelInviteButton: {
-    flexShrink: 0,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 20,
-    backgroundColor: "#1E5EFF",
   },
   roomInviteIcon: { width: 21, height: 21 },
   roomInviteBody: { flex: 1, minWidth: 0, gap: 2 },

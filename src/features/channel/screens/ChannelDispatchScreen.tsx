@@ -335,9 +335,9 @@ export default function ChannelDispatchScreen() {
       </KeyboardAvoidingView>
     </>}
     {createdPaymentId ? <RoomOrderPaymentSheet inviteId={createdPaymentId} onClose={() => { setCreatedPaymentId(null); router.back(); }} /> : null}
-    <BottomSheet visible={!!picker} onClose={() => setPicker(null)} contentStyle={[styles.sheet, { height: windowHeight * 0.85, paddingBottom: insets.bottom + 16 }]}>
+    <BottomSheet visible={!!picker} onClose={() => setPicker(null)} contentStyle={[styles.sheet, { maxHeight: windowHeight * 0.75, paddingBottom: insets.bottom + 16 }]}>
       <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{picker?.title}</Text><Pressable accessibilityLabel="关闭" onPress={() => setPicker(null)} hitSlop={8}><Dismiss24Regular width={24} height={24} color="#656566" /></Pressable></View>
-      <ScrollView style={{ flex: 1 }}>{picker?.options.map((item) => <Pressable key={item.value} disabled={item.disabled} style={styles.option} onPress={() => { picker.choose(item.value); setPicker(null); }}>
+      <ScrollView style={{ flexShrink: 1 }}>{picker?.options.map((item) => <Pressable key={item.value} disabled={item.disabled} style={styles.option} onPress={() => { picker.choose(item.value); setPicker(null); }}>
         {picker.title === "选择用户" ? <View style={styles.optionAvatar}>{item.avatar ? <CachedImage source={{ uri: item.avatar }} style={styles.optionAvatarImage} /> : <View style={styles.optionAvatarFallback} />}</View> : null}
         <Text style={[styles.optionLabel, item.disabled && styles.disabled]} numberOfLines={1}>{item.label}</Text>
         <View style={[styles.radio, picker.selected === item.value && styles.radioSelected]}>{picker.selected === item.value ? <View style={styles.radioDot} /> : null}</View>

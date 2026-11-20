@@ -19,12 +19,18 @@ export function RoomOrderNoticeCard({ invite: initialInvite }: { invite: Channel
   const userId = useAuthStore((state) => state.user?.id);
   const token = useAuthStore((state) => state.accessToken);
   const canView = Boolean(userId && (String(userId) === String(initialInvite.buyerUserId) || String(userId) === String(initialInvite.creatorUserId)));
-  const query = useQuery({ queryKey: ["room-order-invite", String(initialInvite.inviteId), userId], queryFn: () => channelRoomApi.orderInvite(String(initialInvite.inviteId), token!), enabled: Boolean(token && canView), refetchInterval: 10000 });
+  const query = useQuery({ queryKey: ["room-order-invite", String(initialInvite.inviteId), userId], queryFn: () => channelRoomApi.orderInvite(String(initialInvite.inviteId), token!), enabled: Boolean(token && canView), staleTime: 10000 });
   const invite = query.data ?? initialInvite;
   const [visible, setVisible] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
+  useEffect(() => {
+    if (["PAID", "CLOSED", "RECONCILING"].includes(invite.tradeStatus ?? "") || ["PAID", "CANCELLED", "EXPIRED", "INVALIDATED"].includes(invite.inviteStatus ?? "") && invite.dispatchType !== "MATCH") {
+      return;
+    }
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [invite.tradeStatus, invite.inviteStatus, invite.dispatchType]);
   const paid = invite.tradeStatus === "PAID" || invite.inviteStatus === "PAID";
   const invalid = ["EXPIRED", "INVALIDATED", "CANCELLED"].includes(invite.inviteStatus ?? "");
   const state = roomOrderPresentation(invite, query.data ? Math.max(0, now - query.dataUpdatedAt) : 0);
