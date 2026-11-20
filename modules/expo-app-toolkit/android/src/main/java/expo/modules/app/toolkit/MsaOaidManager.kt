@@ -267,6 +267,15 @@ object MsaOaidManager {
   private fun initializeSdk(context: Context, forceAssets: Boolean = false) {
     recoverCertificateFiles(context)
     initAttempts += 1
+    try {
+      // MSA AAR 要求先加载原生库，再访问 MdidSdkHelper。
+      System.loadLibrary("msaoaidsec")
+    } catch (error: LinkageError) {
+      debugError(context, "MSA native library load failed", error)
+      recordStatus(context, "failure", "sdk", 0, "native_library_load_failed", false)
+      finishInitialization("")
+      return
+    }
     val dynamicMeta = readMeta(context)
     val validDynamic = isLocalCertificateValid(context)
     val invalidDynamic = !forceAssets && dynamicMeta != null && !validDynamic
