@@ -33,6 +33,8 @@ export type SsoClientConfig = {
   sourceType?: SsoSourceType;
   /** Referer header sent with every auth request; required, otherwise the request is blocked by WAF. */
   referer?: string;
+  /** Optional per-request headers supplied by the host app. */
+  getCommonHeaders?: () => Record<string, string | undefined>;
   /** Optional diagnostic hook. It never receives request bodies or credentials. */
   onRequestLog?: (log: SsoRequestLog) => void;
   /** Optional Axios transport override for host apps and deterministic callers. */

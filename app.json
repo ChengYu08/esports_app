@@ -55,6 +55,8 @@
       ],
       "./plugins/withNodeCommandUtf8",
       "./plugins/withAndroidOverridePathCheck",
+      "./plugins/withOaidAllowBackup",
+      "./plugins/withAndroidAttribution",
       "./plugins/withAndroidReleaseBuild",
       "./plugins/withPushyDeepLink",
       "./plugins/withPzOneClickLibs",
@@ -64,6 +66,7 @@
       "./plugins/withHonorPush",
       "./plugins/withHuaweiPush",
       "./plugins/withRongCloudAndroidInit",
+      "./plugins/withUmengAndroid",
       "./plugins/withRongCloudAndroidPushClick",
       "./plugins/withRongCloudIosPush",
       [
