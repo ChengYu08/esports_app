@@ -6,15 +6,15 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
-    ActivityIndicator,
-    InteractionManager,
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
-    useWindowDimensions,
+  ActivityIndicator,
+  InteractionManager,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -24,16 +24,16 @@ import { CompanionOrderSheet } from "@/features/mine/components/CompanionOrderSh
 import { StarPaymentSheet } from "@/features/mine/components/StarPaymentSheet";
 import { useProfileDetail } from "@/features/mine/hooks/use-profile-data";
 import {
-    useToggleUserFollow,
-    useUserFollowState,
+  useToggleUserFollow,
+  useUserFollowState,
 } from "@/features/mine/hooks/use-user-follow";
 import { afterOrderPaidOpenChat } from "@/features/order/notify-order-paid";
 import { invalidateOrderQueries } from "@/features/order/order-query";
-import { CachedImage } from "@/shared/ui/CachedImage";
 import { requireLogin } from "@/shared/navigation/require-login";
 import { showToast } from "@/shared/ui/app-toast";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
+import { CachedImage } from "@/shared/ui/CachedImage";
 import { canKickVoiceRoomMember, getMemberAge } from "../member-profile";
 import { voiceRoomApi } from "../voice-room.api";
 import type { VoiceRoomDetail, VoiceRoomMember } from "../voice-room.types";
@@ -42,7 +42,7 @@ const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
 const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
 const maleIcon = require("../../../../assets/svgs/gender-male.svg");
 const idIcon = require("../../../../assets/svgs/member-id.svg");
-const diamondIcon = require("../../../../assets/message/order-assistant-coin-3f6fcf.webp");
+const gameFallbackIcon = require("../../../../assets/svgs/game.svg");
 
 type OrderTarget = {
   card: ProfileSkillCard;
@@ -285,7 +285,9 @@ export function VoiceRoomMemberSheet({
           <AppPrompt
             inline
             visible={memberPrompt !== null}
-            title={memberPrompt?.type === "error" ? memberPrompt.title : "踢出用户"}
+            title={
+              memberPrompt?.type === "error" ? memberPrompt.title : "踢出用户"
+            }
             message={
               memberPrompt?.type === "error"
                 ? memberPrompt.message
@@ -616,9 +618,9 @@ function MemberServiceCard({
               style={styles.gameLogo}
             />
           ) : (
-            <Image source={diamondIcon} style={styles.gameLogo} />
+            <Image source={gameFallbackIcon} style={styles.gameLogo} />
           )}
-          <View>
+          <View style={styles.serviceInfo}>
             <Text numberOfLines={1} style={styles.serviceGameTitle}>
               {gameName}
             </Text>
@@ -628,9 +630,13 @@ function MemberServiceCard({
             <View style={styles.serviceMeta}>
               <Text style={styles.price}>{card.price}</Text>
               <Text style={styles.gameUnit}>钻石</Text>
-              <Text style={styles.metaText}>{`订单${card.orderCount}`}</Text>
+              <Text numberOfLines={1} style={styles.metaText}>
+                {`订单${card.orderCount}`}
+              </Text>
               {card.goodRate !== null && card.goodRate !== undefined ? (
-                <Text style={styles.metaText}>{`${card.goodRate}%好评`}</Text>
+                <Text numberOfLines={1} style={styles.metaText}>
+                  {`${card.goodRate}%好评`}
+                </Text>
               ) : null}
             </View>
           </View>
@@ -760,30 +766,50 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    marginRight: 12,
   },
-  gameLogo: { width: 50, height: 50, borderRadius: 2 },
+  gameLogo: { width: 64, height: 64, borderRadius: 4 },
+  serviceInfo: {
+    flex: 1,
+    minWidth: 0,
+    marginLeft: 8,
+  },
   serviceGameTitle: {
     color: "#0A0A0A",
     fontSize: 14,
-    fontWeight: "500",
+    fontWeight: "400",
+    lineHeight: 22,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
   },
   serviceName: {
-    color: "#323442",
-    fontSize: 10,
-    flexShrink: 1,
+    color: "#656566",
+    fontSize: 12,
+    fontWeight: "400",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    lineHeight: 18,
   },
-  serviceMeta: { flexDirection: "row", alignItems: "center", gap: 7 },
+  serviceMeta: { flexDirection: "row", alignItems: "center", minWidth: 0 },
   price: {
     color: "#FE1F4C",
     fontSize: 18,
     lineHeight: 22,
     fontWeight: "600",
   },
-  gameUnit: { fontSize: 11, fontWeight: "400", color: "#979799" },
+  gameUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
+  },
   metaText: {
     color: "#979799",
     fontSize: 11,
     lineHeight: 16,
+    marginLeft: 8,
+    flexShrink: 1,
   },
   orderButton: {
     flexShrink: 0,

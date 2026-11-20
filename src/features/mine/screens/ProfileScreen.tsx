@@ -112,7 +112,7 @@ const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
 const backIcon = require("../../../../assets/svgs/icon-back.svg");
 const clubIcon = require("../../../../assets/svgs/profile-club-flag.svg");
 const arrowDownIcon = require("../../../../assets/svgs/intro-toggle.svg");
-const diamondIcon = require("../../../../assets/message/order-assistant-coin-3f6fcf.webp");
+const gameFallbackIcon = require("../../../../assets/svgs/game.svg");
 const idleStatusIcon = require("../../../../assets/svgs/club-status-idle.svg");
 const playingStatusIcon = require("../../../../assets/svgs/club-status-playing.svg");
 const NAV_BAR_CONTENT_HEIGHT = 44;
@@ -832,7 +832,7 @@ export default function ProfileScreen() {
         content: (
           <View style={[styles.scrollBody, dimStyle]}>
             <Text style={[styles.sectionTitle, styles.serviceTitle]}>
-              陪练服务
+              大神服务
             </Text>
           </View>
         ),
@@ -1893,9 +1893,9 @@ const ServiceCard = memo(function ServiceCard({
           {iconUrl ? (
             <CachedImage source={{ uri: iconUrl }} style={styles.gameLogo} />
           ) : (
-            <Image source={diamondIcon} style={styles.gameLogo} />
+            <Image source={gameFallbackIcon} style={styles.gameLogo} />
           )}
-          <View>
+          <View style={styles.serviceInfo}>
             <Text numberOfLines={1} style={styles.serviceGameTitle}>
               {gameName}
             </Text>
@@ -1904,12 +1904,14 @@ const ServiceCard = memo(function ServiceCard({
             </Text>
             <View style={styles.serviceMeta}>
               <Text style={styles.price}>{card.price}</Text>
-              {/* <Text style={styles.diamond}>◇</Text> */}
-              {/* <Image source={diamondIcon} style={styles.gameUnit} /> */}
               <Text style={styles.gameUnit}>钻石</Text>
-              <Text style={styles.metaText}>销量 {card.orderCount}</Text>
+              <Text numberOfLines={1} style={styles.metaText}>
+                销量 {card.orderCount}
+              </Text>
               {card.goodRate !== null && card.goodRate !== undefined ? (
-                <Text style={styles.metaText}>{card.goodRate}%好评</Text>
+                <Text numberOfLines={1} style={styles.metaText}>
+                  {card.goodRate}%好评
+                </Text>
               ) : null}
             </View>
           </View>
@@ -2910,8 +2912,19 @@ const styles = StyleSheet.create({
     borderColor: "#FE4267",
     backgroundColor: "#FFF5F7",
   },
-  gameLogo: { width: 50, height: 50, borderRadius: 2 },
-  gameUnit: { fontSize: 11, fontWeight: 400, color: "#979799" },
+  gameLogo: { width: 64, height: 64, borderRadius: 4 },
+  serviceInfo: {
+    flex: 1,
+    minWidth: 0,
+    marginLeft: 8,
+  },
+  gameUnit: {
+    fontSize: 11,
+    fontWeight: 400,
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
+  },
   gameTagIcon: { width: 20, height: 20, borderRadius: 4 },
   gameText: {
     color: "#656566",
@@ -3005,7 +3018,7 @@ const styles = StyleSheet.create({
   serviceTitle: { marginTop: 28 },
   serviceCard: {
     minHeight: 67,
-    // 卡片之间间距 8；首张与上方「陪练服务」标题间距 12
+    // 卡片之间间距 8；首张与上方「大神服务」标题间距 12
     marginTop: 8,
     padding: 12,
     borderRadius: 8,
@@ -3027,13 +3040,20 @@ const styles = StyleSheet.create({
   serviceGameTitle: {
     color: "#0A0A0A",
     fontSize: 14,
-    fontWeight: "500",
+    fontWeight: "400",
+    lineHeight: 22,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
   },
   serviceName: {
-    color: "#323442",
-    fontSize: 10,
+    color: "#656566",
+    fontSize: 12,
+    fontWeight: "400",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    lineHeight: 18,
   },
-  serviceMeta: { flexDirection: "row", alignItems: "center", gap: 7 },
+  serviceMeta: { flexDirection: "row", alignItems: "center", minWidth: 0 },
   price: {
     color: "#FE1F4C",
     fontSize: 18,
@@ -3045,6 +3065,8 @@ const styles = StyleSheet.create({
     color: "#979799",
     fontSize: 11,
     lineHeight: 16,
+    marginLeft: 8,
+    flexShrink: 1,
   },
   orderButton: {
     flexShrink: 0,
@@ -3054,6 +3076,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FE1F4C",
     alignItems: "center",
     justifyContent: "center",
+    marginLeft: 2,
   },
   orderText: {
     color: "#fff",

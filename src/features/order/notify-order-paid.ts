@@ -73,7 +73,7 @@ export async function afterQuickMatchPaidOpenRoom(options: {
       return;
     }
     let room: VoiceRoomDetail | null | undefined = occupancy.room;
-    // 频道房不能复用为老板的订单房，保留支付通知但不发送频道房邀请。
+    // 频道房不能复用为用户的订单房，保留支付通知但不发送频道房邀请。
     if (room?.roomType === "CHANNEL") {
       showToast("自动创建开黑房失败，请先退出当前频道开黑房。");
       await notifyOrderPaidToCompanions(

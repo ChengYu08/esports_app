@@ -21,7 +21,6 @@ const envSchema = z.object({
   oppoPushAppKey: z.string().default(""),
   oppoPushAppSecret: z.string().default(""),
   agoraAppId: z.string().default(""),
-  alipayAppId: z.string().default(""),
 });
 
 const extra = (Constants.expoConfig?.extra ?? {}) as Record<string, unknown>;
@@ -83,7 +82,6 @@ export const env = envSchema.parse({
   oppoPushAppKey: extra.oppoPushAppKey ?? process.env.EXPO_PUBLIC_OPPO_PUSH_APP_KEY,
   oppoPushAppSecret: extra.oppoPushAppSecret ?? process.env.EXPO_PUBLIC_OPPO_PUSH_APP_SECRET,
   agoraAppId: extra.agoraAppId ?? process.env.EXPO_PUBLIC_AGORA_APP_ID,
-  alipayAppId: extra.alipayAppId ?? process.env.EXPO_PUBLIC_ALIPAY_APP_ID,
 });
 
 console.log("[ENV-CHECK]", JSON.stringify({

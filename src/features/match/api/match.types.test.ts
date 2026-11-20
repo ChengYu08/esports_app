@@ -112,7 +112,7 @@ describe("isMultiCompanionRequest", () => {
     companionPreferenceDisplay: 1 as const,
   };
 
-  it("根据服务配置而不是单双陪偏好判断", () => {
+  it("根据服务配置而不是单双大神偏好判断", () => {
     expect(
       isMultiCompanionRequest(
         detail({ gameServiceId: "1", companionPreference: 1 }),

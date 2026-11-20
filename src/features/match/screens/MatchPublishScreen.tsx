@@ -52,7 +52,6 @@ import type { VoiceRoomDetail } from "@/features/voice-room/voice-room.types";
 import { getDDinProStyle } from "@/shared/theme/typography";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 
-const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
 const bgPublishDark = require("../../../../assets/images/bg_publish_dark.webp");
 
 const PUBLISH_GRADIENT = ["#FF1F2E", "#FF1F69"] as const;
@@ -589,7 +588,7 @@ export default function MatchPublishScreen() {
                     <Text style={styles.priceText}>
                       {form.estimatedPriceText}
                     </Text>
-                    <Image source={diamondIcon} style={styles.diamondIcon} />
+                    <Text style={styles.diamondUnit}>钻石</Text>
                   </View>
                 </View>
               </ScrollView>
@@ -785,9 +784,12 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     ...getDDinProStyle(600),
   },
-  diamondIcon: {
-    width: 16,
-    height: 16,
+  diamondUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
   },
   footer: {
     paddingTop: 8,

@@ -158,7 +158,7 @@ function AnimatedGrabCard({
             <GenderAge sex={profile?.sex ?? item.sex} age={age} />
           </View>
           <Text style={styles.signature} numberOfLines={1}>
-            已抢单，等待老板选择下单
+            已抢单，等待用户选择下单
           </Text>
         </View>
         {isNew ? (
@@ -206,7 +206,7 @@ export function MatchingGrabListView({
         {multiCompanion ? (
           <View style={styles.tipBubble}>
             <Text style={styles.multiCompanionTip}>
-              仅需选定1位陪练下单，剩余人员由接单陪练选定队友。
+              仅需选定1位陪练下单，剩余人员由接单大神练选定队友。
             </Text>
           </View>
         ) : null}

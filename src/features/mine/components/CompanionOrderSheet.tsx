@@ -44,8 +44,6 @@ const fallbackAvatar = require("../../../../assets/mine/mine-avatar.png");
 const maleIcon = require("../../../../assets/svgs/gender-male.svg");
 const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
 const clubIcon = require("../../../../assets/svgs/mine-club-flag.svg");
-const starDiamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
-
 const ORDER_QTY_MIN = 1;
 const ORDER_QTY_MAX = 99;
 const CONFIRM_GRADIENT = ["#FF1F2E", "#FF1F69"] as const;
@@ -470,10 +468,7 @@ export function CompanionOrderSheet({
               <OrderFieldRow label="预估价格" required>
                 <View style={styles.orderPriceRow}>
                   <Text style={styles.orderPriceValue}>{total}</Text>
-                  <Image
-                    source={starDiamondIcon}
-                    style={styles.orderPriceDiamond}
-                  />
+                  <Text style={styles.diamondUnit}>钻石</Text>
                 </View>
               </OrderFieldRow>
             </ScrollView>
@@ -786,9 +781,12 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     ...getDDinProStyle(600),
   },
-  orderPriceDiamond: {
-    width: 16,
-    height: 16,
+  diamondUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
   },
   orderSubmitWrap: {
     marginHorizontal: 16,

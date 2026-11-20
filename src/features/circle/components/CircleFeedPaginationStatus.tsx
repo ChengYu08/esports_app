@@ -1,10 +1,9 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 const TAB_CONTENT_HEIGHT = 58;
 
 type CircleFeedPaginationStatusProps = {
   bottomInset: number;
-  loading: boolean;
   failed: boolean;
   hasMore: boolean;
   pageCount: number;
@@ -13,28 +12,12 @@ type CircleFeedPaginationStatusProps = {
 
 export function CircleFeedPaginationStatus({
   bottomInset,
-  loading,
   failed,
   hasMore,
   pageCount,
   onRetry,
 }: CircleFeedPaginationStatusProps) {
   const positionStyle = { bottom: bottomInset + TAB_CONTENT_HEIGHT + 12 };
-
-  if (loading) {
-    return (
-      <View
-        accessible
-        accessibilityLabel="正在加载更多内容"
-        accessibilityRole="progressbar"
-        pointerEvents="none"
-        style={[styles.notice, positionStyle]}
-      >
-        <ActivityIndicator color="#FFFFFF" size="small" />
-        <Text style={styles.text}>正在加载更多内容</Text>
-      </View>
-    );
-  }
 
   if (failed) {
     return (

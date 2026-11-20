@@ -13,7 +13,7 @@ vi.mock("expo-router", () => ({
   router: { push: vi.fn(), replace: vi.fn(), dismissTo: mocks.dismissTo },
 }));
 vi.mock("@esports/auth", () => ({
-  useAuthStore: { getState: () => ({ user: { nickname: "老板" } }) },
+  useAuthStore: { getState: () => ({ user: { nickname: "用户" } }) },
 }));
 vi.mock("@/features/message/message-store", () => ({
   messageStore: {
@@ -95,7 +95,7 @@ describe("不试音派单支付后的开黑房", () => {
       clubId: "9",
       companionUserIds: ["11"],
     });
-    expect(mocks.create).toHaveBeenCalledWith("老板的开黑房", "token", "9");
+    expect(mocks.create).toHaveBeenCalledWith("用户的开黑房", "token", "9");
     expect(mocks.navigate).toHaveBeenCalledWith({ id: "456", v: "1" });
     expect(mocks.toast).toHaveBeenCalledWith(
       expect.stringContaining("手动邀请"),

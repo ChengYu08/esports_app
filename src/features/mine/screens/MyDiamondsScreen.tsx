@@ -5,7 +5,7 @@ import {
   chargeRecordsNextPage,
   fetchChargeRecords,
   type ChargeRecord,
-} from "@/features/mine/api/recharge.api";
+} from "@/features/mine/api/recharge-records.api";
 import { MyDiamondsBalanceCard } from "@/features/mine/components/MyDiamondsBalanceCard";
 import { MyDiamondsEntry } from "@/features/mine/components/MyDiamondsEntry";
 import { usePullToRefresh } from "@/shared/hooks/use-pull-to-refresh";

@@ -15,7 +15,10 @@ import type { CircleVideoPost } from "@/features/circle/circle-data";
 import { circlePlayerPool } from "@/features/circle/circle-player-pool";
 import { CircleVideoCard } from "@/features/circle/components/CircleVideoCard";
 import { useCircleBlockedUserIds } from "@/features/circle/use-circle-blocked-users";
-import { useCircleFeedPaging } from "@/features/circle/use-circle-feed-paging";
+import {
+  CIRCLE_FEED_DRAW_DISTANCE_MULTIPLIER,
+  useCircleFeedPaging,
+} from "@/features/circle/use-circle-feed-paging";
 import { CircleFeedSkeleton } from "@/features/circle/components/CircleFeedSkeleton";
 import { EmptyState } from "@/shared/ui/AsyncStates";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
@@ -27,8 +30,9 @@ export default function CircleSearchResultsScreen() {
   const keyword = (kw ?? "").trim() || (topic ?? "").trim();
   const isTopicSearch = !kw && Boolean(topic);
   const targetVideoId = (videoId ?? "").trim();
+  // 从瀑布流进入时，先定位目标卡片，再给任何视频播放资格，避免第一条视频抢先闪过。
+  const [positionedTargetId, setPositionedTargetId] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [hasSwiped, setHasSwiped] = useState(false);
   const [manualPlayback, setManualPlayback] = useState<{
     videoId: string;
     isPlaying: boolean;
@@ -41,10 +45,10 @@ export default function CircleSearchResultsScreen() {
   const previousBlockedUserIdsRef = useRef(blockedUserIds);
   const activeRoom = useVoiceRoomSessionStore((state) => state.activeRoom);
   const joiningRoom = useVoiceRoomSessionStore((state) => state.joiningRoom);
-  const shouldPlay = appIsActive && !activeRoom && !joiningRoom;
+  const voiceRoomActive = Boolean(activeRoom || joiningRoom);
   const focused = useIsFocused();
   // 播放资格 = 自身条件 AND 路由焦点：上层再压路由时让出全局播放器池
-  const feedActive = shouldPlay && focused;
+  const feedActive = appIsActive && focused;
   const feedId = useMemo(() => `circle-search:${keyword}`, [keyword]);
 
   // 焦点仲裁：聚焦时接管播放器池，失焦时条件释放（仅当自己仍持仲裁权）
@@ -58,7 +62,8 @@ export default function CircleSearchResultsScreen() {
   );
 
   const searchQuery = useInfiniteQuery({
-    queryKey: ["circle-search", keyword, isTopicSearch, accessToken ?? "guest"],
+    // 与话题瀑布流共用缓存，点击视频进入播放页时不重复请求并闪过黑色加载态。
+    queryKey: ["circle-search-results", keyword, isTopicSearch, accessToken ?? "guest"],
     enabled: Boolean(keyword),
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) =>
@@ -91,7 +96,16 @@ export default function CircleSearchResultsScreen() {
     },
     [searchQuery.data, blockedUserIds],
   );
-  const visibleActiveIndex = Math.min(activeIndex, Math.max(posts.length - 1, 0));
+  const targetIndex = targetVideoId
+    ? posts.findIndex((post) => post.id === targetVideoId)
+    : 0;
+  const targetLocated = !targetVideoId || targetIndex >= 0;
+  const positionReady = targetLocated;
+  const selectedIndex =
+    targetVideoId && targetIndex >= 0 && positionedTargetId !== targetVideoId
+      ? targetIndex
+      : activeIndex;
+  const visibleActiveIndex = Math.min(selectedIndex, Math.max(posts.length - 1, 0));
 
   useEffect(() => {
     if (blockedUserIds === null || previousBlockedUserIdsRef.current === blockedUserIds) {
@@ -115,55 +129,73 @@ export default function CircleSearchResultsScreen() {
   }, []);
 
   // 从瀑布流点进的场景：定位到被点击的那条视频（数据分页到达后生效，只定位一次）
-  const positionedRef = useRef(false);
+  const positionedTargetRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!targetVideoId || positionedRef.current || feedHeight <= 0 || posts.length === 0) {
+    if (
+      !targetVideoId ||
+      positionedTargetRef.current === targetVideoId ||
+      feedHeight <= 0 ||
+      posts.length === 0
+    ) {
       return;
     }
-    const index = posts.findIndex((post) => post.id === targetVideoId);
-    if (index < 0) {
+    if (targetIndex < 0) {
       return;
     }
-    positionedRef.current = true;
-    requestAnimationFrame(() => {
-      if (index > 0) {
-        listRef.current?.scrollToIndex({ index, animated: false });
+    positionedTargetRef.current = targetVideoId;
+    const frame = requestAnimationFrame(() => {
+      if (targetIndex > 0) {
+        listRef.current?.scrollToIndex({ index: targetIndex, animated: false });
       }
-      setActiveIndex(index);
+      setActiveIndex(targetIndex);
+      setPositionedTargetId(targetVideoId);
     });
-  }, [targetVideoId, feedHeight, posts]);
+    return () => cancelAnimationFrame(frame);
+  }, [targetIndex, targetVideoId, feedHeight, posts.length]);
+
+  const handlePlaybackChange = useCallback((videoId: string, isPlaying: boolean) => {
+    setManualPlayback({ videoId, isPlaying });
+  }, []);
+  const handleBlockSuccess = useCallback(() => {
+    setManualPlayback(null);
+  }, []);
 
   const renderPost = useCallback(
     ({ item, index }: ListRenderItemInfo<CircleVideoPost>) => {
-      const autoPlay = hasSwiped || index > 0;
       const isPlaying = manualPlayback?.videoId === item.id
         ? manualPlayback.isPlaying
-        : autoPlay;
+        : true;
       return (
         <CircleVideoCard
           feedId={feedId}
           post={item}
           bottomInset={0}
           height={feedHeight}
-          active={feedActive && index === visibleActiveIndex}
+          active={feedActive && positionReady && index === visibleActiveIndex}
           playing={isPlaying}
-          onPlaybackChange={(nextPlaying) => {
-            setManualPlayback({ videoId: item.id, isPlaying: nextPlaying });
-          }}
-          onBlockSuccess={() => {
-            setHasSwiped(true);
-            setManualPlayback(null);
-          }}
-          shouldPreload={feedActive && index === visibleActiveIndex + 1}
-          shouldRetain={feedActive && index === visibleActiveIndex - 1}
+          mixWithVoiceRoom={voiceRoomActive}
+          onPlaybackChange={handlePlaybackChange}
+          onBlockSuccess={handleBlockSuccess}
+          shouldPreload={feedActive && positionReady && index === visibleActiveIndex + 1}
+          shouldRetain={feedActive && positionReady && index === visibleActiveIndex - 1}
         />
       );
     },
-    [visibleActiveIndex, feedId, feedHeight, hasSwiped, manualPlayback, feedActive],
+    [
+      feedActive,
+      feedHeight,
+      feedId,
+      handleBlockSuccess,
+      handlePlaybackChange,
+      manualPlayback,
+      positionReady,
+      visibleActiveIndex,
+      voiceRoomActive,
+    ],
   );
   const listExtraData = useMemo(
-    () => ({ visibleActiveIndex, feedId, feedHeight, hasSwiped, manualPlayback, feedActive }),
-    [visibleActiveIndex, feedId, feedHeight, hasSwiped, manualPlayback, feedActive],
+    () => ({ visibleActiveIndex, feedId, feedHeight, manualPlayback, feedActive, voiceRoomActive, positionReady }),
+    [visibleActiveIndex, feedId, feedHeight, manualPlayback, feedActive, voiceRoomActive, positionReady],
   );
 
   const handleEndReached = useCallback(() => {
@@ -180,7 +212,6 @@ export default function CircleSearchResultsScreen() {
     count: posts.length,
     activeIndex: visibleActiveIndex,
     onPageChange: (index) => {
-      setHasSwiped(true);
       setManualPlayback(null);
       setActiveIndex(index);
     },
@@ -196,17 +227,19 @@ export default function CircleSearchResultsScreen() {
         }
       }}
     >
-      {feedHeight > 0 ? (
+      {feedHeight > 0 && targetLocated ? (
         <FlashList
           // 放行评论弹窗内的按钮点击，保留评论输入焦点。
           keyboardShouldPersistTaps="handled"
+          key={`${feedId}:${targetVideoId || "start"}`}
           ref={listRef}
           data={posts}
+          initialScrollIndex={targetVideoId ? targetIndex : undefined}
           extraData={listExtraData}
           keyExtractor={(item) => item.id}
           renderItem={renderPost}
           getItemType={() => "video"}
-          drawDistance={feedHeight * 2}
+          drawDistance={feedHeight * CIRCLE_FEED_DRAW_DISTANCE_MULTIPLIER}
           {...paging}
           showsVerticalScrollIndicator={false}
           onEndReached={handleEndReached}

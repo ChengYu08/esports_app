@@ -3,6 +3,10 @@ import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 
 type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
 type FeedList = { scrollToOffset: (options: { offset: number; animated: boolean }) => void };
+
+/** 只渲染当前页前后一页并留少量缓冲，避免全屏重卡片占用过多 JS 与原生视图资源。 */
+export const CIRCLE_FEED_DRAW_DISTANCE_MULTIPLIER = 1.25;
+
 type PagingOptions = {
   listRef: RefObject<FeedList | null>;
   feedKey: string;
@@ -34,7 +38,8 @@ export function useCircleFeedPaging({ listRef, feedKey, height, count, activeInd
     const index = Math.max(0, Math.min(Math.round(offset.current / height), count - 1));
     const target = index * height;
     if (Math.abs(offset.current - target) > 1) {
-      listRef.current?.scrollToOffset({ offset: target, animated: false });
+      // 原生吸附偶尔会停在整页边缘外，使用短动画补齐，避免无动画跳位破坏手感。
+      listRef.current?.scrollToOffset({ offset: target, animated: true });
       offset.current = target;
     }
     if (index !== activeIndex) {

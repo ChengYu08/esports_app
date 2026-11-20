@@ -1,34 +1,26 @@
+import { showToast, toastDurations } from "@/shared/ui/app-toast";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { showToast, toastDurations } from "@/shared/ui/app-toast";
 import { useEffect, useRef, useState } from "react";
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuthStore } from "@esports/auth";
 
+import { teenModeApi } from "@/features/mine/api/teen-mode.api";
+import type { TeenModeStatus } from "@/features/mine/api/teen-mode.contract";
 import {
   TEEN_MODE_PASSWORD_LENGTH,
   filterDigits,
   isPasswordComplete,
 } from "@/features/mine/teen-mode";
 import {
-  teenModeApi,
-} from "@/features/mine/api/teen-mode.api";
-import type { TeenModeStatus } from "@/features/mine/api/teen-mode.contract";
-import {
   publishTeenModeStatus,
   saveLastTeenEnabled,
 } from "@/features/mine/teen-mode-store";
 import { createTeenRequestGuard } from "@/features/mine/teen-request-guard";
-import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import { colors } from "@/shared/theme/tokens";
+import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 
 const backIcon = require("../../../../assets/svgs/icon-back.svg");
 const closedIllustration = require("../../../../assets/svgs/teen-mode-closed.svg");
@@ -177,9 +169,7 @@ function TeenModeScreenSession({
           showToast("青少年模式已开启");
           return;
         }
-        if (
-          phase === "openWithPasswordConfirm"
-        ) {
+        if (phase === "openWithPasswordConfirm") {
           // 已设过密码：两次输入一致后，校验密码并开启
           if (code !== firstPassword) {
             showToast("前后两次密码不一致");
@@ -229,7 +219,9 @@ function TeenModeScreenSession({
     <>
       <View style={styles.overviewContent}>
         <Image
-          accessibilityLabel={enabled ? "青少年模式已开启插画" : "青少年模式未开启插画"}
+          accessibilityLabel={
+            enabled ? "青少年模式已开启插画" : "青少年模式未开启插画"
+          }
           source={enabled ? openIllustration : closedIllustration}
           style={styles.illustration}
         />
@@ -254,7 +246,7 @@ function TeenModeScreenSession({
               <View style={styles.bulletRow}>
                 <Image source={starIcon} style={styles.bulletIcon} />
                 <Text style={styles.bulletText}>
-                  为保障未成年人的充足休息与健康作息，开启未成年人模式后将限制访问盼之社区
+                  为保障未成年人的充足休息与健康作息，开启未成年人模式后将限制访问盼之电竞
                 </Text>
               </View>
             </>
@@ -278,9 +270,7 @@ function TeenModeScreenSession({
         </View>
       </View>
       {enabled ? (
-        <Text style={styles.noticeText}>
-          {"可在“设置”中查看未成年人模式"}
-        </Text>
+        <Text style={styles.noticeText}>{"可在“设置”中查看未成年人模式"}</Text>
       ) : null}
       <View style={[styles.bottomBar, { paddingBottom: 24 + insets.bottom }]}>
         <Pressable
@@ -411,9 +401,11 @@ function TeenModeScreenSession({
         backIcon={backIcon}
         style={{ paddingTop: insets.top, height: insets.top + 44 }}
       />
-      {status === null && !locked ? null : phase === "overview"
-        ? renderOverview()
-        : renderPassword()}
+      {status === null && !locked
+        ? null
+        : phase === "overview"
+          ? renderOverview()
+          : renderPassword()}
     </View>
   );
 }

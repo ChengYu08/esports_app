@@ -11,6 +11,7 @@
       },
       "ios": {
         "exclude": [
+          "alipay-payment",
           "react-native-update"
         ]
       }

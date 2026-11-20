@@ -2,10 +2,10 @@ import { apiClient } from "@/core/network/api-client";
 import { getOrderReviewSnapshot } from "./order-review-cache";
 import { readOrderTimeFields } from "./order-time-fields";
 import type {
-    OrderFilter,
-    OrderItemModel,
-    OrderQueryStatus,
-    OrderScope,
+  OrderFilter,
+  OrderItemModel,
+  OrderQueryStatus,
+  OrderScope,
 } from "./order.types";
 
 type ApiEnvelope<T> = { code?: string; info?: string; data?: T };
@@ -258,7 +258,7 @@ export function mapOrder(
     receiverName: stringValue(item, "receiverNickname", "companionName"),
     receiverAvatar: receiverAvatar ? { uri: receiverAvatar } : undefined,
     clubId: numberValue(item, "companionClubId", "clubId", "receiverClubId"),
-    // 只认大神本人所属俱乐部；订单归属 clubName（如自营渠道单）不是打手所在俱乐部，不能兜底。
+    // 只认大神本人所属俱乐部；订单归属 clubName（如自营渠道单）不是大神所在俱乐部，不能兜底。
     clubName: stringValue(item, "companionClubName"),
     reviewId,
     reviewExists,

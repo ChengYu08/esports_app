@@ -3,16 +3,40 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useMatchForm } from "./use-match-form";
 
 vi.mock("@/features/match/api/match.api", () => ({}));
-vi.mock("@esports/auth", () => ({ useAuthStore: (selector: (state: { accessToken: string }) => unknown) => selector({ accessToken: "token" }) }));
+vi.mock("@esports/auth", () => ({
+  useAuthStore: (selector: (state: { accessToken: string }) => unknown) =>
+    selector({ accessToken: "token" }),
+}));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: ({ queryKey }: { queryKey: unknown[] }) => ({
     data: {
       modes: [{ id: "mode", name: "模式" }],
       levels: [{ id: "level", name: "等级" }],
       services: [
-        { id: "hidden", name: "隐藏", malePrice: 1, femalePrice: 1, supportMultiCompanion: false, companionPreferenceDisplay: 0 },
-        { id: "single", name: "单陪", malePrice: 10, femalePrice: 20, supportMultiCompanion: true, companionPreferenceDisplay: 1 },
-        { id: "double", name: "双陪", malePrice: 10, femalePrice: 20, supportMultiCompanion: false, companionPreferenceDisplay: 2 },
+        {
+          id: "hidden",
+          name: "隐藏",
+          malePrice: 1,
+          femalePrice: 1,
+          supportMultiCompanion: false,
+          companionPreferenceDisplay: 0,
+        },
+        {
+          id: "single",
+          name: "单大神",
+          malePrice: 10,
+          femalePrice: 20,
+          supportMultiCompanion: true,
+          companionPreferenceDisplay: 1,
+        },
+        {
+          id: "double",
+          name: "双大神",
+          malePrice: 10,
+          femalePrice: 20,
+          supportMultiCompanion: false,
+          companionPreferenceDisplay: 2,
+        },
       ],
     }[queryKey[1] as string],
     isLoading: false,
@@ -22,7 +46,10 @@ vi.mock("@tanstack/react-query", () => ({
 
 let form: ReturnType<typeof useMatchForm>;
 let renderer: ReactTestRenderer;
-const options = { lockedClub: { id: "club", name: "俱乐部" }, providedGames: [{ id: "game", name: "游戏" }] };
+const options = {
+  lockedClub: { id: "club", name: "俱乐部" },
+  providedGames: [{ id: "game", name: "游戏" }],
+};
 function Form() {
   form = useMatchForm(options);
   return null;
@@ -36,8 +63,12 @@ afterEach(() => {
 
 describe("快速发单单双陪配置", () => {
   it("按服务配置显隐和设置默认值，并保留同一服务的手动选择", () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    act(() => { renderer = create(<Form />); });
+    (
+      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true;
+    act(() => {
+      renderer = create(<Form />);
+    });
     act(() => form.selectMode("mode"));
     act(() => form.selectLevel("level"));
     act(() => form.selectService("single"));

@@ -13,7 +13,7 @@ it("保留大神列表的大神标签并优先使用移动端背景色", async (
         {
           userId: 1,
           clubId: 2,
-          tagName: "明星打手",
+          tagName: "明星大神",
           tagBackgroundColor: "#8F6B28",
         },
         {
@@ -35,7 +35,7 @@ it("保留大神列表的大神标签并优先使用移动端背景色", async (
   expect(
     result.items.map(({ tagName, tagColor }) => ({ tagName, tagColor })),
   ).toEqual([
-    { tagName: "明星打手", tagColor: "#8F6B28" },
+    { tagName: "明星大神", tagColor: "#8F6B28" },
     { tagName: "明星", tagColor: "#FE4267" },
   ]);
 });

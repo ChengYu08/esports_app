@@ -100,8 +100,8 @@ function confirmRoomSwitch(current: VoiceRoomDetail): Promise<boolean> {
   const roomName = current.roomName || "当前房间";
   const roleText = isOwner ? "你是该房间的房主。" : "";
   const consequence = isOwner
-    ? "解散当前房间，房内其他用户也会被移出，然后进入老板的试音房。"
-    : "退出当前房间并进入老板的试音房。";
+    ? "解散当前房间，房内其他用户也会被移出，然后进入用户的试音房。"
+    : "退出当前房间并进入用户的试音房。";
 
   return useAppConfirm.getState().confirm({
     title: "切换开黑房并抢单",
@@ -142,7 +142,7 @@ async function canSwitchFromCurrentRoom(
 }
 
 /**
- * 解析需求当前可进入的试音房；允许同一老板房间重开后的新版本（对齐 PC resolveAuditionRoom）
+ * 解析需求当前可进入的试音房；允许同一用户房间重开后的新版本（对齐 PC resolveAuditionRoom）
  */
 async function resolveAuditionRoom(
   reference: Pick<DispatchRequest, "roomId" | "roomVersion" | "buyerUserId">,

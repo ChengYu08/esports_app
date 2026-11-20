@@ -30,14 +30,14 @@ export type MatchService = {
   femalePrice: number;
   billingUnitName?: string;
   supportMultiCompanion: boolean;
-  /** 陪练人数配置：0隐藏、1默认单陪、2默认双陪 */
+  /** 陪练人数配置：0隐藏、1默认单大神、2默认双大神 */
   companionPreferenceDisplay: 0 | 1 | 2;
 };
 
 /** 0不限 / 1男 / 2女 */
 export type MatchGenderRequirement = 0 | 1 | 2;
 
-/** 1单陪 / 2双陪 */
+/** 1单大神 / 2双大神 */
 export type MatchCompanionPreference = 1 | 2;
 
 export type MatchVoiceOption = "不试音" | "需试音";
@@ -45,7 +45,7 @@ export type MatchVoiceOption = "不试音" | "需试音";
 export type PublishQuickMatchPayload = {
   clubId: number;
   publishType: "BUYER" | "RECEPTION";
-  /** 接待代发时必填：老板（开黑房房主）用户 ID */
+  /** 接待代发时必填：用户（开黑房房主）用户 ID */
   buyerUserId?: number;
   gameId: number;
   gameModeId: number;
@@ -178,7 +178,7 @@ export type QuickMatchAuditionRoom = {
   creatorUserId?: string | number;
 };
 
-/** 一陪多单由服务配置决定，不能根据单双陪偏好是否为空判断。 */
+/** 一陪多单由服务配置决定，不能根据单双大神偏好是否为空判断。 */
 export function isMultiCompanionRequest(
   detail: QuickMatchRequestDetail | null | undefined,
   service: MatchService | null | undefined,

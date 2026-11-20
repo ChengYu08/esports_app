@@ -730,7 +730,7 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
           visible={completePromptVisible}
           order={completeTarget}
           buyerName={
-            scope === "place" ? currentUser?.nickname || "老板" : undefined
+            scope === "place" ? currentUser?.nickname || "用户" : undefined
           }
           buyerAvatar={
             scope === "place"

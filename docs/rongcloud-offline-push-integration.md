@@ -527,7 +527,7 @@ PrivateMessage message = new PrivateMessage()
 {
   "commandName": "ORDER_NOTIFY",
   "expireTime": "2026-10-31T12:00:00",
-  "title": "老板已支付，请尽快接单~",
+  "title": "用户已支付，请尽快接单~",
   "orderId": 12345,
   "orderNo": "DJ20261031xxxx",
   "buyerNickname": "张三",

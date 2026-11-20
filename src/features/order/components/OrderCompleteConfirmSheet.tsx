@@ -31,7 +31,6 @@ import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { CachedImage } from "@/shared/ui/CachedImage";
 
-const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
 const fallbackAvatar = require("../../../../assets/images/avatar_default.webp");
 
 type Props = {
@@ -268,7 +267,7 @@ export function OrderCompleteConfirmSheet({
                 <Text style={styles.freePreviewValue}>
                   {formatStar(freeStars)}
                 </Text>
-                <CachedImage source={diamondIcon} style={styles.diamondIcon} />
+                <Text style={styles.diamondUnit}>钻石</Text>
               </View>
             </DetailRow>
           ) : null}
@@ -286,7 +285,7 @@ export function OrderCompleteConfirmSheet({
                 <Text style={styles.originalTotal}>{order.totalPrice}</Text>
               ) : null}
               <Text style={styles.total}>{formatStar(payableStars)}</Text>
-              <CachedImage source={diamondIcon} style={styles.diamondIcon} />
+              <Text style={styles.diamondUnit}>钻石</Text>
             </View>
           </DetailRow>
         </ScrollView>
@@ -521,7 +520,13 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     lineHeight: 22,
   },
-  diamondIcon: { width: 16, height: 14 },
+  diamondUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
+  },
   footer: { flexShrink: 0, paddingTop: 8, paddingHorizontal: 16 },
   confirmButton: { height: 42, overflow: "hidden", borderRadius: 8 },
   confirmButtonDisabled: { opacity: 0.7 },

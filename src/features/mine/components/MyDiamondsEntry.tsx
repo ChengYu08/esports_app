@@ -1,7 +1,7 @@
 import { colors, radius, spacing } from "@/shared/theme/tokens";
 import { memo } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import type { ChargeRecord } from "../api/recharge.api";
+import type { ChargeRecord } from "../api/recharge-records.api";
 
 function formatAmount(value: number | string | undefined): string {
   const num = Number(value);

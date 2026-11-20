@@ -54,8 +54,8 @@ function confirmRoomSwitch(
   const isOwner = String(current.creatorUserId ?? "") === selfId;
   const prefix = resumed ? "你已接单。继续后将" : "只有接单成功后才会";
   const consequence = isOwner
-    ? "解散当前房间，房内所有成员都会被移出，然后进入老板的开黑房。"
-    : "退出当前房间并进入老板的开黑房，其他成员不受影响。";
+    ? "解散当前房间，房内所有成员都会被移出，然后进入用户的开黑房。"
+    : "退出当前房间并进入用户的开黑房，其他成员不受影响。";
   const roomName = current.roomName || "当前房间";
 
   return useAppConfirm.getState().confirm({
@@ -185,7 +185,7 @@ export async function claimAndEnterCustomerServiceRoom(
         message:
           error instanceof Error
             ? error.message
-            : "暂时无法进入老板的开黑房，请稍后重试",
+            : "暂时无法进入用户的开黑房，请稍后重试",
       };
     }
   } catch (error) {

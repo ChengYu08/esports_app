@@ -1,5 +1,4 @@
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
-import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -20,8 +19,6 @@ import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 
 const CONFIRM_GRADIENT = ["#FF1F2E", "#FF1F69"] as const;
-const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
-
 type MatchPaySheetProps = {
   visible: boolean;
   requestNo: string | null;
@@ -174,21 +171,21 @@ export function MatchPaySheet({
                 <Text style={styles.rowLabel}>订单原价</Text>
                 <View style={styles.rowValue}>
                   <Text style={styles.totalValue}>{originalTotal}</Text>
-                  <Image source={diamondIcon} style={styles.diamondIcon} />
+                  <Text style={styles.diamondUnit}>钻石</Text>
                 </View>
               </View>
               <View style={styles.row}>
                 <Text style={styles.rowLabel}>优惠减免</Text>
                 <View style={styles.rowValue}>
                   <Text style={styles.totalValue}>{discountAmount}</Text>
-                  <Image source={diamondIcon} style={styles.diamondIcon} />
+                  <Text style={styles.diamondUnit}>钻石</Text>
                 </View>
               </View>
               <View style={styles.row}>
                 <Text style={styles.rowLabel}>实付金额</Text>
                 <View style={styles.rowValue}>
                   <Text style={styles.totalValue}>{totalValue}</Text>
-                  <Image source={diamondIcon} style={styles.diamondIcon} />
+                  <Text style={styles.diamondUnit}>钻石</Text>
                 </View>
               </View>
             </>
@@ -197,7 +194,7 @@ export function MatchPaySheet({
               <Text style={styles.rowLabel}>订单合计</Text>
               <View style={styles.rowValue}>
                 <Text style={styles.totalValue}>{totalValue}</Text>
-                <Image source={diamondIcon} style={styles.diamondIcon} />
+                <Text style={styles.diamondUnit}>钻石</Text>
               </View>
             </View>
           )}
@@ -207,7 +204,7 @@ export function MatchPaySheet({
               <Text style={styles.balanceValue}>
                 {balance === null ? "..." : balance}
               </Text>
-              <Image source={diamondIcon} style={styles.diamondIcon} />
+              <Text style={styles.diamondUnit}>钻石</Text>
             </View>
           </View>
         </View>
@@ -319,9 +316,12 @@ const styles = StyleSheet.create({
     color: "#FE1F4C",
     textAlign: "right",
   },
-  diamondIcon: {
-    width: 16,
-    height: 16,
+  diamondUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
   },
   confirmWrap: {
     marginHorizontal: 16,

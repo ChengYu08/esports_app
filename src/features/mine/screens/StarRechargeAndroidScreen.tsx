@@ -12,7 +12,6 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { env } from "@/core/config/env";
 import { APP_LINKS } from "@/core/config/links";
 import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
 import {
@@ -21,7 +20,8 @@ import {
   fetchRechargeConfig,
   type RechargeChannel,
   type RechargePlan,
-} from "@/features/mine/api/recharge.api";
+} from "@/features/mine/api/android-recharge.api";
+import { androidPaymentEnv } from "@/features/mine/android-payment-env";
 import { WechatPayQrModal } from "@/features/mine/components/WechatPayQrModal";
 import { requiresSelfRealNameVerification } from "@/features/mine/order-real-name";
 import { openInAppWebView } from "@/shared/navigation/open-web-view";
@@ -30,7 +30,6 @@ import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import AlipayPayment from "../../../../modules/alipay-payment";
 
-const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
 const headerBg = require("../../../../assets/images/star-recharge-header-bg.png");
 const alipayIcon = require("../../../../assets/images/star-recharge-alipay.png");
 const wechatIcon = require("../../../../assets/images/star-recharge-wechat.png");
@@ -111,10 +110,13 @@ export default function StarRechargeAndroidScreen() {
   const [wechatQrCode, setWechatQrCode] = useState<string | null>(null);
 
   useEffect(() => {
-    // Official recommendation: register the merchant appId on the payment
-    // page for anti-fraud and faster cashier launch. Optional per docs.
-    if (!token || !env.alipayAppId) return;
-    AlipayPayment?.registerAppAsync(env.alipayAppId).catch(() => undefined);
+    // 支付页注册商户 appId，用于支付宝风控与加快收银台拉起。
+    if (!token || !androidPaymentEnv.alipayAppId) {
+      return;
+    }
+    AlipayPayment?.registerAppAsync(androidPaymentEnv.alipayAppId).catch(
+      () => undefined,
+    );
   }, [token]);
 
   useEffect(() => {
@@ -134,14 +136,25 @@ export default function StarRechargeAndroidScreen() {
 
   useEffect(() => {
     if (!token) {
-      setConfigLoading(false);
-      setConfigError("请先登录后再充值");
-      return;
+      let active = true;
+      queueMicrotask(() => {
+        if (active) {
+          setConfigLoading(false);
+          setConfigError("请先登录后再充值");
+        }
+      });
+      return () => {
+        active = false;
+      };
     }
     let active = true;
-    setConfigLoading(true);
-    setConfigError(null);
-    void fetchRechargeConfig(token, "ANDROID")
+    queueMicrotask(() => {
+      if (active) {
+        setConfigLoading(true);
+        setConfigError(null);
+      }
+    });
+    void fetchRechargeConfig(token)
       .then((config) => {
         if (!active) return;
         const nextPlans = Array.isArray(config.plans) ? config.plans : [];
@@ -549,12 +562,8 @@ function RechargeOption({
       style={[styles.packageCard, selected && styles.packageCardSelected]}
     >
       <View style={styles.packageAmount}>
-        <Image
-          source={diamondIcon}
-          contentFit="contain"
-          style={styles.packageIcon}
-        />
         <Text style={styles.packageDiamonds}>{formatAmount(diamonds)}</Text>
+        <Text style={styles.diamondUnit}>钻石</Text>
       </View>
       <Text style={styles.packagePrice}>¥{formatAmount(price)}</Text>
     </Pressable>
@@ -649,13 +658,19 @@ const styles = StyleSheet.create({
   },
   packageFiller: { flex: 1 },
   packageAmount: { flexDirection: "row", alignItems: "center", gap: 4 },
-  packageIcon: { width: 16, height: 16 },
   packageDiamonds: {
     color: "#0A0A0A",
     fontSize: 18,
     lineHeight: 22,
     fontVariant: ["tabular-nums"],
     ...getDDinProStyle(600),
+  },
+  diamondUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
   },
   packagePrice: {
     color: "#656566",

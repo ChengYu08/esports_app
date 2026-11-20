@@ -4,6 +4,7 @@ import type { IRtcEngine, IRtcEngineEventHandler } from 'react-native-agora';
 import { env } from '@/core/config/env';
 import { startVoiceRoomBackground, stopVoiceRoomBackground, updateVoiceRoomMicrophone } from './voice-room-background';
 import { useVoiceRoomSessionStore } from './voice-room-session';
+import { setVoiceRoomOwnsAudioSession } from './voice-room-video-audio-session';
 
 export type VoiceRtcCallbacks = {
   onUserJoined?: (uid: string) => void;
@@ -134,13 +135,19 @@ async function createEngineAndJoin(
   if (!engine) engine = agora.createAgoraRtcEngine();
   activeCallbacks = options.callbacks;
   useVoiceRoomSessionStore.getState().setMicrophoneMuted(true);
-  engine.initialize({ appId });
-  engine.setChannelProfile(agora.ChannelProfileType.ChannelProfileCommunication);
-  // Chatroom 场景：频繁上下麦时保持音频路由稳定在扬声器，
-  // 避免 SDK 按"纯听众"角色把输出压到听筒（iOS 上表现为必须先开麦才能听到声音）
-  engine.setAudioScenario(agora.AudioScenarioType.AudioScenarioChatroom);
-  engine.enableAudio();
-  engine.setEnableSpeakerphone(true);
+  setVoiceRoomOwnsAudioSession(Platform.OS, true);
+  try {
+    engine.initialize({ appId });
+    engine.setChannelProfile(agora.ChannelProfileType.ChannelProfileCommunication);
+    // Chatroom 场景：频繁上下麦时保持音频路由稳定在扬声器，
+    // 避免 SDK 按"纯听众"角色把输出压到听筒（iOS 上表现为必须先开麦才能听到声音）
+    engine.setAudioScenario(agora.AudioScenarioType.AudioScenarioChatroom);
+    engine.enableAudio();
+    engine.setEnableSpeakerphone(true);
+  } catch (error) {
+    setVoiceRoomOwnsAudioSession(Platform.OS, false);
+    throw error;
+  }
   const current = engine;
   let finishJoin!: (error?: Error) => void;
   handler = {
@@ -289,6 +296,7 @@ async function leaveVoiceRtcLocked() {
     activeCallbacks = undefined;
     useVoiceRoomSessionStore.getState().setMicrophoneMuted(true);
     remoteUserIds.clear();
-    void stopVoiceRoomBackground();
+    await stopVoiceRoomBackground();
+    setVoiceRoomOwnsAudioSession(Platform.OS, false);
   }
 }

@@ -3,17 +3,17 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { OrderDetailInfoRow } from "@/features/order/components/OrderDetailInfoRow";
 import {
-    computeOrderPayableStars,
-    formatOrderFreeSummary,
-    formatStar,
+  computeOrderPayableStars,
+  formatOrderFreeSummary,
+  formatStar,
 } from "@/features/order/free-amount";
 import {
-    formatOrderTime,
-    formatServiceTime,
+  formatOrderTime,
+  formatServiceTime,
 } from "@/features/order/order-detail-format";
 import type {
-    MultiCompanionCandidateModel,
-    OrderItemModel,
+  MultiCompanionCandidateModel,
+  OrderItemModel,
 } from "@/features/order/order.types";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
 import { CachedImage } from "@/shared/ui/CachedImage";
@@ -177,7 +177,11 @@ export function OrderDetailInfoBlocks({
             value={`x ${order.quantity}`}
           />
           {(order.surchargeAmount ?? 0) > 0 ? (
-            <OrderDetailInfoRow acceptStyle={scope === "accept"} label="加价" value={`${order.surchargeAmount}钻石`} />
+            <OrderDetailInfoRow
+              acceptStyle={scope === "accept"}
+              label="加价"
+              value={`${order.surchargeAmount}钻石`}
+            />
           ) : null}
           <OrderDetailInfoRow
             acceptStyle={scope === "accept"}
@@ -188,7 +192,7 @@ export function OrderDetailInfoBlocks({
             <OrderDetailInfoRow
               acceptStyle={scope === "accept"}
               label="优惠"
-              value={`已优惠 ${formatStar(order.discountAmount ?? 0)} 星钻`}
+              value={`已优惠 ${formatStar(order.discountAmount ?? 0)} 钻石`}
             />
           ) : null}
           {freeSummary ? (

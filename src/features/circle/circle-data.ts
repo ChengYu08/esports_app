@@ -70,7 +70,7 @@ const posts: CircleVideoPost[] = [
     avatar: require("../../../assets/images/radar-avatar-3.png"),
     author: "@月月-国服辅助",
     orderEnabled: false,
-    content: "今天带老板上分七连胜，视野、节奏、开团一个都不能少。",
+    content: "今天带用户上分七连胜，视野、节奏、开团一个都不能少。",
     tags: ["#上分日记", "#双排日常"],
     publishedAt: "昨天",
     likeCount: 866,
