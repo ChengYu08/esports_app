@@ -318,6 +318,18 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     const accessToken = token;
     let refreshing = false;
     let refreshAgain = false;
+    let micRequest: Promise<ChannelMicState> | null = null;
+    function loadMic() {
+      if (!micRequest) {
+        micRequest = channelRoomApi.micState(roomId, accessToken).then((snapshot) => {
+          if (active) {
+            setMic((current) => acceptChannelMicState(current, snapshot, roomId, roomVersion));
+          }
+          return snapshot;
+        }).finally(() => { micRequest = null; });
+      }
+      return micRequest;
+    }
     async function refresh() {
       if (refreshing) {
         // 已有刷新在途（本次调用并入其结果），不算失败
@@ -327,7 +339,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       refreshing = true;
       try {
         const [snapshot, memberSnapshot, roles, stats, roomPermissions] = await Promise.all([
-          channelRoomApi.micState(roomId, accessToken),
+          loadMic(),
           voiceRoomApi.getRoomMembers(roomId, roomVersion, accessToken).catch(() => null),
           fetchChannelMemberRoles(chatroomId).catch(() => null),
           clubId ? channelRoomApi.stats(clubId).catch(() => null) : Promise.resolve(null),
@@ -344,7 +356,6 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         }
         const currentRoles = roles ?? (memberRolesRef.current?.chatroomId === chatroomId ? memberRolesRef.current.roles : {});
         const profiles = useUserProfileStore.getState().byId;
-        setMic((current) => acceptChannelMicState(current, snapshot, roomId, roomVersion));
         setError("");
         const count = stats?.rooms.find((item) => String(item.roomId) === roomId && String(item.roomVersion) === String(roomVersion))?.onlineCount;
         if (count != null) {
@@ -377,7 +388,14 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     }
     refresh();
     // 供弹窗打开时手动补拉最新麦位快照（effect 重挂后指向最新 refresh 实例）
-    refreshMicRef.current = refresh;
+    refreshMicRef.current = async () => {
+      try {
+        await loadMic();
+        return active;
+      } catch {
+        return false;
+      }
+    };
     const stopEntries = subscribeRongChatRoomEntries((id) => {
       if (id === chatroomId) {
         refresh();

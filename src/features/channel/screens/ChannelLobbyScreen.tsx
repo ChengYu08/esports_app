@@ -8,14 +8,13 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
+import Animated, { FadeIn, LinearTransition } from "react-native-reanimated";
 
 import { fetchClubDetail } from "@/features/home/api/home.api";
 import { subscribeRongCommands } from "@/features/message/rongcloud-im";
 import { ensureRecordingPermission } from "@/features/voice-room/voice-room-permission";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
 import { RoomCommentPanel } from "@/shared/ui/RoomCommentPanel";
-import { Skeleton } from "@/shared/ui/Skeleton";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showSuccessToast, showToast } from "@/shared/ui/app-toast";
 import { channelRoomApi, type ChannelRoom } from "../api/channel.api";
@@ -76,6 +75,13 @@ export default function ChannelLobbyScreen() {
   const [micManageVisible, setMicManageVisible] = useState(false);
   // 麦序排队列表弹层：排队中的用户点底部「排队中」胶囊拉起，仅展示名单
   const [queueSheetVisible, setQueueSheetVisible] = useState(false);
+  useEffect(() => {
+    if (!queueSheetVisible && !micManageVisible) {
+      return;
+    }
+    const timer = setInterval(() => { refreshMic(); }, 4000);
+    return () => clearInterval(timer);
+  }, [queueSheetVisible, micManageVisible, refreshMic]);
   // 点了房间列表里的普通房：列表收场后弹确认框，确认后才切房
   const [pendingRoom, setPendingRoom] = useState<ChannelRoom | null>(null);
   // 点了房间列表里的密码房：列表收场后弹输密框，密码校验通过才切房（3308-140560/140567/140574）
@@ -439,7 +445,7 @@ export default function ChannelLobbyScreen() {
           {/* 分享：复制频道大厅邀请链接到剪贴板（对齐 PC 端分享逻辑），提示带成功标志 */}
           <Pressable accessibilityLabel="分享房间" onPress={handleShareLobby} style={styles.navButton}><ShareCircleIcon size={24} color="#fff" /></Pressable>
           {/* 设置：管理角色（会长/语聊接待）可见，交互后续接房间设置面板，先占位 */}
-          {!permissionsReady && (busy || room) ? <Animated.View exiting={FadeOut.duration(120)} style={styles.navButton}><Skeleton width={22} height={22} radius={11} baseColor="rgba(255,255,255,0.16)" highlightColor="rgba(255,255,255,0.28)" /></Animated.View> : isAdminRole ? <Animated.View entering={FadeIn.duration(180)}><Pressable accessibilityLabel="房间设置" onPress={() => { if (room?.id) { router.push({ pathname: "/club/channel-room-management", params: { roomId: String(room.id), onlineCount: String(onlineCount ?? 0) } }); } }} style={styles.navButton}><Image source={navSettingsIcon} style={styles.navIcon} contentFit="contain" /></Pressable></Animated.View> : null}
+          {isAdminRole ? <Animated.View entering={FadeIn.duration(180)}><Pressable accessibilityLabel="房间设置" onPress={() => { if (room?.id) { router.push({ pathname: "/club/channel-room-management", params: { roomId: String(room.id), onlineCount: String(onlineCount ?? 0) } }); } }} style={styles.navButton}><Image source={navSettingsIcon} style={styles.navIcon} contentFit="contain" /></Pressable></Animated.View> : null}
           {/* 最小化：收起为悬浮胶囊，音频会话保持 */}
           <Pressable accessibilityLabel="最小化房间" onPress={minimize} style={styles.navButton}><MinimizeIcon size={24} color="#fff" /></Pressable>
           <Pressable accessibilityLabel="退出房间" onPress={requestClose} style={styles.navButton}><Dismiss24Regular color="#fff" /></Pressable>
@@ -468,15 +474,14 @@ export default function ChannelLobbyScreen() {
           ) : <FlatList style={styles.messages} data={noticeMessages} keyExtractor={(item) => item.id} ListEmptyComponent={<Text style={styles.empty}>暂无发单通知</Text>} renderItem={({ item }) => { const invite = orders.find((order) => String(order.inviteId) === item.orderInviteId); return <View style={styles.notice}><View style={styles.noticeSender}><Image source={invite?.creatorAvatar || item.avatar ? { uri: invite?.creatorAvatar || item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.noticeSenderAvatar} /><Text style={styles.noticeSenderName} numberOfLines={1}>{invite?.creatorNickname || item.nickname || "接待"}</Text></View>{invite ? <RoomOrderNoticeCard invite={invite} /> : <RoomOrderPublicNotice summary={item.orderInviteSummary} />}</View>; }} />}
           {error || (tab === "orders" && orderError) ? <Text style={styles.error}>{error || orderError}</Text> : null}
           <Animated.View layout={LinearTransition.duration(180)} style={styles.capsules}>
-            {!permissionsReady ? <Animated.View exiting={FadeOut.duration(120)} style={styles.capsuleLoading}><Skeleton width={78} height={24} radius={12} baseColor="rgba(255,255,255,0.16)" highlightColor="rgba(255,255,255,0.28)" /><Skeleton width={92} height={24} radius={12} baseColor="rgba(255,255,255,0.16)" highlightColor="rgba(255,255,255,0.28)" /></Animated.View> : null}
             {isAdminRole ? (
               <Animated.View entering={FadeIn.duration(180)}><LobbyCapsule icon={dispatchIcon} label="代客派单" accessibilityLabel="代客派单" onPress={() => router.push({ pathname: "/club/channel-dispatch", params: { roomId: String(room.id) } })} /></Animated.View>
             ) : null}
             {/* 连麦管理：有审批权限的角色（会长/语聊接待）可见可拉起审批面板，人数为当前排队长度 */}
             {canApproveMic ? (
               <Animated.View entering={FadeIn.duration(180)}><LobbyCapsule icon={micCapsuleIcon} label={`连麦管理 ${queueCount}`} accessibilityLabel="连麦管理" onPress={() => setMicManageVisible(true)} /></Animated.View>
-            ) : permissionsReady && mic?.micMode === "QUEUE" && queueEntry ? (
-              // 排队中：对齐 PC 端 queueVisible——麦序模式且本人在队列才展示，人数为队列整体长度；点按拉起排队列表
+            ) : permissionsReady && !isAdminRole && queueCount > 0 ? (
+              // 普通用户在两种上麦模式下均可查看当前排队人数。
               <Animated.View entering={FadeIn.duration(180)}><LobbyCapsule icon={micCapsuleIcon} label={`排队中 ${queueCount}`} accessibilityLabel="排队中" onPress={() => setQueueSheetVisible(true)} /></Animated.View>
             ) : null}
             <LobbyCapsule icon={roomListIcon} label="房间列表" accessibilityLabel="打开房间列表" onPress={() => setRoomListVisible(true)} />
@@ -604,7 +609,6 @@ const styles = StyleSheet.create({
   message: { flexDirection: "row", gap: 8, paddingVertical: 6 }, messageAvatar: { width: 36, height: 36, borderRadius: 18 }, messageBody: { flex: 1, gap: 2 }, messageName: { color: "#fff", fontSize: 12, lineHeight: 18 }, bubble: { backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 8, paddingVertical: 6, paddingHorizontal: 8 }, empty: { color: "rgba(255,255,255,0.6)", textAlign: "center", marginTop: 32 },
   messageImage: { width: 80, height: 73, borderRadius: 8 },
   error: { color: "#FF943D", paddingHorizontal: 16, fontSize: 12 }, capsules: { paddingHorizontal: 16, paddingVertical: 4, flexDirection: "row", gap: 8 }, capsule: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderColor: "rgba(255,255,255,0.3)", borderRadius: 20, paddingHorizontal: 8, paddingVertical: 4 }, capsuleIcon: { width: 16, height: 16 }, capsuleText: { color: "#fff", fontSize: 12, lineHeight: 18, fontWeight: "500" }, navIcon: { width: 24, height: 24 },
-  capsuleLoading: { flexDirection: "row", gap: 8, alignItems: "center" },
   commentBackdrop: StyleSheet.absoluteFill,
   toolbar: { paddingHorizontal: 16, paddingTop: 12, flexDirection: "row", alignItems: "center", gap: 8 }, composer: { flex: 1, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.08)", justifyContent: "center", paddingHorizontal: 12 }, composerText: { color: "#979799", fontSize: 14 }, tool: { width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.08)", alignItems: "center", justifyContent: "center" }, up: { width: 72, height: 36, borderRadius: 18, backgroundColor: "#FE1F4C", alignItems: "center", justifyContent: "center" }, upText: { color: "#fff", fontSize: 12, fontWeight: "500" },
 });
