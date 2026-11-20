@@ -39,7 +39,10 @@ async function report(): Promise<void> {
   reportStage = "prepare";
   const eventTime = Date.now();
   const date = localDateTime(new Date(eventTime)).slice(0, 10);
-  if (await storage.get(REPORT_DATE_KEY) === date) return;
+  if (await storage.get(REPORT_DATE_KEY) === date) {
+    logger.debug("attribution.activation_skipped", { reason: "already_reported_today", date });
+    return;
+  }
   const toolkit = ExpoAppToolkit;
   if (!toolkit?.getAttributionAppInfo) {
     logger.warn("attribution.activation_skipped", { reason: "native_app_info_unavailable" });
