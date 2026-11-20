@@ -314,6 +314,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     const roomVersion = currentRoomVersion;
     const accessToken = token;
     let refreshing = false;
+    let lastRoomMembers: Awaited<ReturnType<typeof voiceRoomApi.getRoomMembers>>["members"] = [];
     let refreshAgain = false;
     async function refresh() {
       if (refreshing) {
@@ -330,7 +331,11 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           clubId ? channelRoomApi.stats(clubId).catch(() => null) : Promise.resolve(null),
           channelRoomApi.permissions(roomId, accessToken).catch(() => null),
         ]);
-        const roomMembers = Array.isArray(memberSnapshot?.members) ? memberSnapshot.members.filter((member) => member && typeof member === "object") : [];
+        // 成员接口失败时沿用上次快照，避免把临时拉取失败误判为离房。
+        if (Array.isArray(memberSnapshot?.members)) {
+          lastRoomMembers = memberSnapshot.members.filter((member) => member && typeof member === "object");
+        }
+        const roomMembers = lastRoomMembers;
         const ids = [...new Set([...roomMembers.map((member) => String(member.userId)), ...snapshot.seats.map((seat) => String(seat.userId))])];
         await useUserProfileStore.getState().hydrateProfiles(ids, accessToken);
         if (!active) {

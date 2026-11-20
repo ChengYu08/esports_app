@@ -78,6 +78,7 @@ type MemberProfileCardProps = {
   operate?: (action: { type: string; micId?: string; userId?: string }) => Promise<unknown>;
   /** 点「移动」回调：父级先收起本卡，待退场结束后再拉起移动人员弹层（iOS 无法叠加两个原生 Modal） */
   onMove?: (member: MemberProfileCardMember) => void;
+  onSendGift?: (member: MemberProfileCardMember) => void;
   /** 本卡退场动画结束后的回调：父级在此时挂下一个弹窗 */
   onExited?: () => void;
   onClose: () => void;
@@ -100,7 +101,7 @@ function AdminActionButton({ label, onPress, disabled }: { label: string; onPres
  * - 普通用户看陪玩师（有在售服务）：主页+下单（下单走主页内正常下单流程）
  * - 普通用户看非陪玩师：仅主页
  */
-export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, micState, operate, onMove, onExited, onClose }: MemberProfileCardProps) {
+export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, micState, operate, onMove, onSendGift, onExited, onClose }: MemberProfileCardProps) {
   const [cardEntrance] = useState(() => new Animated.Value(0));
   const user = useAuthStore((state) => state.user);
   const [lastMember, setLastMember] = useState(member);
@@ -405,6 +406,11 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                 <Pressable accessibilityRole="button" accessibilityLabel="主页" onPress={goProfile} style={[styles.actionButton, styles.homeButton]}>
                   <Text style={styles.homeButtonText}>主页</Text>
                 </Pressable>
+                {!isSelf && member && onSendGift ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel="送礼" onPress={() => onSendGift(member)} style={[styles.actionButton, styles.orderButton]}>
+                    <Text style={styles.orderButtonText}>送礼</Text>
+                  </Pressable>
+                ) : null}
                 {!selfView && (isAdmin || isCompanion) ? (
                   <Pressable accessibilityRole="button" accessibilityLabel="下单" onPress={goOrder} style={[styles.actionButton, styles.orderButton]}>
                     <Text style={styles.orderButtonText}>下单</Text>

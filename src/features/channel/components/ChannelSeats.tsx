@@ -13,13 +13,14 @@ const SEAT_MUTED = require("../../../../assets/images/channel/seat-muted.svg");
 const SEAT_MIC_ON = require("../../../../assets/images/channel/seat-mic-on.svg");
 const SEAT_MIC_IDLE = require("../../../../assets/images/channel/seat-mic-off.svg");
 
-export const ChannelSeats = memo(function ChannelSeats({ state, members, speaking, onSeatPress, onMemberPress }: {
+export const ChannelSeats = memo(function ChannelSeats({ state, members, speaking, onSeatPress, onMemberPress, onAvatarRef }: {
   state: ChannelMicState;
   members: Member[];
   speaking: string[];
   onSeatPress: (seatNo: number) => void;
   /** 点击已上麦成员：弹成员信息卡（空位仍走 onSeatPress 上麦） */
-  onMemberPress?: (member: { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; micId?: string }) => void;
+  onMemberPress?: (member: { userId: string; nickname?: string; avatar?: string; micId?: string }) => void;
+  onAvatarRef?: (userId: string, view: View | null) => void;
 }) {
   return (
     <View style={styles.grid}>
@@ -38,13 +39,17 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
             disabled={!enabled && !seat}
             onPress={() => {
               if (seat) {
-                onMemberPress?.({ userId: String(seat.userId), nickname: member?.nickname, headImage: member?.headImage, roleName: member?.roleName, roleCode: member?.roleCode, micId: seat.micId });
+                onMemberPress?.({ userId: String(seat.userId), nickname: member?.nickname, avatar: member?.headImage, micId: seat.micId });
                 return;
               }
               onSeatPress(number);
             }}
           >
-            <View style={styles.avatarWrap}>
+            <View
+              ref={seat && onAvatarRef ? (view) => onAvatarRef(String(seat.userId), view) : undefined}
+              collapsable={false}
+              style={styles.avatarWrap}
+            >
               {seat ? (
                 <>
                   {/* 说话波纹：三圈同心圆，由外到内描边渐实（对齐 Figma） */}
@@ -74,7 +79,7 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
 });
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 8, rowGap: 16, columnGap: 16 },
+  grid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 8, rowGap: 16 },
   slot: { width: "25%", height: 66, alignItems: "center", gap: 2 },
   avatarWrap: { width: 48, height: 48, justifyContent: "center", alignItems: "center" },
   avatar: { width: 36, height: 36, borderRadius: 18, borderColor: "#fff", borderWidth: 1 },

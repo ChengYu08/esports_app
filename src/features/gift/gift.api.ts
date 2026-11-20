@@ -14,6 +14,8 @@ export type ShopGift = {
   staticResourceUrl?: string;
   tagImageUrl?: string;
   mockAnimationSize?: GiftAnimationSize;
+  roomBubbleEnabled?: boolean;
+  memberExclusiveLabel?: string;
 };
 
 export type GiftCategory = { categoryId: string; name: string; gifts: ShopGift[] };

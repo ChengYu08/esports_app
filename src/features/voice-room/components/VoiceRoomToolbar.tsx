@@ -1,6 +1,7 @@
 import { Gift24Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
+import type { Ref } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -41,6 +42,7 @@ type VoiceRoomToolbarProps = {
   onOpenMessages: () => void;
   onInvite: () => void;
   onOpenGift?: () => void;
+  giftButtonRef?: Ref<View>;
   onCallService: () => void;
   onServiceDispatch?: () => void;
   onSelectCompanion?: () => void;
@@ -65,6 +67,7 @@ export function VoiceRoomToolbar({
   onOpenMessages,
   onInvite,
   onOpenGift,
+  giftButtonRef,
   onCallService,
   onServiceDispatch,
   onSelectCompanion,
@@ -139,6 +142,8 @@ export function VoiceRoomToolbar({
         </Pressable>
         {onOpenGift ? (
           <Pressable
+            ref={giftButtonRef}
+            collapsable={giftButtonRef ? false : undefined}
             accessibilityRole="button"
             accessibilityLabel="语聊房送礼"
             onPress={onOpenGift}

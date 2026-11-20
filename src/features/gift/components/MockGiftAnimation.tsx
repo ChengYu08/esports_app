@@ -28,7 +28,7 @@ const voiceRoomViewports = StyleSheet.create<Record<GiftAnimationSize, ViewStyle
 
 type PlaybackGift = Pick<MockGiftMessage, "id" | "iconAsset" | "mockAnimationSize">;
 type PlaybackProps = { gift: PlaybackGift; onFinished: () => void };
-type GiftScene = "private-chat" | "voice-room";
+type GiftScene = "private-chat" | "voice-room" | "channel-room";
 
 export function MockGiftAnimation({
   gift, preload, onFinished, scene = "private-chat",
@@ -36,13 +36,14 @@ export function MockGiftAnimation({
   const player = useAudioPlayer(audio, { downloadFirst: true });
 
   if (gift) {
-    const viewports = scene === "private-chat" ? privateChatViewports : voiceRoomViewports;
+    const viewports = scene === "voice-room" ? voiceRoomViewports : privateChatViewports;
     return (
       <GiftPlayback
         key={gift.id}
         gift={gift}
         player={player}
         viewport={viewports[gift.mockAnimationSize ?? "SMALL"]}
+        duration={scene === "channel-room" ? 3800 : ANIMATION_DURATION_MS}
         onFinished={onFinished}
       />
     );
@@ -54,7 +55,7 @@ export function MockGiftAnimation({
   return null;
 }
 
-function GiftPlayback({ gift, player, viewport, onFinished }: PlaybackProps & { player: AudioPlayer; viewport: ViewStyle }) {
+function GiftPlayback({ gift, player, viewport, duration, onFinished }: PlaybackProps & { player: AudioPlayer; viewport: ViewStyle; duration: number }) {
   const [failed, setFailed] = useState(false);
   const size = gift.mockAnimationSize;
   const animated = Boolean(animation && size && !failed);
@@ -86,7 +87,7 @@ function GiftPlayback({ gift, player, viewport, onFinished }: PlaybackProps & { 
       return;
     }
     started.current = true;
-    playbackTimer.current = setTimeout(onFinished, ANIMATION_DURATION_MS);
+    playbackTimer.current = setTimeout(onFinished, duration);
     try {
       if (player.isLoaded) {
         player.seekTo(0).catch(() => undefined);
@@ -122,7 +123,7 @@ function GiftPlayback({ gift, player, viewport, onFinished }: PlaybackProps & { 
   );
 }
 
-function StaticGiftEffect({ gift, onFinished }: PlaybackProps) {
+export function StaticGiftEffect({ gift, onFinished }: PlaybackProps) {
   const [failed, setFailed] = useState(false);
   const [progress] = useState(() => new Animated.Value(0));
 

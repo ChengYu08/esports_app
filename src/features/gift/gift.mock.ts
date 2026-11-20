@@ -49,7 +49,7 @@ export type MockGiftReceipt = {
   gift: ShopGift;
   quantity: number;
   sentAt: number;
-  source: "私聊" | "语聊房";
+  source: "私聊" | "语聊房" | "频道房";
 };
 
 type MockGiftAccount = {
@@ -157,6 +157,23 @@ export function getMockRoomGiftShop() {
   return filterUnavailableGifts(buildMockRoomGiftShop());
 }
 
+export function getMockChannelGiftShop(): PrivateGiftShop {
+  const shop = buildMockRoomGiftShop();
+  const gifts = shop.categories[0].gifts;
+  return filterUnavailableGifts({
+    ...shop,
+    categories: [
+      { categoryId: "channel-standard", name: "普通", gifts: gifts.slice(0, 8) },
+      {
+        categoryId: "channel-premium", name: "豪华", gifts: [
+          { ...gifts[8], memberExclusiveLabel: "黄金专属" },
+          { ...gifts[9], roomBubbleEnabled: false },
+        ],
+      },
+    ],
+  });
+}
+
 export function getMockGiftWallId(giftId: string) {
   // 红花是房间专属样例，其余带房间前缀的样例与私聊是同一款礼物。
   return giftId === "room-mock-rose" ? giftId : giftId.replace(/^room-/, "");
@@ -227,7 +244,7 @@ export function getMockGiftWall(receipts: MockGiftReceipt[], catalog: ShopGift[]
 }
 
 export function sendMockRoomGift({
-  roomKey, sender, recipients, giftId, quantity, requestNo,
+  roomKey, sender, recipients, giftId, quantity, requestNo, channel = false,
 }: {
   roomKey: string;
   sender: RoomGiftRecipient;
@@ -235,6 +252,7 @@ export function sendMockRoomGift({
   giftId: string;
   quantity: number;
   requestNo: string;
+  channel?: boolean;
 }): MockRoomGiftOrder {
   const { accounts, roomOrders, receiptsByUser, wallets } = useGiftMockStore.getState();
   const account = accounts[sender.userId] ?? initialAccount;
@@ -249,9 +267,13 @@ export function sendMockRoomGift({
   if (!roomKey || !sender.userId || !targets.length) {
     throw new GiftSendRejectedError("请选择收礼人");
   }
-  const gift = getMockRoomGiftShop().categories.flatMap((category) => category.gifts).find((item) => item.giftId === giftId);
+  const shop = channel ? getMockChannelGiftShop() : getMockRoomGiftShop();
+  const gift = shop.categories.flatMap((category) => category.gifts).find((item) => item.giftId === giftId);
   if (!gift) {
     throw new GiftSendRejectedError("该礼物已下架，请重新选择", true);
+  }
+  if (gift.memberExclusiveLabel) {
+    throw new GiftSendRejectedError(`该礼物为${gift.memberExclusiveLabel}`);
   }
   const total = gift.price * quantity * targets.length;
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_GIFT_QUANTITY || !Number.isSafeInteger(total)) {
@@ -264,7 +286,7 @@ export function sendMockRoomGift({
   const order = { id, sender, recipients: targets, gift, quantity, sentAt: Date.now() };
   const nextReceipts = { ...receiptsByUser };
   for (const { userId } of targets) {
-    const receipt: MockGiftReceipt = { id, sender, gift, quantity, sentAt: order.sentAt, source: "语聊房" };
+    const receipt: MockGiftReceipt = { id, sender, gift, quantity, sentAt: order.sentAt, source: channel ? "频道房" : "语聊房" };
     nextReceipts[userId] = [...(receiptsByUser[userId] ?? []), receipt];
   }
   useGiftMockStore.setState({
