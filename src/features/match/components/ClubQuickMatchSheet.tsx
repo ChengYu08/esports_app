@@ -422,7 +422,7 @@ export function ClubQuickMatchSheet({
     isReception,
     onClose,
     submitting,
-    user?.id,
+    user,
   ]);
 
   const handlePublish = useCallback(async () => {
