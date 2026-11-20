@@ -29,6 +29,7 @@ export interface ChannelRoom {
   micMode?: "FREE" | "QUEUE";
   micCount?: number;
   backgroundUrl?: string;
+  coverUrl?: string | null;
   accessType?: string;
   notice?: string;
 }

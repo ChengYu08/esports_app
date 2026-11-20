@@ -1,6 +1,6 @@
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
-import { AddCircle24Regular, Checkmark16Regular, ChevronDown16Regular, Dismiss24Regular } from "@fluentui/react-native-icons";
+import { AddCircle24Regular, Checkmark16Regular, ChevronDown16Regular, Dismiss24Regular, DocumentBulletList24Regular } from "@fluentui/react-native-icons";
 import { randomUUID } from "expo-crypto";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -78,8 +78,7 @@ function useRemarkAboveKeyboard(keyboardVisible: boolean) {
 }
 
 /** 非指定派单表单的独立状态（与指定大神下单互不共享） */
-type RankRequirement = "UNLIMITED" | "STAR" | "KING" | "GLORY" | "PEAK";
-type MatchFormState = { buyer?: DispatchMember; game: string; match: ChannelMatchValue | null; remark: string; rankRequirement: RankRequirement };
+type MatchFormState = { buyer?: DispatchMember; game: string; match: ChannelMatchValue | null; remark: string };
 /** 指定大神下单表单的独立状态 */
 type DesignatedFormState = { buyer?: DispatchMember; game: string; cards: Card[]; remark: string };
 
@@ -114,7 +113,7 @@ export default function ChannelDispatchScreen() {
     return () => { showSub.remove(); hideSub.remove(); };
   }, []);
   // 两个 tab 各自独立的表单状态
-  const [matchForm, setMatchForm] = useState<MatchFormState>({ game: "", match: null, remark: "", rankRequirement: "UNLIMITED" });
+  const [matchForm, setMatchForm] = useState<MatchFormState>({ game: "", match: null, remark: "" });
   const [designatedForm, setDesignatedForm] = useState<DesignatedFormState>({ game: "", cards: [newCard()], remark: "" });
   useEffect(() => navigation.addListener("beforeRemove", (event) => {
     if ((busy || pending) && !allowLeave.current) {
@@ -229,7 +228,7 @@ export default function ChannelDispatchScreen() {
         if (useAuthStore.getState().accessToken !== token || useAuthStore.getState().user?.id !== ownerId || activeRoom?.roomId !== currentRoom?.roomId || activeRoom?.roomVersion !== currentRoom?.roomVersion) {
           return;
         }
-        await publishQuickMatch({ clubId: Number(context.data.clubId), buyerUserId: Number(matchForm.buyer.userId), roomId: Number(roomId), publishType: "RECEPTION", gameId: Number(matchForm.game), gameModeId: Number(matchForm.match.gameModeId), gameLevelId: Number(matchForm.match.gameLevelId), gameServiceId: Number(matchForm.match.gameServiceId), genderRequirement: matchForm.match.genderRequirement, quantity: matchForm.match.quantity, needVoice: false, voiceRequirement: "NONE", rankRequirement: matchForm.rankRequirement, companionPreference: matchForm.match.companionPreference, remark: matchForm.remark.trim() || undefined }, token);
+        await publishQuickMatch({ clubId: Number(context.data.clubId), buyerUserId: Number(matchForm.buyer.userId), roomId: Number(roomId), publishType: "RECEPTION", gameId: Number(matchForm.game), gameModeId: Number(matchForm.match.gameModeId), gameLevelId: Number(matchForm.match.gameLevelId), gameServiceId: Number(matchForm.match.gameServiceId), genderRequirement: matchForm.match.genderRequirement, quantity: matchForm.match.quantity, needVoice: false, voiceRequirement: "NONE", companionPreference: matchForm.match.companionPreference, remark: matchForm.remark.trim() || undefined }, token);
         const nextRoom = useVoiceRoomSessionStore.getState().activeRoom;
         if (useAuthStore.getState().accessToken !== token || useAuthStore.getState().user?.id !== ownerId || activeRoom?.roomId !== nextRoom?.roomId || activeRoom?.roomVersion !== nextRoom?.roomVersion) {
           return;
@@ -274,7 +273,7 @@ export default function ChannelDispatchScreen() {
   return <View style={styles.screen}>
     {/* 沉浸式状态栏：与头部同色白底 */}
     <View style={{ height: insets.top, backgroundColor: "white" }} />
-    <View style={styles.header}><Pressable onPress={close} hitSlop={12}><Text style={styles.back}>‹</Text></Pressable><Text style={styles.title}>代客下单</Text><View style={{ width: 20 }} /></View>
+    <View style={styles.header}><Pressable onPress={close} hitSlop={12}><Text style={styles.back}>‹</Text></Pressable><Text style={styles.title}>代客下单</Text><Pressable accessibilityRole="button" accessibilityLabel="派单记录" disabled={disabled} hitSlop={8} onPress={() => router.push("/club/channel-dispatch-records")}><DocumentBulletList24Regular width={24} height={24} color="#0A0A0A" /></Pressable></View>
     {context.isLoading ? <DispatchSkeleton /> : context.error || !context.data?.canDispatch ? <Text style={styles.error}>无法获取派单权限，请返回重试</Text> : <>
       <RoomManagementTabs tabs={dispatchTabs} progress={pagerProgress} activeKey={tab} onSelect={(item) => { if (pending || busy) { return; } setTab(item.key as "match" | "designated"); pagerRef.current?.setPage(item.key === "designated" ? 1 : 0); }} />
       {/* 键盘弹出时整块上抬（iOS padding / Android height，对齐 MatchPublishScreen）；按钮区弹出期间隐藏 */}
@@ -365,18 +364,12 @@ function FieldSelect({ label, value, avatar, disabled, onPress }: { label: strin
   </View>;
 }
 
-/** 游戏选择：垂直列表，一行一个；超过 10 个时内部滚动，默认露出第 11 个的一半提示可滑 */
+/** 游戏选择：灰底胶囊自适应内容宽度，横向流式换行排列（数量多时由页面外层 ScrollView 滚动） */
 function GameField({ games, game, disabled, onChange }: { games: MatchGame[]; game: string; disabled: boolean; onChange: (id: string) => void }) {
-  // 行高 40 + 行距 8：10 行整 + 第 11 行露出 20（半行）= 10.5 * 40 + 10 * 8 = 500
-  const GAME_ROW_HEIGHT = 40;
-  const GAME_ROW_GAP = 8;
-  const listMaxHeight = games.length > 10 ? 10.5 * GAME_ROW_HEIGHT + 10 * GAME_ROW_GAP : undefined;
   return <View style={styles.field}>
     <FieldTitle label="游戏" />
     <View style={styles.gameListWrap}>
-      <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={listMaxHeight != null ? { maxHeight: listMaxHeight } : undefined} contentContainerStyle={styles.gameList}>
-        {games.map((item) => <Pressable key={item.id} disabled={disabled} onPress={() => onChange(item.id)} style={[styles.game, game === item.id && styles.gameSelected]}>{item.iconUrl ? <CachedImage source={{ uri: item.iconUrl }} style={styles.gameIcon} /> : <View style={styles.gameIconFallback} />}<Text style={game === item.id ? styles.gameSelectedText : styles.gameText} numberOfLines={1}>{item.name}</Text></Pressable>)}
-      </ScrollView>
+      {games.map((item) => <Pressable key={item.id} disabled={disabled} onPress={() => onChange(item.id)} style={[styles.game, game === item.id && styles.gameSelected]}>{item.iconUrl ? <CachedImage source={{ uri: item.iconUrl }} style={styles.gameIcon} /> : <View style={styles.gameIconFallback} />}<Text style={game === item.id ? styles.gameSelectedText : styles.gameText} numberOfLines={1}>{item.name}</Text></Pressable>)}
     </View>
   </View>;
 }
@@ -409,7 +402,6 @@ function MatchFormPage({ form, patch, games, disabled, keyboardVisible, clubId, 
         <FieldSelect label="下单用户" value={form.buyer?.nickname} avatar={form.buyer?.avatar} disabled={disabled} onPress={onSelectBuyer} />
         <GameField games={games} game={form.game} disabled={disabled} onChange={(id) => { if (id === form.game) { return; } patch({ game: id, match: null }); }} />
         <ChannelMatchForm key={form.game} clubId={clubId} gameId={form.game} token={token} disabled={disabled} onChange={onMatchChange} />
-        <View style={styles.field}><FieldTitle label="段位要求" /><View style={styles.rankList}>{([ ["UNLIMITED", "不限段位"], ["STAR", "星耀"], ["KING", "王者"], ["GLORY", "荣耀王者"], ["PEAK", "巅峰赛"] ] as const).map(([value, label]) => <Pressable key={value} disabled={disabled} style={[styles.rankOption, form.rankRequirement === value && styles.rankSelected]} onPress={() => patch({ rankRequirement: value })}><Text style={[styles.rankText, form.rankRequirement === value && styles.rankTextSelected]}>{label}</Text></Pressable>)}</View></View>
         <RemarkField value={form.remark} disabled={disabled} onChange={(remark) => patch({ remark })} fieldRef={kb.remarkRef} onFocus={kb.onRemarkFocus} onBlur={kb.onRemarkBlur} />
       </View>
     </ScrollView>
@@ -481,11 +473,6 @@ const styles = StyleSheet.create({
   // 一张连续白色表单卡：所有字段间距 16
   card: { backgroundColor: "white", padding: 16, gap: 16 },
   field: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  rankList: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  rankOption: { height: 32, paddingHorizontal: 12, justifyContent: "center", borderRadius: 4, backgroundColor: "#F5F6F7" },
-  rankSelected: { backgroundColor: "#FFF5F7", borderWidth: 0.5, borderColor: "#FE4267" },
-  rankText: { fontSize: 12, color: "#0D0D0F" },
-  rankTextSelected: { color: "#FE1F4C", fontWeight: "500" },
   // 数量行（设计稿 row alignItems center）：与 28 高的步进器垂直居中，标题不用 paddingTop
   fieldCenter: { flexDirection: "row", alignItems: "center", gap: 12 },
   fieldTitle: { width: 65, flexDirection: "row", alignItems: "center", gap: 2, paddingTop: 7 },
@@ -497,10 +484,10 @@ const styles = StyleSheet.create({
   selectAvatar: { width: 24, height: 24, borderRadius: 12 },
   placeholder: { fontSize: 12, lineHeight: 18, color: "#CACACC" },
   value: { fontSize: 12, lineHeight: 18, color: "#0D0D0F", flexShrink: 1 },
-  // 游戏垂直列表：外层限高（>10 个时内部滚动），一行一个胶囊
-  gameListWrap: { flex: 1 },
-  gameList: { gap: 8 },
-  game: { height: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, borderRadius: 4, backgroundColor: "#F5F6F7" },
+  // 游戏胶囊流式换行容器：横向排列、自适应换行，间距 8（RN gap 同作用于行/列两个方向）
+  gameListWrap: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  // 胶囊自适应内容宽度（设计稿 padding 8/12 + 图标 24 = 高 40），随文字长短伸缩
+  game: { height: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 4, backgroundColor: "#F5F6F7" },
   gameSelected: { backgroundColor: "#FFF5F7", borderWidth: 0.5, borderColor: "#FE4267" },
   gameIcon: { width: 24, height: 24, borderRadius: 4 },
   gameIconFallback: { width: 24, height: 24, borderRadius: 4, backgroundColor: "#D9D9D9" },

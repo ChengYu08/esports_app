@@ -8,7 +8,6 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Animated, { FadeIn, LinearTransition } from "react-native-reanimated";
 
 import { fetchClubDetail } from "@/features/home/api/home.api";
 import { subscribeRongCommands } from "@/features/message/rongcloud-im";
@@ -441,15 +440,17 @@ export default function ChannelLobbyScreen() {
             </Pressable>
           </View>
         </View>
-        <Animated.View layout={LinearTransition.duration(180)} style={styles.navActions}>
+        {/* 顶部按钮组：静态渲染，无入场/布局动画——管理角色权限异步就绪时按钮直接出现，
+            避免 LinearTransition 过渡造成按钮跳动、关闭按钮被挤出可视区 */}
+        <View style={styles.navActions}>
           {/* 分享：复制频道大厅邀请链接到剪贴板（对齐 PC 端分享逻辑），提示带成功标志 */}
           <Pressable accessibilityLabel="分享房间" onPress={handleShareLobby} style={styles.navButton}><ShareCircleIcon size={24} color="#fff" /></Pressable>
           {/* 设置：管理角色（会长/语聊接待）可见，交互后续接房间设置面板，先占位 */}
-          {isAdminRole ? <Animated.View entering={FadeIn.duration(180)}><Pressable accessibilityLabel="房间设置" onPress={() => { if (room?.id) { router.push({ pathname: "/club/channel-room-management", params: { roomId: String(room.id), onlineCount: String(onlineCount ?? 0) } }); } }} style={styles.navButton}><Image source={navSettingsIcon} style={styles.navIcon} contentFit="contain" /></Pressable></Animated.View> : null}
+          {isAdminRole ? <Pressable accessibilityLabel="房间设置" onPress={() => { if (room?.id) { router.push({ pathname: "/club/channel-room-management", params: { roomId: String(room.id), onlineCount: String(onlineCount ?? 0) } }); } }} style={styles.navButton}><Image source={navSettingsIcon} style={styles.navIcon} contentFit="contain" /></Pressable> : null}
           {/* 最小化：收起为悬浮胶囊，音频会话保持 */}
           <Pressable accessibilityLabel="最小化房间" onPress={minimize} style={styles.navButton}><MinimizeIcon size={24} color="#fff" /></Pressable>
           <Pressable accessibilityLabel="退出房间" onPress={requestClose} style={styles.navButton}><Dismiss24Regular color="#fff" /></Pressable>
-        </Animated.View>
+        </View>
       </View>
       {busy ? <View style={styles.center}><ActivityIndicator color="#fff" /><Text style={styles.centerText}>正在连接房间…</Text></View> : !room ? (
         // 密码房拦截：由进房输密弹窗自动弹出全屏承接（取消即退出大厅），背景不再渲染旧输密 UI；
@@ -470,22 +471,17 @@ export default function ChannelLobbyScreen() {
             <Pressable onPress={() => setTab("orders")} style={styles.tab}><Text style={[styles.tabText, tab === "orders" && styles.selected]}>发单通知</Text>{tab === "orders" ? <View style={styles.underline} /> : null}</Pressable>
           </View>
           {tab === "chat" ? (
-            <FlatList ref={listRef} onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; }} onContentSizeChange={() => { if (nearBottom.current) { listRef.current?.scrollToEnd({ animated: false }); } }} style={styles.messages} data={messages} keyExtractor={(item) => item.id} ListHeaderComponent={<><View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>遵守法律法规，做文明网友！</Text></View>{room.notice ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: item.nickname, avatar: item.avatar })}><Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><Text style={styles.messageName}>{(() => { const role = members.find((member) => String(member.userId) === String(item.userId)); const color = role?.roleCode ? ROLE_TAG_COLORS[role.roleCode] : undefined; return role?.roleName && color ? <Text style={{ color: color.text, backgroundColor: color.bg, fontSize: 10, fontWeight: "600" }}>{` ${role.roleName} `}</Text> : null; })()} {" "}{item.nickname || (item.userId ? `用户${item.userId}` : "房间消息")}</Text><View style={styles.bubble}>{item.orderInviteId && orders.find((order) => String(order.inviteId) === item.orderInviteId) ? <RoomOrderNoticeCard invite={orders.find((order) => String(order.inviteId) === item.orderInviteId)!} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} /> : item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>} />
+            <FlatList ref={listRef} onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; }} onContentSizeChange={() => { if (nearBottom.current) { listRef.current?.scrollToEnd({ animated: false }); } }} style={styles.messages} data={messages} keyExtractor={(item) => item.id} ListHeaderComponent={<><View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>遵守法律法规，做文明网友！</Text></View>{room.notice ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: item.nickname, avatar: item.avatar })}><Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><Text style={styles.messageName}>{(() => { const role = members.find((member) => String(member.userId) === String(item.userId)); const color = role?.roleCode ? ROLE_TAG_COLORS[role.roleCode] : undefined; return role?.roleName && color ? <Text style={{ color: color.text, backgroundColor: color.bg, fontSize: 10, fontWeight: "600" }}>{` ${role.roleName} `}</Text> : null; })()} {" "}{item.nickname || (item.userId ? `用户${item.userId}` : "房间消息")}</Text><View style={[styles.bubble, !item.orderInviteId && styles.bubbleHug]}>{item.orderInviteId && orders.find((order) => String(order.inviteId) === item.orderInviteId) ? <RoomOrderNoticeCard invite={orders.find((order) => String(order.inviteId) === item.orderInviteId)!} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} /> : item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>} />
           ) : <FlatList style={styles.messages} data={noticeMessages} keyExtractor={(item) => item.id} ListEmptyComponent={<Text style={styles.empty}>暂无发单通知</Text>} renderItem={({ item }) => { const invite = orders.find((order) => String(order.inviteId) === item.orderInviteId); return <View style={styles.notice}><View style={styles.noticeSender}><Image source={invite?.creatorAvatar || item.avatar ? { uri: invite?.creatorAvatar || item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.noticeSenderAvatar} /><Text style={styles.noticeSenderName} numberOfLines={1}>{invite?.creatorNickname || item.nickname || "接待"}</Text></View>{invite ? <RoomOrderNoticeCard invite={invite} /> : <RoomOrderPublicNotice summary={item.orderInviteSummary} />}</View>; }} />}
           {error || (tab === "orders" && orderError) ? <Text style={styles.error}>{error || orderError}</Text> : null}
-          <Animated.View layout={LinearTransition.duration(180)} style={styles.capsules}>
-            {isAdminRole ? (
-              <Animated.View entering={FadeIn.duration(180)}><LobbyCapsule icon={dispatchIcon} label="代客派单" accessibilityLabel="代客派单" onPress={() => router.push({ pathname: "/club/channel-dispatch", params: { roomId: String(room.id) } })} /></Animated.View>
-            ) : null}
-            {/* 连麦管理：有审批权限的角色（会长/语聊接待）可见可拉起审批面板，人数为当前排队长度 */}
-            {canApproveMic ? (
-              <Animated.View entering={FadeIn.duration(180)}><LobbyCapsule icon={micCapsuleIcon} label={`连麦管理 ${queueCount}`} accessibilityLabel="连麦管理" onPress={() => setMicManageVisible(true)} /></Animated.View>
-            ) : permissionsReady && !isAdminRole && queueCount > 0 ? (
-              // 普通用户在两种上麦模式下均可查看当前排队人数。
-              <Animated.View entering={FadeIn.duration(180)}><LobbyCapsule icon={micCapsuleIcon} label={`排队中 ${queueCount}`} accessibilityLabel="排队中" onPress={() => setQueueSheetVisible(true)} /></Animated.View>
-            ) : null}
+          {/* 底部胶囊组：静态渲染，无入场/布局动画——LinearTransition/FadeIn 的动画中间态在消息
+              高频重渲染下会卡在旧位置，画到聊天滚动区上造成重叠；静态布局天然由 flex 让位互不重叠 */}
+          <View style={styles.capsules}>
+            {isAdminRole ? <LobbyCapsule icon={dispatchIcon} label="代客派单" accessibilityLabel="代客派单" onPress={() => router.push({ pathname: "/club/channel-dispatch", params: { roomId: String(room.id) } })} /> : null}
+            {/* 连麦管理：有审批权限的角色（会长/语聊接待）可见可拉起审批面板，人数为当前排队长度；普通用户可见「排队中」 */}
+            {canApproveMic ? <LobbyCapsule icon={micCapsuleIcon} label={`连麦管理 ${queueCount}`} accessibilityLabel="连麦管理" onPress={() => setMicManageVisible(true)} /> : permissionsReady && !isAdminRole && queueCount > 0 ? <LobbyCapsule icon={micCapsuleIcon} label={`排队中 ${queueCount}`} accessibilityLabel="排队中" onPress={() => setQueueSheetVisible(true)} /> : null}
             <LobbyCapsule icon={roomListIcon} label="房间列表" accessibilityLabel="打开房间列表" onPress={() => setRoomListVisible(true)} />
-          </Animated.View>
+          </View>
           {/* 聊天面板展开时覆盖其余区域的点击捕获层：点外部收起键盘并关闭面板（与语聊房一致） */}
           {commentOpen ? <Pressable accessibilityLabel="关闭聊天面板" style={styles.commentBackdrop} onPress={dismissCommentFromOutside} /> : null}
           {commentOpen ? (
@@ -606,7 +602,8 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: "row", paddingHorizontal: 16, gap: 24 }, tab: { height: 32, alignItems: "center" }, tabText: { fontSize: 14, lineHeight: 22, color: "rgba(255,255,255,0.6)" }, selected: { color: "#fff", fontWeight: "500" }, underline: { position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" },
   messages: { flex: 1, marginHorizontal: 16, marginTop: 12 }, notice: { backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 6, marginBottom: 4 }, noticeTitle: { color: "#FF943D", fontSize: 12, lineHeight: 18, fontWeight: "500" }, messageText: { color: "#fff", fontSize: 14, lineHeight: 22 },
   noticeSender: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 }, noticeSenderAvatar: { width: 20, height: 20, borderRadius: 10 }, noticeSenderName: { color: "#fff", fontSize: 12, lineHeight: 18, flexShrink: 1 },
-  message: { flexDirection: "row", gap: 8, paddingVertical: 6 }, messageAvatar: { width: 36, height: 36, borderRadius: 18 }, messageBody: { flex: 1, gap: 2 }, messageName: { color: "#fff", fontSize: 12, lineHeight: 18 }, bubble: { backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 8, paddingVertical: 6, paddingHorizontal: 8 }, empty: { color: "rgba(255,255,255,0.6)", textAlign: "center", marginTop: 32 },
+  message: { flexDirection: "row", gap: 8, paddingVertical: 6 }, messageAvatar: { width: 36, height: 36, borderRadius: 18 }, messageBody: { flex: 1, gap: 2 }, messageName: { color: "#fff", fontSize: 12, lineHeight: 18 }, bubble: { backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 8, paddingVertical: 6, paddingHorizontal: 8 }, // 文字/图片气泡宽度自适应内容；订单通知卡保持撑满整行
+  bubbleHug: { alignSelf: "flex-start" }, empty: { color: "rgba(255,255,255,0.6)", textAlign: "center", marginTop: 32 },
   messageImage: { width: 80, height: 73, borderRadius: 8 },
   error: { color: "#FF943D", paddingHorizontal: 16, fontSize: 12 }, capsules: { paddingHorizontal: 16, paddingVertical: 4, flexDirection: "row", gap: 8 }, capsule: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderColor: "rgba(255,255,255,0.3)", borderRadius: 20, paddingHorizontal: 8, paddingVertical: 4 }, capsuleIcon: { width: 16, height: 16 }, capsuleText: { color: "#fff", fontSize: 12, lineHeight: 18, fontWeight: "500" }, navIcon: { width: 24, height: 24 },
   commentBackdrop: StyleSheet.absoluteFill,

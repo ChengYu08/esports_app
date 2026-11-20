@@ -115,7 +115,7 @@ function Card({ item, now, creator, buyer, gameIcon, onCancel }: { item: ProxyOr
   </View>;
 }
 
-export function ProxyOrderPanel({ dispatchType, filter, active }: { dispatchType: "MATCH" | "DESIGNATED"; filter: ProxyFilter; active: boolean }) {
+export function ProxyOrderPanel({ dispatchType, filter, active, bottomPadding }: { dispatchType?: "MATCH" | "DESIGNATED"; filter: ProxyFilter; active: boolean; bottomPadding?: number }) {
   const token = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
   const userId = user?.id;
@@ -139,7 +139,7 @@ export function ProxyOrderPanel({ dispatchType, filter, active }: { dispatchType
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [active]);
-  const items = useMemo(() => (query.data?.pages.flatMap((page) => page.records) ?? []).filter((item) => item.dispatchType === dispatchType && (filter === "all" || statusOf(item, now).filter === filter)), [query.data, dispatchType, filter, now]);
+  const items = useMemo(() => (query.data?.pages.flatMap((page) => page.records) ?? []).filter((item) => (!dispatchType || item.dispatchType === dispatchType) && (filter === "all" || statusOf(item, now).filter === filter)), [query.data, dispatchType, filter, now]);
   const buyerIds = useMemo(() => Array.from(new Set((query.data?.pages.flatMap((page) => page.records) ?? [])
     .filter((item) => item.buyerUserId != null)
     .map((item) => String(item.buyerUserId)))), [query.data]);
@@ -179,7 +179,7 @@ export function ProxyOrderPanel({ dispatchType, filter, active }: { dispatchType
         creator={{ id: user?.id, nickname: item.creatorNickname || user?.nickname, avatar: user?.headImage }}
         buyer={{ id: item.buyerUserId, nickname: item.buyerNickname || buyerProfile?.nickname, avatar: buyerProfile?.headImage }} />;
     }}
-      contentContainerStyle={{ flexGrow: 1, paddingTop: 8, paddingBottom: insets.bottom + 80 }}
+      contentContainerStyle={{ flexGrow: 1, paddingTop: 8, paddingBottom: insets.bottom + (bottomPadding ?? 80) }}
       ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
       ListEmptyComponent={query.isLoading || (query.hasNextPage && !query.isError && !query.isFetchNextPageError) ? <LoadingState /> : <ListFallbackState kind={query.isError || query.isFetchNextPageError ? "loadFailed" : "empty"} message={query.isError || query.isFetchNextPageError ? undefined : "暂无发单记录"} onRetry={query.isFetchNextPageError ? query.fetchNextPage : query.refetch} />}
       ListFooterComponent={items.length ? <PaginationFooter loading={query.isFetchingNextPage} hasMore={query.hasNextPage} pageCount={query.data?.pages.length} failed={query.isFetchNextPageError} onRetry={query.fetchNextPage} /> : null}
@@ -192,8 +192,8 @@ export function ProxyOrderPanel({ dispatchType, filter, active }: { dispatchType
 const styles = StyleSheet.create({
   screen: { flex: 1 }, card: { backgroundColor: "#FFFFFF", paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
   cardHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }, number: { flex: 1, fontSize: 14, fontWeight: "500", color: "#0A0A0A" },
-  status: { color: "#999999", fontSize: 11, lineHeight: 16, fontWeight: "500" }, statusActive: { color: "#1E5EFF" }, statusPaid: { color: "#FF943D" }, row: { flexDirection: "row", gap: 8, alignItems: "flex-start" }, rowLabel: { minWidth: 44, flexShrink: 0, color: "#999999", fontSize: 12, lineHeight: 18 }, rowValue: { flex: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 },
-  personRow: { flexDirection: "row", alignItems: "center", gap: 4 }, personAvatar: { width: 14, height: 14, borderRadius: 7 }, personText: { flexDirection: "row", flexShrink: 1, alignItems: "center" }, personName: { flexShrink: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 }, personId: { flexShrink: 0, color: "#0A0A0A", fontSize: 12, lineHeight: 18 },
+  status: { color: "#979799", fontSize: 11, lineHeight: 16, fontWeight: "500" }, statusActive: { color: "#1E5EFF" }, statusPaid: { color: "#FF943D" }, row: { flexDirection: "row", gap: 8, alignItems: "flex-start" }, rowLabel: { width: 36, flexShrink: 0, color: "#999999", fontSize: 12, lineHeight: 18 }, rowValue: { flex: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 },
+  personRow: { flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0 }, personAvatar: { width: 14, height: 14, borderRadius: 7 }, personText: { flexDirection: "row", flexShrink: 1, alignItems: "center" }, personName: { flexShrink: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 }, personId: { flexShrink: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 },
   gameRow: { flexDirection: "row", alignItems: "center", gap: 6 }, gameIcon: { width: 20, height: 20, borderRadius: 4 }, gameTitle: { flex: 1, color: "#0A0A0A", fontSize: 14, lineHeight: 22, fontWeight: "500" }, priceRow: { flexDirection: "row", alignItems: "center", gap: 4, flex: 1 }, price: { color: "#FE1F4C", fontSize: 12, lineHeight: 18, flexShrink: 1 },
   summaryItem: { gap: 6 },
   orderNumberValue: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }, orderNumberText: { flexShrink: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 },

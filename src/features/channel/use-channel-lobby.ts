@@ -19,6 +19,7 @@ import { ApiError } from "@/core/network/api-client";
 import { channelRoomApi, fetchClubChannelDirectory, getChannelRoomCandidates, type ChannelMicState, type ChannelOrderInvite, type ChannelRoom, type ChannelRoomPermissions } from "./api/channel.api";
 import { fetchChannelMemberRoles } from "./channel-member-roles";
 import { acceptChannelMicState } from "./channel-seat-state";
+import { leaveActiveRoomForChannelInvite } from "./channel-invite-entry";
 
 type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; roleWeight: number };
 
@@ -100,7 +101,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       let session: ActiveVoiceRoom | null = null;
       let joinedIm = false;
       let newlyJoined = false;
-      const initialRoom = useVoiceRoomSessionStore.getState().activeRoom;
+      let initialRoom = useVoiceRoomSessionStore.getState().activeRoom;
       const valid = () => {
         const current = useVoiceRoomSessionStore.getState().activeRoom;
         const sameRoom = !current && !initialRoom || Boolean(current && initialRoom && current.roomId === initialRoom.roomId && current.roomVersion === initialRoom.roomVersion);
@@ -119,6 +120,30 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           throw new Error("房间已下架，请选择其他房间");
         }
         const candidates = targetNode ? [targetNode.room as ChannelRoom] : getChannelRoomCandidates(directory);
+        if (initialRoom && targetRoomId && initialRoom.roomId !== targetRoomId) {
+          const target = candidates[0];
+          try {
+            await channelRoomApi.preflight(targetRoomId, randomUUID(), token, password, moveToken);
+          } catch (cause) {
+            if (!password && target?.accessType === "PASSWORD" && cause instanceof Error && cause.message.includes("密码")) {
+              setPasswordBlockedRoom(target);
+            }
+            throw cause;
+          }
+          if (!valid()) {
+            return;
+          }
+          if (!await leaveActiveRoomForChannelInvite(targetRoomId)) {
+            throw new Error("已取消切换房间");
+          }
+          if (cancelled || useAuthStore.getState().accessToken !== token || String(useAuthStore.getState().user?.id) !== String(user.id)) {
+            return;
+          }
+          if (useVoiceRoomSessionStore.getState().activeRoom) {
+            throw new Error("当前语聊房状态已变化，请重试");
+          }
+          initialRoom = null;
+        }
         const joined = await voiceRoomApi.getJoinedRoom(token);
         let joinedId = resolveVoiceRoomId(joined) || "";
         if (initialRoom && initialRoom.roomId !== joinedId) {
@@ -126,6 +151,17 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         }
         // 切房时服务端在房与目标不一致：先退掉残留的在房（switchRoom 已清理本地连接），失败不阻断进入
         if (targetRoomId && joinedId && joinedId !== targetRoomId) {
+          try {
+            await channelRoomApi.preflight(targetRoomId, randomUUID(), token, password, moveToken);
+          } catch (cause) {
+            if (!password && candidates[0]?.accessType === "PASSWORD" && cause instanceof Error && cause.message.includes("密码")) {
+              setPasswordBlockedRoom(candidates[0]);
+            }
+            throw cause;
+          }
+          if (!valid()) {
+            return;
+          }
           await voiceRoomApi.leave(joinedId, joined?.roomVersion ?? "", token).catch(() => {});
           joinedId = "";
         }
