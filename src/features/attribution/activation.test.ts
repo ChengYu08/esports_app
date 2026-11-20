@@ -9,6 +9,7 @@ vi.mock("axios", () => ({ default: { post: mocks.post }, isAxiosError: (error: u
 vi.mock("@/core/config/env", () => ({ env: mocks.env }));
 vi.mock("@/core/storage/storage", () => ({ storage: { get: mocks.get, set: mocks.set } }));
 vi.mock("@/core/logging/logger", () => ({ logger: { debug: vi.fn(), warn: mocks.warn } }));
+vi.mock("@/core/network/device-headers", () => ({ getDeviceHeaders: () => ({}) }));
 vi.mock("../../../modules/expo-app-toolkit", () => ({ default: {
   getAttributionAppInfo: mocks.info, getOAID: mocks.oaid,
   getAndroidId: mocks.androidId, getWebViewUserAgent: mocks.ua, getPzChannel: mocks.channel,
@@ -40,6 +41,7 @@ describe("Android 激活归因", () => {
     expect(JSON.parse(body)).toMatchObject({ appCode: "PZDJ", callbackType: 0, apkType: 0, channelSource: "store", oaid: "oaid-value", androidId: "android-id", ua: "webview-ua", firstInstallTime: 123456, packageName: "com.example", versionCode: 123 });
     expect(JSON.parse(body).eventTime).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
     expect(options.headers.Sign).toMatch(/^[a-f0-9]{32}$/);
+    expect(options.headers).toMatchObject({ oaid: "oaid-value", androidId: "android-id", ua: "webview-ua" });
   });
 
   it("当天已经成功上报则跳过", async () => {

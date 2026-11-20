@@ -4,6 +4,7 @@ import CryptoJS from "crypto-js";
 import { env } from "@/core/config/env";
 import { storage } from "@/core/storage/storage";
 import { logger } from "@/core/logging/logger";
+import { getDeviceHeaders } from "@/core/network/device-headers";
 import ExpoAppToolkit from "../../../modules/expo-app-toolkit";
 
 const BASE_URL = env.environment === "production" ? "https://api.pzds.com" : "http://api.yingbowl.com";
@@ -77,7 +78,7 @@ async function report(): Promise<void> {
   reportStage = "request";
   const response = await axios.post<{ success?: boolean }>(`${BASE_URL}${PATH}`, body, {
     timeout: 15_000,
-    headers: { "Content-Type": "application/json", platform: "ANDROID", PZPlatform: "android", PZOs: "android", PZVersion: info.versionName, PZVersionCode: String(info.versionCode), PZTimestamp: String(timestamp), Random: random, Sign: sign },
+    headers: { ...getDeviceHeaders(), ...(oaid ? { oaid } : {}), ...(androidId ? { androidId } : {}), ...(ua && /^[\x20-\x7e]+$/.test(ua) ? { ua } : {}), "Content-Type": "application/json", platform: "ANDROID", PZPlatform: "android", PZOs: "android", PZVersion: info.versionName, PZVersionCode: String(info.versionCode), PZTimestamp: String(timestamp), Random: random, Sign: sign },
   });
   if (response.data?.success === true) {
     reportStage = "save_date";
