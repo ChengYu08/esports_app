@@ -21,12 +21,12 @@ import {
     type GodFilters,
     type GodListItem,
 } from "@/features/god/api/god.api";
+import { GodListCard } from "@/features/god/components/GodListCard";
 import { fetchGames } from "@/features/home/api/home.api";
 import { useVoicePlayer } from "@/shared/audio/use-voice-player";
 import { useIsOffline } from "@/shared/hooks/use-is-offline";
 import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
 import { CachedImage } from "@/shared/ui/CachedImage";
-import { CompanionCard } from "@/shared/ui/CompanionCard";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 
 const allGamesIcon = require("../../../../assets/svgs/god-all-games.svg");
@@ -174,7 +174,7 @@ function levelTagColor(tagName: string) {
 
 /**
  * 大神列表卡片中间层：隔离屏幕级 state（筛选、语音播放状态）变化，
- * 让 CompanionCard 的 memo 命中，仅重渲染播放状态实际变化的卡片。
+ * 让 GodListCard 的 memo 命中，仅重渲染播放状态实际变化的卡片。
  */
 const GodCard = memo(function GodCard({
   item,
@@ -190,26 +190,11 @@ const GodCard = memo(function GodCard({
   onItemPress: (item: GodListItem) => void;
 }) {
   return (
-    <CompanionCard
-      nickname={item.nickname}
-      avatar={item.avatar}
-      sex={item.sex}
-      age={item.age}
-      introTagText={item.tagName}
-      introTagColor={item.tagColor || levelTagColor(item.tagName)}
-      gameName={item.gameName}
+    <GodListCard
+      item={item}
       gameIconUrl={gameIconUrl}
-      modeName={item.modeName}
-      levelName={item.levelName}
-      serviceName={item.serviceName}
-      signature={item.signature}
-      onlineStatus={item.onlineStatus}
-      gameStatus={item.gameStatus}
-      price={item.price}
-      orderCount={item.orderCount}
-      voiceUrl={item.voiceUrl}
-      voiceDurationSeconds={item.voiceDurationSeconds}
-      voicePlayingUrl={playingUrl}
+      tagColor={item.tagColor || levelTagColor(item.tagName)}
+      playingUrl={playingUrl}
       onToggleVoice={onToggleVoice}
       onPress={() => onItemPress(item)}
     />
@@ -402,10 +387,11 @@ export default function GodListScreen({ active = true }: { active?: boolean }) {
           })}
         </View>
         <FlatList
+          style={styles.cardList}
           data={list}
           keyExtractor={(item) => String(item.userId)}
           renderItem={renderCard}
-          ItemSeparatorComponent={CardDivider}
+          ItemSeparatorComponent={CardSpacer}
           ListEmptyComponent={
             godList.isLoading ? (
               <LoadingState />
@@ -438,6 +424,8 @@ export default function GodListScreen({ active = true }: { active?: boolean }) {
           // 与首页俱乐部列表同口径：悬浮 tab 栏高 58 + 底部安全区，24 不足会被遮末行
           contentContainerStyle={{
             flexGrow: 1,
+            paddingTop: 12,
+            paddingHorizontal: 12,
             paddingBottom: 100 + insets.bottom,
           }}
           refreshControl={
@@ -477,8 +465,8 @@ export default function GodListScreen({ active = true }: { active?: boolean }) {
   );
 }
 
-function CardDivider() {
-  return <View style={styles.divider} />;
+function CardSpacer() {
+  return <View style={styles.cardSpacer} />;
 }
 
 const GamePill = memo(function GamePill({
@@ -599,6 +587,8 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 12,
     paddingTop: 6,
   },
+  cardList: { backgroundColor: "#F5F6F7" },
+  cardSpacer: { height: 12 },
   filterBar: {
     flexDirection: "row",
     paddingHorizontal: 12,
@@ -663,9 +653,4 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   menuOptionTextSelected: { color: "#FE1F4C", fontWeight: "500" },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: "#E9E9EB",
-    marginHorizontal: 16,
-  },
 });

@@ -1,7 +1,10 @@
-import Animated, { useAnimatedStyle, useEvent, useSharedValue, type SharedValue } from "react-native-reanimated";
+import Animated, { useEvent, useSharedValue } from "react-native-reanimated";
 import { createHorizontalSwipeLock } from "@/shared/ui/horizontal-swipe-lock";
 import { createPagerSelection } from "@/shared/ui/pager-selection";
-import { HOME_TABS } from "@/features/home/home-tabs";
+import {
+  HOME_TABS,
+  type HomeContentTab,
+} from "@/features/home/home-tabs";
 import { HorizontalSwipePriorityContext } from "@/shared/ui/HorizontalSwipePriority";
 import PagerView from "react-native-pager-view";
 import { CircleScreen } from "@/features/circle/screens/CircleScreen";
@@ -17,12 +20,10 @@ import {
   settleClubListScroll,
 } from "@/features/home/club-list-scroll";
 import { HomeHeader, HomeTopBar } from "@/features/home/components/HomeHeader";
-import { HomeSkeleton } from "@/features/home/components/HomeSkeleton";
 import { DEFAULT_RANKING_FILTERS } from "@/features/ranking/ranking.config";
 import { HomePopupModal } from "@/features/home/components/HomePopupModal";
 import {
   useHomeBanners,
-  useHomeGameCategories,
   useHomeGames,
   useHomePopup,
 } from "@/features/home/hooks/use-home-data";
@@ -77,17 +78,6 @@ export default function HomeScreen() {
   const gamesPagerRef = useRef<PagerView>(null);
   const gamesPagerIndexRef = useRef(0);
   const [gamesPagerSelection] = useState(createPagerSelection);
-  const gamesPagerProgress = useSharedValue(0);
-  const onGamesPageScroll = useEvent<{
-    eventName: string;
-    position: number;
-    offset: number;
-  }>((event) => {
-    "worklet";
-    if (event.eventName.endsWith("onPageScroll")) {
-      gamesPagerProgress.value = event.position + event.offset;
-    }
-  }, ["onPageScroll"]);
   const [gamesSwipeLock] = useState(createHorizontalSwipeLock);
   const setGamesPagerScrollEnabled = useCallback((enabled: boolean) => {
     gamesPagerRef.current?.setScrollEnabled(enabled);
@@ -109,7 +99,6 @@ export default function HomeScreen() {
   // 已访问频道保留状态，相邻频道提前挂载以支持跟手滑动。
   const [mountedTabs, setMountedTabs] = useState<Record<HomeTab, boolean>>({
     home: true,
-    god: false,
     ranking: false,
     circle: false,
   });
@@ -124,29 +113,18 @@ export default function HomeScreen() {
   const currentTabIndex = HOME_TABS.findIndex((item) => item.key === topTab);
   const shouldMountTab = (tab: HomeTab) =>
     mountedTabs[tab] || Math.abs(HOME_TABS.findIndex((item) => item.key === tab) - currentTabIndex) <= 1;
+  const [homeContentTab, setHomeContentTab] =
+    useState<HomeContentTab>("club");
+  const [godContentMounted, setGodContentMounted] = useState(false);
   const [game, setGame] = useState<GameKey>("");
-  const [category, setCategory] = useState("");
   // 已访问游戏保留挂载状态，相邻游戏提前挂载以支持跟手滑动。
   const [mountedGames, setMountedGames] = useState<Record<string, boolean>>({});
-  const games = useHomeGames(topTab === "home" && focused);
-  const categories = useHomeGameCategories(topTab === "home" && focused);
-  const { refetch: refetchGames } = games;
-  const { refetch: refetchCategories } = categories;
-  const selectedCategory = categories.data?.some((item) => item.id === category)
-    ? category
-    : "";
-  const categoryGames = useMemo(
-    () =>
-      (games.data ?? []).filter(
-        (item) => !selectedCategory || item.gameCategoryId === selectedCategory,
-      ),
-    [games.data, selectedCategory],
+  const games = useHomeGames(
+    topTab === "home" && homeContentTab === "club" && focused,
   );
-  // 后台移除已选品类时，同时清除该品类下的游戏筛选。
-  const isCategoryAvailable = !category || selectedCategory !== "";
+  const { refetch: refetchGames } = games;
   const selectedGame =
-    isCategoryAvailable &&
-    categoryGames.some((item) => String(item.id) === game)
+    (games.data ?? []).some((item) => String(item.id) === game)
       ? game
       : "";
   const banners = useHomeBanners(topTab, focused);
@@ -233,43 +211,11 @@ export default function HomeScreen() {
       };
     }, [resetListScrollState]),
   );
-  // 共享头部按当前游戏页的滚动量塌陷，横滑游戏时在相邻页间插值。
-  const [gamesScrollValues, setGamesScrollValues] = useState<SharedValue<number>[]>([]);
-  const registerGamesScrollValue = useCallback((
-    pageIndex: number,
-    scrollY: SharedValue<number>,
-  ) => {
-    setGamesScrollValues((current) => {
-      if (current[pageIndex] === scrollY) {
-        return current;
-      }
-      const next = current.slice();
-      next[pageIndex] = scrollY;
-      return next;
-    });
-  }, []);
   const [homeHeaderHeight, setHomeHeaderHeight] = useState(0);
   const handleHomeHeaderLayout = useCallback((event: LayoutChangeEvent) => {
     const height = event.nativeEvent.layout.height;
     setHomeHeaderHeight((prev) => (Math.abs(height - prev) > 1 ? height : prev));
   }, []);
-  const homeHeaderTranslateStyle = useAnimatedStyle(() => {
-    if (homeHeaderHeight <= 0) {
-      return { transform: [{ translateY: 0 }] };
-    }
-    const progress = gamesPagerProgress.value;
-    const index = Math.floor(progress);
-    const fraction = progress - index;
-    const clampOffset = (value: number) =>
-      Math.min(Math.max(value, 0), homeHeaderHeight);
-    const valueA = gamesScrollValues[index];
-    const valueB = gamesScrollValues[index + 1];
-    const offsetA = valueA ? clampOffset(valueA.value) : 0;
-    const offsetB = valueB ? clampOffset(valueB.value) : offsetA;
-    const offset = offsetA + (offsetB - offsetA) * fraction;
-    return { transform: [{ translateY: -offset }] };
-  }, [gamesPagerProgress, gamesScrollValues, homeHeaderHeight]);
-
   const selectTopTab = useCallback((tab: HomeTab) => {
     resetListScrollState();
     setTopTab(tab);
@@ -277,20 +223,19 @@ export default function HomeScreen() {
       current[tab] ? current : { ...current, [tab]: true },
     );
   }, [resetListScrollState]);
-  const selectCategory = useCallback((id: string) => {
-    setCategory(id);
-    setGame("");
-    // 品类切换后清空游戏页挂载记录和滚动偏移，pager 回到「全部」。
-    setMountedGames({});
-    setGamesScrollValues([]);
-    gamesPagerIndexRef.current = 0;
-  }, []);
+  const selectHomeContentTab = useCallback((tab: HomeContentTab) => {
+    resetListScrollState();
+    setHomeContentTab(tab);
+    if (tab === "god") {
+      setGodContentMounted(true);
+    }
+  }, [resetListScrollState]);
   const gamePagerItems = useMemo(
     () => [
       { key: "" },
-      ...categoryGames.map((item) => ({ key: String(item.id) })),
+      ...(games.data ?? []).map((item) => ({ key: String(item.id) })),
     ],
-    [categoryGames],
+    [games.data],
   );
   const activeGameIndex = gamePagerItems.findIndex(
     (item) => item.key === selectedGame,
@@ -339,22 +284,20 @@ export default function HomeScreen() {
     [gamePagerItems, gamesPagerSelection, selectGame],
   );
   const retryFilters = useCallback(async () => {
-    await Promise.all([refetchGames(), refetchCategories()]);
-  }, [refetchCategories, refetchGames]);
-  // 下拉刷新 Banner 和两层筛选，俱乐部列表由页面自己刷新。
+    await refetchGames();
+  }, [refetchGames]);
+  // 下拉刷新 Banner 和游戏筛选，俱乐部列表由页面自己刷新。
   const refreshShared = useCallback(async () => {
     setRefreshingHome(true);
     try {
       await Promise.all([
         games.refetch(),
-        categories.refetch(),
         banners.refetch(),
       ]);
     } finally {
       setRefreshingHome(false);
     }
-  }, [banners, categories, games]);
-  const isHomeLoading = games.isLoading || categories.isLoading;
+  }, [banners, games]);
 
   return (
     <View
@@ -394,80 +337,92 @@ export default function HomeScreen() {
           {HOME_TABS.map(({ key }) => (
             <View key={key} style={styles.pane} collapsable={false}>
               {key === "home" && shouldMountTab("home") && (
-                <>
-                  {isHomeLoading ? (
-                    <HomeSkeleton bottomPadding={100 + insets.bottom} />
-                  ) : (
-                    <View style={styles.homePane}>
-                      <HorizontalSwipePriorityContext.Provider value={setHomePagersLocked}>
-                        <AnimatedPagerView
-                          ref={gamesPagerRef}
-                          key={selectedCategory}
-                          style={styles.gamesPager}
-                          initialPage={0}
-                          onPageScroll={onGamesPageScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>}
-                          onPageScrollStateChanged={(event) => {
-                            if (event.nativeEvent.pageScrollState === "dragging") {
-                              gamesPagerSelection.beginDrag();
-                            }
-                          }}
-                          onPageSelected={onGamesPageSelected}
-                        >
-                          {gamePagerItems.map((item, index) => (
-                            <View
-                              key={item.key || "all"}
-                              style={styles.gamesPane}
-                              collapsable={false}
-                            >
-                              {shouldMountGame(item.key) ? (
-                                <HomeClubsPage
-                                  pageIndex={index}
-                                  gameKey={item.key}
-                                  gameCategoryId={selectedCategory}
-                                  topTab={topTab}
-                                  focused={focused}
-                                  bottomInset={insets.bottom}
-                                  headerHeight={homeHeaderHeight}
-                                  sharedRefreshing={
-                                    refreshingHome ||
-                                    games.isRefetching ||
-                                    categories.isRefetching ||
-                                    banners.isRefetching
-                                  }
-                                  onRefreshShared={refreshShared}
-                                  onScrollActive={markListScrollActive}
-                                  onScrollSettled={scheduleListScrollSettle}
-                                  registerScrollValue={registerGamesScrollValue}
-                                />
-                              ) : null}
-                            </View>
-                          ))}
-                        </AnimatedPagerView>
-                      </HorizontalSwipePriorityContext.Provider>
-                      {/* 共享头部跟随当前游戏页滚动塌陷，列表从其下方滑过。 */}
-                      <Animated.View
-                        style={[styles.homeHeader, homeHeaderTranslateStyle]}
-                        onLayout={handleHomeHeaderLayout}
-                        pointerEvents="box-none"
+                <View style={styles.homePane}>
+                  <View
+                    style={[
+                      styles.contentPane,
+                      homeContentTab !== "club" && styles.hiddenPane,
+                    ]}
+                  >
+                    <HorizontalSwipePriorityContext.Provider value={setHomePagersLocked}>
+                      <AnimatedPagerView
+                        ref={gamesPagerRef}
+                        style={styles.gamesPager}
+                        initialPage={0}
+                        onPageScrollStateChanged={(event) => {
+                          if (event.nativeEvent.pageScrollState === "dragging") {
+                            gamesPagerSelection.beginDrag();
+                          }
+                        }}
+                        onPageSelected={onGamesPageSelected}
                       >
-                        <HomeHeader
-                          game={selectedGame}
-                          games={categoryGames}
-                          categories={categories.data ?? []}
-                          category={selectedCategory}
-                          onCategoryChange={selectCategory}
-                          filterError={games.isError || categories.isError}
-                          onRetryFilters={retryFilters}
-                          bannerSlots={bannerSlots}
-                          onGameChange={selectGame}
-                          carouselPaused={carouselPaused}
-                        />
-                      </Animated.View>
+                        {gamePagerItems.map((item) => (
+                          <View
+                            key={item.key || "all"}
+                            style={styles.gamesPane}
+                            collapsable={false}
+                          >
+                            {shouldMountGame(item.key) ? (
+                              <HomeClubsPage
+                                gameKey={item.key}
+                                gameCategoryId=""
+                                topTab={topTab}
+                                focused={focused && homeContentTab === "club"}
+                                bottomInset={insets.bottom}
+                                headerHeight={homeHeaderHeight}
+                                sharedRefreshing={
+                                  refreshingHome ||
+                                  games.isRefetching ||
+                                  banners.isRefetching
+                                }
+                                onRefreshShared={refreshShared}
+                                onScrollActive={markListScrollActive}
+                                onScrollSettled={scheduleListScrollSettle}
+                              />
+                            ) : null}
+                          </View>
+                        ))}
+                      </AnimatedPagerView>
+                    </HorizontalSwipePriorityContext.Provider>
+                  </View>
+                  {godContentMounted ? (
+                    <View
+                      style={[
+                        styles.godPane,
+                        { paddingTop: homeHeaderHeight },
+                        homeContentTab !== "god" && styles.hiddenPane,
+                      ]}
+                    >
+                      <GodListScreen
+                        active={
+                          focused &&
+                          topTab === "home" &&
+                          homeContentTab === "god"
+                        }
+                      />
                     </View>
-                  )}
-                </>
+                  ) : null}
+                  {/* 共享头部固定，仅下方俱乐部和大神列表参与纵向滚动。 */}
+                  <View
+                    style={styles.homeHeader}
+                    onLayout={handleHomeHeaderLayout}
+                    pointerEvents="box-none"
+                  >
+                    <HomeHeader
+                      contentTab={homeContentTab}
+                      onContentTabChange={selectHomeContentTab}
+                      game={selectedGame}
+                      games={games.data ?? []}
+                      filterError={games.isError}
+                      onRetryFilters={retryFilters}
+                      bannerSlots={bannerSlots}
+                      onGameChange={selectGame}
+                      carouselPaused={carouselPaused}
+                      active={focused && topTab === "home"}
+                    />
+                  </View>
+                </View>
               )}
-              {key === "god" && shouldMountTab("god") && <GodListScreen active={topTab === "god"} />}
               {key === "ranking" && shouldMountTab("ranking") && (
                 <RankingScreen embedded active={topTab === "ranking"} initialFilters={DEFAULT_RANKING_FILTERS} />
               )}
@@ -498,6 +453,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, width: "100%", backgroundColor: "#F5F6F7" },
   // 首页游戏 pager 铺满，Banner 和筛选头部悬浮其上。
   homePane: { flex: 1 },
+  contentPane: { flex: 1 },
+  godPane: { flex: 1 },
+  hiddenPane: { display: "none" },
   gamesPager: { flex: 1 },
   gamesPane: { flex: 1 },
   homeHeader: {

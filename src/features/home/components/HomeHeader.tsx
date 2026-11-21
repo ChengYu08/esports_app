@@ -4,13 +4,14 @@ import { HOME_TABS } from "@/features/home/home-tabs";
 import type {
   HomeBannerSlot,
   Game,
-  GameCategory,
   GameKey,
   HomeTab,
 } from "@/features/home/api/home.types";
+import type { HomeContentTab } from "@/features/home/home-tabs";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
-import { GameCategoryTabs } from "./GameCategoryTabs";
 import { HomeBannerSections } from "./HomeBannerSections";
+import { HomeContentTabs } from "./HomeContentTabs";
+import { HomeRankingCarousel } from "./HomeRankingCarousel";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { Image } from "expo-image";
 import { router } from "expo-router";
@@ -22,30 +23,31 @@ const searchIcon = require("../../../../assets/svgs/h_search.svg");
 const tabLeftCorner = require("../../../../assets/svgs/h_tab_left.svg");
 const tabRightCorner = require("../../../../assets/svgs/h_tab_right.svg");
 type HomeHeaderProps = {
+  contentTab: HomeContentTab;
+  onContentTabChange: (tab: HomeContentTab) => void;
   game: GameKey;
   games: Game[];
-  categories: GameCategory[];
-  category: string;
-  onCategoryChange: (category: string) => void;
   filterError?: boolean;
   onRetryFilters: () => void;
   bannerSlots: HomeBannerSlot[];
   onGameChange: (game: GameKey) => void;
   /** 外层列表滚动期间暂停轮播自动跳页。 */
   carouselPaused?: boolean;
+  /** 首页不可见时暂停榜单请求与轮播。 */
+  active?: boolean;
 };
 
 export function HomeHeader({
+  contentTab,
+  onContentTabChange,
   game,
   games,
-  categories,
-  category,
-  onCategoryChange,
   filterError,
   onRetryFilters,
   bannerSlots,
   onGameChange,
   carouselPaused = false,
+  active = true,
 }: HomeHeaderProps) {
   const firstBannerSlots = bannerSlots.filter(
     (slot) => slot.code === "APP_HOME_FLOOR1",
@@ -70,27 +72,29 @@ export function HomeHeader({
         slots={firstBannerSlots}
         carouselPaused={carouselPaused}
       />
-      <GameCategoryTabs
-        categories={categories}
-        selectedId={category}
-        onChange={onCategoryChange}
+      <HomeRankingCarousel active={active} paused={carouselPaused} />
+      <HomeContentTabs
+        value={contentTab}
+        onChange={onContentTabChange}
       />
-      {filterError && (
-        <Pressable
-          accessibilityRole="button"
-          onPress={onRetryFilters}
-          style={styles.filterRetry}
-        >
-          <Text style={styles.filterRetryText}>筛选项加载失败，点击重试</Text>
-        </Pressable>
-      )}
-      {/* key 挂分类：切分类时整行重建，横向滚动位置回到起点。 */}
-      <HomeGameTabBar
-        key={category}
-        items={gameTabItems}
-        activeKey={game}
-        onSelect={onGameChange}
-      />
+      {contentTab === "club" ? (
+        <>
+          {filterError ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onRetryFilters}
+              style={styles.filterRetry}
+            >
+              <Text style={styles.filterRetryText}>筛选项加载失败，点击重试</Text>
+            </Pressable>
+          ) : null}
+          <HomeGameTabBar
+            items={gameTabItems}
+            activeKey={game}
+            onSelect={onGameChange}
+          />
+        </>
+      ) : null}
     </>
   );
 }
@@ -317,7 +321,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  // 四个频道。
+  // 三个频道。
   topTabs: { flexDirection: "row", gap: 16, height: "100%" },
   tab: { justifyContent: "center", minWidth: 42, position: "relative" },
   tabText: {

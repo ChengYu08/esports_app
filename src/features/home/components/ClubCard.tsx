@@ -84,14 +84,20 @@ export const ClubCard = memo(function ClubCard({
         <View style={styles.metaRow}>
           <View style={styles.meta}>
             <Image source={icons.user} style={styles.metaIcon} />
-            <Text style={styles.metaText}>{club.memberCount}人</Text>
+            <Text numberOfLines={1} style={styles.metaText}>
+              {club.memberCount}人
+            </Text>
           </View>
           <View style={styles.meta}>
             <Image source={icons.id} style={styles.metaIcon} />
-            <Text style={styles.metaText}>{club.clubCode}</Text>
+            <Text numberOfLines={1} style={styles.metaText}>
+              {club.clubCode}
+            </Text>
           </View>
-
-          {shownGames.length > 0 ? (
+        </View>
+        {shownGames.length > 0 ? (
+          <View style={styles.gamesRow}>
+            <Text style={styles.gamesLabel}>在玩</Text>
             <View style={[styles.gameIcons, { width: gamesLayout.totalWidth }]}>
               {shownGames.map((game, index) => (
                 <FadeInImage
@@ -102,31 +108,25 @@ export const ClubCard = memo(function ClubCard({
                 />
               ))}
             </View>
-          ) : null}
-        </View>
+          </View>
+        ) : null}
       </View>
     </Pressable>
   );
 });
 
 const styles = StyleSheet.create({
-  // 设计稿：卡片全宽白底，pad 16/12/16/12，内容 gap 12
+  // 首页双列卡片：封面在上、信息在下，外层间距由列表单元承担。
   club: {
-    minHeight: 104,
-    flexDirection: "row",
-    // 设计稿卡片行 alignItems=center：右侧文案变高时左侧正方形封面仍垂直居中
-    alignItems: "center",
-    gap: 12,
+    flex: 1,
     backgroundColor: "#FFFFFF",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  // 设计稿：封面保持正方形；尺寸与两行简介的内容块等高（实测约 96），
-  // 既不会被右侧内容“压小”，也不会被拉成长方形
-  cover: {
-    width: 96,
-    height: 96,
     borderRadius: 8,
+    overflow: "hidden",
+  },
+  // 4:3 能完整呈现横版俱乐部封面，也让双列首屏保留足够的信息密度。
+  cover: {
+    width: "100%",
+    aspectRatio: 4 / 3,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -135,7 +135,7 @@ const styles = StyleSheet.create({
     fontSize: 34,
     fontWeight: "800",
   },
-  coverImage: { width: "100%", height: "100%", borderRadius: 8 },
+  coverImage: { width: "100%", height: "100%" },
   // 设计稿 L1 Tag/Emphasis：58x16，字 10/600/12，左上圆角 8、右下圆角 6，
   // 渐变左→右 #FF8C6C → #F92E7F 叠加在底色 #FF4754 上（底色兼作渐变加载前的兜底）
   tag: {
@@ -159,7 +159,11 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
     color: colors.surface,
   },
-  body: { flex: 1 },
+  body: {
+    paddingHorizontal: 10,
+    paddingTop: 9,
+    paddingBottom: 10,
+  },
   titleRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -180,19 +184,18 @@ const styles = StyleSheet.create({
   },
   name: {
     color: "#0A0A0A",
-    fontSize: 16,
-    lineHeight: 24,
-    fontWeight: "500",
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "600",
     flexShrink: 1,
   },
   desc: {
     color: "#979799",
     fontSize: 11,
     lineHeight: 16,
-    marginTop: 4,
+    marginTop: 3,
   },
   gameIcons: {
-    marginLeft: "auto",
     height: 14,
     flexDirection: "row",
   },
@@ -206,15 +209,32 @@ const styles = StyleSheet.create({
   metaRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    marginTop: 8,
+    gap: 10,
+    marginTop: 7,
   },
-  meta: { flexDirection: "row", alignItems: "center", gap: 4 },
+  meta: {
+    minWidth: 0,
+    flexShrink: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+  },
   metaText: {
     color: "#7F7F80",
     fontSize: 11,
     lineHeight: 16,
+    flexShrink: 1,
   },
   metaIcon: { width: 12, height: 12 },
-
+  gamesRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    marginTop: 6,
+  },
+  gamesLabel: {
+    color: "#979799",
+    fontSize: 10,
+    lineHeight: 14,
+  },
 });

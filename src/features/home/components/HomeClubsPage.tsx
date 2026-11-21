@@ -1,6 +1,7 @@
 import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
 import { useIsOffline } from "@/shared/hooks/use-is-offline";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
+import { FlashList, type ListRenderItemInfo } from "@shopify/flash-list";
 import type { Club, HomeTab } from "@/features/home/api/home.types";
 import { ClubCard } from "@/features/home/components/ClubCard";
 import { useHomeClubs } from "@/features/home/hooks/use-home-data";
@@ -12,16 +13,9 @@ import {
   settleClubListScroll,
 } from "@/features/home/club-list-scroll";
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { RefreshControl, StyleSheet } from "react-native";
-import Animated, {
-  useAnimatedScrollHandler,
-  useSharedValue,
-  type SharedValue,
-} from "react-native-reanimated";
+import { RefreshControl, StyleSheet, View } from "react-native";
 
 type HomeClubsPageProps = {
-  /** 在游戏 pager 里的页序（用于向共享头部注册滚动偏移） */
-  pageIndex: number;
   /** 本页游戏 id，"" 为「全部」 */
   gameKey: string;
   gameCategoryId: string;
@@ -37,15 +31,16 @@ type HomeClubsPageProps = {
   /** 列表滚动开始/结束：父级据此暂停头部轮播 */
   onScrollActive: () => void;
   onScrollSettled: () => void;
-  /** 向父级注册本页滚动偏移，供头部塌陷位移在横滑时按页插值 */
-  registerScrollValue: (pageIndex: number, scrollY: SharedValue<number>) => void;
 };
 
-const renderClub = ({ item }: { item: Club }) => <ClubCard club={item} />;
+const renderClub = ({ item }: ListRenderItemInfo<Club>) => (
+  <View style={styles.clubCell}>
+    <ClubCard club={item} />
+  </View>
+);
 
 /** 首页单个游戏的俱乐部列表，支持独立分页查询与滚动位置。 */
 export function HomeClubsPage({
-  pageIndex,
   gameKey,
   gameCategoryId,
   topTab,
@@ -56,7 +51,6 @@ export function HomeClubsPage({
   onRefreshShared,
   onScrollActive,
   onScrollSettled,
-  registerScrollValue,
 }: HomeClubsPageProps) {
   const offline = useIsOffline();
   const clubs = useHomeClubs(
@@ -64,15 +58,6 @@ export function HomeClubsPage({
     { gameId: gameKey || undefined, gameCategoryId: gameCategoryId || undefined },
     focused,
   );
-  // 本页滚动偏移共享值：注册给父级，头部塌陷位移据此跟随本页滚动
-  const scrollY = useSharedValue(0);
-  // 先声明滚动写入（React Compiler 禁止在 effect 之后修改 effect 依赖过的值）
-  const handleScroll = useAnimatedScrollHandler((event) => {
-    scrollY.value = event.contentOffset.y;
-  });
-  useEffect(() => {
-    registerScrollValue(pageIndex, scrollY);
-  }, [pageIndex, registerScrollValue, scrollY]);
   // 用拖拽/惯性的起止事件跟踪本页滚动，滚动期间触底先挂起分页，稳定后补发
   const scrollStateRef = useRef(initialClubListScrollState);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -156,18 +141,20 @@ export function HomeClubsPage({
         : "loadFailed"
       : "empty";
   return (
-    <Animated.FlatList
+    <FlashList
       style={styles.clubList}
       data={clubItems}
       keyExtractor={(item) => item.id}
       renderItem={renderClub}
-      onScroll={handleScroll}
-      scrollEventThrottle={16}
+      masonry
+      numColumns={2}
+      optimizeItemArrangement={false}
       contentContainerStyle={{
         flexGrow: 1,
-        backgroundColor: "#fff",
-        paddingTop: headerHeight,
+        backgroundColor: "#F5F6F7",
+        paddingTop: headerHeight + 8,
         paddingBottom: 100 + bottomInset,
+        paddingHorizontal: 8,
       }}
       refreshControl={
         <RefreshControl
@@ -180,10 +167,6 @@ export function HomeClubsPage({
       }
       onEndReached={loadMoreClubs}
       onEndReachedThreshold={0.3}
-      windowSize={7}
-      maxToRenderPerBatch={6}
-      updateCellsBatchingPeriod={50}
-      initialNumToRender={8}
       onScrollBeginDrag={markScrollActive}
       onScrollEndDrag={scheduleScrollSettle}
       onMomentumScrollBegin={markScrollActive}
@@ -216,4 +199,5 @@ export function HomeClubsPage({
 
 const styles = StyleSheet.create({
   clubList: { flex: 1, backgroundColor: "#F5F6F7" },
+  clubCell: { paddingHorizontal: 4, paddingBottom: 8 },
 });
