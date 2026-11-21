@@ -2,7 +2,9 @@ import { createImagePreviewParams } from "@/features/mine/image-preview.params";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { router } from "expo-router";
 import { memo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSelectionIndicator } from "@/shared/motion/MotionSelectionIndicator";
 import type { CourtSource } from "../court.api";
 import { COURT_FONT_FAMILY } from "../court.theme";
 import { CourtAvatar } from "./CourtAvatar";
@@ -52,12 +54,16 @@ export const CourtSourceCard = memo(function CourtSourceCard({
       }
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
+      haptic="selection"
       onPress={() => onSelect(source)}
       style={styles.row}
     >
-      <View style={[styles.radio, selected && styles.radioSelected]}>
-        {selected && <Text style={styles.check}>✓</Text>}
-      </View>
+      <MotionSelectionIndicator
+        borderRadius={8}
+        selected={selected}
+        size={16}
+        variant="checkbox"
+      />
       <View style={styles.main}>
         <View style={styles.header}>
           <CourtAvatar
@@ -175,17 +181,6 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     marginBottom: 8,
   },
-  radio: {
-    alignItems: "center",
-    justifyContent: "center",
-    borderColor: "#CCCCCC",
-    borderWidth: 1,
-    borderRadius: 8,
-    height: 16,
-    width: 16,
-  },
-  radioSelected: { backgroundColor: "#FE1F4C", borderColor: "#FE1F4C" },
-  check: { color: "#FFFFFF", fontSize: 11, lineHeight: 14, fontWeight: "600" },
   main: { flex: 1, minWidth: 0 },
   header: { alignItems: "center", flexDirection: "row", gap: 4 },
   name: {

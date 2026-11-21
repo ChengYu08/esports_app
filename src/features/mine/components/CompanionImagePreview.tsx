@@ -1,6 +1,7 @@
 import { Dismiss24Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
-import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { Modal, StyleSheet, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ManagedImage } from "../api/companion-management.contract";
 

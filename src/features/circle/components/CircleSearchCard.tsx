@@ -1,6 +1,7 @@
 import { Image } from "expo-image";
 import { memo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 import type { CircleVideoPost } from "@/features/circle/circle-data";
 import { formatCircleCount } from "@/features/circle/circle-data";

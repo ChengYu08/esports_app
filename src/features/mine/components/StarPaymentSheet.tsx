@@ -1,7 +1,8 @@
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StarNotEnoughError } from "@/features/match/api/match.api";

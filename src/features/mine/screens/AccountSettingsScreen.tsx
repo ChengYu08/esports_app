@@ -5,16 +5,8 @@ import {
 } from "@fluentui/react-native-icons";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Modal, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { storage } from "@/core/storage/storage";
@@ -35,7 +27,7 @@ import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 
-const avatar = require("../../../../assets/mine/mine-avatar.png");
+const avatar = require("../../../../assets/images/icon.png");
 const SMS_NOTIFY_KEY_PREFIX = "pzdj:sms-notify:";
 
 type EditField = "nickname" | "gender" | "birth" | "signature";

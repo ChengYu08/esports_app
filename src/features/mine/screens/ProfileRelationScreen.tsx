@@ -2,14 +2,8 @@ import { useAuthStore } from "@esports/auth";
 import { Person24Regular } from "@fluentui/react-native-icons";
 import { useLocalSearchParams, router, useIsFocused } from "expo-router";
 import { memo, useCallback, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { showToast } from "@/shared/ui/app-toast";
 
@@ -27,7 +21,7 @@ import { EmptyState, ErrorState } from "@/shared/ui/AsyncStates";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 
-const fallbackAvatar = require("../../../../assets/images/avatar_default.webp");
+const fallbackAvatar = require("../../../../assets/images/icon.png");
 
 function isUnavailableUser(user: UserFollowUser) {
   return user.nickname === "账号被封禁" || user.nickname === "账号已注销";

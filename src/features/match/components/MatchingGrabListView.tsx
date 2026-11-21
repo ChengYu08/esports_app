@@ -1,6 +1,7 @@
 import { Image } from "expo-image";
 import { useEffect } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import Animated, {
     Easing,
     FadeInDown,
@@ -21,7 +22,7 @@ import { calculateAge } from "@/features/mine/profile-utils";
 
 const PUBLISH_GRADIENT = ["#FF1F2E", "#FF1F69"] as const;
 const FOOTER_CONTENT_BOTTOM = 22;
-const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
+const defaultAvatar = require("../../../../assets/images/icon.png");
 /** Figma 444:57020 / 444:57016 性别图标 12×12 */
 const maleIcon = require("../../../../assets/svgs/gender-male.svg");
 const femaleIcon = require("../../../../assets/svgs/gender-female.svg");

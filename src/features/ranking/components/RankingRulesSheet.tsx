@@ -1,4 +1,5 @@
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { colors } from "@/shared/theme/tokens";
@@ -12,11 +13,10 @@ export function RankingRulesSheet({ visible, board, period, onClose }: Props) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   return (
-    <BottomSheet visible={visible} onClose={onClose} contentStyle={[styles.sheet, { maxHeight: height * 0.82, paddingBottom: Math.max(insets.bottom, 16) }]}>
-      <View style={styles.handle} />
+    <BottomSheet enablePanDownToClose visible={visible} onClose={onClose} contentStyle={[styles.sheet, { maxHeight: height * 0.82, paddingBottom: Math.max(insets.bottom, 16) }]}>
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>{getRankingRulesTitle(board, period)}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="关闭榜单规则" onPress={onClose} style={styles.close}>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭榜单规则" feedback="icon" onPress={onClose} style={styles.close}>
           <Text style={styles.closeLabel}>×</Text>
         </Pressable>
       </View>
@@ -33,7 +33,7 @@ export function RankingRulesSheet({ visible, board, period, onClose }: Props) {
           </View>
         ))}
       </ScrollView>
-      <Pressable accessibilityRole="button" onPress={onClose} style={({ pressed }) => [styles.confirm, pressed && styles.pressed]}>
+      <Pressable accessibilityRole="button" feedback="button" onPress={onClose} style={({ pressed }) => [styles.confirm, pressed && styles.pressed]}>
         <Text style={styles.confirmLabel}>我知道了</Text>
       </Pressable>
     </BottomSheet>
@@ -42,7 +42,6 @@ export function RankingRulesSheet({ visible, board, period, onClose }: Props) {
 
 const styles = StyleSheet.create({
   sheet: { backgroundColor: colors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20 },
-  handle: { width: 32, height: 4, borderRadius: 2, backgroundColor: "#E5E5E9", marginTop: 10, alignSelf: "center" },
   header: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 6, paddingBottom: 6 },
   title: { flex: 1, fontSize: 17, fontWeight: "600", color: colors.text },
   close: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },

@@ -28,21 +28,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Animated,
-  Easing,
-  FlatList,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-  type LayoutChangeEvent,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-} from "react-native";
+import { Animated, Easing, FlatList, Modal, ScrollView, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import PagerView from "react-native-pager-view";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchCompanionTags, type CompanionTag } from "../api/home.api";
@@ -1494,6 +1481,7 @@ function FilterPillRow({
               key={option.key}
               accessibilityRole="radio"
               accessibilityState={{ selected: option.selected }}
+              haptic={option.selected ? undefined : "selection"}
               style={[
                 styles.filterPill,
                 option.selected && styles.filterPillSelected,

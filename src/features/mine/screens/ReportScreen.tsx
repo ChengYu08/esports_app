@@ -1,16 +1,8 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSelectionIndicator } from "@/shared/motion/MotionSelectionIndicator";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
@@ -105,6 +97,7 @@ export default function ReportScreen() {
                 accessibilityRole="radio"
                 accessibilityState={{ checked: selected, disabled: submitting }}
                 disabled={submitting}
+                haptic="selection"
                 onPress={() => setSelectedReason(reason)}
                 style={({ pressed }) => [
                   styles.reasonRow,
@@ -112,9 +105,11 @@ export default function ReportScreen() {
                 ]}
               >
                 <Text style={styles.reasonText}>{reason}</Text>
-                <View style={[styles.radio, selected && styles.radioSelected]}>
-                  {selected ? <View style={styles.radioDot} /> : null}
-                </View>
+                <MotionSelectionIndicator
+                  selected={selected}
+                  size={20}
+                  variant="radio"
+                />
               </Pressable>
             );
           })}
@@ -190,22 +185,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   reasonText: { color: "#222222", fontSize: 15 },
-  radio: {
-    alignItems: "center",
-    borderColor: "#C8C8C8",
-    borderRadius: 10,
-    borderWidth: 1,
-    height: 20,
-    justifyContent: "center",
-    width: 20,
-  },
-  radioSelected: { borderColor: "#FE1F4C" },
-  radioDot: {
-    backgroundColor: "#FE1F4C",
-    borderRadius: 5,
-    height: 10,
-    width: 10,
-  },
   descriptionHeader: {
     alignItems: "baseline",
     flexDirection: "row",

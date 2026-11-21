@@ -1,8 +1,10 @@
 import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
 import { Image, type ImageSource } from "expo-image";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import type { StyleProp, TextStyle, ViewStyle } from "react-native";
 import type { ReactNode } from "react";
+
+import { MotionPressable } from "@/shared/motion";
 
 type ScreenHeaderProps = {
   title: string;
@@ -42,10 +44,11 @@ export function ScreenHeader({
     // 横向：若 style 带 paddingHorizontal（对称），行容器被内缩，标题仍在内容区居中，水平居中不受影响。
     <View style={[styles.root, { backgroundColor, height }, style]}>
       <View style={[styles.row, { height }]}>
-        <Pressable
+        <MotionPressable
           accessibilityRole="button"
           accessibilityLabel="返回"
           disabled={!onBack}
+          feedback="icon"
           hitSlop={8}
           onPress={onBack}
           style={[styles.back, !onBack && styles.backPlaceholder]}
@@ -58,7 +61,7 @@ export function ScreenHeader({
           ) : (
             <ChevronLeft24Regular color={iconColor} width={24} height={24} />
           )}
-        </Pressable>
+        </MotionPressable>
         <View style={styles.right}>{right}</View>
         <View pointerEvents="none" style={styles.titleWrap}>
           <Text numberOfLines={1} style={[styles.title, titleStyle]}>

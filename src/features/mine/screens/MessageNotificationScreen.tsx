@@ -1,12 +1,7 @@
 import { router } from "expo-router";
 import { useEffect, type ReactNode } from "react";
-import Animated, {
-  interpolateColor,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { MotionSwitch } from "@/shared/motion/MotionSwitch";
 import { showToast } from "@/shared/ui/app-toast";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,13 +12,6 @@ import {
 } from "@/features/mine/hooks/use-sms-notify";
 
 const backIcon = require("../../../../assets/svgs/icon-back.svg");
-
-const SWITCH_WIDTH = 40;
-const SWITCH_HEIGHT = 22;
-const SWITCH_KNOB_SIZE = 18;
-const SWITCH_PADDING = 2;
-const SWITCH_KNOB_TRAVEL =
-  SWITCH_WIDTH - SWITCH_KNOB_SIZE - SWITCH_PADDING * 2;
 
 function MessageNotificationScreenImpl() {
   const insets = useSafeAreaInsets();
@@ -77,10 +65,12 @@ function MessageNotificationScreenImpl() {
             subtitle="开启后，平台重要通知会通过短信推送"
             divider={false}
           >
-            <NotificationSwitch
+            <MotionSwitch
+              accessibilityLabel="短信通知"
               value={smsEnabled}
-              disabled={!isSuccess || updateSmsNotify.isPending}
-              onToggle={toggleSmsNotify}
+              disabled={!isSuccess}
+              loading={updateSmsNotify.isPending}
+              onValueChange={toggleSmsNotify}
             />
           </NotificationRow>
         </View>
@@ -111,47 +101,6 @@ function NotificationRow({
       </View>
       {divider ? <View style={styles.rowDivider} /> : null}
     </View>
-  );
-}
-
-function NotificationSwitch({
-  value,
-  disabled,
-  onToggle,
-}: {
-  value: boolean;
-  disabled?: boolean;
-  onToggle: (next: boolean) => void;
-}) {
-  const progress = useSharedValue(value ? 1 : 0);
-
-  useEffect(() => {
-    progress.value = withTiming(value ? 1 : 0, { duration: 160 });
-  }, [progress, value]);
-
-  const trackStyle = useAnimatedStyle(() => ({
-    backgroundColor: interpolateColor(progress.value, [0, 1], [
-      "#CCCCCC",
-      "#36C277",
-    ]),
-  }));
-  const knobStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: progress.value * SWITCH_KNOB_TRAVEL }],
-  }));
-
-  return (
-    <Pressable
-      accessibilityRole="switch"
-      accessibilityState={{ checked: value, disabled: Boolean(disabled) }}
-      disabled={disabled}
-      hitSlop={10}
-      onPress={() => onToggle(!value)}
-      style={styles.switch}
-    >
-      <Animated.View style={[styles.switchTrack, trackStyle]}>
-        <Animated.View style={[styles.switchKnob, knobStyle]} />
-      </Animated.View>
-    </Pressable>
   );
 }
 
@@ -189,24 +138,5 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     backgroundColor: "#EBEBEB",
     marginLeft: 16,
-  },
-  switch: {
-    width: SWITCH_WIDTH,
-    height: SWITCH_HEIGHT,
-    borderRadius: SWITCH_HEIGHT / 2,
-  },
-  switchTrack: {
-    width: SWITCH_WIDTH,
-    height: SWITCH_HEIGHT,
-    borderRadius: SWITCH_HEIGHT / 2,
-    padding: SWITCH_PADDING,
-    justifyContent: "center",
-    alignItems: "flex-start",
-  },
-  switchKnob: {
-    width: SWITCH_KNOB_SIZE,
-    height: SWITCH_KNOB_SIZE,
-    borderRadius: SWITCH_KNOB_SIZE / 2,
-    backgroundColor: "#FFFFFF",
   },
 });

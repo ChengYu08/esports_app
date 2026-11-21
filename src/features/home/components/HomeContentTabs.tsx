@@ -6,10 +6,21 @@ import { radius, spacing } from "@/shared/theme/tokens";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
 import { Image } from "expo-image";
 import { memo, useCallback } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import Animated, {
+  FadeIn,
+  FadeOut,
+  ReduceMotion,
+} from "react-native-reanimated";
 
 const godBackground = require("../../../../assets/home/home-content-god.png");
 const clubBackground = require("../../../../assets/home/home-content-club.png");
+
+const SELECTED_ENTER = FadeIn.duration(160)
+  .withInitialValues({ opacity: 0 })
+  .reduceMotion(ReduceMotion.System);
+const SELECTED_EXIT = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
 
 type HomeContentTabsProps = {
   value: HomeContentTab;
@@ -49,9 +60,16 @@ export const HomeContentTabs = memo(function HomeContentTabs({
               pointerEvents="none"
               style={styles.background}
             />
-            <Text style={styles.label}>{item.label}</Text>
+            <Text style={[styles.label, selected && styles.labelSelected]}>
+              {item.label}
+            </Text>
             {selected ? (
-              <View pointerEvents="none" style={styles.selected} />
+              <Animated.View
+                pointerEvents="none"
+                entering={SELECTED_ENTER}
+                exiting={SELECTED_EXIT}
+                style={styles.selected}
+              />
             ) : null}
           </Pressable>
         );
@@ -103,4 +121,5 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     color: "#656566",
   },
+  labelSelected: { color: "#FE4267", fontWeight: "600" },
 });

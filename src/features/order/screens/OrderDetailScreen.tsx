@@ -6,7 +6,8 @@ import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fetchProfileDetail } from "@/features/mine/api/profile.api";
@@ -320,7 +321,7 @@ export function OrderDetailScreen({
           scope === "place"
             ? currentUser?.headImage
               ? { uri: currentUser.headImage }
-              : require("../../../../assets/images/avatar_default.webp")
+              : require("../../../../assets/images/icon.png")
             : undefined
         }
         companionName={

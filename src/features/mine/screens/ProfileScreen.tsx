@@ -27,15 +27,8 @@ import {
   type ComponentProps,
   type ReactElement,
 } from "react";
-import {
-  Dimensions,
-  FlatList,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Dimensions, FlatList, Platform, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import PagerView from "react-native-pager-view";
 import Animated, {
   Extrapolation,
@@ -106,7 +99,7 @@ import { showToast } from "@/shared/ui/app-toast";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { EmptyState } from "@/shared/ui/AsyncStates";
 
-const fallbackAvatar = require("../../../../assets/mine/mine-avatar.png");
+const fallbackAvatar = require("../../../../assets/images/icon.png");
 const maleIcon = require("../../../../assets/svgs/gender-male.svg");
 const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
 const backIcon = require("../../../../assets/svgs/icon-back.svg");

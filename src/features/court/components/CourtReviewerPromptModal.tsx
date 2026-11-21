@@ -1,11 +1,6 @@
 import { router } from "expo-router";
-import {
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Modal, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 type Props = { visible: boolean; onClose: () => void };
 

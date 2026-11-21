@@ -1,4 +1,5 @@
-import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
+import { ScrollView, StyleSheet, Text } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 import { useHorizontalSwipePriority } from "@/shared/ui/HorizontalSwipePriority";
 

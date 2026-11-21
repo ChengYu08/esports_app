@@ -9,14 +9,8 @@ import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ExamResultSheet,
@@ -282,7 +276,7 @@ export function ExamOrderDetailScreen({
                   source={
                     avatar
                       ? { uri: avatar }
-                      : require("../../../../assets/images/avatar_default.webp")
+                      : require("../../../../assets/images/icon.png")
                   }
                   style={styles.avatar}
                 />

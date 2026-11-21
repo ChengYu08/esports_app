@@ -1,6 +1,8 @@
 import { Search20Regular } from "@fluentui/react-native-icons";
 import { memo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionBadge } from "@/shared/motion/MotionBadge";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { formatUnreadCount } from "../message-unread";
@@ -68,11 +70,11 @@ const MessageShortcut = memo(function MessageShortcut({
     >
       <View style={styles.avatarWrap}>
         <CachedImage source={item.avatar} style={styles.avatar} contentFit="cover" />
-        {unreadCount ? (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{unreadCount}</Text>
-          </View>
-        ) : null}
+        <MotionBadge
+          label={unreadCount}
+          style={styles.badge}
+          textStyle={styles.badgeText}
+        />
       </View>
       <View style={styles.copy}>
         <Text numberOfLines={1} style={styles.title}>

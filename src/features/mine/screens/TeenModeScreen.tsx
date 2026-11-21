@@ -2,7 +2,8 @@ import { showToast, toastDurations } from "@/shared/ui/app-toast";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuthStore } from "@esports/auth";
@@ -122,6 +123,15 @@ function TeenModeScreenSession({
   }, [token, userId]);
 
   const codeComplete = isPasswordComplete(code);
+
+  const handleBack = () => {
+    if (phase === "disable") {
+      setCode("");
+      setPhase("overview");
+      return;
+    }
+    router.back();
+  };
 
   const confirmCode = () => {
     if (!codeComplete || submitting || !token) {
@@ -397,7 +407,7 @@ function TeenModeScreenSession({
       {/* 锁定态作为启动门禁覆盖层使用：不提供返回，标题为空保持原有无页头标题的视觉 */}
       <ScreenHeader
         title=""
-        onBack={locked ? undefined : () => router.back()}
+        onBack={locked ? undefined : handleBack}
         backIcon={backIcon}
         style={{ paddingTop: insets.top, height: insets.top + 44 }}
       />

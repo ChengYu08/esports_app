@@ -1,17 +1,39 @@
 import { Delete16Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import { memo } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import Animated, {
+  FadeInDown,
+  FadeOut,
+  LinearTransition,
+  ReduceMotion,
+} from "react-native-reanimated";
 
 import type { Club } from "@/features/home/api/home.types";
 import { colors, spacing } from "@/shared/theme/tokens";
+import { motionDuration, motionEasing } from "@/shared/motion/tokens";
 import { EmptyState } from "@/shared/ui/AsyncStates";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { searchClubs, searchUsers, type SearchUser } from "../api/search.api";
 import { getSearchHistoryEntry, type SearchHistoryEntry } from "../search-history";
 import { searchTypography } from "../search-typography";
 
-const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
+const defaultAvatar = require("../../../../assets/images/icon.png");
+
+const HISTORY_ITEM_ENTER = FadeInDown.duration(motionDuration.contentEnter)
+  .easing(motionEasing.out)
+  .withInitialValues({
+    opacity: 0,
+    transform: [{ translateY: 4 }],
+  })
+  .reduceMotion(ReduceMotion.System);
+const HISTORY_ITEM_EXIT = FadeOut.duration(motionDuration.contentExit)
+  .easing(motionEasing.out)
+  .reduceMotion(ReduceMotion.System);
+const HISTORY_ITEM_LAYOUT = LinearTransition.duration(motionDuration.state)
+  .easing(motionEasing.inOut)
+  .reduceMotion(ReduceMotion.System);
 
 const HistoryChip = memo(function HistoryChip({
   entry,
@@ -65,20 +87,35 @@ export function SearchHistory({
       <View style={styles.header}>
         <Text style={styles.title}>搜索历史</Text>
         {history.length > 0 ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="清空搜索历史" hitSlop={12} onPress={onClear}>
-            <Delete16Regular color="#808080" width={16} height={16} style={styles.deleteIcon} />
-          </Pressable>
+          <Animated.View entering={HISTORY_ITEM_ENTER} exiting={HISTORY_ITEM_EXIT}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="清空搜索历史"
+              feedback="icon"
+              hitSlop={12}
+              onPress={onClear}
+            >
+              <Delete16Regular color="#808080" width={16} height={16} style={styles.deleteIcon} />
+            </Pressable>
+          </Animated.View>
         ) : null}
       </View>
-      {history.length > 0 ? (
-        <View style={styles.list}>
-          {history.map((entry) => (
-            <HistoryChip key={`${entry.category ?? type}:${entry.entityId ? `entity:${entry.entityId}` : `keyword:${entry.keyword}`}`} entry={entry} type={type} onSearch={onSearch} />
-          ))}
-        </View>
-      ) : (
+      <View style={styles.list}>
+        {history.map((entry) => (
+          <Animated.View
+            key={`${entry.category ?? type}:${entry.entityId ? `entity:${entry.entityId}` : `keyword:${entry.keyword}`}`}
+            entering={HISTORY_ITEM_ENTER}
+            exiting={HISTORY_ITEM_EXIT}
+            layout={HISTORY_ITEM_LAYOUT}
+            style={styles.chipMotion}
+          >
+            <HistoryChip entry={entry} type={type} onSearch={onSearch} />
+          </Animated.View>
+        ))}
+      </View>
+      {history.length === 0 ? (
         <EmptyState message="暂无搜索历史" messageStyle={searchTypography.regular12} />
-      )}
+      ) : null}
     </ScrollView>
   );
 }
@@ -89,6 +126,7 @@ const styles = StyleSheet.create({
   title: { ...searchTypography.medium14, color: "#0A0A0A" },
   deleteIcon: { width: 16, height: 16 },
   list: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  chipMotion: { maxWidth: "100%" },
   chip: {
     maxWidth: "100%",
     minHeight: 30,

@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
 import type { RankingPeriod } from "../api/ranking.types";
 import { RANKING_PERIODS } from "../ranking.config";

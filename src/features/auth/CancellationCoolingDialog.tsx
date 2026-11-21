@@ -1,4 +1,5 @@
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 import { colors } from "@/shared/theme/tokens";
 import type { CoolingRecord } from "./cancellation-cooling";

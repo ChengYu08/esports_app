@@ -1,10 +1,12 @@
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { memo, useEffect, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import Animated, {
   FadeInDown,
   FadeOutUp,
+  ReduceMotion,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -13,9 +15,11 @@ import {
 } from "../notification-hub";
 import { getConversationAvatarUri, resolveConversationAvatar } from "../message-avatar";
 
-const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
+const defaultAvatar = require("../../../../assets/images/icon.png");
 const systemNotificationAvatar = require("../../../../assets/svgs/message-system-notice.svg");
 const AUTO_DISMISS_MS = 4000;
+const BANNER_ENTER = FadeInDown.duration(250).reduceMotion(ReduceMotion.System);
+const BANNER_EXIT = FadeOutUp.duration(200).reduceMotion(ReduceMotion.System);
 
 function InAppNotificationBannerImpl({ visible = true }: { visible?: boolean }) {
   const insets = useSafeAreaInsets();
@@ -53,8 +57,8 @@ function InAppNotificationBannerImpl({ visible = true }: { visible?: boolean }) 
 
   return (
     <Animated.View
-      entering={FadeInDown.duration(250)}
-      exiting={FadeOutUp.duration(200)}
+      entering={BANNER_ENTER}
+      exiting={BANNER_EXIT}
       pointerEvents="box-none"
       style={[
         styles.overlay,
@@ -62,8 +66,9 @@ function InAppNotificationBannerImpl({ visible = true }: { visible?: boolean }) 
       ]}
     >
       <Pressable
+        feedback="row"
         onPress={handlePress}
-        style={({ pressed }) => [styles.banner, pressed && styles.bannerPressed]}
+        style={styles.banner}
         accessibilityRole="alert"
         accessibilityLabel={`${notification.title}：${notification.preview}`}
       >
@@ -114,9 +119,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.18,
     shadowRadius: 12,
     elevation: 12,
-  },
-  bannerPressed: {
-    opacity: 0.85,
   },
   avatar: {
     width: 40,

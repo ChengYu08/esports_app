@@ -9,7 +9,6 @@ import {
   beginClubListScroll,
   CLUB_LIST_SCROLL_SETTLE_MS,
   initialClubListScrollState,
-  markClubListEndReached,
   settleClubListScroll,
 } from "@/features/home/club-list-scroll";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -58,13 +57,9 @@ export function HomeClubsPage({
     { gameId: gameKey || undefined, gameCategoryId: gameCategoryId || undefined },
     focused,
   );
-  // 用拖拽/惯性的起止事件跟踪本页滚动，滚动期间触底先挂起分页，稳定后补发
+  // 用拖拽/惯性的起止事件跟踪本页滚动，仅用于暂停头部轮播。
   const scrollStateRef = useRef(initialClubListScrollState);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clubsRef = useRef(clubs);
-  useEffect(() => {
-    clubsRef.current = clubs;
-  });
   const markScrollActive = useCallback(() => {
     if (settleTimer.current !== null) {
       clearTimeout(settleTimer.current);
@@ -76,14 +71,9 @@ export function HomeClubsPage({
       onScrollActive();
     }
   }, [onScrollActive]);
-  const flushPendingEndReached = useCallback(() => {
-    const { pendingEndReached } = scrollStateRef.current;
+  const settleScroll = useCallback(() => {
     scrollStateRef.current = settleClubListScroll(scrollStateRef.current);
     onScrollSettled();
-    const current = clubsRef.current;
-    if (pendingEndReached && current.hasNextPage && !current.isFetching) {
-      current.fetchNextPage();
-    }
   }, [onScrollSettled]);
   const scheduleScrollSettle = useCallback(() => {
     if (settleTimer.current !== null) {
@@ -91,10 +81,10 @@ export function HomeClubsPage({
     }
     settleTimer.current = setTimeout(() => {
       settleTimer.current = null;
-      flushPendingEndReached();
+      settleScroll();
     }, CLUB_LIST_SCROLL_SETTLE_MS);
-  }, [flushPendingEndReached]);
-  // 失焦会中断惯性滚动事件流，滚动标志可能停在 true（轮播暂停、分页挂起失效），事件侧兜底复位
+  }, [settleScroll]);
+  // 失焦会中断惯性滚动事件流，滚动标志可能停在 true，事件侧兜底恢复轮播。
   useEffect(() => {
     if (focused) {
       return;
@@ -103,7 +93,7 @@ export function HomeClubsPage({
       clearTimeout(settleTimer.current);
       settleTimer.current = null;
     }
-    if (scrollStateRef.current.scrolling || scrollStateRef.current.pendingEndReached) {
+    if (scrollStateRef.current.scrolling) {
       scrollStateRef.current = initialClubListScrollState;
       onScrollSettled();
     }
@@ -119,16 +109,13 @@ export function HomeClubsPage({
     () => clubs.data?.pages.flatMap((page) => page.items) ?? [],
     [clubs.data],
   );
-  const loadMoreClubs = () => {
-    if (!clubs.hasNextPage || clubs.isFetching) {
+  const { fetchNextPage, hasNextPage, isFetching } = clubs;
+  const loadMoreClubs = useCallback(() => {
+    if (!hasNextPage || isFetching) {
       return;
     }
-    if (scrollStateRef.current.scrolling) {
-      scrollStateRef.current = markClubListEndReached(scrollStateRef.current);
-      return;
-    }
-    clubs.fetchNextPage();
-  };
+    fetchNextPage();
+  }, [fetchNextPage, hasNextPage, isFetching]);
   const handleRefresh = () => {
     onRefreshShared();
     clubs.refetch();

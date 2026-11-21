@@ -1,14 +1,8 @@
 import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/AsyncStates";
 import { router, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
-import {
-  Keyboard,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Keyboard, StyleSheet, Text, TextInput, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { showToast } from "@/shared/ui/app-toast";
 import { companionManagementApi as api } from "../api/companion-management.api";
 import { COMPANION_INTRO_MAX_LENGTH } from "../api/companion-management.contract";

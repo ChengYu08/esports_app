@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from "react-native";
+import { StyleSheet, type StyleProp, type ViewStyle } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 import type { Banner } from "@/features/home/api/home.types";
 import { getBannerAction } from "@/features/home/home-banner.contract";

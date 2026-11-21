@@ -2,7 +2,12 @@ import { COURT_COLORS, COURT_FONT_FAMILY } from "@/features/court/court.theme";
 import { CourtVoteBadge } from "@/features/court/components/CourtVoteBadge";
 import { useId, useState } from "react";
 import Svg, { Defs, LinearGradient, Path, Stop } from "react-native-svg";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import Animated, { FadeOut, ReduceMotion, ZoomIn } from "react-native-reanimated";
+
+const BADGE_ENTER = ZoomIn.duration(220).reduceMotion(ReduceMotion.System);
+const BADGE_EXIT = FadeOut.duration(140).reduceMotion(ReduceMotion.System);
 
 type Props = {
   side: "plaintiff" | "defendant";
@@ -43,6 +48,8 @@ export function CourtVoteButton({
       accessibilityRole="button"
       accessibilityState={{ disabled, selected, busy: loading }}
       disabled={disabled}
+      feedback="button"
+      haptic={selected ? undefined : "selection"}
       onPress={onPress}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       style={[styles.button, { flex: proportion }, !isPlaintiff && styles.defendantButton]}
@@ -63,7 +70,16 @@ export function CourtVoteButton({
           {loading ? "…" : <>{label} <Text style={styles.count}>{count}人</Text></>}
         </Text>
       </View>
-      {selected && <CourtVoteBadge side={side} />}
+      {selected ? (
+        <Animated.View
+          entering={BADGE_ENTER}
+          exiting={BADGE_EXIT}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+        >
+          <CourtVoteBadge side={side} />
+        </Animated.View>
+      ) : null}
     </Pressable>
   );
 }

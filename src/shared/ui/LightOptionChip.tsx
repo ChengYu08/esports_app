@@ -1,4 +1,6 @@
-import { Pressable, StyleSheet, Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
+
+import { MotionPressable } from "@/shared/motion";
 
 type LightOptionChipProps = {
   label: string;
@@ -13,16 +15,18 @@ export function LightOptionChip({
   onPress,
 }: LightOptionChipProps) {
   return (
-    <Pressable
+    <MotionPressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
+      feedback="button"
+      haptic="selection"
       onPress={onPress}
       style={[styles.chip, selected && styles.chipSelected]}
     >
       <Text style={[styles.label, selected && styles.labelSelected]} numberOfLines={1}>
         {label}
       </Text>
-    </Pressable>
+    </MotionPressable>
   );
 }
 

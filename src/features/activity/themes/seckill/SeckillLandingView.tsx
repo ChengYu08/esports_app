@@ -1,14 +1,8 @@
 import { Image } from "expo-image";
 import { router, type Href } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import {
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Modal, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 import { setPendingActivityRules } from "@/features/activity/activity-rules-transfer";
 import { computeActivityStatus } from "@/features/activity/activity-status";

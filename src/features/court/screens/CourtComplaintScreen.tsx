@@ -32,13 +32,9 @@ import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import { useAuthStore } from "@esports/auth";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Text, TextInput, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSelectionIndicator } from "@/shared/motion/MotionSelectionIndicator";
 import {
   KeyboardAwareScrollView,
   KeyboardEvents,
@@ -586,13 +582,16 @@ export default function CourtComplaintScreen() {
               accessibilityLabel="我已阅读并同意小法庭用户使用守则"
               accessibilityState={{ checked: agree, disabled: submitting }}
               disabled={formDisabled}
+              haptic="selection"
               onPress={() => setAgree((value) => !value)}
               style={styles.agreementToggle}
               hitSlop={4}
             >
-              <View style={[styles.checkbox, agree && styles.checkboxChecked]}>
-                {agree && <Text style={styles.check}>✓</Text>}
-              </View>
+              <MotionSelectionIndicator
+                selected={agree}
+                size={16}
+                variant="checkbox"
+              />
               <Text style={styles.agreementText}>我已阅读并同意</Text>
             </Pressable>
             <Text

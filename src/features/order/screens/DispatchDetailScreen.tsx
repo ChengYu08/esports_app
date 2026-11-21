@@ -6,7 +6,8 @@ import * as Clipboard from "expo-clipboard";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { grabQuickMatchAndEnterAudition } from "@/features/match/grab-quick-match-flow";
@@ -17,7 +18,7 @@ import {
     isActivityDispatchRequest,
 } from "../dispatch.api";
 
-const DEFAULT_AVATAR = require("../../../../assets/svgs/order-seller-avatar.svg");
+const DEFAULT_AVATAR = require("../../../../assets/svgs/radar-avatar-1.svg");
 const GAME_FALLBACK = require("../../../../assets/svgs/game.svg");
 const ACTION_GRADIENT = ["#FF1F2E", "#FF1F69"] as const;
 

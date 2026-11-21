@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import type { CourtCase } from "@/features/court/court.api";
 import { buildCourtProcessTimeline, COURT_TRIAL_LEVELS, type CourtTrialLevel } from "@/features/court/court-process-timeline";
 import { COURT_FONT_FAMILY } from "@/features/court/court.theme";

@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import { applyVoiceRoomAudioSessionOwnership } from "./voice-room-video-audio-session";
+import {
+  applyVoiceRoomAudioSessionOwnership,
+  setVoiceRoomOwnsAudioSession,
+} from "./voice-room-video-audio-session";
 
 const setAudioSessionManagementDisabled = vi.hoisted(() => vi.fn());
+
+vi.mock("react-native-video", () => ({
+  setAudioSessionManagementDisabled,
+}));
 
 describe("语聊房视频音频会话仲裁", () => {
   beforeEach(() => {
@@ -35,5 +41,11 @@ describe("语聊房视频音频会话仲裁", () => {
     );
 
     expect(setAudioSessionManagementDisabled).not.toHaveBeenCalled();
+  });
+
+  it("iOS 复用已加载的播放器模块切换音频会话", () => {
+    setVoiceRoomOwnsAudioSession("ios", true);
+
+    expect(setAudioSessionManagementDisabled).toHaveBeenCalledWith(true);
   });
 });

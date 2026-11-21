@@ -2,14 +2,8 @@ import { Dismiss24Regular } from "@fluentui/react-native-icons";
 import { File, Paths } from "expo-file-system";
 import * as MediaLibrary from "expo-media-library";
 import { useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Modal, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import QRCodeSvg from "react-native-qrcode-svg";
 import { showToast, toastDurations } from "@/shared/ui/app-toast";
 import { captureRef } from "react-native-view-shot";

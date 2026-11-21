@@ -5,16 +5,9 @@ import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Keyboard,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, FlatList, Keyboard, StyleSheet, Text, TextInput, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSelectionIndicator } from "@/shared/motion/MotionSelectionIndicator";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCourtTargetSelection } from "../court-target-selection";
 import { highlightedParts, searchTicketTargets } from "../court-ticket";
@@ -192,23 +185,20 @@ export default function CourtTargetPickerScreen() {
               accessibilityRole="radio"
               accessibilityLabel={`${item.nickname}，ID ${item.id}`}
               accessibilityState={{ selected: item.id === selected?.id }}
+              haptic={item.id === selected?.id ? undefined : "selection"}
               onPress={() => setSelectedId(item.id)}
               style={styles.targetRow}
             >
-              <CachedImage
-                source={
-                  item.id === selected?.id
-                    ? require("../../../../assets/svgs/ticket-radio-on.svg")
-                    : require("../../../../assets/svgs/ticket-radio-off.svg")
-                }
-                style={styles.radio}
+              <MotionSelectionIndicator
+                selected={item.id === selected?.id}
+                variant="radio"
               />
               <View style={styles.targetContent}>
                 <CachedImage
                   source={
                     item.headImage
                       ? { uri: item.headImage }
-                      : require("../../../../assets/images/avatar_default.webp")
+                      : require("../../../../assets/images/icon.png")
                   }
                   style={styles.avatar}
                   contentFit="cover"
@@ -252,7 +242,7 @@ export default function CourtTargetPickerScreen() {
                     style={styles.searchMirror}
                   />
                   <CachedImage
-                    source={require("../../../../assets/svgs/ticket-search-panda.svg")}
+                    source={require("../../../../assets/svgs/empty-state-illustration.svg")}
                     style={styles.searchPanda}
                   />
                 </View>
@@ -381,7 +371,6 @@ const styles = StyleSheet.create({
     paddingLeft: 12,
     backgroundColor: C.surface,
   },
-  radio: { width: 20, height: 20 },
   targetContent: {
     flex: 1,
     flexDirection: "row",

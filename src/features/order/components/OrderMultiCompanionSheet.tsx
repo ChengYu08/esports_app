@@ -1,19 +1,12 @@
 import {
-    Checkmark16Regular,
     ErrorCircle16Regular,
     Search24Regular,
 } from "@fluentui/react-native-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useMemo, useRef, useState } from "react";
-import {
-    FlatList,
-    Pressable,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-    useWindowDimensions,
-} from "react-native";
+import { FlatList, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSelectionIndicator } from "@/shared/motion/MotionSelectionIndicator";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SYSTEM_FONT } from "@/shared/theme/typography";
@@ -181,6 +174,7 @@ export function OrderMultiCompanionSheet({
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: selected, disabled }}
                 disabled={disabled || submitting}
+                haptic="selection"
                 onPress={() => toggleCandidate(item.userId)}
                 style={[
                   styles.row,
@@ -188,15 +182,12 @@ export function OrderMultiCompanionSheet({
                   disabled && styles.rowDisabled,
                 ]}
               >
-                <View style={[styles.check, selected && styles.checkSelected]}>
-                  {selected ? (
-                    <Checkmark16Regular
-                      color="#FFFFFF"
-                      width={12}
-                      height={12}
-                    />
-                  ) : null}
-                </View>
+                <MotionSelectionIndicator
+                  borderRadius={9}
+                  selected={selected}
+                  size={18}
+                  variant="checkbox"
+                />
                 <CachedImage
                   source={
                     item.headImage ? { uri: item.headImage } : DEFAULT_AVATAR
@@ -326,16 +317,6 @@ const styles = StyleSheet.create({
   },
   rowSelected: { borderColor: "#FE1F4C" },
   rowDisabled: { opacity: 0.5 },
-  check: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: "#D0D0D0",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkSelected: { borderColor: "#FE1F4C", backgroundColor: "#FE1F4C" },
   avatar: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#EEE" },
   name: {
     flex: 1,

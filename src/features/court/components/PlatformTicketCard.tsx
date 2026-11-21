@@ -3,7 +3,8 @@ import { COURT_COLORS, COURT_FONT_FAMILY } from "@/features/court/court.theme";
 import { platformTicketReasonLabel, platformTicketStatusLabel } from "@/features/court/platform-ticket-display";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { memo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 type Props = {
   item: PlatformTicket;

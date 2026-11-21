@@ -1,5 +1,6 @@
 import { Copy16Regular } from "@fluentui/react-native-icons";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 import { SYSTEM_FONT } from "@/shared/theme/typography";
 

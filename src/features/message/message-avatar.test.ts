@@ -16,6 +16,9 @@ describe("resolveConversationAvatar", () => {
   });
 
   it("uses the Dispatch Assistant avatar asset", () => {
+    expect(DISPATCH_ASSISTANT_AVATAR).toBe(
+      "https://djoss.panzhi.com/dj-oss-upload/pc/public/chat/dispatch-assistant.png",
+    );
     expect(
       resolveConversationAvatar(undefined, defaultAvatar, "rc_p_50000001"),
     ).toBe(DISPATCH_ASSISTANT_AVATAR);

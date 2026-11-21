@@ -2,14 +2,9 @@ import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSelectionIndicator } from "@/shared/motion/MotionSelectionIndicator";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { APP_LINKS } from "@/core/config/links";
@@ -30,7 +25,7 @@ import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import AlipayPayment from "../../../../modules/alipay-payment";
 
-const headerBg = require("../../../../assets/images/star-recharge-header-bg.png");
+const headerBg = require("../../../../assets/svgs/star-recharge-header-bg.svg");
 const alipayIcon = require("../../../../assets/images/star-recharge-alipay.png");
 const wechatIcon = require("../../../../assets/images/star-recharge-wechat.png");
 
@@ -408,6 +403,7 @@ export default function StarRechargeAndroidScreen() {
                   accessibilityRole="radio"
                   accessibilityState={{ selected }}
                   accessibilityLabel={channel.label || key}
+                  haptic={selected ? undefined : "selection"}
                   onPress={() => setSelectedChannelKey(key)}
                   style={[
                     styles.channelRow,
@@ -424,7 +420,10 @@ export default function StarRechargeAndroidScreen() {
                       {channel.label || key}
                     </Text>
                   </View>
-                  <RadioMark selected={selected} />
+                  <MotionSelectionIndicator
+                    selected={selected}
+                    variant="radio"
+                  />
                 </Pressable>
               );
             })
@@ -440,11 +439,17 @@ export default function StarRechargeAndroidScreen() {
             accessibilityRole="checkbox"
             accessibilityLabel="同意盼之电竞购买须知"
             accessibilityState={{ checked: agreementAccepted }}
+            haptic="selection"
             hitSlop={6}
             onPress={() => setAgreementAccepted((accepted) => !accepted)}
             style={styles.checkboxHitArea}
           >
-            <RadioMark selected={agreementAccepted} size={16} />
+            <MotionSelectionIndicator
+              borderRadius={8}
+              selected={agreementAccepted}
+              size={16}
+              variant="checkbox"
+            />
           </Pressable>
           <Text style={styles.agreementCopy}>
             支付即同意
@@ -518,26 +523,6 @@ export default function StarRechargeAndroidScreen() {
           }
         }}
       />
-    </View>
-  );
-}
-
-function RadioMark({
-  selected,
-  size = 20,
-}: {
-  selected: boolean;
-  size?: number;
-}) {
-  return (
-    <View
-      style={[
-        styles.radio,
-        { width: size, height: size, borderRadius: size / 2 },
-        selected && styles.radioSelected,
-      ]}
-    >
-      {selected ? <Text style={styles.radioMark}>✓</Text> : null}
     </View>
   );
 }
@@ -701,25 +686,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
     fontWeight: "500",
-  },
-  radio: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: "#CACACC",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  radioSelected: {
-    borderColor: "#FE1F4C",
-    backgroundColor: "#FE1F4C",
-  },
-  radioMark: {
-    color: "#FFFFFF",
-    fontSize: 11,
-    lineHeight: 13,
-    fontWeight: "700",
   },
   stateBox: {
     minHeight: 72,

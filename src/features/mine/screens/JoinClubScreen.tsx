@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSelectionIndicator } from "@/shared/motion/MotionSelectionIndicator";
 import { router } from "expo-router";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -131,9 +133,9 @@ function JoinClubContent() {
             keyExtractor={(item) => String(item.id)}
             keyboardShouldPersistTaps="handled"
             renderItem={({ item }) => (
-              <Pressable accessibilityRole="radio" accessibilityState={{ checked: selectedId === item.id }} disabled={busy} onPress={() => setSelectedId(item.id)} style={styles.clubRow}>
+              <Pressable accessibilityRole="radio" accessibilityState={{ checked: selectedId === item.id }} disabled={busy} haptic={selectedId === item.id ? undefined : "selection"} onPress={() => setSelectedId(item.id)} style={styles.clubRow}>
                 <Text style={styles.clubName}>{item.clubName || "未命名俱乐部"}</Text>
-                <View style={[styles.radio, selectedId === item.id && styles.radioSelected]}>{selectedId === item.id ? <View style={styles.radioDot} /> : null}</View>
+                <MotionSelectionIndicator selected={selectedId === item.id} variant="radio" />
               </Pressable>
             )}
             onEndReached={loadMore}
@@ -170,8 +172,5 @@ const styles = StyleSheet.create({
   rejected: { color: "#FE1F4C", fontSize: 13, paddingHorizontal: 16, paddingTop: 12 },
   clubRow: { minHeight: 56, flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#FFFFFF", paddingHorizontal: 16, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#EEEEEE" },
   clubName: { flex: 1, color: "#0D0D0F", fontSize: 14 },
-  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 1, borderColor: "#CCCCCC", alignItems: "center", justifyContent: "center" },
-  radioSelected: { borderColor: "#FE1F4C" },
-  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#FE1F4C" },
   footer: { paddingHorizontal: 16, paddingTop: 8, backgroundColor: "#FFFFFF" },
 });

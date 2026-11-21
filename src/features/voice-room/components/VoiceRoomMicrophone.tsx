@@ -1,5 +1,6 @@
 import { Image } from "expo-image";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 const microphoneIcon = require("../../../../assets/svgs/toolbar-mic.svg");
 const microphoneMuteIcon = require("../../../../assets/svgs/toolbar-mic-mute.svg");

@@ -1,22 +1,12 @@
 import { useAuthStore } from "@esports/auth";
-import {
-  Checkmark16Regular,
-  Dismiss16Regular,
-} from "@fluentui/react-native-icons";
+import { Dismiss16Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import * as VideoThumbnails from "expo-video-thumbnails";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Keyboard,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSelectionIndicator } from "@/shared/motion/MotionSelectionIndicator";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EmojiKeyboard, type EmojiType } from "rn-emoji-keyboard";
@@ -68,7 +58,7 @@ const arrowRightIcon = require("../../../../assets/svgs/circle-publish-arrow-rig
 const keyboardTopicIcon = require("../../../../assets/svgs/circle-comment-topic.svg");
 const keyboardEmojiIcon = require("../../../../assets/svgs/circle-comment-emoji.svg");
 const keyboardAtIcon = require("../../../../assets/svgs/circle-comment-at.svg");
-const FALLBACK_AVATAR = require("../../../../assets/images/radar-avatar-1.png");
+const FALLBACK_AVATAR = require("../../../../assets/svgs/radar-avatar-1.svg");
 
 type PublishPanel = "none" | "topic" | "mention" | "emoji";
 
@@ -701,16 +691,19 @@ export default function CirclePublishScreen() {
           <Pressable
             accessibilityRole="checkbox"
             accessibilityState={{ checked: agreed }}
+            haptic="selection"
             onPress={() => {
               setAgreed((current) => !current);
             }}
             style={styles.agreeRow}
           >
-            <View style={[styles.agreeCheck, agreed && styles.agreeChecked]}>
-              {agreed ? (
-                <Checkmark16Regular color="#FFFFFF" width={10} height={10} />
-              ) : null}
-            </View>
+            <MotionSelectionIndicator
+              borderRadius={8}
+              inactiveColor="#CACACC"
+              selected={agreed}
+              size={16}
+              variant="checkbox"
+            />
             <Text style={styles.agreeText}>
               我已阅读并同意
               <Text
@@ -923,21 +916,19 @@ function DeclarationSheet({
               key={option}
               accessibilityRole="checkbox"
               accessibilityState={{ checked }}
+              haptic="selection"
               onPress={() => {
                 onToggle(option);
               }}
               style={styles.declarationOptionRow}
             >
-              <View
-                style={[
-                  styles.declarationCheck,
-                  checked && styles.declarationChecked,
-                ]}
-              >
-                {checked ? (
-                  <Checkmark16Regular color="#FFFFFF" width={10} height={10} />
-                ) : null}
-              </View>
+              <MotionSelectionIndicator
+                borderRadius={9}
+                inactiveColor="#CACACC"
+                selected={checked}
+                size={18}
+                variant="checkbox"
+              />
               <Text style={styles.declarationOptionText}>{option}</Text>
             </Pressable>
           );
@@ -1193,19 +1184,6 @@ const styles = StyleSheet.create({
     gap: 6,
     marginBottom: 12,
   },
-  agreeCheck: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#CACACC",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  agreeChecked: {
-    borderColor: "#FE1F4C",
-    backgroundColor: "#FE1F4C",
-  },
   agreeText: {
     flex: 1,
     fontFamily: SYSTEM_FONT,
@@ -1279,19 +1257,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
     height: 54,
-  },
-  declarationCheck: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: "#CACACC",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  declarationChecked: {
-    borderColor: "#FE1F4C",
-    backgroundColor: "#FE1F4C",
   },
   declarationOptionText: {
     flex: 1,

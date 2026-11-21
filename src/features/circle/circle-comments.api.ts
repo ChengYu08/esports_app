@@ -76,7 +76,7 @@ type ApiCircleComment = {
   childComments?: ApiCircleComment[];
 };
 
-const FALLBACK_AVATAR = require("../../../assets/images/radar-avatar-1.png");
+const FALLBACK_AVATAR = require("../../../assets/svgs/radar-avatar-1.svg");
 
 function toCircleComment(item: ApiCircleComment): CircleComment {
   const id = String(item.commentId ?? item.id ?? "");

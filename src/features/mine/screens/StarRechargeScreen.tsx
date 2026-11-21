@@ -2,7 +2,9 @@ import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Dimensions, Pressable, StyleSheet, Text, View } from "react-native";
+import { Dimensions, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSelectionIndicator } from "@/shared/motion/MotionSelectionIndicator";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { APP_LINKS } from "@/core/config/links";
@@ -238,20 +240,17 @@ export default function StarRechargeScreen() {
             accessibilityRole="checkbox"
             accessibilityLabel="同意盼之电竞购买须知"
             accessibilityState={{ checked: agreementAccepted }}
+            haptic="selection"
             hitSlop={6}
             onPress={() => setAgreementAccepted((accepted) => !accepted)}
             style={styles.checkboxHitArea}
           >
-            <View
-              style={[
-                styles.checkbox,
-                agreementAccepted && styles.checkboxSelected,
-              ]}
-            >
-              {agreementAccepted ? (
-                <Text style={styles.checkboxMark}>✓</Text>
-              ) : null}
-            </View>
+            <MotionSelectionIndicator
+              borderRadius={8}
+              selected={agreementAccepted}
+              size={16}
+              variant="checkbox"
+            />
           </Pressable>
           <Text style={styles.agreementCopy}>
             支付即同意
@@ -458,23 +457,6 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   checkboxHitArea: { width: 16, height: 18, justifyContent: "flex-start" },
-  checkbox: {
-    width: 16,
-    height: 16,
-    marginTop: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "#CACACC",
-    borderRadius: 8,
-  },
-  checkboxSelected: { borderColor: "#FE1F4C", backgroundColor: "#FE1F4C" },
-  checkboxMark: {
-    color: "#FFFFFF",
-    fontSize: 10,
-    lineHeight: 12,
-    fontWeight: "700",
-  },
   agreementCopy: {
     flex: 1,
     color: "#7F7F80",

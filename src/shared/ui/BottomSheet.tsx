@@ -1,22 +1,42 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Animated,
-  Easing,
-  Keyboard,
-  KeyboardAvoidingView,
-  Modal,
-  Pressable,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  View,
-  useWindowDimensions,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type StyleProp, type ViewStyle } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import type { ReactNode } from "react";
+import Animated, {
+  cancelAnimation,
+  Extrapolation,
+  interpolate,
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { RootSiblingParent } from "react-native-root-siblings";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { scheduleOnRN } from "react-native-worklets";
+
+import { triggerMotionHaptic } from "@/shared/motion/haptics";
+import { motionDuration, motionEasing, motionSpring } from "@/shared/motion/tokens";
+
+function projectGesture(velocity: number, decelerationRate = 0.998): number {
+  "worklet";
+  return ((velocity / 1000) * decelerationRate) / (1 - decelerationRate);
+}
+
+function rubberbandGesture(
+  overshoot: number,
+  dimension: number,
+  constant = 0.55,
+): number {
+  "worklet";
+  return (
+    (overshoot * dimension * constant) /
+    (dimension + constant * Math.abs(overshoot))
+  );
+}
 
 type BottomSheetProps = {
   visible: boolean;
@@ -37,6 +57,8 @@ type BottomSheetProps = {
   keyboardAvoiding?: boolean;
   /** Enable for forms and static content; lists keep their own scroll container. */
   scrollable?: boolean;
+  /** 简单弹层可开启拖拽手柄；复杂列表和表单默认关闭，避免与内容滚动竞争。 */
+  enablePanDownToClose?: boolean;
   fullScreen?: boolean;
   /** 已处于原生 Modal 内时使用：保留抽屉交互与动画，但不再创建第二个原生 Modal。 */
   inline?: boolean;
@@ -57,12 +79,14 @@ export function BottomSheet({
   dismissOnBackdropPress = true,
   keyboardAvoiding = false,
   scrollable = false,
+  enablePanDownToClose = false,
   fullScreen = false,
   inline = false,
   overlay,
 }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const reducedMotion = useReducedMotion();
   const [mounted, setMounted] = useState(visible);
   const modalShownRef = useRef(false);
   // 经 ref 读最新回调：退场完成时机在动画回调里，避免闭包拿到旧 props
@@ -72,28 +96,30 @@ export function BottomSheet({
   }, [onExited]);
   // 退场序号：卸载后、onExited 派发前弹窗被重新拉起时，作废旧回调
   const exitSeqRef = useRef(0);
-  const [backdropOpacity] = useState(() => new Animated.Value(0));
-  const [sheetTranslateY] = useState(() => new Animated.Value(windowHeight));
+  const backdropOpacity = useSharedValue(0);
+  const sheetTranslateY = useSharedValue(reducedMotion ? 0 : windowHeight);
+  const sheetHeight = useSharedValue(windowHeight);
+  const gestureStartY = useSharedValue(0);
   const startEntrance = useCallback(() => {
-    backdropOpacity.stopAnimation();
-    sheetTranslateY.stopAnimation();
-    backdropOpacity.setValue(0);
-    sheetTranslateY.setValue(windowHeight);
-    Animated.parallel([
-      Animated.timing(backdropOpacity, {
-        toValue: 1,
-        duration: 180,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
+    cancelAnimation(backdropOpacity);
+    cancelAnimation(sheetTranslateY);
+    backdropOpacity.set(0);
+    sheetTranslateY.set(reducedMotion ? 0 : windowHeight);
+    backdropOpacity.set(
+      withTiming(1, {
+        duration: motionDuration.overlayEnter,
+        easing: motionEasing.out,
+        reduceMotion: ReduceMotion.System,
       }),
-      Animated.timing(sheetTranslateY, {
-        toValue: 0,
-        duration: 260,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
+    );
+    sheetTranslateY.set(
+      withTiming(0, {
+        duration: motionDuration.contentEnter,
+        easing: motionEasing.sheet,
+        reduceMotion: ReduceMotion.System,
       }),
-    ]).start();
-  }, [backdropOpacity, sheetTranslateY, windowHeight]);
+    );
+  }, [backdropOpacity, reducedMotion, sheetTranslateY, windowHeight]);
   // Android 的 Modal 是独立 Dialog 窗口，键盘避让没有可靠的静态公式：
   // 键盘弹出后系统把 Dialog 窗口原生缩小（底边上移），但 JS 布局树的 onLayout /
   // Dimensions 全部停留在旧值，任何用「布局高度」推 pad 的公式都会失真。
@@ -183,6 +209,87 @@ export function BottomSheet({
     };
   }, [keyboardAvoiding, applyKeyboardPadding, windowHeight]);
 
+  const completeExit = useCallback(() => {
+    modalShownRef.current = false;
+    setMounted(false);
+    onClosed?.();
+    // Modal 卸载提交后的下一帧再派发，保证后续弹窗不会与退场事务竞争。
+    const exitSeq = exitSeqRef.current;
+    requestAnimationFrame(() => {
+      if (exitSeqRef.current !== exitSeq) {
+        return;
+      }
+      onExitedRef.current?.();
+    });
+  }, [onClosed]);
+
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(enablePanDownToClose)
+        .activeOffsetY([-10, 10])
+        .failOffsetX([-16, 16])
+        .onStart(() => {
+          gestureStartY.set(sheetTranslateY.get());
+        })
+        .onUpdate((event) => {
+          const next = gestureStartY.get() + event.translationY;
+          sheetTranslateY.set(
+            next >= 0
+              ? next
+              : rubberbandGesture(next, sheetHeight.get()),
+          );
+        })
+        .onEnd((event) => {
+          const projected =
+            sheetTranslateY.get() + projectGesture(event.velocityY);
+          const shouldClose =
+            projected > sheetHeight.get() * 0.35 || event.velocityY > 1200;
+          if (shouldClose) {
+            sheetTranslateY.set(
+              withSpring(
+                sheetHeight.get(),
+                {
+                  ...motionSpring.sheet,
+                  dampingRatio: 1,
+                  velocity: event.velocityY,
+                  overshootClamping: true,
+                  reduceMotion: ReduceMotion.System,
+                },
+                (finished) => {
+                  if (finished) {
+                    scheduleOnRN(onClose);
+                  }
+                },
+              ),
+            );
+            return;
+          }
+          sheetTranslateY.set(
+            withSpring(0, {
+              ...motionSpring.sheet,
+              velocity: event.velocityY,
+              reduceMotion: ReduceMotion.System,
+            }),
+          );
+          scheduleOnRN(triggerMotionHaptic, "light");
+        }),
+    [
+      enablePanDownToClose,
+      gestureStartY,
+      onClose,
+      sheetHeight,
+      sheetTranslateY,
+    ],
+  );
+
+  const handleSheetLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      sheetHeight.set(event.nativeEvent.layout.height);
+    },
+    [sheetHeight],
+  );
+
   useEffect(() => {
     if (visible) {
       // 重新拉起使尚未派发的 onExited 失效
@@ -199,47 +306,60 @@ export function BottomSheet({
       return;
     }
 
-    if (!mounted) return;
-    Animated.parallel([
-      Animated.timing(backdropOpacity, {
-        toValue: 0,
-        duration: 160,
-        easing: Easing.in(Easing.quad),
-        useNativeDriver: true,
+    if (!mounted) {
+      return;
+    }
+    backdropOpacity.set(
+      withTiming(0, {
+        duration: motionDuration.overlayExit,
+        easing: motionEasing.out,
+        reduceMotion: ReduceMotion.System,
       }),
-      Animated.timing(sheetTranslateY, {
-        toValue: windowHeight,
-        duration: 220,
-        easing: Easing.in(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]).start(({ finished }) => {
-      if (finished) {
-        modalShownRef.current = false;
-        setMounted(false);
-        onClosed?.();
-        // Modal 卸载提交后的下一帧再派发：调用方接着挂载下一个弹窗，
-        // 呈现请求才会落在卸载提交之后的原生事务里
-        const exitSeq = exitSeqRef.current;
-        requestAnimationFrame(() => {
-          if (exitSeqRef.current !== exitSeq) return;
-          onExitedRef.current?.();
-        });
-      }
-    });
+    );
+    sheetTranslateY.set(
+      withTiming(
+        reducedMotion ? 0 : windowHeight,
+        {
+          duration: motionDuration.contentExit,
+          easing: motionEasing.out,
+          reduceMotion: ReduceMotion.System,
+        },
+        (finished) => {
+          if (finished) {
+            scheduleOnRN(completeExit);
+          }
+        },
+      ),
+    );
   // `mounted` must not restart the entrance animation after it is set.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backdropOpacity, inline, onClosed, sheetTranslateY, startEntrance, visible, windowHeight]);
+  }, [backdropOpacity, completeExit, inline, reducedMotion, sheetTranslateY, startEntrance, visible, windowHeight]);
 
-  if (!mounted) return null;
+  const backdropAnimatedStyle = useAnimatedStyle(() => ({
+    opacity:
+      backdropOpacity.get() *
+      interpolate(
+        sheetTranslateY.get(),
+        [0, Math.max(sheetHeight.get(), 1)],
+        [1, 0],
+        Extrapolation.CLAMP,
+      ),
+  }));
+  const sheetAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: sheetTranslateY.get() }],
+  }));
+
+  if (!mounted) {
+    return null;
+  }
 
   const backdrop = (
     <Animated.View
       style={[
         styles.backdrop,
         backdropStyle,
+        backdropAnimatedStyle,
         {
-          opacity: backdropOpacity,
           paddingTop: fullScreen ? 0 : insets.top + 12,
           paddingLeft: fullScreen ? 0 : insets.left,
           paddingRight: fullScreen ? 0 : insets.right,
@@ -254,12 +374,20 @@ export function BottomSheet({
       />
       <Animated.View
         ref={sheetRef}
+        onLayout={handleSheetLayout}
         style={[
           styles.sheet,
           contentStyle,
-          { transform: [{ translateY: sheetTranslateY }] },
+          sheetAnimatedStyle,
         ]}
       >
+        {enablePanDownToClose ? (
+          <GestureDetector gesture={panGesture}>
+            <View accessibilityLabel="下拉关闭弹窗" style={styles.dragHandleTouch}>
+              <View style={styles.dragHandle} />
+            </View>
+          </GestureDetector>
+        ) : null}
         {scrollable ? (
           <ScrollView
             style={styles.scroll}
@@ -339,5 +467,16 @@ const styles = StyleSheet.create({
   },
   keyboardAvoiding: { flex: 1 },
   sheet: { maxHeight: "100%", flexShrink: 1, backgroundColor: "#FFF" },
+  dragHandleTouch: {
+    height: 24,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dragHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#D8D8DA",
+  },
   scroll: { flexGrow: 0, flexShrink: 1 },
 });

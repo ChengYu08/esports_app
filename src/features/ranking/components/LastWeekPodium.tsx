@@ -3,8 +3,12 @@ import { RankingAvatar } from "./RankingAvatar";
 import { getRankingProfileParams } from "../api/ranking.contract";
 import type { LastWeekRanking, RankingBoard, RankingItem } from "../api/ranking.types";
 import { LinearGradient } from "expo-linear-gradient";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from "react-native-svg";
+import Animated, { FadeInUp, ReduceMotion } from "react-native-reanimated";
+
+const AnimatedLinearGradient = Animated.createAnimatedComponent(LinearGradient);
 
 export function LastWeekPodium({ data, board, loading, error, onRetry, onViewProfile }: {
   data?: LastWeekRanking; board: RankingBoard; loading: boolean; error: boolean; onRetry: () => unknown; onViewProfile: (item: RankingItem) => void;
@@ -22,8 +26,11 @@ export function LastWeekPodium({ data, board, loading, error, onRetry, onViewPro
         {winners.length ? [2, 1, 3].map((rank) => {
           const winner = winners.find((item) => item.rankNo === rank);
           return (
-          <LinearGradient
+          <AnimatedLinearGradient
             key={rank}
+            entering={FadeInUp.duration(360)
+              .delay(rank === 1 ? 0 : rank === 2 ? 80 : 140)
+              .reduceMotion(ReduceMotion.System)}
             colors={rank === 1 ? ["#FFCE64", "#FFF58D"] : rank === 2 ? ["#8692A2", "#D3DEEC"] : ["#FFAD64", "#FFD78D"]}
             style={[styles.place, rank === 1 ? styles.first : rank === 2 ? styles.second : styles.third]}
           >
@@ -33,7 +40,7 @@ export function LastWeekPodium({ data, board, loading, error, onRetry, onViewPro
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel={`查看${winner.nickname}的主页`} disabled={!getRankingProfileParams(winner)} onPress={() => onViewProfile(winner)}><RankingAvatar uri={winner.avatar} size={38} /></Pressable>
             <Text style={styles.name} numberOfLines={1}>{winner.nickname}</Text></> : null}
-          </LinearGradient>
+          </AnimatedLinearGradient>
           );
         }) : <Pressable onPress={error ? onRetry : undefined} style={styles.status}><Text style={styles.statusText}>{error ? "加载失败，点击重试" : loading ? "加载中…" : "暂无上榜数据"}</Text></Pressable>}
       </View>

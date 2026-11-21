@@ -1,5 +1,6 @@
 import { router } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import type { CourtSource } from "@/features/court/court.api";
 import { COURT_FONT_FAMILY } from "@/features/court/court.theme";
 import { createImagePreviewParams } from "@/features/mine/image-preview.params";

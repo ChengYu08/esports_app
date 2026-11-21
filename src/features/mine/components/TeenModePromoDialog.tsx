@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSelectionIndicator } from "@/shared/motion/MotionSelectionIndicator";
 import { Image } from "expo-image";
 
 
-const promoIllustration = require("../../../../assets/mine/teen-promo-illustration.png");
+const promoIllustration = require("../../../../assets/svgs/teen-mode-closed.svg");
 
 /**
  * 青少年模式每日首启促销弹窗（设计稿 571-59836）：
@@ -52,12 +54,15 @@ export function TeenModePromoDialog({
               accessibilityRole="checkbox"
               accessibilityState={{ checked: dontAsk }}
               accessibilityLabel="后续不再重复弹出"
+              haptic="selection"
               onPress={() => setDontAsk((checked) => !checked)}
               style={styles.checkboxRow}
             >
-              <View style={styles.checkboxRing}>
-                {dontAsk ? <View style={styles.checkboxDot} /> : null}
-              </View>
+              <MotionSelectionIndicator
+                selected={dontAsk}
+                size={16}
+                variant="radio"
+              />
               <Text style={styles.checkboxLabel}>后续不再重复弹出</Text>
             </Pressable>
           </View>
@@ -134,21 +139,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
     paddingVertical: 2,
-  },
-  checkboxRing: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#CCCCCC",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkboxDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: "#FE1F4C",
   },
   checkboxLabel: {
     color: "#808080",

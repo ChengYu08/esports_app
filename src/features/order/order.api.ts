@@ -21,7 +21,7 @@ type ApiPage<T> =
   | T[];
 type ApiOrder = Record<string, unknown>;
 
-const sellerAvatar = require("../../../assets/svgs/order-seller-avatar.svg");
+const sellerAvatar = require("../../../assets/svgs/radar-avatar-1.svg");
 
 const statusByFilter: Partial<Record<OrderFilter, OrderQueryStatus>> = {
   inProgress: "PROCESSING",

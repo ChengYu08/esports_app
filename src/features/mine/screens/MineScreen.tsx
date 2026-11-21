@@ -12,15 +12,9 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect, type Href } from "expo-router";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import {
-    AppState,
-    Modal,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
-} from "react-native";
+import { AppState, Modal, ScrollView, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSection } from "@/shared/motion/MotionSection";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { clientAuthApi } from "@/features/auth/client-auth.api";
@@ -43,7 +37,7 @@ import {
 } from "@/features/voice-room/voice-room.api";
 import { requireLogin } from "@/shared/navigation/require-login";
 
-const avatar = require("../../../../assets/mine/mine-avatar.png");
+const avatar = require("../../../../assets/images/icon.png");
 const heroBackground = require("../../../../assets/mine/mine-hero-bg.webp");
 const menuClubIcon = require("../../../../assets/svgs/mine-menu-club.svg");
 const settingsIcon = require("../../../../assets/svgs/mine-settings.svg");
@@ -328,7 +322,7 @@ export default function MineScreen() {
         }}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.hero}>
+        <MotionSection style={styles.hero}>
           <Image
             pointerEvents="none"
             source={heroBackground}
@@ -442,9 +436,25 @@ export default function MineScreen() {
               </Text>
               <Text style={styles.statLabel}>粉丝</Text>
             </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="钻石明细"
+              onPress={openWalletDetails}
+              style={styles.stat}
+            >
+              <Text
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+                numberOfLines={1}
+                style={styles.statValue}
+              >
+                {user?.starBalance ?? "--"}
+              </Text>
+              <Text style={styles.statLabel}>钻石</Text>
+            </Pressable>
           </View>
-        </View>
-        <View style={styles.walletCard}>
+        </MotionSection>
+        <MotionSection delay={70} style={styles.walletCard}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="查看钱包明细"
@@ -486,12 +496,12 @@ export default function MineScreen() {
               <Text style={styles.rechargeText}>充值</Text>
             </View>
           </Pressable>
-        </View>
-        <View style={styles.menuCard}>
+        </MotionSection>
+        <MotionSection delay={130} style={styles.menuCard}>
           {menuItems.map(({ key, ...item }) => (
             <MenuRow key={key} {...item} />
           ))}
-        </View>
+        </MotionSection>
       </ScrollView>
       <ClubAdminNoticeModal
         visible={clubAdminModalVisible}

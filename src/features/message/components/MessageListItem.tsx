@@ -1,5 +1,7 @@
 import { memo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionBadge } from "@/shared/motion/MotionBadge";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { formatUnreadCount } from "../message-unread";
@@ -62,11 +64,11 @@ export const MessageListItem = memo(function MessageListItem({
         </Text>
       </View>
       {!isLast && <View style={styles.divider} />}
-      {unreadCount ? (
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>{unreadCount}</Text>
-        </View>
-      ) : null}
+      <MotionBadge
+        label={unreadCount}
+        style={styles.badge}
+        textStyle={styles.badgeText}
+      />
     </Pressable>
   );
 });

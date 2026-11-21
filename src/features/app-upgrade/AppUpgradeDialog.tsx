@@ -1,5 +1,6 @@
 import Constants from "expo-constants";
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 
 import { useAppUpgradeStore } from "./app-upgrade.store";

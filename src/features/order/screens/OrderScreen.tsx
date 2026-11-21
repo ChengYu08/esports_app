@@ -736,7 +736,7 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
             scope === "place"
               ? currentUser?.headImage
                 ? { uri: currentUser.headImage }
-                : require("../../../../assets/images/avatar_default.webp")
+                : require("../../../../assets/images/icon.png")
               : undefined
           }
           companionName={

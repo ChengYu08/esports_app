@@ -18,19 +18,11 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { router, useIsFocused } from "expo-router";
 import { useCallback, useMemo } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type ListRenderItem,
-} from "react-native";
+import { ActivityIndicator, FlatList, Platform, StyleSheet, Text, View, type ListRenderItem } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-const emptyIllustration = require("../../../../assets/svgs/my-diamonds-empty.svg");
+const emptyIllustration = require("../../../../assets/svgs/empty-state-illustration.svg");
 
 const keyExtractor = (entry: ChargeRecord) => String(entry.id);
 

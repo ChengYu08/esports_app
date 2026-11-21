@@ -1,7 +1,9 @@
 import { useHorizontalSwipePriority } from "@/shared/ui/HorizontalSwipePriority";
 import { Image } from "expo-image";
 import { memo, useCallback, useMemo } from "react";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { FlatList, StyleSheet, Text } from "react-native";
+import { MotionContent } from "@/shared/motion/MotionContent";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import type { Game } from "@/features/home/api/home.types";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
@@ -77,6 +79,7 @@ const RankingGamePill = memo(function RankingGamePill({
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
+      haptic={selected ? undefined : "selection"}
       onPress={() => onSelect(id)}
       style={[styles.game, selected && styles.gameSelected]}
     >
@@ -86,7 +89,7 @@ const RankingGamePill = memo(function RankingGamePill({
         <Image source={allGamesIcon} contentFit="cover" style={styles.icon} />
       )}
       <Text style={[styles.label, selected && styles.labelSelected]}>{name}</Text>
-      {selected ? <View style={styles.indicator} /> : null}
+      {selected ? <MotionContent style={styles.indicator} /> : null}
     </Pressable>
   );
 });

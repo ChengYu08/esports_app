@@ -2,13 +2,8 @@ import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
 import { Stack, router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useActivityDetail } from "@/features/activity/hooks/use-activity-detail";

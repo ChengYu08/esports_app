@@ -1,15 +1,8 @@
 import { Dismiss16Regular, Search24Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
 import { useEffect, useMemo, useState } from "react";
-import {
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { FlatList, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { MatchClub } from "@/features/match/api/match.types";

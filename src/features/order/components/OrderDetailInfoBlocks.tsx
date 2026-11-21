@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 import { OrderDetailInfoRow } from "@/features/order/components/OrderDetailInfoRow";
 import {
@@ -109,7 +110,7 @@ export function OrderDetailInfoBlocks({
                 source={
                   companion.headImage
                     ? { uri: companion.headImage }
-                    : require("../../../../assets/images/avatar_default.webp")
+                    : require("../../../../assets/images/icon.png")
                 }
                 style={styles.avatar}
               />

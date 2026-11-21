@@ -123,7 +123,7 @@ function mapDispatchRequest(
     sellerName: request.buyerNickname || "用户",
     sellerAvatar: request.buyerHeadImage
       ? { uri: request.buyerHeadImage }
-      : require("../../../assets/svgs/order-seller-avatar.svg"),
+      : require("../../../assets/svgs/radar-avatar-1.svg"),
     gameIcon: request.gameIconUrl ? { uri: request.gameIconUrl } : undefined,
     serviceName: serviceParts.join("-") || "大神服务",
     gameName: request.gameName || "未知游戏",

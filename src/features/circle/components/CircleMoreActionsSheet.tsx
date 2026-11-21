@@ -1,5 +1,6 @@
 import { Flag24Regular, PersonProhibited24Regular } from "@fluentui/react-native-icons";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SYSTEM_FONT } from "@/shared/theme/typography";
@@ -24,15 +25,16 @@ export function CircleMoreActionsSheet({
 
   return (
     <BottomSheet
+      enablePanDownToClose
       visible={visible}
       onClose={onClose}
       onExited={onExited}
       contentStyle={styles.sheet}
     >
-      <View style={styles.handle} />
       <Pressable
         accessibilityLabel="举报"
         accessibilityRole="button"
+        feedback="row"
         onPress={onReport}
         style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
       >
@@ -43,6 +45,7 @@ export function CircleMoreActionsSheet({
       <Pressable
         accessibilityLabel="拉黑"
         accessibilityRole="button"
+        feedback="row"
         onPress={onBlock}
         style={({ pressed }) => [styles.actionRow, pressed && styles.actionRowPressed]}
       >
@@ -56,18 +59,10 @@ export function CircleMoreActionsSheet({
 
 const styles = StyleSheet.create({
   sheet: {
-    paddingTop: 10,
+    paddingTop: 0,
     paddingHorizontal: 16,
     borderTopLeftRadius: 16,
     borderTopRightRadius: 16,
-  },
-  handle: {
-    alignSelf: "center",
-    width: 36,
-    height: 4,
-    marginBottom: 8,
-    borderRadius: 2,
-    backgroundColor: "#D9D9D9",
   },
   actionRow: {
     height: 56,

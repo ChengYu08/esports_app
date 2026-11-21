@@ -1,5 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionText } from "@/shared/motion/MotionText";
 import { showToast } from "@/shared/ui/app-toast";
 
 import type { CsInviteCardMessage } from "../chat-message";
@@ -69,7 +71,12 @@ export const CsInviteCard = memo(function CsInviteCard({ item }: { item: CsInvit
       <View style={styles.titleRow}>
         <Text style={styles.title}>接待邀请</Text>
         {canClaim ? (
-          <Text style={styles.countdown}>剩余 {remainingSeconds} 秒</Text>
+          <MotionText
+            motionKey={remainingSeconds}
+            style={styles.countdown}
+          >
+            剩余 {remainingSeconds} 秒
+          </MotionText>
         ) : null}
       </View>
       <Text style={styles.subtitle}>{playerName} 请求接待</Text>

@@ -16,7 +16,8 @@ import { CachedImage } from "@/shared/ui/CachedImage";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import { FlatList, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 const allGamesIcon = require("../../../../assets/svgs/god-all-games.svg");
 const searchIcon = require("../../../../assets/svgs/h_search.svg");

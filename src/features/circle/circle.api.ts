@@ -85,7 +85,7 @@ function toCirclePost(item: CircleFeedItem): CircleVideoPost {
     durationSec: item.duration ?? undefined,
     avatar: item.authorInfo?.headImage
       ? { uri: item.authorInfo.headImage }
-      : require("../../../assets/images/radar-avatar-1.png"),
+      : require("../../../assets/svgs/radar-avatar-1.svg"),
     author: item.authorInfo?.nickname || "盼友",
     authorId: item.authorInfo?.id ? String(item.authorInfo.id) : undefined,
     orderEnabled: false,
@@ -333,7 +333,7 @@ export function profileCirclePostToFeedPost(
     cover: post.cover,
     avatar: author.avatar
       ? { uri: author.avatar }
-      : require("../../../assets/images/radar-avatar-1.png"),
+      : require("../../../assets/svgs/radar-avatar-1.svg"),
     author: author.nickname || "盼友",
     authorId: author.userId,
     orderEnabled: false,

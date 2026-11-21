@@ -19,20 +19,8 @@ import { Image } from "expo-image";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
-import {
-    ActivityIndicator,
-    FlatList,
-    Keyboard,
-    LayoutAnimation,
-    Linking,
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    UIManager,
-    View,
-} from "react-native";
+import { ActivityIndicator, FlatList, Keyboard, LayoutAnimation, Linking, Platform, ScrollView, StyleSheet, Text, UIManager, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getConversationAvatarUri } from "@/features/message/message-avatar";
@@ -100,7 +88,7 @@ const SEAT_AREA_MAX_HEIGHT =
 const closeIcon = require("../../../../assets/svgs/navbar-exit.svg");
 const inviteIcon = require("../../../../assets/svgs/toolbar-invite.svg");
 const invitePlaceholderIcon = require("../../../../assets/svgs/game.svg");
-const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
+const defaultAvatar = require("../../../../assets/images/icon.png");
 
 // Android 需手动开启布局动画，用于评论面板与底部工具栏的平滑切换
 if (

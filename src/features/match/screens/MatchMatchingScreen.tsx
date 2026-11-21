@@ -1,25 +1,14 @@
 import { useAuthStore } from "@esports/auth";
-import {
-    Checkmark16Regular,
-    ChevronLeft24Regular,
-} from "@fluentui/react-native-icons";
+import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import * as Crypto from "expo-crypto";
 import { Image } from "expo-image";
 import { Stack, router, useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-    KeyboardAvoidingView,
-    Modal,
-    Platform,
-    Pressable,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-    useWindowDimensions,
-} from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSelectionIndicator } from "@/shared/motion/MotionSelectionIndicator";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -77,13 +66,13 @@ type MatchMatchingScreenProps = {
 export default function MatchMatchingScreen({
   requestNo,
   expireTime,
-  game,
 }: MatchMatchingScreenProps) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const focused = useIsFocused();
   const token = useAuthStore((state) => state.accessToken);
   const userId = useAuthStore((state) => state.user?.id);
+  const userAvatarUrl = useAuthStore((state) => state.user?.headImage);
   const [payVisible, setPayVisible] = useState(false);
   /** 建单前支付明细预览（对齐 PC：先看明细，确认支付才建单） */
   const [payPreview, setPayPreview] = useState<QuickMatchPaymentPreview | null>(
@@ -481,7 +470,7 @@ export default function MatchMatchingScreen({
           <MatchingWaitingView
             countdownText={session.countdownText}
             countdownSec={session.countdownSec}
-            game={game}
+            avatarUrl={userAvatarUrl}
             onCancel={openCancelPrompt}
           />
         )}
@@ -564,19 +553,17 @@ export default function MatchMatchingScreen({
                 disabled: raisingPrice,
               }}
               disabled={raisingPrice}
+              haptic="selection"
               onPress={toggleSurchargeReminder}
               style={styles.reminderRow}
             >
-              <View
-                style={[
-                  styles.reminderCheckbox,
-                  reminderChecked && styles.reminderCheckboxChecked,
-                ]}
-              >
-                {reminderChecked ? (
-                  <Checkmark16Regular color="#FFFFFF" width={14} height={14} />
-                ) : null}
-              </View>
+              <MotionSelectionIndicator
+                activeColor="#D9164B"
+                inactiveColor="#72727A"
+                selected={reminderChecked}
+                size={18}
+                variant="checkbox"
+              />
               <Text style={styles.reminderLabel}>不再提示</Text>
             </Pressable>
             <View style={styles.dialogActions}>
@@ -708,19 +695,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     minHeight: 44,
-  },
-  reminderCheckbox: {
-    width: 18,
-    height: 18,
-    borderWidth: 1,
-    borderColor: "#72727A",
-    borderRadius: 4,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  reminderCheckboxChecked: {
-    backgroundColor: "#D9164B",
-    borderColor: "#D9164B",
   },
   reminderLabel: { color: "#52525B", fontSize: 13, lineHeight: 18 },
   dialogActions: { flexDirection: "row", gap: 12 },

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TeenModeStatus } from "@/features/mine/api/teen-mode.contract";
 
-const { apiMock, storeMock, authState } = vi.hoisted(() => ({
+const { apiMock, storeMock, authState, routerMock } = vi.hoisted(() => ({
   apiMock: {
     status: vi.fn(),
     open: vi.fn(),
@@ -19,10 +19,13 @@ const { apiMock, storeMock, authState } = vi.hoisted(() => ({
     accessToken: "token-a",
     user: { id: "account-a" },
   },
+  routerMock: {
+    back: vi.fn(),
+  },
 }));
 
 vi.mock("expo-image", () => ({ Image: "Image" }));
-vi.mock("expo-router", () => ({ router: { back: vi.fn() } }));
+vi.mock("expo-router", () => ({ router: routerMock }));
 vi.mock("../../../../assets/svgs/icon-back.svg", () => ({ default: 1 }));
 vi.mock("../../../../assets/svgs/teen-mode-closed.svg", () => ({ default: 1 }));
 vi.mock("../../../../assets/svgs/teen-mode-open.svg", () => ({ default: 1 }));
@@ -66,6 +69,7 @@ const { default: TeenModeScreen } = await import("./TeenModeScreen");
 const TextHost = "Text" as unknown as ElementType;
 const TextInputHost = "TextInput" as unknown as ElementType;
 const PressableHost = "Pressable" as unknown as ElementType;
+const ScreenHeaderHost = "ScreenHeader" as unknown as ElementType;
 
 let renderer: ReactTestRenderer | undefined;
 
@@ -138,6 +142,28 @@ describe("TeenModeScreen 状态恢复与同步", () => {
       closed,
       "token-a",
     );
+  });
+
+  it("关闭密码页点击返回时回到概览，不退出当前路由", async () => {
+    apiMock.status.mockResolvedValue({
+      enabled: true,
+      passwordSet: true,
+      remainingAttempts: 10,
+      serverTime: 1,
+    });
+    await renderScreen();
+
+    const closeButton = renderer?.root
+      .findAllByType(PressableHost)
+      .find((node) => node.props.accessibilityLabel === "关闭青少年模式");
+    await act(async () => closeButton?.props.onPress());
+    expect(renderer?.root.findAllByType(TextInputHost)).toHaveLength(1);
+
+    const header = renderer?.root.findByType(ScreenHeaderHost);
+    await act(async () => header?.props.onBack());
+
+    expect(routerMock.back).not.toHaveBeenCalled();
+    expect(renderer?.root.findAllByType(TextInputHost)).toHaveLength(0);
   });
 
   it("开启成功 toast 固定文案，不读取服务端配置时段", async () => {

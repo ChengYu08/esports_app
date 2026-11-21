@@ -1,5 +1,6 @@
 import { Image, type ImageSource } from "expo-image";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 type MatchGameOptionChipProps = {
   label: string;

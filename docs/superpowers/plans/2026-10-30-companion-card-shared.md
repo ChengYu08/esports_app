@@ -23,7 +23,7 @@
 - 俱乐部接口旧版本可能不返回新字段：所有新字段映射必须 `?? ""`/`?? null` 兜底，卡片对空 `tagName`/空 `gameName` 不渲染对应元素（由 Task 1 测试钉住）。
 - `tagName` 有值但后台未下发颜色：卡片内部用 `levelTagColor` 色板兜底，两页面行为一致（卡片内实现，视觉走查）。
 - 模式/等级/服务全空：第三行兜底 `signature`，再兜底「保持一点神秘感...」（卡片内实现，与大神列表现状一致）。
-- 头像为空：兜底内置 `mine-avatar.png`，俱乐部旧卡的灰底占位不再出现（视觉走查）。
+- 头像为空：兜底内置 `icon.png`，俱乐部旧卡的灰底占位不再出现（视觉走查）。
 - 删除旧 `MemberCard`/`StatusTag` 后不得残留未使用的导入、样式与资源引用（tsc noUnusedLocals + expo lint 钉住）。
 
 ---
@@ -118,7 +118,7 @@ it("大神列表映射标签与模式/等级/服务字段，缺省时兜底空�
 
 **Interfaces:**
 
-- Consumes: `@/shared/audio/VoicePlayButton`（tone="light"）、`@/shared/audio/use-voice-player` 的类型约定（`playingUrl: string | null`、`onToggleVoice: (url: string) => void`）、既有切图资源（`assets/svgs/male.svg`、`assets/svgs/mine-female.svg`、`assets/mine/mine-avatar.png`、`assets/svgs/club-status-playing.svg`、`assets/svgs/club-status-idle.svg`，相对路径改为 `../../../assets/...`）。
+- Consumes: `@/shared/audio/VoicePlayButton`（tone="light"）、`@/shared/audio/use-voice-player` 的类型约定（`playingUrl: string | null`、`onToggleVoice: (url: string) => void`）、既有切图资源（`assets/svgs/male.svg`、`assets/svgs/mine-female.svg`、`assets/images/icon.png`、`assets/svgs/club-status-playing.svg`、`assets/svgs/club-status-idle.svg`，相对路径改为 `../../../assets/...`）。
 - Produces: `export function CompanionCard(props: CompanionCardProps)`（`memo` 包裹导出），props 类型如下，供 Task 3/4 消费：
 
 ```ts

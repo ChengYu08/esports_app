@@ -1,18 +1,8 @@
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-    Animated,
-    BackHandler,
-    Easing,
-    Keyboard,
-    Platform,
-    Pressable,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-} from "react-native";
+import { Animated, BackHandler, Easing, Keyboard, Platform, StyleSheet, Text, TextInput, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { EmojiKeyboard, type EmojiType } from "rn-emoji-keyboard";
 
 import { convertToJpeg } from "@/shared/media-picker/image-compat";

@@ -3,16 +3,14 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { router, useIsFocused } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import {
-    Animated,
-    Easing,
-    FlatList,
-    Pressable,
-    RefreshControl,
-    StyleSheet,
-    Text,
-    View,
-} from "react-native";
+import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import Animated, {
+  FadeIn,
+  FadeInDown,
+  FadeOut,
+  ReduceMotion,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -28,6 +26,7 @@ import { useIsOffline } from "@/shared/hooks/use-is-offline";
 import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
+import { motionDuration, motionEasing } from "@/shared/motion/tokens";
 
 const allGamesIcon = require("../../../../assets/svgs/god-all-games.svg");
 const arrowDownIcon = require("../../../../assets/svgs/arrow-fill-down.svg");
@@ -86,6 +85,16 @@ type GamePillItem = {
 
 /** 筛选行高度与其底部的弹层/蒙层起点 */
 const FILTER_BAR_HEIGHT = 34;
+const FILTER_OVERLAY_ENTER = FadeIn.duration(motionDuration.overlayEnter)
+  .easing(motionEasing.out)
+  .reduceMotion(ReduceMotion.System);
+const FILTER_MENU_ENTER = FadeInDown.duration(motionDuration.contentEnter)
+  .easing(motionEasing.out)
+  .withInitialValues({ opacity: 0, transform: [{ translateY: -8 }] })
+  .reduceMotion(ReduceMotion.System);
+const FILTER_MENU_EXIT = FadeOut.duration(motionDuration.overlayExit)
+  .easing(motionEasing.out)
+  .reduceMotion(ReduceMotion.System);
 
 function FilterMenu({
   options,
@@ -98,33 +107,24 @@ function FilterMenu({
   onSelect: (value: string) => void;
   onClose: () => void;
 }) {
-  const progress = useMemo(() => new Animated.Value(0), []);
-
-  useEffect(() => {
-    Animated.timing(progress, {
-      toValue: 1,
-      duration: 180,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [progress]);
-
-  const translateY = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-8, 0],
-  });
-
   return (
     <>
-      <Animated.View style={[styles.menuOverlay, { opacity: progress }]}>
+      <Animated.View
+        entering={FILTER_OVERLAY_ENTER}
+        exiting={FILTER_MENU_EXIT}
+        style={styles.menuOverlay}
+      >
         <Pressable
           accessibilityLabel="关闭筛选"
+          feedback="none"
           onPress={onClose}
           style={styles.menuOverlayPress}
         />
       </Animated.View>
       <Animated.View
-        style={[styles.menuPanel, { transform: [{ translateY }] }]}
+        entering={FILTER_MENU_ENTER}
+        exiting={FILTER_MENU_EXIT}
+        style={styles.menuPanel}
       >
         <View style={styles.menuOptions}>
           {options.map((option) => {

@@ -42,7 +42,7 @@ const posts: CircleVideoPost[] = [
   {
     id: "1",
     cover: coverImage,
-    avatar: require("../../../assets/images/radar-avatar-1.png"),
+    avatar: require("../../../assets/svgs/radar-avatar-1.svg"),
     author: "@小非-认证野王",
     orderEnabled: true,
     content:
@@ -55,7 +55,7 @@ const posts: CircleVideoPost[] = [
   {
     id: "2",
     cover: coverImage,
-    avatar: require("../../../assets/images/radar-avatar-2.png"),
+    avatar: require("../../../assets/svgs/radar-avatar-2.svg"),
     author: "@阿哲-巅峰赛大神",
     orderEnabled: true,
     content: "五杀名场面，逆风翻盘只差一个开团时机，这波配合直接拉满！",
@@ -67,7 +67,7 @@ const posts: CircleVideoPost[] = [
   {
     id: "3",
     cover: coverImage,
-    avatar: require("../../../assets/images/radar-avatar-3.png"),
+    avatar: require("../../../assets/svgs/radar-avatar-3.svg"),
     author: "@月月-国服辅助",
     orderEnabled: false,
     content: "今天带用户上分七连胜，视野、节奏、开团一个都不能少。",
@@ -79,7 +79,7 @@ const posts: CircleVideoPost[] = [
   {
     id: "4",
     cover: coverImage,
-    avatar: require("../../../assets/images/radar-avatar-4.png"),
+    avatar: require("../../../assets/svgs/radar-avatar-4.svg"),
     author: "@大熊-全能打野",
     orderEnabled: true,
     content: "野区资源全掌控，小龙坑前一波完美先手，比赛节奏就是指挥的艺术。",

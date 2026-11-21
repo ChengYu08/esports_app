@@ -1,5 +1,6 @@
 import { Image } from "expo-image";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 const arrowDownIcon = require("../../../../assets/svgs/icon-arrow-down.svg");
 

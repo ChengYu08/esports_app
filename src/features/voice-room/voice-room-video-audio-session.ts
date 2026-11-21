@@ -1,3 +1,5 @@
+import { setAudioSessionManagementDisabled } from "react-native-video";
+
 type SetAudioSessionManagementDisabled = (disabled: boolean) => void;
 
 export function applyVoiceRoomAudioSessionOwnership(
@@ -22,11 +24,7 @@ export function setVoiceRoomOwnsAudioSession(
     return;
   }
   try {
-    // 仅 iOS RTC 启用时加载，避免其他平台和测试环境提前初始化视频原生模块。
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { setAudioSessionManagementDisabled } = require(
-      "react-native-video",
-    ) as typeof import("react-native-video");
+    // 统一使用 ESM 入口，避免与播放器页面的静态导入并存时重复注册 RNCVideoView。
     applyVoiceRoomAudioSessionOwnership(
       platform,
       ownsAudioSession,

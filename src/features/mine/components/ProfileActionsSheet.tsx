@@ -3,7 +3,8 @@ import {
   PersonProhibited24Regular,
 } from "@fluentui/react-native-icons";
 import { useEffect, useRef } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 
@@ -45,6 +46,7 @@ export function ProfileActionsSheet({
 
   return (
     <BottomSheet
+      enablePanDownToClose
       visible={visible}
       onClose={onClose}
       onExited={handleExited}
@@ -53,10 +55,10 @@ export function ProfileActionsSheet({
         { paddingBottom: Math.max(bottomInset, 16) },
       ]}
     >
-      <View style={styles.profileActionsHandle} />
       <Pressable
         accessibilityLabel="举报"
         accessibilityRole="button"
+        feedback="row"
         onPress={() => requestAction(onReportRequest)}
         style={({ pressed }) => [
           styles.profileActionRow,
@@ -70,6 +72,7 @@ export function ProfileActionsSheet({
       <Pressable
         accessibilityLabel={isBlacklisted ? "取消拉黑" : "拉黑"}
         accessibilityRole="button"
+        feedback="row"
         onPress={() => requestAction(onBlockRequest)}
         style={({ pressed }) => [
           styles.profileActionRow,
@@ -87,19 +90,11 @@ export function ProfileActionsSheet({
 
 const styles = StyleSheet.create({
   profileActionsSheet: {
-    paddingTop: 10,
+    paddingTop: 0,
     paddingHorizontal: 16,
     backgroundColor: "#fff",
     borderTopLeftRadius: 16,
     borderTopRightRadius: 16,
-  },
-  profileActionsHandle: {
-    alignSelf: "center",
-    width: 36,
-    height: 4,
-    marginBottom: 8,
-    borderRadius: 2,
-    backgroundColor: "#D9D9D9",
   },
   profileActionRow: {
     height: 56,

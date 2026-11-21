@@ -9,16 +9,10 @@ import {
     useLocalSearchParams,
 } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import {
-    ActivityIndicator,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    useWindowDimensions,
-    View,
-} from "react-native";
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSwitch } from "@/shared/motion/MotionSwitch";
+import { MotionText } from "@/shared/motion/MotionText";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { VoicePlayButton } from "@/shared/audio/VoicePlayButton";
@@ -46,8 +40,6 @@ import { useCompanionVoiceUpload } from "../hooks/use-companion-voice-upload";
 
 const bambooIcon = require("../../../../assets/svgs/bamboo.svg");
 const ordersIcon = require("../../../../assets/svgs/orders.svg");
-const switchOn = require("../../../../assets/svgs/switch-on.svg");
-const switchOff = require("../../../../assets/svgs/switch-off.svg");
 
 export default function CompanionDashboardScreen() {
   const insets = useSafeAreaInsets();
@@ -110,6 +102,12 @@ export default function CompanionDashboardScreen() {
   };
   const formattedRate = format(orders.data?.goodRate);
   const rate = formattedRate === "--" ? "0" : formattedRate;
+  const withdrawablePan = wallet.isError
+    ? "--"
+    : format(wallet.data?.withdrawablePan, 2);
+  const currentOrderCount = orders.isError
+    ? "--"
+    : format(orders.data?.currentOrderCount);
 
   return (
     <View style={styles.screen}>
@@ -146,9 +144,9 @@ export default function CompanionDashboardScreen() {
                 onPress={() => router.push("/companion-income")}
               />
             </View>
-            <Text style={styles.statValue}>
-              {wallet.isError ? "--" : format(wallet.data?.withdrawablePan, 2)}
-            </Text>
+            <MotionText motionKey={withdrawablePan} style={styles.statValue}>
+              {withdrawablePan}
+            </MotionText>
             <View style={styles.balanceRow}>
               <Text style={styles.statCaption}>
                 待结算竹子
@@ -186,9 +184,9 @@ export default function CompanionDashboardScreen() {
                 }
               />
             </View>
-            <Text style={styles.statValue}>
-              {orders.isError ? "--" : format(orders.data?.currentOrderCount)}
-            </Text>
+            <MotionText motionKey={currentOrderCount} style={styles.statValue}>
+              {currentOrderCount}
+            </MotionText>
             <View style={styles.captionRow}>
               <Text style={styles.statCaption}>
                 累积接单
@@ -516,25 +514,16 @@ function ServiceRow({
             <Text style={styles.unit}>/{service.unit}</Text>
           ) : null}
         </View>
-        <Pressable
-          accessibilityRole="switch"
+        <MotionSwitch
           accessibilityLabel={service.clubGameServiceName || "接单开关"}
-          accessibilityState={{ checked: service.status === 1, disabled: busy }}
-          aria-checked={service.status === 1}
-          disabled={busy}
-          onPress={onToggle}
-          hitSlop={10}
-          style={styles.switchHitArea}
-        >
-          {busy ? (
-            <ActivityIndicator size="small" color={colors.brand} />
-          ) : (
-            <Image
-              source={service.status === 1 ? switchOn : switchOff}
-              style={styles.switchIcon}
-            />
-          )}
-        </Pressable>
+          height={18}
+          loading={busy}
+          onValueChange={() => {
+            onToggle();
+          }}
+          value={service.status === 1}
+          width={32}
+        />
       </View>
       <Text style={styles.serviceCaption}>
         订单 {format(service.orderCount ?? 0)} 好评 {rate}%
@@ -683,13 +672,6 @@ const styles = StyleSheet.create({
   priceRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   price: { color: "#0A0A0A", fontSize: 11, lineHeight: 16 },
   unit: { color: "#999", fontSize: 11, lineHeight: 16 },
-  switchHitArea: {
-    width: 32,
-    height: 18,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  switchIcon: { width: 32, height: 18 },
   serviceCaption: { color: "#999", fontSize: 11, lineHeight: 14 },
   queryState: { padding: 24, alignItems: "center", gap: 12 },
   queryText: {

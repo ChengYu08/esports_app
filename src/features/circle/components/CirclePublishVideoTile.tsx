@@ -3,13 +3,10 @@ import {
   Play32Regular,
 } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type GestureResponderEvent,
-} from "react-native";
+import { StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
+import { MotionContent } from "@/shared/motion/MotionContent";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionProgressBar } from "@/shared/motion/MotionProgressBar";
 
 import type { VideoPickResult } from "@/shared/media-picker/media-picker-session";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
@@ -87,19 +84,28 @@ export function CirclePublishVideoTile({
             <View style={styles.coverPlaceholder} />
           )}
           {upload?.status === "success" ? (
-            <View pointerEvents="none" style={styles.playWrap}>
+            <MotionContent
+              key="success"
+              pointerEvents="none"
+              style={styles.playWrap}
+            >
               <Play32Regular color="#FFFFFF" width={32} height={32} />
-            </View>
+            </MotionContent>
           ) : null}
           {upload?.status === "uploading" ? (
-            <View style={styles.progress}>
+            <MotionContent key="uploading" style={styles.progress}>
               <Text style={styles.progressText}>{upload.percent}%</Text>
-            </View>
+              <MotionProgressBar
+                accessibilityLabel="视频上传进度"
+                progress={upload.percent / 100}
+                style={styles.uploadProgress}
+              />
+            </MotionContent>
           ) : null}
           {upload?.status === "failed" ? (
-            <View style={styles.progress}>
+            <MotionContent key="failed" style={styles.progress}>
               <Text style={styles.progressText}>点击重试</Text>
-            </View>
+            </MotionContent>
           ) : null}
           <Pressable
             accessibilityRole="button"
@@ -180,6 +186,10 @@ const styles = StyleSheet.create({
     fontFamily: SYSTEM_FONT,
     fontSize: 12,
     color: "#FFFFFF",
+  },
+  uploadProgress: {
+    width: 64,
+    marginTop: 8,
   },
   empty: {
     width: "100%",

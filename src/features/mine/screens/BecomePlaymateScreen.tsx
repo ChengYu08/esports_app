@@ -10,15 +10,8 @@ import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
 import { router, type Href } from "expo-router";
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const background = require("../../../../assets/mine/become-bg.png");

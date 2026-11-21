@@ -25,6 +25,8 @@ vi.mock("react-native-reanimated", async () => {
   const { useRef } = await import("react");
   return {
     default: { View: "AnimatedView" },
+    Easing: { bezier: () => "easing" },
+    ReduceMotion: { System: "system" },
     cancelAnimation: () => undefined,
     useSharedValue: (initial: number) => {
       const ref = useRef<{ value: number; get: () => number; set: (value: number) => void } | null>(null);
@@ -41,9 +43,13 @@ vi.mock("react-native-reanimated", async () => {
       return ref.current;
     },
     useAnimatedStyle: (style: () => unknown) => style(),
+    withSequence: (...values: number[]) => values.at(-1),
     withTiming: (value: number) => value,
   };
 });
+vi.mock("@/shared/motion/MotionPressable", () => ({
+  MotionPressable: "Pressable",
+}));
 vi.mock("@shopify/flash-list", async () => {
   const { useState } = await import("react");
   return { useRecyclingState: useState };

@@ -8,19 +8,8 @@ import { Image } from "expo-image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { EmojiKeyboard, type EmojiType } from "rn-emoji-keyboard";
-import {
-  ActivityIndicator,
-  FlatList,
-  Keyboard,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
+import { ActivityIndicator, FlatList, Keyboard, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
 
@@ -761,6 +750,7 @@ function CommentReportSheet({
                 accessibilityState={{ checked: active }}
                 accessibilityLabel={type.name}
                 disabled={submitting}
+                haptic={active ? undefined : "selection"}
                 onPress={() => {
                   setSelected(type.code);
                 }}
@@ -1001,6 +991,8 @@ function CommentRow({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={comment.liked ? "取消点赞评论" : "点赞评论"}
+                feedback="icon"
+                haptic="selection"
                 onPress={() => {
                   onLike(comment);
                 }}
@@ -1140,6 +1132,8 @@ function ReplyRow({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={reply.liked ? "取消点赞回复" : "点赞回复"}
+            feedback="icon"
+            haptic="selection"
             onPress={() => {
               onLike(reply);
             }}

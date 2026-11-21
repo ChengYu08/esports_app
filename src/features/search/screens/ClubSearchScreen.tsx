@@ -5,14 +5,8 @@ import {
 } from "@fluentui/react-native-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-    FlatList,
-    Pressable,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-} from "react-native";
+import { FlatList, StyleSheet, Text, TextInput, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { Club } from "@/features/home/api/home.types";
@@ -44,7 +38,7 @@ import type { SearchCategory, SearchType } from "../search.types";
 
 type SearchResult = Club | SearchUser | MessageListItemModel;
 
-const defaultConversationAvatar = require("../../../../assets/images/avatar_default.webp");
+const defaultConversationAvatar = require("../../../../assets/images/icon.png");
 
 const SEARCH_DEBOUNCE_MS = 300;
 const MAX_SEARCH_LENGTH = 100;

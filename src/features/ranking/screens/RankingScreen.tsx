@@ -6,14 +6,9 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useIsFocused } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import {
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSection } from "@/shared/motion/MotionSection";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   getRankingParams,
@@ -182,7 +177,9 @@ export default function RankingScreen({
       <View style={styles.boardTabsArea}>
         <RankingBoardTabs value={filters.boardCode} onChange={changeBoard} />
       </View>
-      <RankingTitle board={filters.boardCode} />
+      <MotionSection key={`ranking-title-${filters.boardCode}`}>
+        <RankingTitle board={filters.boardCode} />
+      </MotionSection>
       <LastWeekPodium data={lastWeek.data} board={filters.boardCode} loading={lastWeek.isPending} error={lastWeek.isError || lastWeek.fetchStatus === "paused"} onRetry={lastWeek.refetch} onViewProfile={viewProfile} />
       <View style={styles.panel}>
         <LinearGradient
@@ -232,38 +229,39 @@ export default function RankingScreen({
           nameLabel={board.nameColumnLabel}
           metricLabel={board.metricLabel}
         />
-        <FlatList
-          key={listKey}
-          data={topItems}
-          keyExtractor={(item) => String(item.rankNo)}
-          renderItem={renderItem}
-          style={styles.list}
-          contentContainerStyle={[
-            styles.listContent,
-            visibleMyRank && styles.listContentWithMyRank,
-          ]}
-          showsVerticalScrollIndicator={false}
-          initialNumToRender={8}
-          maxToRenderPerBatch={8}
-          windowSize={7}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={refresh}
-              tintColor="#FE1F4C"
-              colors={["#FE1F4C"]}
-            />
-          }
-          ListHeaderComponent={
-            top.data !== undefined && top.isError ? (
-              <RetryNotice
-                message="刷新失败，当前显示上次榜单"
-                onRetry={retryTop}
+        <MotionSection key={listKey} style={styles.listSection}>
+          <FlatList
+            data={topItems}
+            keyExtractor={(item) => String(item.rankNo)}
+            renderItem={renderItem}
+            style={styles.list}
+            contentContainerStyle={[
+              styles.listContent,
+              visibleMyRank && styles.listContentWithMyRank,
+            ]}
+            showsVerticalScrollIndicator={false}
+            initialNumToRender={8}
+            maxToRenderPerBatch={8}
+            windowSize={7}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={refresh}
+                tintColor="#FE1F4C"
+                colors={["#FE1F4C"]}
               />
-            ) : null
-          }
-          ListEmptyComponent={emptyContent}
-        />
+            }
+            ListHeaderComponent={
+              top.data !== undefined && top.isError ? (
+                <RetryNotice
+                  message="刷新失败，当前显示上次榜单"
+                  onRetry={retryTop}
+                />
+              ) : null
+            }
+            ListEmptyComponent={emptyContent}
+          />
+        </MotionSection>
       </View>
       {isAuthenticated && myRank.isError ? (
         <View style={styles.myRankNotice}>
@@ -271,7 +269,7 @@ export default function RankingScreen({
         </View>
       ) : null}
       {visibleMyRank ? (
-        <View
+        <MotionSection
           style={[
             styles.myRank,
             { bottom: TAB_BAR_HEIGHT + insets.bottom + 10 },
@@ -283,7 +281,7 @@ export default function RankingScreen({
             avatar={user?.headImage}
             nickname={user?.nickname}
           />
-        </View>
+        </MotionSection>
       ) : null}
       <RankingRulesSheet
         visible={active && rulesVisible}
@@ -443,6 +441,7 @@ const styles = StyleSheet.create({
   nameColumn: { flex: 1, paddingLeft: 40 },
   metricColumn: { width: 64, textAlign: "right" },
   list: { flex: 1, backgroundColor: "#FFFFFF" },
+  listSection: { flex: 1, backgroundColor: "#FFFFFF" },
   listContent: {
     flexGrow: 1,
     paddingHorizontal: 16,

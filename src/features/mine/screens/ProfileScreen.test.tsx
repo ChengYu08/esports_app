@@ -63,6 +63,9 @@ vi.mock("react-native-reanimated", () => ({
   useAnimatedStyle: (factory: () => unknown) => factory(),
   useSharedValue: (value: unknown) => ({ value }),
 }));
+vi.mock("@/shared/motion/MotionPressable", () => ({
+  MotionPressable: "Pressable",
+}));
 vi.mock("expo-linear-gradient", () => ({ LinearGradient: "LinearGradient" }));
 vi.mock("expo-router", () => ({
   router: { back: vi.fn(), dismissTo: vi.fn(), push: vi.fn() },

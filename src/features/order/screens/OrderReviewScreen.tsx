@@ -4,16 +4,8 @@ import { Add24Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import {
-    ActivityIndicator,
-    BackHandler,
-    Keyboard,
-    Pressable,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-} from "react-native";
+import { ActivityIndicator, BackHandler, Keyboard, StyleSheet, Text, TextInput, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import {
     KeyboardAwareScrollView,
     KeyboardStickyView,
@@ -401,6 +393,7 @@ export function OrderReviewScreen() {
                   accessibilityRole="radio"
                   accessibilityState={{ checked: anonymous === value }}
                   disabled={submitting}
+                  haptic={anonymous === value ? undefined : "selection"}
                   onPress={() => setAnonymous(value)}
                   style={[
                     styles.anonymousOption,

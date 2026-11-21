@@ -1,4 +1,6 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionContent } from "@/shared/motion/MotionContent";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 import type { OrderScope } from "../order.types";
 
@@ -17,12 +19,13 @@ export function OrderScopeTabs({ value, onChange }: { value: OrderScope; onChang
           <Pressable
             accessibilityRole="tab"
             accessibilityState={{ selected }}
+            haptic={selected ? undefined : "selection"}
             key={scope.value}
             onPress={() => onChange(scope.value)}
             style={styles.tab}
           >
             <Text style={[styles.label, selected && styles.selectedLabel]}>{scope.label}</Text>
-            {selected ? <View style={styles.indicator} /> : null}
+            {selected ? <MotionContent style={styles.indicator} /> : null}
           </Pressable>
         );
       })}

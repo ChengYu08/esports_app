@@ -1,9 +1,10 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { Image } from "expo-image";
 import { memo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
-const walletCardBg = require("../../../../assets/images/my-diamonds-wallect-card.png");
+const walletCardBg = require("../../../../assets/svgs/my-diamonds-wallet-card.svg");
 const payIcon = require("../../../../assets/svgs/my-diamonds-pay.svg");
 const arrowRightIcon = require("../../../../assets/svgs/my-diamonds-arrow-right.svg");
 
@@ -67,7 +68,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   body: {
-    // 与 my-diamonds-wallect-card.png（1053×414）同比例，避免背景被裁切
+    // 与钻石卡片背景（1053×414）同比例，避免背景被裁切
     aspectRatio: 1053 / 414,
     width: "100%",
     paddingTop: 24,

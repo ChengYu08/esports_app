@@ -4,14 +4,8 @@ import { Add24Regular, Dismiss12Regular } from "@fluentui/react-native-icons";
 import { File } from "expo-file-system";
 import { router, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Alert, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { showToast } from "@/shared/ui/app-toast";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { companionManagementApi as api } from "../api/companion-management.api";

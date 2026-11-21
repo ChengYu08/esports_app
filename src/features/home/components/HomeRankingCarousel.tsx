@@ -25,15 +25,8 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-} from "react-native";
+import { FlatList, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 const AUTO_PLAY_INTERVAL_MS = 3_500;
 

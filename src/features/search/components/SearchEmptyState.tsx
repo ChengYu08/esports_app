@@ -5,7 +5,7 @@ import { EmptyState } from "@/shared/ui/AsyncStates";
 import { searchTypography } from "../search-typography";
 
 const mirror = require("../../../../assets/svgs/ticket-search-mirror.svg");
-const panda = require("../../../../assets/svgs/ticket-search-panda.svg");
+const panda = require("../../../../assets/svgs/empty-state-illustration.svg");
 
 export function SearchEmptyState() {
   return (

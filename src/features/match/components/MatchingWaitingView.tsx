@@ -1,5 +1,6 @@
 import { Image } from "expo-image";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import Svg, {
   Circle,
   Defs,
@@ -24,10 +25,10 @@ import Animated, {
 } from "react-native-reanimated";
 import { useEffect, useState } from "react";
 
-import type { MatchGame } from "@/features/match/api/match.types";
 import { MatchingCountdownText } from "@/features/match/components/MatchingCountdownText";
 
 const FOOTER_CONTENT_BOTTOM = 22;
+const defaultAvatar = require("../../../../assets/images/icon.png");
 
 /** Figma 532:105041 雷达尺寸 */
 const RADAR_SIZE = 279;
@@ -37,17 +38,17 @@ const RING_PATH_INSET = RING_STROKE / 2;
 
 /** 雷达头像位置 */
 const DECOR_SLOTS = [
-  { left: 64, top: 13, size: 56, bordered: true, source: require("../../../../assets/images/radar-avatar-1.png") },
-  { left: 220, top: 77, size: 58, source: require("../../../../assets/images/radar-avatar-2.png") },
-  { left: 182, top: 26, size: 24, source: require("../../../../assets/images/radar-avatar-3.png") },
-  { left: 182, top: 198, size: 29, source: require("../../../../assets/images/radar-avatar-4.png") },
-  { left: 249, top: 170, size: 20, source: require("../../../../assets/images/radar-avatar-5.png") },
-  { left: 18, top: 204, size: 20, source: require("../../../../assets/images/radar-avatar-6.png") },
-  { left: 2, top: 102, size: 40, source: require("../../../../assets/images/radar-avatar-7.png") },
-  { left: 64, top: 213, size: 52, source: require("../../../../assets/images/radar-avatar-8.png") },
+  { left: 64, top: 13, size: 56, bordered: true, source: require("../../../../assets/svgs/radar-avatar-1.svg") },
+  { left: 220, top: 77, size: 58, source: require("../../../../assets/svgs/radar-avatar-2.svg") },
+  { left: 182, top: 26, size: 24, source: require("../../../../assets/svgs/radar-avatar-3.svg") },
+  { left: 182, top: 198, size: 29, source: require("../../../../assets/svgs/radar-avatar-4.svg") },
+  { left: 249, top: 170, size: 20, source: require("../../../../assets/svgs/radar-avatar-5.svg") },
+  { left: 18, top: 204, size: 20, source: require("../../../../assets/svgs/radar-avatar-6.svg") },
+  { left: 2, top: 102, size: 40, source: require("../../../../assets/svgs/radar-avatar-7.svg") },
+  { left: 64, top: 213, size: 52, source: require("../../../../assets/svgs/radar-avatar-8.svg") },
 ] as const;
 
-/** 扩散圈从中心 logo 外圈扩到雷达外缘的缩放起点（logo 直径 76） */
+/** 扩散圈从中心头像外圈扩到雷达外缘的缩放起点（头像直径 76） */
 const RIPPLE_SCALE_START = 76 / RADAR_SIZE;
 /** 扫描光束角度谐波分段的水平镜像宽度：在 3200ms 里转完 360° */
 const SWEEP_PERIOD_MS = 3200;
@@ -57,8 +58,8 @@ const AVATAR_FLOAT_Y = 2.5;
 type MatchingWaitingViewProps = {
   countdownText: string;
   countdownSec: number;
-  /** 发布页选中的游戏；无 icon 时显示名称首字 */
-  game?: Pick<MatchGame, "name" | "iconUrl"> | null;
+  /** 当前用户头像；无头像时显示默认头像 */
+  avatarUrl?: string | null;
   onCancel?: () => void;
 };
 
@@ -322,11 +323,11 @@ function RollingTitleText({ lines }: { lines: readonly string[] }) {
 export function MatchingWaitingView({
   countdownText,
   countdownSec,
-  game,
+  avatarUrl,
   onCancel,
 }: MatchingWaitingViewProps) {
   const insets = useSafeAreaInsets();
-  const initial = (game?.name?.trim().charAt(0) || "?").toUpperCase();
+  const normalizedAvatarUrl = avatarUrl?.trim();
 
   return (
     <View style={styles.root}>
@@ -353,18 +354,17 @@ export function MatchingWaitingView({
             <DecorAvatar key={index} slot={slot} index={index} />
           ))}
 
-          <View style={styles.logoWrap}>
-            {game?.iconUrl ? (
-              <Image
-                source={{ uri: game.iconUrl }}
-                style={styles.logo}
-                contentFit="cover"
-              />
-            ) : (
-              <View style={[styles.logo, styles.logoPlaceholder]}>
-                <Animated.Text style={styles.logoInitial}>{initial}</Animated.Text>
-              </View>
-            )}
+          <View style={styles.centerAvatarWrap}>
+            <Image
+              accessibilityLabel="当前用户头像"
+              source={
+                normalizedAvatarUrl
+                  ? { uri: normalizedAvatarUrl }
+                  : defaultAvatar
+              }
+              style={styles.centerAvatar}
+              contentFit="cover"
+            />
           </View>
         </View>
       </View>
@@ -466,7 +466,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: "rgba(255,255,255,0.6)",
   },
-  logoWrap: {
+  centerAvatarWrap: {
     position: "absolute",
     left: 102,
     top: 101,
@@ -475,21 +475,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  logo: {
+  centerAvatar: {
     width: 74.5,
     height: 74.5,
     borderRadius: 37.25,
-  },
-  logoPlaceholder: {
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.12)",
-  },
-  logoInitial: {
-    fontSize: 28,
-    lineHeight: 36,
-    fontWeight: "600",
-    color: "#FFFFFF",
   },
   footer: {
     paddingTop: 8,

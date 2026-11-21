@@ -3,7 +3,8 @@ import { useClubJoinRefresh } from "@/features/mine/hooks/use-club-join-refresh"
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 export const clubJoinStateKey = (token: string | null) =>
   ["club-join", "state", token] as const;

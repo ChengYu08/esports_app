@@ -1,9 +1,6 @@
-import { Image } from "expo-image";
 import { Dimensions, ScrollView, StyleSheet, View } from "react-native";
 import { Skeleton, SkeletonText } from "@/shared/ui/Skeleton";
 import { colors, radius, spacing } from "@/shared/theme/tokens";
-
-const background = require("../../../../assets/mine/profile-bg.webp");
 
 const CIRCLE_GRID_PADDING = 8;
 const CIRCLE_GRID_GAP = 8;
@@ -25,7 +22,14 @@ export function ProfileSkeleton({ topInset = 0, bottomInset = 0, isMine = false 
       style={styles.screen}
     >
       <View style={styles.cover}>
-        <Image source={background} contentFit="cover" style={StyleSheet.absoluteFill} />
+        <Skeleton
+          width="100%"
+          height={185}
+          radius={0}
+          baseColor="#617181"
+          highlightColor="#7A8996"
+          style={StyleSheet.absoluteFill}
+        />
         <View style={styles.coverShade} />
         <View style={[styles.navbar, { paddingTop: topInset }]}>
           <Skeleton width={24} height={24} radius={12} baseColor="rgba(255,255,255,.28)" highlightColor="rgba(255,255,255,.52)" />

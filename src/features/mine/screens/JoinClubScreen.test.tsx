@@ -19,6 +19,9 @@ vi.mock("react-native", async () => {
     FlatList: ({ data, renderItem }: { data: unknown[]; renderItem: (value: { item: unknown }) => unknown }) => React.createElement("View", null, data.map((item, index) => React.createElement(React.Fragment, { key: index }, renderItem({ item }) as never))),
   };
 });
+vi.mock("@/shared/motion/MotionPressable", () => ({
+  MotionPressable: "Pressable",
+}));
 vi.mock("expo-router", () => ({ router: { push: mocks.push, back: vi.fn() } }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 vi.mock("@esports/auth", () => {

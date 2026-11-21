@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { LinearGradient } from "expo-linear-gradient";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
 import type { RankingBoard } from "../api/ranking.types";

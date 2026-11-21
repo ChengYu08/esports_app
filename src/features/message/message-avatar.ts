@@ -1,4 +1,4 @@
-import dispatchAssistantAvatar from "../../../assets/images/dispatch-assistant.png";
+import { cdn } from "@/shared/assets/cdn";
 import orderAssistantAvatar from "../../../assets/svgs/order-assistant.svg";
 import {
   isDispatchAssistantConversationId,
@@ -7,7 +7,7 @@ import {
 } from "./system-conversations";
 
 export const ORDER_ASSISTANT_AVATAR = orderAssistantAvatar;
-export const DISPATCH_ASSISTANT_AVATAR = dispatchAssistantAvatar;
+export const DISPATCH_ASSISTANT_AVATAR = cdn("/chat/dispatch-assistant.png");
 
 export function resolveConversationAvatar(
   avatar: string | undefined,

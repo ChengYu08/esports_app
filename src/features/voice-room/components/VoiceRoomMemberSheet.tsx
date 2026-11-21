@@ -5,17 +5,8 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  InteractionManager,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { ActivityIndicator, InteractionManager, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fetchProfileGameDetail } from "@/features/mine/api/profile.api";
@@ -38,7 +29,7 @@ import { canKickVoiceRoomMember, getMemberAge } from "../member-profile";
 import { voiceRoomApi } from "../voice-room.api";
 import type { VoiceRoomDetail, VoiceRoomMember } from "../voice-room.types";
 
-const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
+const defaultAvatar = require("../../../../assets/images/icon.png");
 const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
 const maleIcon = require("../../../../assets/svgs/gender-male.svg");
 const idIcon = require("../../../../assets/svgs/member-id.svg");

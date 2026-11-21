@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import {
   GestureHandlerRootView,
   Swipeable,
@@ -129,7 +130,7 @@ function BlacklistRow({
   );
 }
 
-const fallbackAvatar = require("../../../../assets/mine/mine-avatar.png");
+const fallbackAvatar = require("../../../../assets/images/icon.png");
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#F7F7F7" },

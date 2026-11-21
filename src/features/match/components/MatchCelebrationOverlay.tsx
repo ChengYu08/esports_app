@@ -1,9 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { StyleSheet } from "react-native";
 import Animated, {
   Easing,
   interpolate,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSequence,
   withSpring,
@@ -25,17 +26,14 @@ type Particle = {
   color: string;
 };
 
-/** 在动画模块外生成粒子参数，避免 React 渲染时随机数不稳定 */
+/** 每次展示只生成一次粒子参数，避免重渲染时轨迹跳变。 */
 function buildParticles(): Particle[] {
-  return Array.from({ length: PARTICLE_COUNT }, (_, i) => {
-    const color = PARTICLE_COLORS[i % PARTICLE_COLORS.length];
-    return {
-      angle: (i / PARTICLE_COUNT) * Math.PI * 2 + Math.random() * 0.4,
-      radius: PARTICLE_MAX_RADIUS * (0.55 + Math.random() * 0.45),
-      size: 4 + Math.random() * 4,
-      color,
-    };
-  });
+  return Array.from({ length: PARTICLE_COUNT }, (_, index) => ({
+    angle: (index / PARTICLE_COUNT) * Math.PI * 2 + Math.random() * 0.4,
+    radius: PARTICLE_MAX_RADIUS * (0.55 + Math.random() * 0.45),
+    size: 4 + Math.random() * 4,
+    color: PARTICLE_COLORS[index % PARTICLE_COLORS.length],
+  }));
 }
 
 function CelebrationParticle({
@@ -46,12 +44,15 @@ function CelebrationParticle({
   progress: SharedValue<number>;
 }) {
   const animatedStyle = useAnimatedStyle(() => {
-    const dist = particle.radius * progress.value;
+    const distance = particle.radius * progress.value;
     return {
       opacity: interpolate(progress.value, [0, 0.15, 1], [0, 1, 0]),
       transform: [
-        { translateX: Math.cos(particle.angle) * dist },
-        { translateY: Math.sin(particle.angle) * dist - progress.value * 30 },
+        { translateX: Math.cos(particle.angle) * distance },
+        {
+          translateY:
+            Math.sin(particle.angle) * distance - progress.value * 30,
+        },
         {
           scale: interpolate(progress.value, [0, 0.2, 1], [0.3, 1.1, 0.4]),
         },
@@ -79,19 +80,21 @@ type MatchCelebrationOverlayProps = {
   centeredOn: { x: number; y: number };
 };
 
-/**
- * 匹配成功 / 首位候选人出现时的庆祝 overlay。
- * 短暂播一段 logo 光晕 + 粒子散射，然后由调用方 setState 移除。
- */
+/** 匹配成功或首位候选人出现时播放短暂的光晕与粒子动效。 */
 export function MatchCelebrationOverlay({
   centeredOn,
 }: MatchCelebrationOverlayProps) {
-  const particles = buildParticles();
+  const reducedMotion = useReducedMotion();
+  const particles = useMemo(() => buildParticles(), []);
   const haloProgress = useSharedValue(0);
   const logoScale = useSharedValue(1);
   const particleProgress = useSharedValue(0);
 
   useEffect(() => {
+    if (reducedMotion) {
+      return;
+    }
+
     haloProgress.value = withTiming(1, {
       duration: 680,
       easing: Easing.out(Easing.quad),
@@ -104,7 +107,7 @@ export function MatchCelebrationOverlay({
       duration: PARTICLE_LIFETIME_MS,
       easing: Easing.out(Easing.quad),
     });
-  }, [haloProgress, logoScale, particleProgress]);
+  }, [haloProgress, logoScale, particleProgress, reducedMotion]);
 
   const haloStyle = useAnimatedStyle(() => ({
     opacity: interpolate(haloProgress.value, [0, 0.2, 1], [0, 0.85, 0]),
@@ -116,6 +119,10 @@ export function MatchCelebrationOverlay({
   const logoStyle = useAnimatedStyle(() => ({
     transform: [{ scale: logoScale.value }],
   }));
+
+  if (reducedMotion) {
+    return null;
+  }
 
   return (
     <Animated.View
@@ -156,7 +163,7 @@ const styles = StyleSheet.create({
     height: 0,
     alignItems: "center",
     justifyContent: "center",
-    // 让叠加层落在导航栏 / 列表之上
+    // 让叠加层落在导航栏和列表之上
     zIndex: 10,
     elevation: 10,
   },

@@ -1,14 +1,7 @@
 import { useAuthStore } from "@esports/auth";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  FlatList,
-  Image,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { FlatList, Image, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { EmptyState } from "@/shared/ui/AsyncStates";
@@ -26,7 +19,7 @@ import {
   normalizeSystemConversationId,
 } from "@/features/message/system-conversations";
 
-const defaultConversationAvatar = require("../../../../assets/images/avatar_default.webp");
+const defaultConversationAvatar = require("../../../../assets/images/icon.png");
 const systemNotificationAvatar = require("../../../../assets/svgs/message-system-notice.svg");
 const chatClose = require("../../../../assets/svgs/icon-close.svg");
 

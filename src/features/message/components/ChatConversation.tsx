@@ -9,26 +9,9 @@ import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-    ActivityIndicator,
-    AppState,
-    BackHandler,
-    FlatList,
-    Keyboard,
-    KeyboardAvoidingView,
-    Modal,
-    NativeScrollEvent,
-    NativeSyntheticEvent,
-    PixelRatio,
-    Platform,
-    Pressable,
-    StyleSheet,
-    Text,
-    TextInput,
-    type TextInputContentSizeChangeEventData,
-    View,
-    useWindowDimensions,
-} from "react-native";
+import { ActivityIndicator, AppState, BackHandler, FlatList, Keyboard, KeyboardAvoidingView, Modal, NativeScrollEvent, NativeSyntheticEvent, PixelRatio, Platform, StyleSheet, Text, TextInput, type TextInputContentSizeChangeEventData, View, useWindowDimensions } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSwitch } from "@/shared/motion/MotionSwitch";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EmojiKeyboard, type EmojiType } from "rn-emoji-keyboard";
 
@@ -79,8 +62,8 @@ const COPY_MENU_ARROW = 12;
 const COMPOSER_LINE_HEIGHT = 22;
 const COMPOSER_MAX_CONTENT_HEIGHT = COMPOSER_LINE_HEIGHT * 4;
 
-const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
-const defaultMyAvatar = require("../../../../assets/mine/mine-avatar.png");
+const defaultAvatar = require("../../../../assets/images/icon.png");
+const defaultMyAvatar = require("../../../../assets/images/icon.png");
 const chatMore = require("../../../../assets/svgs/chat-more.svg");
 const chatOnline = require("../../../../assets/svgs/chat-online.svg");
 const chatOffline = require("../../../../assets/svgs/chat-offline.svg");
@@ -1138,22 +1121,18 @@ export function ChatConversation({
           <View style={styles.sheetOptions}>
             <View style={styles.sheetOption}>
               <Text style={styles.sheetOptionText}>置顶对话</Text>
-              <Pressable
+              <MotionSwitch
                 accessibilityLabel="置顶对话"
-                accessibilityRole="switch"
-                accessibilityState={{ checked: isPinned }}
-                onPress={() => {
-                  void setConversationPinned(conversationId, !isPinned);
+                activeColor="#FE1F4C"
+                height={20}
+                onValueChange={(next) => {
+                  setConversationPinned(conversationId, next).catch(
+                    () => undefined,
+                  );
                 }}
-                style={[styles.switch, isPinned && styles.switchActive]}
-              >
-                <View
-                  style={[
-                    styles.switchKnob,
-                    isPinned && styles.switchKnobActive,
-                  ]}
-                />
-              </Pressable>
+                value={isPinned}
+                width={38}
+              />
             </View>
             <Pressable
               accessibilityRole="button"
@@ -2276,22 +2255,6 @@ const styles = StyleSheet.create({
     maxWidth: 160,
   },
   sheetArrow: { width: 16, height: 16 },
-  switch: {
-    width: 38,
-    height: 20,
-    borderRadius: 10,
-    padding: 2,
-    justifyContent: "center",
-    backgroundColor: "#CCCCCC",
-  },
-  switchActive: { backgroundColor: "#FE1F4C" },
-  switchKnob: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: "#FFFFFF",
-  },
-  switchKnobActive: { alignSelf: "flex-end" },
   noteBackdrop: {
     flex: 1,
     alignItems: "center",

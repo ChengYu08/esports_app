@@ -1,13 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  NativeScrollEvent,
-  NativeSyntheticEvent,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 import {
   buildBirthdayColumns,
@@ -214,6 +207,7 @@ export function BirthDatePickerSheet({
 
   return (
     <BottomSheet
+      enablePanDownToClose
       visible={visible}
       onClose={close}
       contentStyle={styles.sheetCard}

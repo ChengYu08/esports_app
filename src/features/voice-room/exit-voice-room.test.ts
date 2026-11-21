@@ -13,6 +13,10 @@ import {
 } from "./voice-room-session";
 import { voiceRoomApi } from "./voice-room.api";
 
+const authState = vi.hoisted(() => ({
+  accessToken: "token" as string | null,
+}));
+
 vi.mock("@/core/network/api-client", () => {
   class ApiError extends Error {
     constructor(
@@ -25,6 +29,11 @@ vi.mock("@/core/network/api-client", () => {
   }
   return { ApiError };
 });
+vi.mock("@esports/auth", () => ({
+  useAuthStore: {
+    getState: () => authState,
+  },
+}));
 vi.mock("./voice-room-rtc", () => ({
   leaveVoiceRtc: vi.fn(async () => undefined),
 }));
@@ -47,6 +56,7 @@ const room: ActiveVoiceRoom = {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
+  authState.accessToken = "token";
   useVoiceRoomSessionStore.setState({
     activeRoom: room,
     joiningRoom: null,

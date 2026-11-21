@@ -36,6 +36,22 @@ export default defineConfig({
         __dirname,
         "./vitest-stubs/expo-secure-store.ts",
       ),
+      "expo-haptics": path.resolve(
+        __dirname,
+        "./vitest-stubs/expo-haptics.ts",
+      ),
+      "lottie-react-native": path.resolve(
+        __dirname,
+        "./vitest-stubs/lottie-react-native.tsx",
+      ),
+      "react-native-video": path.resolve(
+        __dirname,
+        "./vitest-stubs/react-native-video.tsx",
+      ),
+      "react-native-reanimated": path.resolve(
+        __dirname,
+        "./vitest-stubs/react-native-reanimated.ts",
+      ),
     },
   },
   test: {

@@ -1,4 +1,6 @@
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { StyleSheet, Text, type StyleProp, type ViewStyle } from "react-native";
+import { MotionContent } from "@/shared/motion/MotionContent";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { colors } from "@/shared/theme/tokens";
 
 type PaginationFooterProps = {
@@ -24,28 +26,28 @@ export function PaginationFooter({
 }: PaginationFooterProps) {
   if (loading) {
     return (
-      <View style={[styles.wrap, style]}>
+      <MotionContent key="loading" style={[styles.wrap, style]}>
         <Text style={styles.text}>正在加载中...</Text>
-      </View>
+      </MotionContent>
     );
   }
   if (failed) {
     return (
-      <View style={[styles.wrap, style]}>
+      <MotionContent key="failed" style={[styles.wrap, style]}>
         <Text style={styles.text}>加载失败，</Text>
         <Pressable hitSlop={8} onPress={onRetry}>
           <Text style={[styles.text, styles.retryText]}>请重新加载</Text>
         </Pressable>
-      </View>
+      </MotionContent>
     );
   }
   if (hasMore || pageCount <= 1) {
     return null;
   }
   return (
-    <View style={[styles.wrap, style]}>
+    <MotionContent key="complete" style={[styles.wrap, style]}>
       <Text style={styles.text}>没有更多啦～</Text>
-    </View>
+    </MotionContent>
   );
 }
 

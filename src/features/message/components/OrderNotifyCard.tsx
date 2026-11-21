@@ -1,5 +1,6 @@
 import { Fragment, memo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 import { CachedImage } from "@/shared/ui/CachedImage";
 

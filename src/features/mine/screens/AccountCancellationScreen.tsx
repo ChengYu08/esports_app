@@ -3,16 +3,11 @@ import { Image } from "expo-image";
 import { router } from "expo-router";
 import { showGlobalToast, showToast } from "@/shared/ui/app-toast";
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { MotionContent } from "@/shared/motion/MotionContent";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSelectionIndicator } from "@/shared/motion/MotionSelectionIndicator";
+import { MotionText } from "@/shared/motion/MotionText";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { APP_LINKS } from "@/core/config/links";
@@ -55,6 +50,11 @@ export default function AccountCancellationScreen() {
   const [countdown, setCountdown] = useState(0);
   const [blockedMessage, setBlockedMessage] = useState<string | null>(null);
   const [coolingDays, setCoolingDays] = useState(DEFAULT_COOLING_DAYS);
+  const sendCodeLabel = sendingCode
+    ? "发送中"
+    : countdown > 0
+      ? `${countdown}s`
+      : "获取验证码";
 
   useEffect(() => {
     if (countdown <= 0) return;
@@ -202,12 +202,17 @@ export default function AccountCancellationScreen() {
         <Pressable
           accessibilityRole="checkbox"
           accessibilityState={{ checked: agreed }}
+          haptic="selection"
           onPress={() => setAgreed((value) => !value)}
           style={styles.agreementRow}
         >
-          <View style={[styles.checkbox, agreed && styles.checkboxChecked]}>
-            {agreed ? <Text style={styles.checkboxMark}>✓</Text> : null}
-          </View>
+          <MotionSelectionIndicator
+            activeColor={colors.brand}
+            borderRadius={4}
+            selected={agreed}
+            size={16}
+            variant="checkbox"
+          />
           <Text style={styles.agreementText}>
             我已阅读并同意
             <Text
@@ -284,25 +289,22 @@ export default function AccountCancellationScreen() {
               onPress={() => void sendCode()}
               style={styles.sendCodeButton}
             >
-              <Text
+              <MotionText
+                motionKey={sendCodeLabel}
                 style={[
                   styles.sendCodeText,
                   countdown > 0 && styles.sendCodeCounting,
                 ]}
               >
-                {sendingCode
-                  ? "发送中"
-                  : countdown > 0
-                    ? `${countdown}s`
-                    : "获取验证码"}
-              </Text>
+                {sendCodeLabel}
+              </MotionText>
             </Pressable>
           </View>
           {verifyError ? (
-            <>
+            <MotionContent key={verifyError}>
               <View style={[styles.divider, styles.dividerError]} />
               <Text style={styles.errorText}>{verifyError}</Text>
-            </>
+            </MotionContent>
           ) : null}
         </View>
         <Pressable
@@ -365,20 +367,6 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 4,
   },
-  checkbox: {
-    width: 16,
-    height: 16,
-    borderWidth: 1,
-    borderColor: "#CCCCCC",
-    borderRadius: 4,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkboxChecked: {
-    backgroundColor: colors.brand,
-    borderColor: colors.brand,
-  },
-  checkboxMark: { color: "#FFF", fontSize: 11, lineHeight: 13, fontWeight: "700" },
   agreementText: { color: "#808080", fontSize: 12, lineHeight: 18 },
   agreementLink: { color: "#3DA5FF" },
   submitButton: {

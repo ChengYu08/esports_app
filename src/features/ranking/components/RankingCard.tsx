@@ -1,6 +1,7 @@
 import { getDDinProStyle, SYSTEM_FONT } from "@/shared/theme/typography";
 import { memo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { getRankingProfileParams } from "../api/ranking.contract";
 import type { RankingBoard, RankingItem } from "../api/ranking.types";
 import { formatRankingMetric } from "../ranking.config";

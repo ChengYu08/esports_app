@@ -5,16 +5,8 @@ import {
 } from "@fluentui/react-native-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRef, useState, type ReactNode } from "react";
-import {
-    Keyboard,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    useWindowDimensions,
-    View,
-} from "react-native";
+import { Keyboard, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -31,7 +23,7 @@ import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { CachedImage } from "@/shared/ui/CachedImage";
 
-const fallbackAvatar = require("../../../../assets/images/avatar_default.webp");
+const fallbackAvatar = require("../../../../assets/images/icon.png");
 
 type Props = {
   visible: boolean;

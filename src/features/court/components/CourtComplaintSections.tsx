@@ -9,12 +9,8 @@ import type {
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { ChevronRight16Regular } from "@fluentui/react-native-icons";
 import type { ReactNode } from "react";
-import {
-  Pressable,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Text, TextInput, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 const CASE_TYPES: { code: CourtCaseType; label: string }[] = [
   { code: "DELETE_REVIEW", label: "删除差评" },
@@ -96,6 +92,7 @@ export function CourtCaseFormSection({
               accessibilityRole="radio"
               accessibilityState={{ selected: caseType === item.code }}
               disabled={disabled}
+              haptic={caseType === item.code ? undefined : "selection"}
               onPress={() => onSelectCaseType(item.code)}
               style={[
                 styles.chip,
@@ -230,6 +227,7 @@ export function TicketFormSection({
                     accessibilityRole="radio"
                     accessibilityState={{ selected: reason === code }}
                     disabled={disabled}
+                    haptic={reason === code ? undefined : "selection"}
                     onPress={() => onSelectReason(code)}
                     style={[
                       styles.ticketReasonOption,
@@ -271,7 +269,7 @@ export function TicketFormSection({
                 source={
                   target.headImage
                     ? { uri: target.headImage }
-                    : require("../../../../assets/images/avatar_default.webp")
+                    : require("../../../../assets/images/icon.png")
                 }
                 style={styles.targetAvatar}
               />

@@ -11,17 +11,14 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  TextLayoutEvent,
-  View,
-} from "react-native";
+import { StyleSheet, Text, TextLayoutEvent, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import Animated, {
+  ReduceMotion,
   cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
+  withSequence,
   withTiming,
 } from "react-native-reanimated";
 
@@ -54,6 +51,7 @@ import { CircleVideoProgressBar } from "@/features/circle/components/CircleVideo
 import { addToBlacklist } from "@/features/mine/blacklist";
 import { useToggleUserFollow } from "@/features/mine/hooks/use-user-follow";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
+import { motionEasing } from "@/shared/motion/tokens";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { showToast } from "@/shared/ui/app-toast";
 
@@ -104,6 +102,11 @@ export const CircleVideoCard = memo(function CircleVideoCard({
     post.id,
     post.liked,
   ]);
+  const likePulse = useSharedValue(1);
+  const likeStateRef = useRef({ postId: post.id, liked });
+  const likeIconStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: likePulse.get() }],
+  }));
   const [followed, setFollowed] = useRecyclingState(post.followed ?? false, [
     post.id,
     post.followed,
@@ -239,6 +242,33 @@ export const CircleVideoCard = memo(function CircleVideoCard({
   const declarationText = (post.declaration ?? [])
     .filter((item) => item && item !== NO_DECLARATION)
     .join("、");
+
+  useEffect(() => {
+    const previous = likeStateRef.current;
+    if (previous.postId !== post.id) {
+      likeStateRef.current = { postId: post.id, liked };
+      likePulse.set(1);
+      return;
+    }
+    if (previous.liked === liked) {
+      return;
+    }
+    likeStateRef.current = { postId: post.id, liked };
+    likePulse.set(
+      withSequence(
+        withTiming(liked ? 1.15 : 0.92, {
+          duration: 70,
+          easing: motionEasing.out,
+          reduceMotion: ReduceMotion.System,
+        }),
+        withTiming(1, {
+          duration: 80,
+          easing: motionEasing.out,
+          reduceMotion: ReduceMotion.System,
+        }),
+      ),
+    );
+  }, [likePulse, liked, post.id]);
 
   // 仅换视频或换播放器时恢复封面，等待当前视频首帧确认后再淡出。
   useLayoutEffect(() => {
@@ -495,10 +525,13 @@ export const CircleVideoCard = memo(function CircleVideoCard({
           </View>
           <Pressable
             accessibilityLabel="点赞"
+            haptic="selection"
             style={styles.actionItem}
             onPress={handleLike}
           >
-            <CircleHeartIcon color={liked ? "#FE4267" : "#FFFFFF"} />
+            <Animated.View style={likeIconStyle}>
+              <CircleHeartIcon color={liked ? "#FE4267" : "#FFFFFF"} />
+            </Animated.View>
             <Text style={styles.actionCount}>
               {formatCircleCount(
                 Math.max(

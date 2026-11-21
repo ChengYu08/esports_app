@@ -1,16 +1,67 @@
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import {
   BackHandler,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
+  type StyleProp,
+  type ViewStyle,
 } from "react-native";
+import Animated, {
+  interpolate,
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable, motionDuration, motionEasing } from "@/shared/motion";
+
 const BRAND = "#FE1F4C";
+
+function PromptSurface({
+  children,
+  style,
+}: {
+  children: ReactNode;
+  style: StyleProp<ViewStyle>;
+}) {
+  const reducedMotion = useReducedMotion();
+  const progress = useSharedValue(0);
+
+  useEffect(() => {
+    progress.set(0);
+    progress.set(
+      withTiming(1, {
+        duration: motionDuration.contentEnter,
+        easing: motionEasing.out,
+        reduceMotion: ReduceMotion.System,
+      }),
+    );
+  }, [progress]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: progress.get(),
+    transform: [
+      {
+        translateY: reducedMotion
+          ? 0
+          : interpolate(progress.get(), [0, 1], [8, 0]),
+      },
+      {
+        scale: reducedMotion
+          ? 1
+          : interpolate(progress.get(), [0, 1], [0.96, 1]),
+      },
+    ],
+  }));
+
+  return <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>;
+}
 
 export function AppPrompt({
   visible,
@@ -60,7 +111,7 @@ export function AppPrompt({
         },
       ]}
     >
-      <View style={[styles.dialog, maxWidth != null && { maxWidth }]}>
+      <PromptSurface style={[styles.dialog, maxWidth != null && { maxWidth }]}>
         <ScrollView
           style={styles.copy}
           contentContainerStyle={styles.copyContent}
@@ -70,23 +121,26 @@ export function AppPrompt({
         </ScrollView>
         <View style={styles.actions}>
           {cancelText && onCancel && (
-            <Pressable
+            <MotionPressable
               accessibilityRole="button"
+              feedback="button"
               style={[styles.button, styles.cancelButton]}
               onPress={onCancel}
             >
               <Text style={styles.cancelText}>{cancelText}</Text>
-            </Pressable>
+            </MotionPressable>
           )}
-          <Pressable
+          <MotionPressable
             accessibilityRole="button"
+            feedback="button"
+            haptic="light"
             style={[styles.button, styles.confirmButton]}
             onPress={onConfirm}
           >
             <Text style={styles.buttonText}>{confirmText}</Text>
-          </Pressable>
+          </MotionPressable>
         </View>
-      </View>
+      </PromptSurface>
     </View>
   );
 

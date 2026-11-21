@@ -1,7 +1,8 @@
 import { requireOptionalNativeModule } from "expo";
 import { BlurTargetView, BlurView } from "expo-blur";
 import { memo, useRef } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 import { VoicePlayButton } from "@/shared/audio/VoicePlayButton";
 import { getDDinProStyle } from "@/shared/theme/typography";
@@ -12,7 +13,7 @@ const blurAvailable = requireOptionalNativeModule("ExpoBlur") != null;
 
 const maleIcon = require("../../../assets/svgs/gender-male.svg");
 const femaleIcon = require("../../../assets/svgs/gender-female.svg");
-const emptyAvatar = require("../../../assets/mine/mine-avatar.png");
+const emptyAvatar = require("../../../assets/images/icon.png");
 const statusPlayingIcon = require("../../../assets/svgs/club-status-playing.svg");
 const statusIdleIcon = require("../../../assets/svgs/club-status-idle.svg");
 

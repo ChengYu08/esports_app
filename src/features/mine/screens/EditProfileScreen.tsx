@@ -7,7 +7,9 @@ import {
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSelectionIndicator } from "@/shared/motion/MotionSelectionIndicator";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { showToast } from "@/shared/ui/app-toast";
 
@@ -20,7 +22,7 @@ import { beginMediaPick } from "@/shared/media-picker/media-picker-session";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 
-const fallbackAvatar = require("../../../../assets/mine/mine-avatar.png");
+const fallbackAvatar = require("../../../../assets/images/icon.png");
 const cameraIcon = require("../../../../assets/svgs/edit-camera.svg");
 
 type EditRow = {
@@ -300,18 +302,17 @@ export default function EditProfileScreen() {
                     accessibilityLabel={label}
                     accessibilityState={{ selected }}
                     disabled={genderSaving}
-                    onPress={() => void saveGenderImmediate(value)}
+                    haptic={selected ? undefined : "selection"}
+                    onPress={() => saveGenderImmediate(value)}
                     style={styles.genderRadioRow}
                   >
                     <Text style={styles.genderRadioText}>{label}</Text>
-                    {/* 选中：红圈 + 内部红点，圆圈与红点之间留白色间隙；未选中：灰色圆环（设计稿 Radio/Small-Large-20） */}
-                    {selected ? (
-                      <View style={styles.radioCircleSelected}>
-                        <View style={styles.radioDot} />
-                      </View>
-                    ) : (
-                      <View style={styles.radioCircle} />
-                    )}
+                    <MotionSelectionIndicator
+                      inactiveColor="#CCCCCC"
+                      selected={selected}
+                      size={16}
+                      variant="radio"
+                    />
                   </Pressable>
                   <View style={styles.genderDivider} />
                 </View>
@@ -474,29 +475,6 @@ const styles = StyleSheet.create({
     color: "#333333",
     fontSize: 14,
     lineHeight: 22,
-  },
-  radioCircle: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#CCCCCC",
-  },
-  // 选中：外圈 Ø16（环宽 1.5 红）+ 中心 Ø8 红点，间隙约 2.5（设计稿几何：16.25/8.07/1.5）
-  radioCircleSelected: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderColor: "#FE1F4C",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  radioDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: "#FE1F4C",
   },
   genderDivider: {
     height: StyleSheet.hairlineWidth,

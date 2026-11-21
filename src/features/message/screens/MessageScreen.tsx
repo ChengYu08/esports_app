@@ -1,10 +1,12 @@
 import { EmptyState } from "@/shared/ui/AsyncStates";
+import { MotionSection } from "@/shared/motion/MotionSection";
 import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo } from "react";
-import { AppState, FlatList, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, FlatList, Platform, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { layout } from "@/shared/theme/tokens";
@@ -35,7 +37,7 @@ import {
   getSystemConversationTitle,
 } from "../system-conversations";
 
-const defaultConversationAvatar = require("../../../../assets/images/avatar_default.webp");
+const defaultConversationAvatar = require("../../../../assets/images/icon.png");
 const systemNotificationAvatar = require("../../../../assets/svgs/message-system-notice.svg");
 const platformNotificationId = normalizeSystemConversationId("50000000");
 const orderAssistantId = normalizeSystemConversationId("50000002");
@@ -83,7 +85,7 @@ const messagePromptIllustration = (
   <Image
     accessibilityIgnoresInvertColors
     contentFit="contain"
-    source={require("../../../../assets/svgs/message-empty-prompt.svg")}
+    source={require("../../../../assets/svgs/empty-state-illustration.svg")}
     style={{ width: 120, height: 120 }}
   />
 );
@@ -276,16 +278,18 @@ export default function MessageScreen() {
   return (
     <View style={styles.screen}>
       <StatusBar style="dark" />
-      <View style={[styles.navbar, { paddingTop: insets.top }]}>
+      <MotionSection style={[styles.navbar, { paddingTop: insets.top }]}>
         <MessageHeader />
-      </View>
-      <MessageOverview
-        shortcuts={shortcutItems}
-        onSearch={handleSearchPress}
-        onShortcutPress={handleMessagePress}
-      />
+      </MotionSection>
+      <MotionSection delay={60}>
+        <MessageOverview
+          shortcuts={shortcutItems}
+          onSearch={handleSearchPress}
+          onShortcutPress={handleMessagePress}
+        />
+      </MotionSection>
       {stateMessage ? (
-        <View style={stateAreaStyle}>
+        <MotionSection delay={110} style={stateAreaStyle}>
           <EmptyState illustration={messagePromptIllustration} message={stateMessage} />
           {accessToken && (connectionState === "error" || conversationError) ? (
             <Pressable
@@ -296,24 +300,27 @@ export default function MessageScreen() {
               <Text style={styles.retryText}>重试</Text>
             </Pressable>
           ) : null}
-        </View>
+        </MotionSection>
       ) : messageItems.length === 0 ? (
-        <View style={stateAreaStyle}>
+        <MotionSection delay={110} style={stateAreaStyle}>
           <EmptyState illustration={messagePromptIllustration} message="暂无消息" />
-        </View>
+        </MotionSection>
       ) : (
-        <FlatList
-          contentContainerStyle={listContentStyle}
-          data={messageItems}
-          // 会话行轻量但数量可能上百：收窄挂载窗口，进入页面只渲染首屏，
-          // 滚动时分批挂载，避免一次性铺设全部行
-          initialNumToRender={12}
-          keyExtractor={(item) => item.id}
-          maxToRenderPerBatch={10}
-          renderItem={renderMessageItem}
-          showsVerticalScrollIndicator={false}
-          windowSize={7}
-        />
+        <MotionSection delay={110} style={styles.listSection}>
+          <FlatList
+            contentContainerStyle={listContentStyle}
+            data={messageItems}
+            // 会话行轻量但数量可能上百：收窄挂载窗口，进入页面只渲染首屏，
+            // 滚动时分批挂载，避免一次性铺设全部行
+            initialNumToRender={12}
+            keyExtractor={(item) => item.id}
+            maxToRenderPerBatch={10}
+            renderItem={renderMessageItem}
+            showsVerticalScrollIndicator={false}
+            style={styles.list}
+            windowSize={7}
+          />
+        </MotionSection>
       )}
     </View>
   );
@@ -322,6 +329,8 @@ export default function MessageScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#F7F7F7" },
   navbar: { backgroundColor: "#FFFFFF" },
+  listSection: { flex: 1 },
+  list: { flex: 1 },
   state: {
     flex: 1,
     alignItems: "center",

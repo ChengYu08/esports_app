@@ -3,14 +3,8 @@ import { Image } from "expo-image";
 import { Stack, router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import AliFaceVerify from "../../../modules/ali-face-verify";
@@ -27,9 +21,9 @@ import { refreshAuthSession } from "@/features/mine/real-name-session";
 import { showToast } from "@/shared/ui/app-toast";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import { colors } from "@/shared/theme/tokens";
+import { SuccessMotion } from "@/shared/motion/SuccessMotion";
 
 const backIcon = require("../../../assets/svgs/icon-back.svg");
-const checkIcon = require("../../../assets/svgs/real-name-check.svg");
 const errorIcon = require("../../../assets/svgs/real-name-error.svg");
 
 const LOADING_TEXT: Partial<Record<FaceVerifyPhase, string>> = {
@@ -210,7 +204,7 @@ export function FaceVerificationScreen() {
         </View>
       ) : phase === "success" ? (
         <View style={styles.resultBody}>
-          <Image source={checkIcon} style={styles.resultIcon} />
+          <SuccessMotion size={120} />
           <Text style={styles.resultTitle}>已完成人脸认证</Text>
         </View>
       ) : phase === "pending" ? (

@@ -1,13 +1,24 @@
 import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { StyleSheet, View } from "react-native";
+import { MotionBadge } from "@/shared/motion/MotionBadge";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import Animated, {
+  ReduceMotion,
+  interpolate,
+  interpolateColor,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { formatUnreadCount, sumVisibleUnreadCount } from "@/features/message/message-unread";
 import { useMessageStore } from "@/features/message/message-store";
 import { layout } from "@/shared/theme/tokens";
+import { motionEasing } from "@/shared/motion/tokens";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import {
   getTabPressAction,
@@ -59,6 +70,71 @@ const items = [
   },
 ] as const;
 
+function AppTabVisual({
+  item,
+  selected,
+  unreadLabel,
+}: {
+  item: (typeof items)[number];
+  selected: boolean;
+  unreadLabel: string;
+}) {
+  const progress = useSharedValue(selected ? 1 : 0);
+
+  useEffect(() => {
+    progress.set(
+      withTiming(selected ? 1 : 0, {
+        duration: 140,
+        easing: motionEasing.out,
+        reduceMotion: ReduceMotion.System,
+      }),
+    );
+  }, [progress, selected]);
+
+  const iconStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.get(), [0, 1], [0.82, 1]),
+    transform: [
+      { translateY: interpolate(progress.get(), [0, 1], [0, -2]) },
+      { scale: interpolate(progress.get(), [0, 1], [1, 1.08]) },
+    ],
+  }));
+  const labelStyle = useAnimatedStyle(() => ({
+    color: interpolateColor(
+      progress.get(),
+      [0, 1],
+      ["#979799", "#0D0D0F"],
+    ),
+    opacity: interpolate(progress.get(), [0, 1], [0.82, 1]),
+  }));
+
+  return (
+    <View style={styles.bottomItem}>
+      <Animated.View style={[styles.iconContainer, iconStyle]}>
+        <Image
+          source={selected ? item.selectedIcon : item.icon}
+          style={styles.bottomIcon}
+        />
+        {item.route === "message" ? (
+          <MotionBadge
+            label={unreadLabel}
+            style={styles.badge}
+            textStyle={styles.badgeText}
+          />
+        ) : null}
+      </Animated.View>
+      <Animated.Text
+        style={[
+          styles.bottomLabel,
+          selected && styles.bottomActive,
+          labelStyle,
+        ]}
+      >
+        {item.label}
+      </Animated.Text>
+    </View>
+  );
+}
+
 export function AppTabBar({ state, navigation }: AppTabBarProps) {
   const insets = useSafeAreaInsets();
   const isAuthenticated = useAuthStore((authState) =>
@@ -109,30 +185,16 @@ export function AppTabBar({ state, navigation }: AppTabBarProps) {
             : item.label
         }
         accessibilityState={{ selected }}
+        feedback="button"
+        haptic={selected ? undefined : "selection"}
         style={styles.tabSlot}
         onPress={() => handleTabPress(item.route)}
       >
-        <View style={styles.bottomItem}>
-          <View style={styles.iconContainer}>
-            <Image
-              source={selected ? item.selectedIcon : item.icon}
-              style={styles.bottomIcon}
-            />
-            {item.route === "message" && unreadLabel ? (
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>{unreadLabel}</Text>
-              </View>
-            ) : null}
-          </View>
-          <Text
-            style={[
-              styles.bottomLabel,
-              selected && styles.bottomActive,
-            ]}
-          >
-            {item.label}
-          </Text>
-        </View>
+        <AppTabVisual
+          item={item}
+          selected={selected}
+          unreadLabel={unreadLabel}
+        />
       </Pressable>
     );
   };

@@ -1,5 +1,6 @@
 import { Add16Regular, Subtract16Regular } from "@fluentui/react-native-icons";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 
 type MatchStepperProps = {

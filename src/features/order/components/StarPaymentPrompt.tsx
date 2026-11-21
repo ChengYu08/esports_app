@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { router } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchStarBalance, payCompanionOrder } from "@/features/mine/api/companion-order.api";
 import { StarNotEnoughError } from "@/features/match/api/match.api";

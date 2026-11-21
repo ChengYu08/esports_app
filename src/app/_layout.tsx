@@ -13,6 +13,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { RootSiblingParent } from "react-native-root-siblings";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { useReducedMotion } from "react-native-reanimated";
 
 import {
   setAuthExpiredHandler,
@@ -86,6 +87,7 @@ function withStartupTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
 
 export default function RootLayout() {
   const pathname = usePathname();
+  const reducedMotion = useReducedMotion();
   const [fontsLoaded, fontError] = useFonts(D_DIN_PRO_FONTS);
   const [splashReady, setSplashReady] = useState(false);
   const finishSplash = useCallback(() => setSplashReady(true), []);
@@ -343,8 +345,8 @@ export default function RootLayout() {
                     screenOptions={{
                       headerShown: false,
                       gestureEnabled: true,
-                      animation: "fade",
-                      animationMatchesGesture: false,
+                      animation: reducedMotion ? "fade" : "default",
+                      animationMatchesGesture: true,
                       fullScreenGestureEnabled: false,
                     }}
                   >
@@ -355,7 +357,7 @@ export default function RootLayout() {
                     <Stack.Screen
                       name="image-preview"
                       dangerouslySingular
-                      options={{ headerShown: false }}
+                      options={{ headerShown: false, animation: "fade" }}
                     />
                     <Stack.Screen name="basic-settings" />
                     <Stack.Screen name="account-settings" />
