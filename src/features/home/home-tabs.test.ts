@@ -3,11 +3,10 @@ import { describe, expect, it } from "vitest";
 import { HOME_CONTENT_TABS, HOME_TABS } from "./home-tabs";
 
 describe("HOME_TABS", () => {
-  it("顶部频道不再包含大神", () => {
+  it("本期顶部频道暂不包含盼友圈", () => {
     expect(HOME_TABS).toEqual([
       { key: "home", label: "首页" },
       { key: "ranking", label: "排行榜" },
-      { key: "circle", label: "盼友圈" },
     ]);
   });
 

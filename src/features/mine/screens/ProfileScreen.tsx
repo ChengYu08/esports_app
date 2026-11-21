@@ -113,7 +113,12 @@ const PROFILE_IDENTITY_TOP_GAP = 12;
 // 共享头部的标签行高度（styles.tabsBar），用于头部塌陷位移与列表内容 padding 的计算
 const PROFILE_TABS_BAR_HEIGHT = 48;
 type ProfileTab = "技能" | "评价" | "盼友圈";
-const PROFILE_TABS: ProfileTab[] = ["技能", "评价", "盼友圈"];
+const PROFILE_TABS: ProfileTab[] = [
+  "技能",
+  "评价",
+  // 本期暂不上盼友圈；下期恢复时取消下面一行注释。
+  // "盼友圈",
+];
 type ProfileListItem = { key: string; content: ReactElement };
 
 const profileKeyExtractor = (item: ProfileListItem) => item.key;
@@ -1098,25 +1103,27 @@ export default function ProfileScreen() {
               }}
             />
           </View>
-          <View style={styles.pane} collapsable={false}>
-            <Animated.FlatList
-              style={styles.scrollView}
-              data={circlePageItems}
-              keyExtractor={profileKeyExtractor}
-              renderItem={profileRenderItem}
-              initialNumToRender={6}
-              maxToRenderPerBatch={5}
-              windowSize={5}
-              onScroll={handleCircleScroll}
-              scrollEventThrottle={16}
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={{
-                flexGrow: 1,
-                paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
-                paddingBottom: 88 + insets.bottom,
-              }}
-            />
-          </View>
+          {PROFILE_TABS.includes("盼友圈") ? (
+            <View style={styles.pane} collapsable={false}>
+              <Animated.FlatList
+                style={styles.scrollView}
+                data={circlePageItems}
+                keyExtractor={profileKeyExtractor}
+                renderItem={profileRenderItem}
+                initialNumToRender={6}
+                maxToRenderPerBatch={5}
+                windowSize={5}
+                onScroll={handleCircleScroll}
+                scrollEventThrottle={16}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{
+                  flexGrow: 1,
+                  paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
+                  paddingBottom: 88 + insets.bottom,
+                }}
+              />
+            </View>
+          ) : null}
         </AnimatedPagerView>
       </HorizontalSwipePriorityContext.Provider>
       {/* 共享头部：封面 + 技能/评价标签行，悬浮在 pager 之上；
@@ -1460,7 +1467,7 @@ const ProfileTabs = memo(function ProfileTabs({
 }) {
   return (
     <View style={styles.tabs}>
-      {(["技能", "评价", "盼友圈"] as ProfileTab[]).map((item) => (
+      {PROFILE_TABS.map((item) => (
         <Pressable
           key={item}
           accessibilityRole="tab"
