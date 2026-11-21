@@ -25,6 +25,8 @@ const voiceRoomState = vi.hoisted(() => ({
 const ViewHost = "View" as unknown as ElementType;
 const FlashListHost = "FlashList" as unknown as ElementType;
 const PressableHost = "Pressable" as unknown as ElementType;
+const LinearGradientHost = "LinearGradient" as unknown as ElementType;
+const StatusBarHost = "StatusBar" as unknown as ElementType;
 
 afterEach(() => {
   voiceRoomState.activeRoom = null;
@@ -99,9 +101,9 @@ vi.mock("@fluentui/react-native-icons", () => ({
   Search24Regular: () => null,
 }));
 vi.mock("expo-linear-gradient", () => ({ LinearGradient: "LinearGradient" }));
-vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
+vi.mock("expo-status-bar", () => ({ StatusBar: "StatusBar" }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 24 }) }));
 vi.mock("react-native-gesture-handler", () => {
   const gesture = {
     enabled() { return this; },
@@ -132,6 +134,27 @@ vi.mock("@/features/circle/circle.api", () => ({ fetchCircleFeedPage: vi.fn() })
 vi.mock("@/shared/theme/typography", () => ({ SYSTEM_FONT: "System" }));
 
 describe("CircleScreen tab transition", () => {
+  it("首页内嵌时不重复计算顶部安全区，也不覆盖全局状态栏样式", async () => {
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => {
+      renderer = create(<CircleScreen active bottomInset={0} embedded />);
+    });
+
+    const topMask = renderer!.root.findByType(LinearGradientHost);
+    const navBar = renderer!.root.findAllByType(ViewHost)
+      .find((item) => item.props.pointerEvents === "box-none");
+    expect(topMask.props.style[1].height).toBe(120);
+    expect(navBar?.props.style[1].top).toBe(0);
+    expect(renderer!.root.findAllByType(StatusBarHost)).toHaveLength(0);
+
+    await act(async () => {
+      renderer?.update(<CircleScreen active bottomInset={0} />);
+    });
+    expect(renderer!.root.findByType(LinearGradientHost).props.style[1].height).toBe(144);
+    expect(renderer!.root.findAllByType(StatusBarHost)).toHaveLength(1);
+    await act(async () => renderer?.unmount());
+  });
+
   it("语聊房后台运行时当前视频与语聊混音播放", async () => {
     voiceRoomState.activeRoom = { roomId: "voice-room" };
     let renderer: ReactTestRenderer | undefined;

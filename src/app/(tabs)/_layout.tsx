@@ -40,7 +40,7 @@ export default function TabsLayout() {
           name="ranking"
           options={{ title: "排行榜", href: null }}
         />
-        <Tabs.Screen name="circle" />
+        <Tabs.Screen name="court" />
         <Tabs.Protected guard={isAuthenticated}>
           <Tabs.Screen name="message" />
           <Tabs.Screen name="mine" />

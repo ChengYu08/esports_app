@@ -1,7 +1,6 @@
 import Animated, { interpolate, interpolateColor, useAnimatedStyle, type SharedValue } from "react-native-reanimated";
 import { useHorizontalSwipePriority } from "@/shared/ui/HorizontalSwipePriority";
 import { HOME_TABS } from "@/features/home/home-tabs";
-import { COURT_FONT_FAMILY } from "@/features/court/court.theme";
 import type {
   HomeBannerSlot,
   Game,
@@ -259,14 +258,16 @@ export function HomeTopBar({
       <View style={styles.topTabs}>
         <Animated.View pointerEvents="none" style={[styles.line, indicatorStyle]} />
         {HOME_TABS.map(({ key, label }, index) => (
-          <Tab key={key} progress={progress} index={index} onLayout={(event) => onTabLayout(index, event)} label={label} court={tab === "court"} selected={tab === key} onPress={() => onTabChange(key)} />
+          <Tab key={key} progress={progress} index={index} onLayout={(event) => onTabLayout(index, event)} label={label} selected={tab === key} onPress={() => onTabChange(key)} />
         ))}
       </View>
-      <View style={styles.actions}>
-        <Pressable accessibilityLabel="搜索" style={styles.search} onPress={() => router.push({ pathname: "/search", params: { type: "club" } })}>
-          <Image source={searchIcon} style={styles.searchIcon} />
-        </Pressable>
-      </View>
+      {tab !== "circle" ? (
+        <View style={styles.actions}>
+          <Pressable accessibilityLabel="搜索" style={styles.search} onPress={() => router.push({ pathname: "/search", params: { type: "club" } })}>
+            <Image source={searchIcon} style={styles.searchIcon} />
+          </Pressable>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -278,7 +279,6 @@ function Tab({
   label,
   selected,
   onPress,
-  court = false,
 }: {
   progress: SharedValue<number>;
   index: number;
@@ -286,7 +286,6 @@ function Tab({
   label: string;
   selected: boolean;
   onPress: () => void;
-  court?: boolean;
 }) {
   const animatedTextStyle = useAnimatedStyle(() => {
     const amount = Math.max(0, 1 - Math.abs(progress.value - index));
@@ -303,7 +302,7 @@ function Tab({
       onPress={onPress}
       style={styles.tab}
     >
-      <Animated.Text style={[styles.tabText, court && styles.courtTabText, animatedTextStyle]}>
+      <Animated.Text style={[styles.tabText, animatedTextStyle]}>
         {label}
       </Animated.Text>
     </Pressable>
@@ -335,8 +334,6 @@ const styles = StyleSheet.create({
     lineHeight: 28,
     fontWeight: "700",
   },
-  courtTabText: { fontFamily: COURT_FONT_FAMILY, color: "#CACACC", fontWeight: "700", lineHeight: 28 },
-  courtTabSelected: { color: "#0D0D0F", lineHeight: 28 },
   line: {
     position: "absolute",
     bottom: 11,

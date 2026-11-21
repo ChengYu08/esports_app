@@ -4,7 +4,7 @@ import { createPagerSelection } from "@/shared/ui/pager-selection";
 import { HOME_TABS } from "@/features/home/home-tabs";
 import { HorizontalSwipePriorityContext } from "@/shared/ui/HorizontalSwipePriority";
 import PagerView from "react-native-pager-view";
-import { CourtHomeScreen } from "@/features/court/screens/CourtHomeScreen";
+import { CircleScreen } from "@/features/circle/screens/CircleScreen";
 import GodListScreen from "@/features/god/screens/GodListScreen";
 import RankingScreen from "@/features/ranking/screens/RankingScreen";
 import { RankingBackground } from "@/features/ranking/components/RankingBackground";
@@ -35,14 +35,13 @@ import {
   markStartupDialogDone,
   useStartupDialogGate,
 } from "@/features/startup-dialog/startup-dialog-gate";
-import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
+import { useFocusEffect, useIsFocused } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   StyleSheet,
   View,
   type LayoutChangeEvent,
 } from "react-native";
-import { showToast, toastDurations } from "@/shared/ui/app-toast";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
@@ -53,10 +52,6 @@ const RANKING_GRADIENT_BODY = 188;
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
-  const { reviewerApplied, ticketSubmitted } = useLocalSearchParams<{
-    reviewerApplied?: string;
-    ticketSubmitted?: string;
-  }>();
   const [topTab, setTopTab] = useState<HomeTab>("home");
   const pagerProgress = useSharedValue(0);
   const onPageScroll = useEvent<{ eventName: string; position: number; offset: number }>((event) => {
@@ -116,7 +111,7 @@ export default function HomeScreen() {
     home: true,
     god: false,
     ranking: false,
-    court: false,
+    circle: false,
   });
   useEffect(() => {
     const index = HOME_TABS.findIndex((item) => item.key === topTab);
@@ -129,10 +124,6 @@ export default function HomeScreen() {
   const currentTabIndex = HOME_TABS.findIndex((item) => item.key === topTab);
   const shouldMountTab = (tab: HomeTab) =>
     mountedTabs[tab] || Math.abs(HOME_TABS.findIndex((item) => item.key === tab) - currentTabIndex) <= 1;
-  const [courtEntry, setCourtEntry] = useState(0);
-  const [courtInitialPage, setCourtInitialPage] = useState<"court" | "ticket">(
-    "court",
-  );
   const [game, setGame] = useState<GameKey>("");
   const [category, setCategory] = useState("");
   // 已访问游戏保留挂载状态，相邻游戏提前挂载以支持跟手滑动。
@@ -278,33 +269,6 @@ export default function HomeScreen() {
     const offset = offsetA + (offsetB - offsetA) * fraction;
     return { transform: [{ translateY: -offset }] };
   }, [gamesPagerProgress, gamesScrollValues, homeHeaderHeight]);
-
-  useFocusEffect(
-    useCallback(() => {
-      if (reviewerApplied !== "1" && ticketSubmitted !== "1") {
-        return;
-      }
-      const timer = setTimeout(() => {
-        setTopTab("court");
-        setCourtInitialPage(ticketSubmitted === "1" ? "ticket" : "court");
-        // 流程完成后打开对应的新加载列表。
-        setCourtEntry((entry) => entry + 1);
-        router.setParams({
-          reviewerApplied: undefined,
-          ticketSubmitted: undefined,
-        });
-        showToast(
-          ticketSubmitted === "1"
-            ? "提交成功"
-            : "申请成功，请等待平台通知审核结果",
-          {
-            duration: toastDurations.LONG,
-          },
-        );
-      }, 0);
-      return () => clearTimeout(timer);
-    }, [reviewerApplied, ticketSubmitted]),
-  );
 
   const selectTopTab = useCallback((tab: HomeTab) => {
     resetListScrollState();
@@ -507,8 +471,12 @@ export default function HomeScreen() {
               {key === "ranking" && shouldMountTab("ranking") && (
                 <RankingScreen embedded active={topTab === "ranking"} initialFilters={DEFAULT_RANKING_FILTERS} />
               )}
-              {key === "court" && shouldMountTab("court") && (
-                <CourtHomeScreen key={courtEntry} active={topTab === "court"} bottomInset={insets.bottom} initialPage={courtInitialPage} />
+              {key === "circle" && shouldMountTab("circle") && (
+                <CircleScreen
+                  active={focused && topTab === "circle"}
+                  bottomInset={insets.bottom}
+                  embedded
+                />
               )}
             </View>
           ))}

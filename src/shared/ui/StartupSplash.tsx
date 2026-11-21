@@ -1,7 +1,10 @@
 import { Image } from "expo-image";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { useEvent, useVideoPlayer, VideoView } from "react-native-video";
 import { useReducedMotion } from "react-native-reanimated";
 
@@ -15,6 +18,15 @@ type Props = {
 };
 
 export function StartupSplash({ onFinished }: Props) {
+  return (
+    <SafeAreaProvider style={styles.provider}>
+      <StartupSplashContent onFinished={onFinished} />
+    </SafeAreaProvider>
+  );
+}
+
+function StartupSplashContent({ onFinished }: Props) {
+  const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const finishedRef = useRef(false);
   const [videoReady, setVideoReady] = useState(false);
@@ -42,6 +54,11 @@ export function StartupSplash({ onFinished }: Props) {
   useEvent(player, "onEnd", finish);
   useEvent(player, "onError", finish);
 
+  const skipVideo = useCallback(() => {
+    player.pause();
+    finish();
+  }, [finish, player]);
+
   useEffect(() => {
     if (reduceMotion) {
       const timer = setTimeout(finish, REDUCED_MOTION_DISPLAY_MS);
@@ -58,27 +75,40 @@ export function StartupSplash({ onFinished }: Props) {
   }, [finish, player, reduceMotion]);
 
   return (
-    <SafeAreaProvider style={styles.provider}>
-      <View style={styles.screen}>
-        <VideoView
-          controls={false}
-          keepScreenAwake={false}
-          player={player}
-          pointerEvents="none"
-          resizeMode="cover"
+    <View style={styles.screen}>
+      <VideoView
+        controls={false}
+        keepScreenAwake={false}
+        player={player}
+        pointerEvents="none"
+        resizeMode="cover"
+        style={StyleSheet.absoluteFill}
+      />
+      {!videoReady || reduceMotion ? (
+        <Image
+          accessibilityIgnoresInvertColors
+          contentFit="fill"
+          source={splashImage}
           style={StyleSheet.absoluteFill}
+          transition={0}
         />
-        {!videoReady || reduceMotion ? (
-          <Image
-            accessibilityIgnoresInvertColors
-            contentFit="fill"
-            source={splashImage}
-            style={StyleSheet.absoluteFill}
-            transition={0}
-          />
-        ) : null}
-      </View>
-    </SafeAreaProvider>
+      ) : null}
+      <Pressable
+        accessibilityLabel="跳过启动视频"
+        accessibilityRole="button"
+        hitSlop={4}
+        onPress={skipVideo}
+        style={({ pressed }) => [
+          styles.skipButton,
+          { top: insets.top + 12 },
+          pressed && styles.skipButtonPressed,
+        ]}
+      >
+        <Text maxFontSizeMultiplier={1.3} numberOfLines={1} style={styles.skipText}>
+          跳过
+        </Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -90,5 +120,29 @@ const styles = StyleSheet.create({
   provider: {
     flex: 1,
   },
-  screen: { flex: 1 },
+  screen: {
+    flex: 1,
+  },
+  skipButton: {
+    alignItems: "center",
+    backgroundColor: "rgba(0, 0, 0, 0.36)",
+    borderColor: "rgba(255, 255, 255, 0.45)",
+    borderCurve: "continuous",
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    height: 44,
+    justifyContent: "center",
+    minWidth: 68,
+    paddingHorizontal: 16,
+    position: "absolute",
+    right: 16,
+  },
+  skipButtonPressed: {
+    opacity: 0.72,
+  },
+  skipText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "600",
+  },
 });

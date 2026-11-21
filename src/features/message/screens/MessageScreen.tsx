@@ -13,12 +13,14 @@ import ExpoAppToolkit from "../../../../modules/expo-app-toolkit";
 import { stripCustomerServiceTitlePrefix } from "../customer-service.api";
 import { MessageHeader } from "../components/MessageHeader";
 import { MessageListItem } from "../components/MessageListItem";
+import { MessageOverview } from "../components/MessageOverview";
 import type { MessageConversation } from "../message-state";
 import {
   getConversationAvatarUri,
   resolveConversationAvatar,
 } from "../message-avatar";
 import { useMessageStore } from "../message-store";
+import { partitionMessageScreenItems } from "../message-screen-sections";
 import {
   ONLINE_STATUS_LIST_POLL_INTERVAL_MS,
   useOnlineStatusPolling,
@@ -30,10 +32,39 @@ import {
   isSelfConversationId,
   isSystemConversationId,
   normalizeSystemConversationId,
+  getSystemConversationTitle,
 } from "../system-conversations";
 
 const defaultConversationAvatar = require("../../../../assets/images/avatar_default.webp");
 const systemNotificationAvatar = require("../../../../assets/svgs/message-system-notice.svg");
+const platformNotificationId = normalizeSystemConversationId("50000000");
+const orderAssistantId = normalizeSystemConversationId("50000002");
+const platformShortcut: MessageListItemModel = {
+  id: platformNotificationId,
+  kind: "conversation",
+  title: getSystemConversationTitle(platformNotificationId),
+  preview: "暂无新消息",
+  time: "",
+  avatar: systemNotificationAvatar,
+  unreadCount: 0,
+};
+const orderShortcutAvatar = resolveConversationAvatar(
+  undefined,
+  systemNotificationAvatar,
+  orderAssistantId,
+);
+const orderShortcut: MessageListItemModel = {
+  id: orderAssistantId,
+  kind: "conversation",
+  title: getSystemConversationTitle(orderAssistantId),
+  preview: "暂无新消息",
+  time: "",
+  avatar:
+    typeof orderShortcutAvatar === "string"
+      ? { uri: orderShortcutAvatar }
+      : orderShortcutAvatar,
+  unreadCount: 0,
+};
 // 会话派生模型缓存（key = store 里的会话对象引用）
 const itemModelCache = new WeakMap<MessageConversation, MessageListItemModel>();
 
@@ -175,6 +206,20 @@ export default function MessageScreen() {
         return model;
       });
   }, [blacklistedUserIds, conversations, userId]);
+  const messageSections = useMemo(
+    () => partitionMessageScreenItems(items),
+    [items],
+  );
+  const shortcutItems = useMemo<
+    readonly [MessageListItemModel, MessageListItemModel]
+  >(
+    () => [
+      messageSections.platform || platformShortcut,
+      messageSections.order || orderShortcut,
+    ],
+    [messageSections.order, messageSections.platform],
+  );
+  const messageItems = messageSections.conversations;
   // 固定引用避免每次渲染生成新对象触发 FlatList 重渲染
   const listContentStyle = useMemo(
     () => ({ paddingBottom: 80 + insets.bottom }),
@@ -204,12 +249,15 @@ export default function MessageScreen() {
     ({ item, index }: { item: MessageListItemModel; index: number }) => (
       <MessageListItem
         item={item}
-        isLast={index === items.length - 1}
+        isLast={index === messageItems.length - 1}
         onPress={handleMessagePress}
       />
     ),
-    [items, handleMessagePress],
+    [messageItems.length, handleMessagePress],
   );
+  const handleSearchPress = useCallback(() => {
+    router.push({ pathname: "/search", params: { type: "message" } });
+  }, []);
 
   const stateMessage = !accessToken
     ? "登录后查看消息"
@@ -229,12 +277,13 @@ export default function MessageScreen() {
     <View style={styles.screen}>
       <StatusBar style="dark" />
       <View style={[styles.navbar, { paddingTop: insets.top }]}>
-        <MessageHeader
-          onSearch={() =>
-            router.push({ pathname: "/search", params: { type: "message" } })
-          }
-        />
+        <MessageHeader />
       </View>
+      <MessageOverview
+        shortcuts={shortcutItems}
+        onSearch={handleSearchPress}
+        onShortcutPress={handleMessagePress}
+      />
       {stateMessage ? (
         <View style={stateAreaStyle}>
           <EmptyState illustration={messagePromptIllustration} message={stateMessage} />
@@ -248,14 +297,14 @@ export default function MessageScreen() {
             </Pressable>
           ) : null}
         </View>
-      ) : items.length === 0 ? (
+      ) : messageItems.length === 0 ? (
         <View style={stateAreaStyle}>
           <EmptyState illustration={messagePromptIllustration} message="暂无消息" />
         </View>
       ) : (
         <FlatList
           contentContainerStyle={listContentStyle}
-          data={items}
+          data={messageItems}
           // 会话行轻量但数量可能上百：收窄挂载窗口，进入页面只渲染首屏，
           // 滚动时分批挂载，避免一次性铺设全部行
           initialNumToRender={12}

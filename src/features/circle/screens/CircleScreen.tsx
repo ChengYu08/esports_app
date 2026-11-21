@@ -56,10 +56,13 @@ function circleFeedQueryOptions(kind: CircleFeedKind, accessToken: string | null
 type CircleScreenProps = {
   active: boolean;
   bottomInset: number;
+  /** 首页频道内嵌时由外层处理状态栏和横向频道手势。 */
+  embedded?: boolean;
 };
 
-export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
+export function CircleScreen({ active, bottomInset, embedded = false }: CircleScreenProps) {
   const insets = useSafeAreaInsets();
+  const topInset = embedded ? 0 : insets.top;
   const [kind, setKind] = useState<CircleFeedKind>("hot");
   const [pendingKind, setPendingKind] = useState<CircleFeedKind | null>(null);
   const selectionRequestRef = useRef(0);
@@ -179,7 +182,7 @@ export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
   const tabSwipeGesture = useMemo(
     () =>
       Gesture.Pan()
-        .enabled(active)
+        .enabled(active && !embedded)
         .maxPointers(1)
         .activeOffsetX([-20, 20])
         .failOffsetY([-16, 16])
@@ -202,7 +205,7 @@ export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
             selectKind(next.key);
           }
         }),
-    [active, feedKind, selectKind],
+    [active, embedded, feedKind, selectKind],
   );
 
   const handlePlaybackChange = useCallback((videoId: string, isPlaying: boolean) => {
@@ -347,10 +350,10 @@ export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
 
       <LinearGradient
         colors={["rgba(0, 0, 0, 0.7)", "rgba(0, 0, 0, 0)"]}
-        style={[styles.topMask, { height: TOP_MASK_HEIGHT + insets.top }]}
+        style={[styles.topMask, { height: TOP_MASK_HEIGHT + topInset }]}
         pointerEvents="none"
       />
-      <View style={[styles.navBar, { top: insets.top }]} pointerEvents="box-none">
+      <View style={[styles.navBar, { top: topInset }]} pointerEvents="box-none">
         <Pressable
           accessibilityLabel="发布视频"
           onPress={() => {
@@ -393,7 +396,7 @@ export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
           <Search24Regular color="#FFFFFF" style={styles.navIcon} />
         </Pressable>
       </View>
-      {active ? <StatusBar style="light" /> : null}
+      {active && !embedded ? <StatusBar style="light" /> : null}
     </View>
   );
 

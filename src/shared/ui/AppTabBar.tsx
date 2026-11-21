@@ -39,8 +39,9 @@ const items = [
     selectedIcon: require("../../../assets/svgs/tab-home-selected.svg"),
   },
   {
-    route: "circle",
-    label: "盼友圈",
+    route: "court",
+    label: "小法庭",
+    // 临时复用盼友圈图标，后续恢复导航位置时只需调整此处配置。
     icon: require("../../../assets/svgs/tab-community.svg"),
     selectedIcon: require("../../../assets/svgs/tab-community-selected.svg"),
   },
@@ -69,7 +70,6 @@ export function AppTabBar({ state, navigation }: AppTabBarProps) {
   );
   const unreadLabel = formatUnreadCount(unreadCount);
   const activeRoute = state.routes[state.index]?.name;
-  const isDarkBar = activeRoute === "circle";
   const compensatedCount = useMessageStore((messageState) => messageState.compensatedCount);
   const [diagnosticVisible, setDiagnosticVisible] = useState(false);
   const [diagnosticTaps, setDiagnosticTaps] = useState({ count: 0, windowStartAt: 0 });
@@ -127,7 +127,7 @@ export function AppTabBar({ state, navigation }: AppTabBarProps) {
           <Text
             style={[
               styles.bottomLabel,
-              selected && (isDarkBar ? styles.bottomActiveDark : styles.bottomActive),
+              selected && styles.bottomActive,
             ]}
           >
             {item.label}
@@ -145,8 +145,8 @@ export function AppTabBar({ state, navigation }: AppTabBarProps) {
           {
             bottom: 0,
             height: TAB_CONTENT_HEIGHT - BAR_TOP_OFFSET + insets.bottom,
-            backgroundColor: isDarkBar ? "#0D0D0F" : "#FFFFFF",
-            borderTopColor: isDarkBar ? "#0D0D0F" : "#F5F5F5",
+            backgroundColor: "#FFFFFF",
+            borderTopColor: "#F5F5F5",
           },
         ]}
       />
@@ -235,10 +235,6 @@ const styles = StyleSheet.create({
   },
   bottomActive: {
     color: "#0D0D0F",
-    fontWeight: "600",
-  },
-  bottomActiveDark: {
-    color: "#FFFFFF",
     fontWeight: "600",
   },
 });
