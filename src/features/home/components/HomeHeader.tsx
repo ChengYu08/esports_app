@@ -15,7 +15,7 @@ import { HomeBannerSections } from "./HomeBannerSections";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 
 const allGamesIcon = require("../../../../assets/svgs/god-all-games.svg");
@@ -23,7 +23,6 @@ const searchIcon = require("../../../../assets/svgs/h_search.svg");
 const tabLeftCorner = require("../../../../assets/svgs/h_tab_left.svg");
 const tabRightCorner = require("../../../../assets/svgs/h_tab_right.svg");
 type HomeHeaderProps = {
-  tab: HomeTab;
   game: GameKey;
   games: Game[];
   categories: GameCategory[];
@@ -32,15 +31,12 @@ type HomeHeaderProps = {
   filterError?: boolean;
   onRetryFilters: () => void;
   bannerSlots: HomeBannerSlot[];
-  highlights?: ReactNode;
-  onTabChange: (tab: HomeTab) => void;
   onGameChange: (game: GameKey) => void;
   /** 外层列表滚动期间暂停轮播自动跳页。 */
   carouselPaused?: boolean;
 };
 
 export function HomeHeader({
-  tab,
   game,
   games,
   categories,
@@ -49,12 +45,13 @@ export function HomeHeader({
   filterError,
   onRetryFilters,
   bannerSlots,
-  highlights,
-  onTabChange,
   onGameChange,
   carouselPaused = false,
 }: HomeHeaderProps) {
-  /** "全部" 与游戏项结构对齐，交给同一个虚拟化行渲染 */
+  const firstBannerSlots = bannerSlots.filter(
+    (slot) => slot.code === "APP_HOME_FLOOR1",
+  );
+  /** "全部" 与游戏项结构对齐，交给同一个虚拟化行渲染。 */
   const gameTabItems = useMemo<HomeGameTabItem[]>(
     () => [
       { id: "", label: "全部", iconUrl: null, category: 0 },
@@ -67,23 +64,34 @@ export function HomeHeader({
     ],
     [games],
   );
+
   return (
     <>
-      {tab === "home" && (
-        <>
-          {/* 二、三楼预留位改为真实热门内容，顶部活动轮播继续读取广告配置。 */}
-          <HomeBannerSections slots={highlights ? bannerSlots.filter((slot) => slot.code === "APP_HOME_FLOOR1") : bannerSlots} carouselPaused={carouselPaused} />
-          {highlights}
-          <GameCategoryTabs categories={categories} selectedId={category} onChange={onCategoryChange} />
-          {filterError && (
-            <Pressable accessibilityRole="button" onPress={onRetryFilters} style={styles.filterRetry}>
-              <Text style={styles.filterRetryText}>筛选项加载失败，点击重试</Text>
-            </Pressable>
-          )}
-          {/* key 挂分类：切分类时整行重建，横向滚动位置回到起点 */}
-          <HomeGameTabBar key={category} items={gameTabItems} activeKey={game} onSelect={onGameChange} />
-        </>
+      <HomeBannerSections
+        slots={firstBannerSlots}
+        carouselPaused={carouselPaused}
+      />
+      <GameCategoryTabs
+        categories={categories}
+        selectedId={category}
+        onChange={onCategoryChange}
+      />
+      {filterError && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onRetryFilters}
+          style={styles.filterRetry}
+        >
+          <Text style={styles.filterRetryText}>筛选项加载失败，点击重试</Text>
+        </Pressable>
       )}
+      {/* key 挂分类：切分类时整行重建，横向滚动位置回到起点。 */}
+      <HomeGameTabBar
+        key={category}
+        items={gameTabItems}
+        activeKey={game}
+        onSelect={onGameChange}
+      />
     </>
   );
 }
@@ -97,7 +105,7 @@ type HomeGameTabItem = {
 
 const homeGameTabKey = (item: HomeGameTabItem) => item.id || "all";
 
-/** 游戏行横向虚拟化：游戏数量增长后只渲染窗口内的 tab；选中变化时自动滚到可视区中间（两端夹紧） */
+/** 游戏行横向虚拟化：游戏数量增长后只渲染窗口内的 tab；选中变化时自动滚到可视区中间。 */
 const HomeGameTabBar = memo(function HomeGameTabBar({
   items,
   activeKey,
@@ -109,8 +117,6 @@ const HomeGameTabBar = memo(function HomeGameTabBar({
 }) {
   const swipePriority = useHorizontalSwipePriority();
   const listRef = useRef<FlatList<HomeGameTabItem>>(null);
-  // 选中游戏滚向可视区中间（viewPosition 0.5，两端自动夹紧）。
-  // 用 scrollToIndex 而非手测布局：选中项落在虚拟化窗口外时也能正确滚到居中
   useEffect(() => {
     const index = items.findIndex((item) => item.id === activeKey);
     if (index < 0) {
@@ -118,7 +124,6 @@ const HomeGameTabBar = memo(function HomeGameTabBar({
     }
     listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
   }, [activeKey, items]);
-  // 选中项在已测量区域外时 scrollToIndex 会失败，按平均宽度估算位置兜底
   const onScrollToIndexFailed = useCallback(
     (info: { index: number; averageItemLength: number }) => {
       listRef.current?.scrollToOffset({
@@ -198,19 +203,37 @@ const HomeGameTab = memo(function HomeGameTab({
           )}
         </View>
       )}
-      <Text style={[styles.gameLabel, active && styles.gameLabelSelected]}>{label}</Text>
+      <Text style={[styles.gameLabel, active && styles.gameLabelSelected]}>
+        {label}
+      </Text>
       {active && (
         <>
           <View style={styles.gameIndicator} />
-          <Image source={tabLeftCorner} style={[styles.tabCorner, styles.tabCornerLeft]} pointerEvents="none" />
-          <Image source={tabRightCorner} style={[styles.tabCorner, styles.tabCornerRight]} pointerEvents="none" />
+          <Image
+            source={tabLeftCorner}
+            style={[styles.tabCorner, styles.tabCornerLeft]}
+            pointerEvents="none"
+          />
+          <Image
+            source={tabRightCorner}
+            style={[styles.tabCorner, styles.tabCornerRight]}
+            pointerEvents="none"
+          />
         </>
       )}
     </Pressable>
   );
 });
 
-export function HomeTopBar({ tab, onTabChange, progress }: Pick<HomeHeaderProps, "tab" | "onTabChange"> & { progress: SharedValue<number> }) {
+export function HomeTopBar({
+  tab,
+  onTabChange,
+  progress,
+}: {
+  tab: HomeTab;
+  onTabChange: (tab: HomeTab) => void;
+  progress: SharedValue<number>;
+}) {
   const [layouts, setLayouts] = useState<Record<number, { x: number; width: number }>>({});
   const { input, widths, centers, ready } = useMemo(() => {
     const input = HOME_TABS.map((_, index) => index);
@@ -325,9 +348,7 @@ const styles = StyleSheet.create({
   actions: { alignItems: "center", flexDirection: "row", gap: 10, height: "100%", paddingRight: 12 },
   search: { alignItems: "center", height: 44, justifyContent: "center", width: 40 },
   searchIcon: { width: 18, height: 18 },
-  gameTabs: {
-    height: 42,
-  },
+  gameTabs: { height: 42 },
   gameTabsContent: {
     paddingHorizontal: 16,
     flexDirection: "row",
@@ -356,11 +377,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  gameLogoText: {
-    color: "#fff",
-    fontSize: 12,
-    fontWeight: "800",
-  },
+  gameLogoText: { color: "#fff", fontSize: 12, fontWeight: "800" },
   gameIcon: { width: 16, height: 16, borderRadius: 4 },
   gameLabel: {
     fontFamily: SYSTEM_FONT,
@@ -384,14 +401,4 @@ const styles = StyleSheet.create({
   tabCorner: { position: "absolute", width: 17, height: 17, bottom: -1 },
   tabCornerLeft: { left: -16 },
   tabCornerRight: { right: -16 },
-  section: {
-    backgroundColor: "#fff",
-    borderTopRightRadius: 12,
-    height: 50,
-    paddingHorizontal: 16,
-    alignItems: "center",
-    justifyContent: "space-between",
-    flexDirection: "row",
-  },
-  filter: { width: 24, height: 24 },
 });

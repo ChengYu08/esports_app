@@ -31,7 +31,7 @@ type HomeClubsPageProps = {
   bottomInset: number;
   /** 共享头部高度：列表内容向下让出头部区域 */
   headerHeight: number;
-  /** 共享数据（banner/品类/游戏/精选）下拉刷新中 */
+  /** 共享的 Banner 和筛选数据正在下拉刷新 */
   sharedRefreshing: boolean;
   onRefreshShared: () => void;
   /** 列表滚动开始/结束：父级据此暂停头部轮播 */
@@ -43,7 +43,7 @@ type HomeClubsPageProps = {
 
 const renderClub = ({ item }: { item: Club }) => <ClubCard club={item} />;
 
-/** 首页单个游戏的俱乐部列表页：games pager 里一页一个游戏，各自独立分页查询与滚动位置 */
+/** 首页单个游戏的俱乐部列表，支持独立分页查询与滚动位置。 */
 export function HomeClubsPage({
   pageIndex,
   gameKey,

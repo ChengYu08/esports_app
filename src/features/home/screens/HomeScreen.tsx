@@ -18,10 +18,7 @@ import {
 } from "@/features/home/club-list-scroll";
 import { HomeHeader, HomeTopBar } from "@/features/home/components/HomeHeader";
 import { HomeSkeleton } from "@/features/home/components/HomeSkeleton";
-import { HomeHighlights } from "@/features/home/components/HomeHighlights";
-import { useHomeHighlights } from "@/features/home/hooks/use-home-highlights";
 import { DEFAULT_RANKING_FILTERS } from "@/features/ranking/ranking.config";
-import type { RankingFilters } from "@/features/ranking/api/ranking.types";
 import { HomePopupModal } from "@/features/home/components/HomePopupModal";
 import {
   useHomeBanners,
@@ -81,12 +78,16 @@ export default function HomeScreen() {
       setPagerEnabled(!acquire);
     }
   }, [setPagerEnabled, swipeLock]);
-  // 首页 pane 内的游戏 pager：横滑俱乐部列表跟手切换游戏筛选
+  // 首页 pane 内的游戏 pager：横滑俱乐部列表跟手切换游戏筛选。
   const gamesPagerRef = useRef<PagerView>(null);
   const gamesPagerIndexRef = useRef(0);
   const [gamesPagerSelection] = useState(createPagerSelection);
   const gamesPagerProgress = useSharedValue(0);
-  const onGamesPageScroll = useEvent<{ eventName: string; position: number; offset: number }>((event) => {
+  const onGamesPageScroll = useEvent<{
+    eventName: string;
+    position: number;
+    offset: number;
+  }>((event) => {
     "worklet";
     if (event.eventName.endsWith("onPageScroll")) {
       gamesPagerProgress.value = event.position + event.offset;
@@ -97,21 +98,19 @@ export default function HomeScreen() {
     gamesPagerRef.current?.setScrollEnabled(enabled);
   }, []);
   const setGamesPagerLocked = useCallback((owner: symbol, acquire: boolean) => {
-    const changed = acquire ? gamesSwipeLock.acquire(owner) : gamesSwipeLock.release(owner);
+    const changed = acquire
+      ? gamesSwipeLock.acquire(owner)
+      : gamesSwipeLock.release(owner);
     if (changed) {
       setGamesPagerScrollEnabled(!acquire);
     }
   }, [gamesSwipeLock, setGamesPagerScrollEnabled]);
-  // 首页 pane 内的横滑内容（banner/品类行/游戏 chips）同时锁内外两个 pager，
-  // 避免滑筛选栏到边缘时误切游戏页或顶部 tab
+  // Banner 和两层筛选的横滑同时锁住游戏 pager 与顶部频道 pager。
   const setHomePagersLocked = useCallback((owner: symbol, acquire: boolean) => {
     setSwipeLocked(owner, acquire);
     setGamesPagerLocked(owner, acquire);
   }, [setSwipeLocked, setGamesPagerLocked]);
-  const [rankingEntry, setRankingEntry] = useState(0);
   const [refreshingHome, setRefreshingHome] = useState(false);
-  const [rankingInitialFilters, setRankingInitialFilters] = useState<RankingFilters>(DEFAULT_RANKING_FILTERS);
-  const highlights = useHomeHighlights(topTab === "home" && focused);
   // 已访问频道保留状态，相邻频道提前挂载以支持跟手滑动。
   const [mountedTabs, setMountedTabs] = useState<Record<HomeTab, boolean>>({
     home: true,
@@ -136,7 +135,7 @@ export default function HomeScreen() {
   );
   const [game, setGame] = useState<GameKey>("");
   const [category, setCategory] = useState("");
-  // 已访问游戏保留挂载状态（列表滚动位置/分页不丢），相邻游戏提前挂载以支持跟手滑动
+  // 已访问游戏保留挂载状态，相邻游戏提前挂载以支持跟手滑动。
   const [mountedGames, setMountedGames] = useState<Record<string, boolean>>({});
   const games = useHomeGames(topTab === "home" && focused);
   const categories = useHomeGameCategories(topTab === "home" && focused);
@@ -243,11 +242,12 @@ export default function HomeScreen() {
       };
     }, [resetListScrollState]),
   );
-  // 共享头部（banner/精选/品类/游戏筛选行）塌陷位移：取当前游戏页滚动量（夹在头部总高内），
-  // 横滑游戏时按 pager 进度在相邻两页滚动量间插值，两页内容从同一份头部下方滑过。
-  // 各页滚动偏移用 state 数组保存（React Compiler 会冻结 ref 内容，禁止原地扩容）
+  // 共享头部按当前游戏页的滚动量塌陷，横滑游戏时在相邻页间插值。
   const [gamesScrollValues, setGamesScrollValues] = useState<SharedValue<number>[]>([]);
-  const registerGamesScrollValue = useCallback((pageIndex: number, scrollY: SharedValue<number>) => {
+  const registerGamesScrollValue = useCallback((
+    pageIndex: number,
+    scrollY: SharedValue<number>,
+  ) => {
     setGamesScrollValues((current) => {
       if (current[pageIndex] === scrollY) {
         return current;
@@ -316,20 +316,26 @@ export default function HomeScreen() {
   const selectCategory = useCallback((id: string) => {
     setCategory(id);
     setGame("");
-    // 品类切换后游戏列表整体重建：清空游戏页挂载记录与滚动偏移注册，pager 按 key 重建回到「全部」页
+    // 品类切换后清空游戏页挂载记录和滚动偏移，pager 回到「全部」。
     setMountedGames({});
     setGamesScrollValues([]);
     gamesPagerIndexRef.current = 0;
   }, []);
-  // 游戏 pager 页（「全部」+ 各游戏），与游戏筛选行一一对应
   const gamePagerItems = useMemo(
-    () => [{ key: "" }, ...categoryGames.map((item) => ({ key: String(item.id) }))],
+    () => [
+      { key: "" },
+      ...categoryGames.map((item) => ({ key: String(item.id) })),
+    ],
     [categoryGames],
   );
-  const activeGameIndex = gamePagerItems.findIndex((item) => item.key === selectedGame);
+  const activeGameIndex = gamePagerItems.findIndex(
+    (item) => item.key === selectedGame,
+  );
   const selectGame = useCallback((nextGameKey: string) => {
     setMountedGames((current) =>
-      current[nextGameKey] ? current : { ...current, [nextGameKey]: true },
+      current[nextGameKey]
+        ? current
+        : { ...current, [nextGameKey]: true },
     );
     setGame(nextGameKey);
   }, []);
@@ -341,11 +347,13 @@ export default function HomeScreen() {
         (index >= 0 && Math.abs(index - activeGameIndex) <= 1)
       );
     },
-    [gamePagerItems, mountedGames, activeGameIndex],
+    [activeGameIndex, gamePagerItems, mountedGames],
   );
-  // 点击游戏筛选行 → pager 跟随切页（request 屏蔽切页过程中的原生回写）
   useEffect(() => {
-    if (activeGameIndex < 0 || gamesPagerIndexRef.current === activeGameIndex) {
+    if (
+      activeGameIndex < 0 ||
+      gamesPagerIndexRef.current === activeGameIndex
+    ) {
       return;
     }
     gamesPagerIndexRef.current = activeGameIndex;
@@ -364,18 +372,12 @@ export default function HomeScreen() {
         selectGame(item.key);
       }
     },
-    [gamesPagerSelection, gamePagerItems, selectGame],
+    [gamePagerItems, gamesPagerSelection, selectGame],
   );
-  const openWeeklyRanking = useCallback(() => {
-    setRankingInitialFilters({ boardCode: "ORDER_RECEIVE", rankType: "WEEKLY", gameId: "0" });
-    // 推荐卡每次进入均定位周榜，普通顶部频道切换继续保留原有筛选状态。
-    setRankingEntry((value) => value + 1);
-    selectTopTab("ranking");
-  }, [selectTopTab]);
   const retryFilters = useCallback(async () => {
     await Promise.all([refetchGames(), refetchCategories()]);
-  }, [refetchGames, refetchCategories]);
-  // 下拉刷新只刷新共享数据（banner/品类/游戏/精选）；各游戏页的俱乐部列表由页面自己刷新
+  }, [refetchCategories, refetchGames]);
+  // 下拉刷新 Banner 和两层筛选，俱乐部列表由页面自己刷新。
   const refreshShared = useCallback(async () => {
     setRefreshingHome(true);
     try {
@@ -383,14 +385,11 @@ export default function HomeScreen() {
         games.refetch(),
         categories.refetch(),
         banners.refetch(),
-        highlights.broadcasts.refetch(),
-        highlights.ranking.refetch(),
-        highlights.clubs.refetch(),
       ]);
     } finally {
       setRefreshingHome(false);
     }
-  }, [banners, categories, games, highlights]);
+  }, [banners, categories, games]);
   const isHomeLoading = games.isLoading || categories.isLoading;
 
   return (
@@ -451,7 +450,11 @@ export default function HomeScreen() {
                           onPageSelected={onGamesPageSelected}
                         >
                           {gamePagerItems.map((item, index) => (
-                            <View key={item.key || "all"} style={styles.gamesPane} collapsable={false}>
+                            <View
+                              key={item.key || "all"}
+                              style={styles.gamesPane}
+                              collapsable={false}
+                            >
                               {shouldMountGame(item.key) ? (
                                 <HomeClubsPage
                                   pageIndex={index}
@@ -465,9 +468,7 @@ export default function HomeScreen() {
                                     refreshingHome ||
                                     games.isRefetching ||
                                     categories.isRefetching ||
-                                    banners.isRefetching ||
-                                    highlights.ranking.isRefetching ||
-                                    highlights.clubs.isRefetching
+                                    banners.isRefetching
                                   }
                                   onRefreshShared={refreshShared}
                                   onScrollActive={markListScrollActive}
@@ -479,14 +480,13 @@ export default function HomeScreen() {
                           ))}
                         </AnimatedPagerView>
                       </HorizontalSwipePriorityContext.Provider>
-                      {/* 共享头部：横滑游戏列表时保持不动（跟随当前页滚动塌陷），列表从其下方滑过 */}
+                      {/* 共享头部跟随当前游戏页滚动塌陷，列表从其下方滑过。 */}
                       <Animated.View
                         style={[styles.homeHeader, homeHeaderTranslateStyle]}
                         onLayout={handleHomeHeaderLayout}
                         pointerEvents="box-none"
                       >
                         <HomeHeader
-                          tab="home"
                           game={selectedGame}
                           games={categoryGames}
                           categories={categories.data ?? []}
@@ -495,8 +495,6 @@ export default function HomeScreen() {
                           filterError={games.isError || categories.isError}
                           onRetryFilters={retryFilters}
                           bannerSlots={bannerSlots}
-                          highlights={<HomeHighlights state={highlights} paused={carouselPaused} onOpenRanking={openWeeklyRanking} />}
-                          onTabChange={selectTopTab}
                           onGameChange={selectGame}
                           carouselPaused={carouselPaused}
                         />
@@ -507,7 +505,7 @@ export default function HomeScreen() {
               )}
               {key === "god" && shouldMountTab("god") && <GodListScreen active={topTab === "god"} />}
               {key === "ranking" && shouldMountTab("ranking") && (
-                <RankingScreen key={rankingEntry} embedded active={topTab === "ranking"} initialFilters={rankingInitialFilters} />
+                <RankingScreen embedded active={topTab === "ranking"} initialFilters={DEFAULT_RANKING_FILTERS} />
               )}
               {key === "court" && shouldMountTab("court") && (
                 <CourtHomeScreen key={courtEntry} active={topTab === "court"} bottomInset={insets.bottom} initialPage={courtInitialPage} />
@@ -530,7 +528,7 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, width: "100%", backgroundColor: "#F5F6F7" },
-  // 首页 pane：游戏 pager 铺满，共享头部悬浮其上
+  // 首页游戏 pager 铺满，Banner 和筛选头部悬浮其上。
   homePane: { flex: 1 },
   gamesPager: { flex: 1 },
   gamesPane: { flex: 1 },
