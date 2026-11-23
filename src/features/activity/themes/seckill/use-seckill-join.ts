@@ -9,20 +9,20 @@ import { publishActivity } from "@/features/activity/api/activity.api";
 import type { ActivityDetail } from "@/features/activity/api/activity.types";
 import { fetchActiveQuickMatch } from "@/features/match/api/match.api";
 import {
-  isQuickMatchActive,
-  type QuickMatchRequestDetail,
+    isQuickMatchActive,
+    type QuickMatchRequestDetail,
 } from "@/features/match/api/match.types";
 import { openAuditionRoom } from "@/features/match/enter-audition-room";
 import { isExistingDispatchConflictMessage } from "@/features/match/existing-dispatch-hint";
 import {
-  ensureRealNameBeforeVoiceRoomEnter,
-  promptSelfRealNameIfNeeded,
+    ensureRealNameBeforeVoiceRoomEnter,
+    promptSelfRealNameIfNeeded,
 } from "@/features/voice-room/ensure-real-name-before-enter";
 import { exitVoiceRoom } from "@/features/voice-room/exit-voice-room";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
 import {
-  resolveVoiceRoomId,
-  voiceRoomApi,
+    resolveVoiceRoomId,
+    voiceRoomApi,
 } from "@/features/voice-room/voice-room.api";
 import type { VoiceRoomDetail } from "@/features/voice-room/voice-room.types";
 import { requireLogin } from "@/shared/navigation/require-login";
@@ -124,17 +124,17 @@ function confirmSeckillRoomSwitch(current: VoiceRoomDetail): Promise<boolean> {
   const owner = isPersonalRoomOwner(current, selfId);
 
   return useAppConfirm.getState().confirm({
-    title: "切换开黑房",
+    title: "切换组队房",
     message: owner
-      ? "参与活动将关闭你创建的开黑房，房内其他成员也将退出，是否继续？"
-      : "参与活动将退出当前开黑房，并进入试音房，是否继续？",
+      ? "参与活动将关闭你创建的组队房，房内其他成员也将退出，是否继续？"
+      : "参与活动将退出当前组队房，并进入试音房，是否继续？",
     cancelText: "取消",
     confirmText: "继续",
   });
 }
 
 /**
- * 参与秒杀 / 恢复进试音房前：若已在开黑房则确认并 exit（对齐 PC seckill dispatch）。
+ * 参与秒杀 / 恢复进试音房前：若已在组队房则确认并 exit（对齐 PC seckill dispatch）。
  * @returns true 可继续发布/进房；false 已取消或退房失败
  */
 export async function leaveCurrentRoomIfNeeded(
@@ -145,7 +145,7 @@ export async function leaveCurrentRoomIfNeeded(
     joined = await voiceRoomApi.getJoinedRoom(token);
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : "查询开黑房状态失败，请重试";
+      error instanceof Error ? error.message : "查询组队房状态失败，请重试";
     showToast(message);
     return false;
   }
@@ -185,7 +185,7 @@ export async function leaveCurrentRoomIfNeeded(
     const message =
       error instanceof Error
         ? error.message
-        : "暂时无法退出当前开黑房，请稍后重试";
+        : "暂时无法退出当前组队房，请稍后重试";
     showToast(message);
     return false;
   }
@@ -193,7 +193,7 @@ export async function leaveCurrentRoomIfNeeded(
   const remained = await voiceRoomApi.getJoinedRoom(token).catch(() => null);
   const remainedId = resolveVoiceRoomId(remained);
   if (remained && remainedId && remainedId === joinedId) {
-    showToast("暂时无法退出当前开黑房，请稍后重试");
+    showToast("暂时无法退出当前组队房，请稍后重试");
     return false;
   }
 

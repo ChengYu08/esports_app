@@ -195,7 +195,7 @@ describe("grabQuickMatchAndEnterAudition", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("有试音且不在其他房：抢单后进开黑房", async () => {
+  it("有试音且不在其他房：抢单后进组队房", async () => {
     mocks.detail = auditionDetail();
     mocks.grabResult = auditionDetail();
 
@@ -240,7 +240,7 @@ describe("grabQuickMatchAndEnterAudition", () => {
 
     const flow = grabQuickMatchAndEnterAudition("QM1");
     const options = await waitForConfirmDialog();
-    expect(options.title).toBe("切换开黑房并抢单");
+    expect(options.title).toBe("切换组队房并抢单");
     useAppConfirm.getState().settle(true);
 
     await expect(flow).resolves.toEqual({ status: "entered" });

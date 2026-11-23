@@ -27,7 +27,7 @@ const room: ActiveVoiceRoom = {
   roomId: "12",
   roomVersion: "3",
   rongChatroomId: "voice_12_3",
-  roomName: "开黑房",
+  roomName: "组队房",
   creatorUserId: "10",
   ownerName: "房主",
 };

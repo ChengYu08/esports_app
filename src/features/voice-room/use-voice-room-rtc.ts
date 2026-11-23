@@ -122,7 +122,7 @@ export function useVoiceRoomRtc(options: UseVoiceRoomRtcOptions) {
   } | null>(null);
   const [loading, setLoading] = useState(() => Boolean(roomId && accessToken));
   const [error, setError] = useState<string | null>(() =>
-    !roomId ? "开黑房不存在" : !accessToken ? "请先登录后进入开黑房" : null,
+    !roomId ? "组队房不存在" : !accessToken ? "请先登录后进入组队房" : null,
   );
   const roomRef = useRef(room);
   useEffect(() => {
@@ -345,7 +345,7 @@ export function useVoiceRoomRtc(options: UseVoiceRoomRtcOptions) {
             prepared.roomVersion ?? detail.roomVersion ?? "1",
           ),
           rongChatroomId: prepared.rongChatroomId,
-          roomName: prepared.roomName || detail.roomName || "开黑房",
+          roomName: prepared.roomName || detail.roomName || "组队房",
           creatorUserId: String(detail.creatorUserId ?? ""),
           ownerName:
             String(detail.creatorUserId ?? "") === String(currentUser?.id ?? "")
@@ -443,7 +443,7 @@ export function useVoiceRoomRtc(options: UseVoiceRoomRtcOptions) {
           throw new Error(
             rtc.accessStatus === "KICKED_BANNED"
               ? "你已被移出房间，暂不可重新进入"
-              : "开黑房当前不可加入",
+              : "组队房当前不可加入",
           );
         }
         const token = rtc.token || rtc.rtcToken;
@@ -565,7 +565,7 @@ export function useVoiceRoomRtc(options: UseVoiceRoomRtcOptions) {
         await cleanupCancelledJoin();
         if (active && !kickedRef.current) {
           const message =
-            cause instanceof Error ? cause.message : "进入开黑房失败";
+            cause instanceof Error ? cause.message : "进入组队房失败";
           await promptSelfRealNameIfNeeded(message);
           setError(message);
         }

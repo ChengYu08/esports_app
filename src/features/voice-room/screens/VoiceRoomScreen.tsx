@@ -231,7 +231,7 @@ export default function VoiceRoomScreen() {
     useState<ChatSheetConversation | null>(null);
   // 跳原生页面前收起聊天弹窗，返回后凭它重新拉起
   const activeChatConversationRef = useRef<ChatSheetConversation | null>(null);
-  // 跳原生路由（主页/订单/图片预览/选图）时置 true，重新聚焦开黑房后恢复弹窗；切房为 false
+  // 跳原生路由（主页/订单/图片预览/选图）时置 true，重新聚焦组队房后恢复弹窗；切房为 false
   const pendingChatRestoreRef = useRef(false);
   // iOS：同一呈现链上同时挂两个原生 Modal，后挂的弹窗会因原生第二次 present 失败而卡死，
   // 列表弹窗↔聊天弹窗改为「先关后开」串行切换
@@ -265,7 +265,7 @@ export default function VoiceRoomScreen() {
     }
     setActiveChatConversation(null);
   }, []);
-  // 头部 ×：两层弹窗整体关闭回开黑房
+  // 头部 ×：两层弹窗整体关闭回组队房
   const closeAllChatLayers = useCallback(() => {
     activeChatConversationRef.current = null;
     pendingChatConversationRef.current = null;
@@ -297,7 +297,7 @@ export default function VoiceRoomScreen() {
   const restoreChatAfterPick = useCallback(() => {
     restoreChatLayers();
   }, [restoreChatLayers]);
-  // 从主页/订单/图片预览返回开黑房时恢复被收起的聊天弹窗
+  // 从主页/订单/图片预览返回组队房时恢复被收起的聊天弹窗
   useFocusEffect(
     useCallback(() => {
       if (!pendingChatRestoreRef.current) return;
@@ -341,7 +341,7 @@ export default function VoiceRoomScreen() {
   const activityTipShownRef = useRef(false);
 
   const chatroomId = room?.rongChatroomId;
-  const roomTitle = room?.roomName || "开黑房";
+  const roomTitle = room?.roomName || "组队房";
   const memberColumns = members.length <= 2 ? 2 : members.length === 3 ? 3 : 4;
   const seatRowCount = Math.ceil(members.length / memberColumns) || 1;
   const seatNeedsScroll = seatRowCount > SEAT_MAX_ROWS;
@@ -628,7 +628,7 @@ export default function VoiceRoomScreen() {
     const gameIconUrl = useQuickMatchCreated
       ? matchMeta?.matchGameIconUrl
       : routeGameIconUrl || matchMeta?.matchGameIconUrl || undefined;
-    // push 压在开黑房之上；勿用 navigate/singular，否则会重排栈并可能清掉首页
+    // push 压在组队房之上；勿用 navigate/singular，否则会重排栈并可能清掉首页
     router.push({
       pathname: "/match/matching/[requestNo]",
       params: {
@@ -1265,7 +1265,7 @@ export default function VoiceRoomScreen() {
         <View style={styles.header}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="收起开黑房"
+            accessibilityLabel="收起组队房"
             onPress={minimize}
             disabled={leaving}
             hitSlop={12}
@@ -1285,7 +1285,7 @@ export default function VoiceRoomScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
-              room ? (isOwner ? "解散开黑房" : "退出开黑房") : "退出开黑房"
+              room ? (isOwner ? "解散组队房" : "退出组队房") : "退出组队房"
             }
             disabled={leaving}
             onPress={() => {
@@ -1305,7 +1305,7 @@ export default function VoiceRoomScreen() {
         </View>
 
         {/* <View style={styles.roomMeta}>
-          <Text style={styles.roomName}>{room?.roomName || '陪练开黑语音房'}</Text>
+          <Text style={styles.roomName}>{room?.roomName || '陪练组队语音房'}</Text>
           <Text style={styles.roomId}>房间号 {roomId || '--'}</Text>
         </View> */}
 

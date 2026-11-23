@@ -54,8 +54,8 @@ export async function openAuditionRoom(
       const confirmed = await useAppConfirm.getState().confirm({
         title: "进入试音房",
         message: owner
-          ? "进入试音房将关闭你创建的当前开黑房，原设备语音和房内其他成员也将退出，是否继续？"
-          : "进入试音房将退出当前开黑房及原设备语音，是否继续？",
+          ? "进入试音房将关闭你创建的当前组队房，原设备语音和房内其他成员也将退出，是否继续？"
+          : "进入试音房将退出当前组队房及原设备语音，是否继续？",
         confirmText: "继续进入",
         cancelText: "取消",
       });

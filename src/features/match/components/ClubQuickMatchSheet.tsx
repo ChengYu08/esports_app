@@ -1,9 +1,17 @@
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useAuthStore } from "@esports/auth";
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
 import { router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
-import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import {
+    ActivityIndicator,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
+    useWindowDimensions,
+} from "react-native";
 import Animated, {
     Easing,
     useAnimatedStyle,
@@ -94,7 +102,7 @@ type ClubQuickMatchSheetProps = {
   initialGameId?: string;
   /**
    * club：俱乐部页用户自发；
-   * reception：开黑房接待代发（买家为房主，固定需试音，发布后由用户端接管）
+   * reception：组队房接待代发（买家为房主，固定需试音，发布后由用户端接管）
    */
   mode?: "club" | "reception";
   /** 接待代发时的用户用户 ID（mode=reception 必传） */
@@ -417,7 +425,7 @@ export function ClubQuickMatchSheet({
   ]);
 
   const handlePublish = useCallback(async () => {
-    // 先完成表单必填校验，再查开黑房，避免未选配置就弹退房提示
+    // 先完成表单必填校验，再查组队房，避免未选配置就弹退房提示
     if (!form.token) {
       showToast("请先登录");
       return;
@@ -463,7 +471,7 @@ export function ClubQuickMatchSheet({
       void runPublish();
     } catch (error) {
       showToast(
-        error instanceof Error ? error.message : "查询开黑房状态失败，请重试",
+        error instanceof Error ? error.message : "查询组队房状态失败，请重试",
       );
     } finally {
       checkingJoinedRoomRef.current = false;
@@ -488,7 +496,7 @@ export function ClubQuickMatchSheet({
             inline
             visible={exitRoomPromptVisible}
             title="提示"
-            message="发布试音需求将退出或关闭当前开黑房及原设备语音，房主关闭时其他成员也将退出，然后在本设备开启新的试音房，是否继续？"
+            message="发布试音需求将退出或关闭当前组队房及原设备语音，房主关闭时其他成员也将退出，然后在本设备开启新的试音房，是否继续？"
             confirmText="继续"
             cancelText="取消"
             onCancel={() => {

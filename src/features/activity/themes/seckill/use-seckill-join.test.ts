@@ -131,8 +131,8 @@ describe("leaveCurrentRoomIfNeeded", () => {
 
     const flow = leaveCurrentRoomIfNeeded("token");
     const options = await waitForConfirmDialog();
-    expect(options.title).toBe("切换开黑房");
-    expect(options.message).toContain("退出当前开黑房");
+    expect(options.title).toBe("切换组队房");
+    expect(options.message).toContain("退出当前组队房");
     useAppConfirm.getState().settle(false);
 
     await expect(flow).resolves.toBe(false);
@@ -150,8 +150,8 @@ describe("leaveCurrentRoomIfNeeded", () => {
 
     const flow = leaveCurrentRoomIfNeeded("token");
     const options = await waitForConfirmDialog();
-    expect(options.title).toBe("切换开黑房");
-    expect(options.message).toContain("关闭你创建的开黑房");
+    expect(options.title).toBe("切换组队房");
+    expect(options.message).toContain("关闭你创建的组队房");
     expect(options.confirmText).toBe("继续");
     useAppConfirm.getState().settle(true);
 
@@ -198,7 +198,7 @@ describe("leaveCurrentRoomIfNeeded", () => {
 
     await expect(flow).resolves.toBe(false);
     expect(Toast.show).toHaveBeenCalledWith(
-      "暂时无法退出当前开黑房，请稍后重试",
+      "暂时无法退出当前组队房，请稍后重试",
       expect.anything(),
     );
   });

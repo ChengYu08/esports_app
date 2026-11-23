@@ -110,7 +110,7 @@ function installRoomListeners() {
   });
 }
 
-// PC 端开黑房会发 RC:ImgMsg（融云 ImageMessage，imageUri 在 remote 上），
+// PC 端组队房会发 RC:ImgMsg（融云 ImageMessage，imageUri 在 remote 上），
 // 只认 text 会把图片消息整个丢弃，这里按 SDK 枚举识别图片类型
 function normalizeRoomMessage(message: RCIMIWMessage): RoomMessage | null {
   const sdk = loadSdk();
@@ -174,7 +174,7 @@ export async function joinVoiceChatRoom(
       }
     };
     const timer = setTimeout(
-      () => finish(new Error("加入开黑房超时，请检查网络后重试")),
+      () => finish(new Error("加入组队房超时，请检查网络后重试")),
       15_000,
     );
     Promise.resolve()
@@ -184,20 +184,20 @@ export async function joinVoiceChatRoom(
             finish(
               result === 0
                 ? undefined
-                : new Error(`加入开黑房失败（${result}）`),
+                : new Error(`加入组队房失败（${result}）`),
             ),
         }),
       )
       .then((result) => {
         if (result !== 0) {
-          finish(new Error(`加入开黑房失败（${result}）`));
+          finish(new Error(`加入组队房失败（${result}）`));
         }
       })
       .catch((error: unknown) =>
-        finish(error instanceof Error ? error : new Error("加入开黑房失败")),
+        finish(error instanceof Error ? error : new Error("加入组队房失败")),
       );
   });
-  if (code !== 0) throw new Error(`加入开黑房失败（${code}）`);
+  if (code !== 0) throw new Error(`加入组队房失败（${code}）`);
   joinedChatroomIds.add(chatroomId);
   return sdk;
 }
@@ -216,7 +216,7 @@ export async function leaveVoiceChatRoom(chatroomId: string) {
   // Promise 返回0只表示调用已受理；实际退出必须等待 onChatRoomLeft。
   await new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(
-      () => finish(new Error("退出开黑房超时，请稍后重试")),
+      () => finish(new Error("退出组队房超时，请稍后重试")),
       CHATROOM_LEAVE_TIMEOUT_MS,
     );
     function finish(error?: unknown) {
@@ -231,7 +231,7 @@ export async function leaveVoiceChatRoom(chatroomId: string) {
       if (code === 0 || CHATROOM_ABSENT_CODES.has(code)) {
         finish();
       } else {
-        finish(new Error(`退出开黑房失败（${code}）`));
+        finish(new Error(`退出组队房失败（${code}）`));
       }
     }
     engine

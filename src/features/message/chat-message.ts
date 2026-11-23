@@ -106,7 +106,7 @@ export function messagePreview(message: ChatMessage): string {
     case "image":
       return "[图片]";
     case "roomInvite":
-      return "[开黑房邀请]";
+      return "[组队房邀请]";
     case "afterSale":
     case "orderNotify":
       return message.title;

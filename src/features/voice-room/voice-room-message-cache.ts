@@ -4,7 +4,7 @@ import type { VoiceRoomMessage } from "./voice-room.types";
 const MAX_CACHED_MESSAGES = 80;
 
 /**
- * 开黑房消息会话级缓存（chatroomId → 消息列表）。
+ * 组队房消息会话级缓存（chatroomId → 消息列表）。
  *
  * 屏内消息列表是组件 state，最小化（返回其他页面）会卸载屏组件导致记录丢失；
  * 而融云 getChatRoomMessages 依赖聊天室消息云存储（需服务端开通）。
@@ -47,14 +47,21 @@ export function confirmCachedVoiceChatMessage(
   if (!local) {
     return undefined;
   }
-  const confirmed = { ...local, id: sent.id, sentAt: sent.sentAt || local.sentAt };
+  const confirmed = {
+    ...local,
+    id: sent.id,
+    sentAt: sent.sentAt || local.sentAt,
+  };
   // 历史记录可能先于发送回执到达，同时移除同一条正式消息。
-  setCachedVoiceChatMessages(chatroomId, current.flatMap((item) => {
-    if (item.id === localId) {
-      return [confirmed];
-    }
-    return item.id === sent.id ? [] : [item];
-  }));
+  setCachedVoiceChatMessages(
+    chatroomId,
+    current.flatMap((item) => {
+      if (item.id === localId) {
+        return [confirmed];
+      }
+      return item.id === sent.id ? [] : [item];
+    }),
+  );
   return confirmed;
 }
 

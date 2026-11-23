@@ -1,8 +1,8 @@
 /**
- * 开黑房路由单实例导航：产品约束是开黑房页面在路由栈中只允许存在一个，
+ * 组队房路由单实例导航：产品约束是组队房页面在路由栈中只允许存在一个，
  * 否则关闭其中一个后回退会看到已失效的空壳页面。
  *
- * - 当前正聚焦在开黑房屏（房内切房：客服接单、房内邀请等）→ dismissTo 原地
+ * - 当前正聚焦在组队房屏（房内切房：客服接单、房内邀请等）→ dismissTo 原地
  *   替换 params，不叠层；params 变化时屏内 join effect 会按新 id 重新进房。
  * - 图片预览通过侧边入口返回 → 收起预览复用下方同房实例，否则替换预览进房。
  * - 从其他页面进入 → push，保留支付页/聊天页等中间路由；栈底残留的旧
@@ -41,11 +41,16 @@ export function navigateToVoiceRoom(
   if (navigationState && currentRoute?.name === "image-preview") {
     let previousIndex = navigationState.index - 1;
     // 兼容旧栈中连续压入的预览，一次收起后回到原房间。
-    while (previousIndex >= 0 && navigationState.routes[previousIndex].name === "image-preview") {
+    while (
+      previousIndex >= 0 &&
+      navigationState.routes[previousIndex].name === "image-preview"
+    ) {
       previousIndex -= 1;
     }
     const previousRoute = navigationState.routes[previousIndex];
-    const previousParams = previousRoute?.params as VoiceRoomRouteParams | undefined;
+    const previousParams = previousRoute?.params as
+      | VoiceRoomRouteParams
+      | undefined;
     if (
       previousRoute?.name === "voice-room/[id]" &&
       previousParams?.id === params.id &&

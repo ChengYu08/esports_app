@@ -10,7 +10,7 @@ type QuickMatchEndSignalsState = {
 
 /**
  * 快速匹配超时/取消信令（QUICK_MATCH_EXPIRED / QUICK_MATCH_CANCELLED）的进程内信号表。
- * 命令到达时写入，消费方（匹配中会话 / 开黑房 audition 场景）按自己的 requestNo 消费。
+ * 命令到达时写入，消费方（匹配中会话 / 组队房 audition 场景）按自己的 requestNo 消费。
  */
 export const useQuickMatchEndSignals = create<QuickMatchEndSignalsState>(
   (set, get) => ({

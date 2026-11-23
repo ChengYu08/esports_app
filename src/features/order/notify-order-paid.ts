@@ -75,7 +75,7 @@ export async function afterQuickMatchPaidOpenRoom(options: {
     let room: VoiceRoomDetail | null | undefined = occupancy.room;
     // 频道房不能复用为用户的订单房，保留支付通知但不发送频道房邀请。
     if (room?.roomType === "CHANNEL") {
-      showToast("自动创建开黑房失败，请先退出当前频道开黑房。");
+      showToast("自动创建组队房失败，请先退出当前频道组队房。");
       await notifyOrderPaidToCompanions(
         options.companionUserIds,
         options.token,
@@ -84,7 +84,7 @@ export async function afterQuickMatchPaidOpenRoom(options: {
     }
     if (!resolveVoiceRoomId(room)) {
       room = await voiceRoomApi.createRoom(
-        `${user?.nickname || "我"}的开黑房`,
+        `${user?.nickname || "我"}的组队房`,
         options.token,
         options.clubId,
       );
@@ -114,11 +114,11 @@ export async function afterQuickMatchPaidOpenRoom(options: {
     });
     navigateToVoiceRoom({ id: roomId, v: version });
     if (failed) {
-      showToast("部分邀请未发送成功，请在开黑房中手动邀请陪练");
+      showToast("部分邀请未发送成功，请在组队房中手动邀请陪练");
     }
   } catch (error) {
     showToast(
-      `支付成功，但${error instanceof Error ? error.message : "无法创建开黑房"}，请手动进入开黑房邀请陪练`,
+      `支付成功，但${error instanceof Error ? error.message : "无法创建组队房"}，请手动进入组队房邀请陪练`,
     );
   }
 }
@@ -156,7 +156,7 @@ export type AfterOrderPaidOpenChatOptions = {
   };
   /** 默认 push；匹配页用 replace */
   navigate?: "push" | "replace";
-  /** 导航前钩子（如开黑房 onClose） */
+  /** 导航前钩子（如组队房 onClose） */
   beforeNavigate?: () => void;
 };
 

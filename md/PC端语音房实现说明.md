@@ -351,7 +351,7 @@ PC 端收到命令后只在房间 ID和版本都匹配时清理当前房间。�
 | 服务端 C 端接口                    | `pzdj-service/.../controller/client/chat/ClientVoiceRoomController.java`                              |
 | 服务端房间、准入和接待逻辑         | `pzdj-service/.../service/client/chat/impl/ChatRoomServiceImpl.java`                                  |
 | 服务端成员候选索引设计             | `pzdj-service/.../service/client/chat/ChatRoomMembershipService.java`                                 |
-| 移动端开黑房页面与固定邀请麦位     | `esports_app/src/features/voice-room/screens/VoiceRoomScreen.tsx`                                     |
+| 移动端组队房页面与固定邀请麦位     | `esports_app/src/features/voice-room/screens/VoiceRoomScreen.tsx`                                     |
 | 移动端业务接口与房间 DTO           | `esports_app/src/features/voice-room/voice-room.api.ts`、`voice-room.types.ts`                        |
 | 移动端融云聊天室适配               | `esports_app/src/features/voice-room/voice-room-rongcloud.ts`、`src/features/message/rongcloud-im.ts` |
 | 移动端 Agora RTC 适配              | `esports_app/src/features/voice-room/voice-room-rtc.ts`                                               |

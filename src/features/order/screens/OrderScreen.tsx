@@ -833,7 +833,7 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
                 })
                 .catch(() => {
                   showToast(
-                    "支付成功，但派单信息查询失败，请手动进入开黑房邀请陪练",
+                    "支付成功，但派单信息查询失败，请手动进入组队房邀请陪练",
                   );
                 });
               return;

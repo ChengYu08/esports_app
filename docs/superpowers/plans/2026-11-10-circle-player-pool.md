@@ -27,7 +27,7 @@
 **双声根因：**
 
 - [src/features/circle/screens/CircleScreen.tsx:49](../../../src/features/circle/screens/CircleScreen.tsx) 的 `active` 来自 HomeScreen 内部 `topTab` 状态（[src/features/home/screens/HomeScreen.tsx:385](../../../src/features/home/screens/HomeScreen.tsx)），**不是路由焦点**。push `/circle/search` 后 Home 的 topTab 仍为 "circle"，底层视频继续出声。
-- `CircleSearchResultsScreen.tsx:39`、`CircleUserVideosScreen.tsx:52` 各自只看 AppState + 开黑房，同样不感知上层路由。
+- `CircleSearchResultsScreen.tsx:39`、`CircleUserVideosScreen.tsx:52` 各自只看 AppState + 组队房，同样不感知上层路由。
 - 每张卡一个 `useVideoPlayer`（[src/features/circle/components/CircleVideoPlayer.tsx:28](../../../src/features/circle/components/CircleVideoPlayer.tsx)），多个屏各自实例化 → 播放器数量随屏增长。
 
 **现有关键机制（必须保留的行为）：**
@@ -37,7 +37,7 @@
 3. `shouldRetain`（上一页）保留播放器，回滑秒恢复。
 4. 3 秒有效播放上报 `reportCircleVideoPlay`，卸载时补报（`CircleVideoPlayer.tsx:107-118`）。
 5. 播放失败重试：卡片 `key={post.id:playerAttempt}` 重挂载（`CircleVideoCard.tsx:199`）。
-6. 开黑房加入 / 退后台 → `shouldPlay=false` → 暂停且卸载播放器。
+6. 组队房加入 / 退后台 → `shouldPlay=false` → 暂停且卸载播放器。
 
 **池化后的轮转不变量（方案核心）：** 翻页 i→i+1 时，i+1 的 VideoView 已经绑着持有 post[i+1] 的播放器（预加载时认领），i 保留持有 post[i] 的播放器，被释放的 post[i-1] 播放器换源成 post[i+2] 预加载。**卡片↔播放器的绑定在翻页时不变**，所以不产生重挂载/黑屏；只有新进窗口的卡片才挂载新 VideoView（与今天的 preload 挂载成本一致）。
 
@@ -857,7 +857,7 @@ useFocusEffect(
 const feedActive = shouldPlay && focused;
 ```
 
-`renderPost` 中原 `active={shouldPlay && ...}` / `shouldPreload={shouldPlay && ...}` / `shouldRetain={shouldPlay && ...}` 的 `shouldPlay` 全部替换为 `feedActive`，并新增 `feedId={feedId}`。5. 开黑房 / AppState 的 `shouldPlay` 计算保持不变（仅作为 `feedActive` 的输入之一）。
+`renderPost` 中原 `active={shouldPlay && ...}` / `shouldPreload={shouldPlay && ...}` / `shouldRetain={shouldPlay && ...}` 的 `shouldPlay` 全部替换为 `feedActive`，并新增 `feedId={feedId}`。5. 组队房 / AppState 的 `shouldPlay` 计算保持不变（仅作为 `feedActive` 的输入之一）。
 
 - [ ] **Step 6: HomeScreen 传路由焦点**
 
@@ -905,7 +905,7 @@ Expected: 全部 PASS（含既有 circle 测试）。
 2. **声音重叠主场景**：主信息流播放中 → 点 #话题 → 话题页播放另一条视频 → 无双声；返回后原 feed 重新缓冲播放。
 3. 话题页 → 点头像进作品页：无双声；逐层返回各层恢复播放。
 4. 评论面板弹出/收起：视频持续播放不中断（sheet 不触发路由失焦）。
-5. 加入开黑房：视频立即静音暂停；退出开黑房恢复。
+5. 加入组队房：视频立即静音暂停；退出组队房恢复。
 6. 退后台再回前台、来电中断：恢复播放。
 7. 断网/坏源：显示"播放失败，点击重试"，点击后经池强制换源重载成功。
 8. 首屏首帧：封面淡出时机与改前一致（无旧画面闪现）。
@@ -919,6 +919,6 @@ Expected: 全部 PASS（含既有 circle 测试）。
 
 ## Self-Review 记录
 
-- **Spec 覆盖**：双声主场景（Task 2 焦点仲裁）、多场景（tab 切换 / 开黑房 / 后台 / 评论 sheet / 逐层返回，均在 Task 3 清单）、抖音式池化（Task 1 轮转与驱逐）、性能（池 3 实例 + Task 3 抽查）——全覆盖。
+- **Spec 覆盖**：双声主场景（Task 2 焦点仲裁）、多场景（tab 切换 / 组队房 / 后台 / 评论 sheet / 逐层返回，均在 Task 3 清单）、抖音式池化（Task 1 轮转与驱逐）、性能（池 3 实例 + Task 3 抽查）——全覆盖。
 - **类型一致性**：`claim/release/activateFeed/conditionalRelease/ensurePreload/holdsSource/getPlayer` 签名在 Task 1 定义、Task 2 使用处一致；`CircleVideoCardProps.feedId` 在 Task 2 内三屏全部传入。
 - **已知取舍**（实现时不要再改）：跨屏返回会重新换源（HTTP 缓存兜底，抖音同款）；池实例 App 生命周期常驻（3 个，接受）；`replaceSourceAsync` 后重设 loop/playInBackground/playWhenInactive 防配置漂移。

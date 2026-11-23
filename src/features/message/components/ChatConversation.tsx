@@ -1,3 +1,5 @@
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSwitch } from "@/shared/motion/MotionSwitch";
 import { colors } from "@/shared/theme/tokens";
 import { useAuthStore } from "@esports/auth";
 import {
@@ -9,9 +11,25 @@ import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, AppState, BackHandler, FlatList, Keyboard, KeyboardAvoidingView, Modal, NativeScrollEvent, NativeSyntheticEvent, PixelRatio, Platform, StyleSheet, Text, TextInput, type TextInputContentSizeChangeEventData, View, useWindowDimensions } from "react-native";
-import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
-import { MotionSwitch } from "@/shared/motion/MotionSwitch";
+import {
+    ActivityIndicator,
+    AppState,
+    BackHandler,
+    FlatList,
+    Keyboard,
+    KeyboardAvoidingView,
+    Modal,
+    NativeScrollEvent,
+    NativeSyntheticEvent,
+    PixelRatio,
+    Platform,
+    StyleSheet,
+    Text,
+    TextInput,
+    type TextInputContentSizeChangeEventData,
+    View,
+    useWindowDimensions,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EmojiKeyboard, type EmojiType } from "rn-emoji-keyboard";
 
@@ -148,7 +166,7 @@ type ChatConversationProps = {
   customerService?: string;
   /** 仅聊天页使用：是否从个人主页进入（影响查看主页的返回行为） */
   fromProfile?: string;
-  /** page=聊天页全屏；sheet=底部弹窗（开黑房内拉起） */
+  /** page=聊天页全屏；sheet=底部弹窗（组队房内拉起） */
   presentation?: "page" | "sheet";
   /** 页面聚焦 / 弹窗可见时为 true，驱动已读前台状态与在线状态刷新 */
   active?: boolean;
@@ -381,7 +399,7 @@ export function ChatConversation({
     [conversationId, retryMessage, scrollToLatest],
   );
   // 弹窗模式下 Modal 会盖住 push 出来的原生路由页，跳转前必须先收起弹窗；
-  // restorable 标记返回开黑房后能否恢复弹窗（进入其它房间不恢复）
+  // restorable 标记返回组队房后能否恢复弹窗（进入其它房间不恢复）
   const navigateWithSheetDismiss = useCallback(
     (navigate: () => void, restorable = true) => {
       if (isSheet) onBeforeNavigate?.(restorable);
@@ -898,10 +916,7 @@ export function ChatConversation({
         ]}
         onPress={() => setNoteVisible(false)}
       >
-        <View
-          onStartShouldSetResponder={() => true}
-          style={styles.noteDialog}
-        >
+        <View onStartShouldSetResponder={() => true} style={styles.noteDialog}>
           <Text style={styles.noteTitle}>备注</Text>
           <TextInput
             autoFocus
@@ -1689,7 +1704,7 @@ const ChatBubble = memo(function ChatBubble({
           </Pressable>
         ) : item.kind === "roomInvite" ? (
           <Pressable
-            accessibilityLabel={`进入${item.isMine ? myName : peerName}分享的开黑房`}
+            accessibilityLabel={`进入${item.isMine ? myName : peerName}分享的组队房`}
             accessibilityRole="button"
             onPress={() => onEnterRoomInvite(item.roomId, item.roomVersion)}
             style={styles.roomInviteCard}
@@ -1702,7 +1717,7 @@ const ChatBubble = memo(function ChatBubble({
             </View>
             <View style={styles.roomInviteBody}>
               <Text numberOfLines={1} style={styles.roomInviteTitle}>
-                开黑房邀请
+                组队房邀请
               </Text>
               <View style={styles.roomInviteSender}>
                 <CachedImage

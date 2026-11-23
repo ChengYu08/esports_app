@@ -107,7 +107,7 @@ export function ensureVoiceDevice(
       (String(room.id) !== String(expectedRoom.id) ||
         String(room.roomVersion) !== String(expectedRoom.roomVersion))
     ) {
-      throw new Error("当前开黑房已变化，请重新确认切换");
+      throw new Error("当前组队房已变化，请重新确认切换");
     }
     if (room.roomType === "CHANNEL") {
       throw new Error(
@@ -128,7 +128,7 @@ export function ensureVoiceDevice(
     }
     const confirmed = await useAppConfirm.getState().confirm({
       title: "切换语音设备",
-      message: `你正在另一设备的「${room.roomName || "开黑房"}」中开黑，是否在本设备继续？切换不会解散房间。`,
+      message: `你正在另一设备的「${room.roomName || "组队房"}」中组队，是否在本设备继续？切换不会解散房间。`,
       confirmText: "切换",
       cancelText: "取消",
     });
@@ -232,7 +232,7 @@ export function checkVoiceDeviceRelease(
         lastKickedRoom: local,
         microphoneMuted: true,
       });
-      showToast("开黑已切换到其他设备");
+      showToast("组队已切换到其他设备");
     }
     await leaveVoiceRtc();
     const afterRtc = useVoiceRoomSessionStore.getState();

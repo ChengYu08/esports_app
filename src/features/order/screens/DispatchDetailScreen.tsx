@@ -1,3 +1,4 @@
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
 import { Copy16Regular } from "@fluentui/react-native-icons";
@@ -7,7 +8,6 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { grabQuickMatchAndEnterAudition } from "@/features/match/grab-quick-match-flow";
@@ -96,7 +96,7 @@ export function DispatchDetailScreen({ requestNo }: { requestNo: string }) {
     if (!canGrab || !request.requestNo || !token || grabbing) return;
     setGrabbing(true);
     try {
-      // 与抢单条同一条流程；replace 进房后从开黑房返回直接回派单中心
+      // 与抢单条同一条流程；replace 进房后从组队房返回直接回派单中心
       const result = await grabQuickMatchAndEnterAudition(request.requestNo, {
         replaceRoom: true,
       });
@@ -205,7 +205,9 @@ export function DispatchDetailScreen({ requestNo }: { requestNo: string }) {
             label="数量"
             value={`${quantity} ${request.billingUnitName || "小时"}`}
           />
-          {surcharge > 0 ? <InfoRow label="加价" value={`${surcharge} 钻石`} /> : null}
+          {surcharge > 0 ? (
+            <InfoRow label="加价" value={`${surcharge} 钻石`} />
+          ) : null}
           <InfoRow
             label="试音要求"
             value={request.needVoice ? "需要试音" : "不需要试音"}

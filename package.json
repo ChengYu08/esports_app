@@ -122,7 +122,9 @@
     "build:apk:test:universal": "node scripts/build_apk.cjs --env test --abi universal",
     "build:apk:prod": "node scripts/build_apk.cjs --abi arm64",
     "check": "tsc --noEmit",
-    "eas-build-pre-install": "node scripts/eas-platform-env.cjs"
+    "eas-build-pre-install": "node scripts/eas-platform-env.cjs",
+    "g:ios":"npx expo prebuild --platform ios --no-install", 
+    "g:android":"npx expo prebuild --platform android --no-install"
   },
   "private": true,
   "workspaces": [

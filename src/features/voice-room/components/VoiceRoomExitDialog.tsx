@@ -1,5 +1,5 @@
-import { ActivityIndicator, Modal, StyleSheet, Text, View } from "react-native";
 import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { ActivityIndicator, Modal, StyleSheet, Text, View } from "react-native";
 
 type Props = {
   visible: boolean;
@@ -37,8 +37,8 @@ export function VoiceRoomExitDialog({
             </Text>
             <Text style={styles.message}>
               {isOwner
-                ? "确定解散当前开黑房吗？解散后其他访客也将退出房间。"
-                : "确定退出当前开黑房吗？退出后将断开语音连接。"}
+                ? "确定解散当前组队房吗？解散后其他访客也将退出房间。"
+                : "确定退出当前组队房吗？退出后将断开语音连接。"}
             </Text>
             {error ? (
               <Text accessibilityRole="alert" style={styles.error}>

@@ -40,7 +40,7 @@ export const demoClubs: Record<GameKey, Club[]> = {
     {
       id: "mobile-1",
       name: "三角洲手游自营俱乐部",
-      description: "三角洲手游高质量大神，随时组队开黑",
+      description: "三角洲手游高质量大神，随时组队组队",
       onlineCount: 18,
       memberCount: 48,
       clubCode: "2338831",
@@ -56,8 +56,8 @@ export const demoClubs: Record<GameKey, Club[]> = {
     },
     {
       id: "mobile-3",
-      name: "甜妹开黑俱乐部",
-      description: "轻松开黑不尴尬，欢乐陪练每一局",
+      name: "甜妹组队俱乐部",
+      description: "轻松组队不尴尬，欢乐陪练每一局",
       onlineCount: 12,
       memberCount: 39,
       clubCode: "2338833",

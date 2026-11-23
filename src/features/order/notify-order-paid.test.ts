@@ -34,7 +34,7 @@ vi.mock("@/shared/ui/app-toast", () => ({ showToast: mocks.toast }));
 
 const { afterQuickMatchPaidOpenRoom } = await import("./notify-order-paid");
 
-describe("不试音派单支付后的开黑房", () => {
+describe("不试音派单支付后的组队房", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.send.mockResolvedValue({});
@@ -76,7 +76,7 @@ describe("不试音派单支付后的开黑房", () => {
       });
 
       expect(mocks.toast).toHaveBeenCalledExactlyOnceWith(
-        "自动创建开黑房失败，请先退出当前频道开黑房。",
+        "自动创建组队房失败，请先退出当前频道组队房。",
       );
       expect(mocks.create).not.toHaveBeenCalled();
       expect(mocks.send).not.toHaveBeenCalled();
@@ -95,7 +95,7 @@ describe("不试音派单支付后的开黑房", () => {
       clubId: "9",
       companionUserIds: ["11"],
     });
-    expect(mocks.create).toHaveBeenCalledWith("用户的开黑房", "token", "9");
+    expect(mocks.create).toHaveBeenCalledWith("用户的组队房", "token", "9");
     expect(mocks.navigate).toHaveBeenCalledWith({ id: "456", v: "1" });
     expect(mocks.toast).toHaveBeenCalledWith(
       expect.stringContaining("手动邀请"),
@@ -115,7 +115,7 @@ describe("不试音派单支付后的开黑房", () => {
     );
   });
 
-  it("匹配页支付后先回我下单列表，再打开开黑房，退房不再返回选人页", async () => {
+  it("匹配页支付后先回我下单列表，再打开组队房，退房不再返回选人页", async () => {
     mocks.joined.mockResolvedValue({ id: "123", roomVersion: 2 });
     await afterQuickMatchPaidOpenRoom({
       token: "token",

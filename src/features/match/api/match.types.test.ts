@@ -134,7 +134,7 @@ describe("isMultiCompanionRequest", () => {
   });
 });
 
-describe("isOwnActiveActivityRequest（开黑房「派单匹配中」判定）", () => {
+describe("isOwnActiveActivityRequest（组队房「派单匹配中」判定）", () => {
   const activityUser = "1001";
 
   function activeActivity(

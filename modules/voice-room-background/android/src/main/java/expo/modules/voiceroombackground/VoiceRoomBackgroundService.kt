@@ -25,7 +25,7 @@ class VoiceRoomBackgroundService : Service() {
       return START_NOT_STICKY
     }
 
-    val title = intent?.getStringExtra(EXTRA_TITLE) ?: "开黑房进行中"
+    val title = intent?.getStringExtra(EXTRA_TITLE) ?: "组队房进行中"
     val microphoneEnabled = intent?.getBooleanExtra(EXTRA_MICROPHONE_ENABLED, false) ?: false
     val updateOnly = intent?.getBooleanExtra(EXTRA_UPDATE_ONLY, false) ?: false
 
@@ -52,8 +52,8 @@ class VoiceRoomBackgroundService : Service() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(
-      NotificationChannel(CHANNEL_ID, "开黑房", NotificationManager.IMPORTANCE_LOW).apply {
-        description = "开黑房通话进行时显示"
+      NotificationChannel(CHANNEL_ID, "组队房", NotificationManager.IMPORTANCE_LOW).apply {
+        description = "组队房通话进行时显示"
       },
     )
   }
@@ -97,7 +97,7 @@ class VoiceRoomBackgroundService : Service() {
       .setOngoing(true)
       .setContentIntent(contentPendingIntent)
       .addAction(
-        Notification.Action.Builder(null, "结束开黑", stopPendingIntent).build(),
+        Notification.Action.Builder(null, "结束组队", stopPendingIntent).build(),
       )
       .setStyle(Notification.MediaStyle().setShowActionsInCompactView(0))
 

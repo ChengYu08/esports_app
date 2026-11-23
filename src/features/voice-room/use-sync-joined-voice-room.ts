@@ -42,7 +42,7 @@ function mapJoinedToActiveRoom(
     roomId,
     roomVersion: String(detail.roomVersion ?? current?.roomVersion ?? "1"),
     rongChatroomId: detail.rongChatroomId ?? current?.rongChatroomId ?? "",
-    roomName: detail.roomName || current?.roomName || "开黑房",
+    roomName: detail.roomName || current?.roomName || "组队房",
     creatorUserId,
     ownerName: isOwner
       ? user?.nickname || current?.ownerName || "我"

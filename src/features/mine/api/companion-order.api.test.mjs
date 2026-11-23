@@ -1,5 +1,5 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 
 import { buildCreateOrderAction } from "./companion-order.payload.ts";
 
@@ -16,7 +16,7 @@ test("builds the client order payload from the locked game service", () => {
     },
     { companionServiceId: 103, name: "168保1288w", price: 1681 },
     2.8,
-    "晚上开黑",
+    "晚上组队",
   );
 
   assert.deepEqual(action, {
@@ -27,7 +27,7 @@ test("builds the client order payload from the locked game service", () => {
     price: 1681,
     quantity: 2,
     total: 3362,
-    remark: "晚上开黑",
+    remark: "晚上组队",
     buyerUserId: 1001,
     orderType: "COMPANION",
     orderSource: "USER",

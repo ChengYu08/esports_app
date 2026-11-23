@@ -117,7 +117,7 @@ describe("dispatch assistant invite messages", () => {
         time: "",
         isMine: true,
       }),
-    ).toBe("[开黑房邀请]");
+    ).toBe("[组队房邀请]");
     expect(
       messagePreview({
         id: "1",

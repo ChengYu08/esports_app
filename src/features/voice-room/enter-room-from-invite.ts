@@ -1,6 +1,6 @@
 import { ensureVoiceDevice, getOccupiedVoiceRoom } from "./voice-room-device";
 /**
- * 私信开黑房邀请卡进房：始终查 joined/current；同 roomId 直进；其他房确认后 exit 再进。
+ * 私信组队房邀请卡进房：始终查 joined/current；同 roomId 直进；其他房确认后 exit 再进。
  */
 import { useAuthStore } from "@esports/auth";
 
@@ -40,8 +40,8 @@ function confirmRoomSwitch(current: VoiceRoomDetail): Promise<boolean> {
   const leaveAction = isOwner ? "解散" : "退出";
 
   return useAppConfirm.getState().confirm({
-    title: "切换开黑房",
-    message: `切换将${leaveAction}「${roomName}」并进入目标开黑房，是否继续？`,
+    title: "切换组队房",
+    message: `切换将${leaveAction}「${roomName}」并进入目标组队房，是否继续？`,
     cancelText: "取消",
     confirmText: "进入",
   });
@@ -68,7 +68,7 @@ async function leaveCurrentForInvite(
   const expectedId = resolveVoiceRoomId(current);
   const latestId = resolveVoiceRoomId(latestCurrent);
   if (!expectedId || !latestId || latestId !== expectedId) {
-    throw new Error("当前开黑房已发生变化，请确认后重试");
+    throw new Error("当前组队房已发生变化，请确认后重试");
   }
 
   const sessionRoom = useVoiceRoomSessionStore.getState().activeRoom;
@@ -87,7 +87,7 @@ async function leaveCurrentForInvite(
 
   const remained = await getOccupiedVoiceRoom(token);
   if (remained && !isSameRoomId(remained, targetRoomId)) {
-    throw new Error("暂时无法退出当前开黑房，请稍后重试");
+    throw new Error("暂时无法退出当前组队房，请稍后重试");
   }
 }
 
@@ -122,8 +122,8 @@ export async function enterRoomFromInvite(
       const detail = await voiceRoomApi.getDetail(roomId, accessToken);
       // roomStatus：1 开启，0 关闭（对齐 PC）
       if (!detail || !resolveVoiceRoomId(detail) || detail.roomStatus !== 1) {
-        showToast("开黑房已关闭");
-        return { status: "failed", message: "开黑房已关闭" };
+        showToast("组队房已关闭");
+        return { status: "failed", message: "组队房已关闭" };
       }
       targetVersion = String(detail.roomVersion);
       // 对齐 PC：链接 v 与当前实例不一致则邀请已失效
@@ -143,7 +143,7 @@ export async function enterRoomFromInvite(
         return { status: "failed", message };
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : "开黑房已关闭";
+      const message = error instanceof Error ? error.message : "组队房已关闭";
       if (await promptSelfRealNameIfNeeded(message)) {
         return { status: "failed", message };
       }
@@ -164,7 +164,7 @@ export async function enterRoomFromInvite(
       }
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : "查询开黑房状态失败，请重试";
+        error instanceof Error ? error.message : "查询组队房状态失败，请重试";
       showToast(message);
       return { status: "failed", message };
     }
@@ -188,7 +188,7 @@ export async function enterRoomFromInvite(
       const message =
         error instanceof Error
           ? error.message
-          : "暂时无法进入开黑房，请稍后重试";
+          : "暂时无法进入组队房，请稍后重试";
       showToast(message);
       return { status: "failed", message };
     }

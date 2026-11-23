@@ -1,3 +1,4 @@
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
 import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
@@ -5,8 +6,17 @@ import { Image } from "expo-image";
 import { Stack, router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import {
+    ActivityIndicator,
+    Keyboard,
+    KeyboardAvoidingView,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -219,7 +229,7 @@ export default function MatchPublishScreen() {
       const selectedGame = form.games.find((item) => item.id === form.gameId);
       if (needVoice) {
         // 需试音：直接进试音房，不落匹配等待页；选人由房内「选择大神」再 push
-        // replace：替换发布页，避免开黑房返回又回到发布表单（与不试音 goMatching 一致）
+        // replace：替换发布页，避免组队房返回又回到发布表单（与不试音 goMatching 一致）
         await openAuditionRoom(result.requestNo, form.token, {
           expireTime: result.expireTime,
           game: selectedGame ?? null,
@@ -271,7 +281,7 @@ export default function MatchPublishScreen() {
   }, [form, goMatching, submitting, user?.id]);
 
   const handlePublish = useCallback(async () => {
-    // 先完成表单必填校验，再查开黑房，避免未选俱乐部等就弹退房提示
+    // 先完成表单必填校验，再查组队房，避免未选俱乐部等就弹退房提示
     if (!form.token) {
       showToast("请先登录");
       return;
@@ -313,7 +323,7 @@ export default function MatchPublishScreen() {
       void runPublish();
     } catch (error) {
       showToast(
-        error instanceof Error ? error.message : "查询开黑房状态失败，请重试",
+        error instanceof Error ? error.message : "查询组队房状态失败，请重试",
       );
     } finally {
       checkingJoinedRoomRef.current = false;
@@ -642,7 +652,7 @@ export default function MatchPublishScreen() {
       <AppPrompt
         visible={exitRoomPromptVisible}
         title="提示"
-        message="发布试音需求将退出或关闭当前开黑房及原设备语音，房主关闭时其他成员也将退出，然后在本设备开启新的试音房，是否继续？"
+        message="发布试音需求将退出或关闭当前组队房及原设备语音，房主关闭时其他成员也将退出，然后在本设备开启新的试音房，是否继续？"
         confirmText="继续"
         cancelText="取消"
         onCancel={() => {

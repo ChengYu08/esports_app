@@ -1,7 +1,7 @@
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
 import { useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StarNotEnoughError } from "@/features/match/api/match.api";
@@ -20,7 +20,7 @@ type StarPaymentSheetProps = {
   token: string | null;
   onClose: () => void | Promise<void>;
   onPaid: () => void;
-  /** 点「去充值」导航前的钩子（如开黑房宿主标记跳过成员弹窗恢复） */
+  /** 点「去充值」导航前的钩子（如组队房宿主标记跳过成员弹窗恢复） */
   onGoRecharge?: () => void;
 };
 

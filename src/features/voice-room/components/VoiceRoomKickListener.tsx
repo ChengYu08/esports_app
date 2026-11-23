@@ -14,16 +14,16 @@ import {
 
 function showKickedAlert() {
   void useAppConfirm.getState().confirm({
-    title: "已退出开黑房",
-    message: "你已被移出开黑房，暂时无法重新进入",
+    title: "已退出组队房",
+    message: "你已被移出组队房，暂时无法重新进入",
     confirmText: "我知道了",
   });
 }
 
 function showDestroyedAlert() {
   void useAppConfirm.getState().confirm({
-    title: "开黑房已关闭",
-    message: "开黑房聊天室已关闭，请重新开启房间",
+    title: "组队房已关闭",
+    message: "组队房聊天室已关闭，请重新开启房间",
     confirmText: "我知道了",
   });
 }

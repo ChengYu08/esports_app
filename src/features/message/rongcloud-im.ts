@@ -1120,7 +1120,7 @@ export async function sendRongImage(
   if (!sdk) throw new Error("当前版本暂不支持即时消息");
   const currentEngine = requireConnected();
   // 融云私有存储的媒体 URL 直接访问会 401：先上传自家 OSS，把公网地址预置到
-  // remote 后用 sendMessage 直发（与开黑房、PC 端 Web SDK 行为一致）
+  // remote 后用 sendMessage 直发（与组队房、PC 端 Web SDK 行为一致）
   const imageUrl = await uploadChatImageForIm(businessToken, path);
   const message = await currentEngine.createImageMessage(
     sdk.RCIMIWConversationType.PRIVATE,

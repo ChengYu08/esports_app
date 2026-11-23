@@ -1,5 +1,5 @@
 /**
- * 开黑房「房外首次进房」实名门禁：本地 isRealName 先拦，接口未实名兜底弹窗复用。
+ * 组队房「房外首次进房」实名门禁：本地 isRealName 先拦，接口未实名兜底弹窗复用。
  */
 import { useAuthStore } from "@esports/auth";
 import { router } from "expo-router";
@@ -11,7 +11,9 @@ const SELF_REAL_NAME_PROMPT_MESSAGE = "请先完成实名认证";
 const GO_REAL_NAME_CONFIRM_TEXT = "去实名";
 const CANCEL_TEXT = "取消";
 
-async function promptGoRealNameVerification(returnAfterSuccess = false): Promise<void> {
+async function promptGoRealNameVerification(
+  returnAfterSuccess = false,
+): Promise<void> {
   const confirmed = await useAppConfirm.getState().confirm({
     message: SELF_REAL_NAME_PROMPT_MESSAGE,
     ...(returnAfterSuccess ? { messageAlign: "center" as const } : {}),
@@ -20,7 +22,10 @@ async function promptGoRealNameVerification(returnAfterSuccess = false): Promise
   });
   if (confirmed) {
     if (returnAfterSuccess) {
-      router.push({ pathname: "/real-name-verification", params: { returnAfterSuccess: "1" } });
+      router.push({
+        pathname: "/real-name-verification",
+        params: { returnAfterSuccess: "1" },
+      });
     } else {
       router.push("/real-name-verification");
     }
@@ -28,7 +33,9 @@ async function promptGoRealNameVerification(returnAfterSuccess = false): Promise
 }
 
 /** @returns true 已实名可继续；false 已弹窗引导，调用方应中止后续动作 */
-export async function ensureRealNameBeforeVoiceRoomEnter(options?: { returnAfterSuccess?: boolean }): Promise<boolean> {
+export async function ensureRealNameBeforeVoiceRoomEnter(options?: {
+  returnAfterSuccess?: boolean;
+}): Promise<boolean> {
   if (useAuthStore.getState().user?.isRealName === 1) {
     return true;
   }

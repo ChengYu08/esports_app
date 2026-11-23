@@ -1,3 +1,4 @@
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useAuthStore } from "@esports/auth";
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
 import { useMutation, useQueries } from "@tanstack/react-query";
@@ -5,8 +6,16 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, InteractionManager, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import {
+    ActivityIndicator,
+    InteractionManager,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    View,
+    useWindowDimensions,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fetchProfileGameDetail } from "@/features/mine/api/profile.api";
@@ -15,8 +24,8 @@ import { CompanionOrderSheet } from "@/features/mine/components/CompanionOrderSh
 import { StarPaymentSheet } from "@/features/mine/components/StarPaymentSheet";
 import { useProfileDetail } from "@/features/mine/hooks/use-profile-data";
 import {
-  useToggleUserFollow,
-  useUserFollowState,
+    useToggleUserFollow,
+    useUserFollowState,
 } from "@/features/mine/hooks/use-user-follow";
 import { afterOrderPaidOpenChat } from "@/features/order/notify-order-paid";
 import { invalidateOrderQueries } from "@/features/order/order-query";
@@ -282,7 +291,7 @@ export function VoiceRoomMemberSheet({
             message={
               memberPrompt?.type === "error"
                 ? memberPrompt.message
-                : `确定将“${nickname}”踢出开黑房？`
+                : `确定将“${nickname}”踢出组队房？`
             }
             cancelText={memberPrompt?.type === "confirm" ? "取消" : undefined}
             confirmText={memberPrompt?.type === "confirm" ? "踢出" : undefined}
@@ -562,7 +571,7 @@ export function VoiceRoomMemberSheet({
           }}
           onPaid={() => {
             const paidOrderId = paymentOrder.orderId;
-            // 开黑房场景优先用成员 id，避免 profile 查询态抖动导致跳过发消息
+            // 组队房场景优先用成员 id，避免 profile 查询态抖动导致跳过发消息
             const companionUserId = String(profile?.userId || member.userId);
             const chatTitle =
               profile?.nickname || nickname || member.nickname || "用户聊天";

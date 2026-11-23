@@ -323,7 +323,7 @@ function createJoinEngine() {
   } as unknown as Record<string, (...args: never[]) => unknown>;
 }
 
-describe("开黑房网络无回调", () => {
+describe("组队房网络无回调", () => {
   afterEach(() => {
     vi.useRealTimers();
     rongMocks.engine = null;

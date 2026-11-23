@@ -11,7 +11,7 @@
 | --------------------- | ------------------------------------------------------------------------------------------------------------- |
 | 纯血鸿蒙可行性        | **低(≈2.5/5)**。直接平移不可行;主流走"RN 全保留 + 自研 ArkTS 桥接层",或 ArkTS 重写关键页。                    |
 | expo-harmony 社区方案 | 真实可用,但只支持到 SDK 54/55,本项目 SDK 57 超前;且核心原生服务(IM/RTC/一键登录)仍需自研桥接。                |
-| H5 可行性             | **能构建、能浏览,但核心交互不可用**。IM/开黑房/一键登录在 web 上默认 no-op。完整 H5 需换 Web SDK 重做适配层。 |
+| H5 可行性             | **能构建、能浏览,但核心交互不可用**。IM/组队房/一键登录在 web 上默认 no-op。完整 H5 需换 Web SDK 重做适配层。 |
 | 复制整仓策略          | **不推荐**。用"平台文件 + 构建门控 + 分支"即可零成本达到同等隔离;复制整仓会造成长期双仓同步的坑。             |
 | 现在最该做的事        | 把裸露的系统模块调用收口成窄接口/平台文件,让未来适配变成"加法"而非"改业务"。                                  |
 
@@ -23,7 +23,7 @@
 - **路由**:Expo Router(文件式,typedRoutes + reactCompiler)
 - **状态**:Zustand(auth)+ TanStack React Query(服务端数据)
 - **网络**:axios 封装 `apiClient`(自动 token 头)
-- **核心原生服务**:融云 IM、声网 Agora 开黑房、阿里云一键登录(`modules/pz-one-click`)
+- **核心原生服务**:融云 IM、声网 Agora 组队房、阿里云一键登录(`modules/pz-one-click`)
 - **架构分层**:`app → features → core → shared`;已有 npm workspaces(`packages/auth`、`packages/sso-sdk`)
 - **平台意识**:多处 `Platform.OS === 'web'` 守卫 + `PzOneClickModule.web.ts` 桩,说明原作者已考虑多平台
 
@@ -78,7 +78,7 @@ rongcloud-im.ts → connectRongCloud()/sendRongText() → 融云 HarmonyOS SDK
 | 能力         | web 行为                                       |
 | ------------ | ---------------------------------------------- |
 | 融云 IM      | `isRongCloudAvailable()` 返回 false,聊天不可用 |
-| 声网开黑房   | `Platform.OS === 'web'` return null,RTC 不加载 |
+| 声网组队房   | `Platform.OS === 'web'` return null,RTC 不加载 |
 | 阿里一键登录 | `.web.ts` 桩直接 reject                        |
 
 ### 5.3 做完整 H5 需补
@@ -117,7 +117,7 @@ rongcloud-im.ts → connectRongCloud()/sendRongText() → 融云 HarmonyOS SDK
 | 能力           | 调用点                                                                 | 现状      | 鸿蒙要补                              | H5 要补                        |
 | -------------- | ---------------------------------------------------------------------- | --------- | ------------------------------------- | ------------------------------ |
 | 融云 IM        | `rongcloud-im.ts`、`voice-room-rongcloud.ts`、`conversation-loader.ts` | ✅        | 🟢→🛠️ 自研 ArkTS TurboModule + 事件桥 | 🛠️ 融云 Web IM SDK + `.web.ts` |
-| 声网开黑房 RTC | `voice-room-rtc.ts`                                                    | ✅        | 🟢→🛠️ 自研 ArkTS TurboModule          | 🛠️ Agora Web SDK               |
+| 声网组队房 RTC | `voice-room-rtc.ts`                                                    | ✅        | 🟢→🛠️ 自研 ArkTS TurboModule          | 🛠️ Agora Web SDK               |
 | 阿里一键登录   | `packages/sso-sdk/native-quick-login.ts` → `modules/pz-one-click`      | ✅ 最规范 | 🟢→🛠️ 用 `.ets` 重写 PzOneClickModule | ✅ 已 reject,走短信/SSO        |
 
 > 这三处写法(窄接口 + require 懒加载 + 平台守卫)是全仓模板。

@@ -1,6 +1,6 @@
 import {
-  ClubDetailMemberSkeletonList,
-  ClubDetailSkeleton,
+    ClubDetailMemberSkeletonList,
+    ClubDetailSkeleton,
 } from "@/features/home/components/ClubDetailSkeleton";
 import { fetchClubGameLevels } from "@/features/match/api/match.api";
 import { ClubQuickMatchSheet } from "@/features/match/components/ClubQuickMatchSheet";
@@ -8,6 +8,7 @@ import { tryRestoreActiveMatch } from "@/features/match/hooks/use-quick-match-se
 import { useCustomerServiceEntry } from "@/features/mine/hooks/use-customer-service-entry";
 import { useCustomerDispatch } from "@/features/voice-room/use-customer-dispatch";
 import { useVoicePlayer } from "@/shared/audio/use-voice-player";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
 import { showToast } from "@/shared/ui/app-toast";
 import { EmptyState, ErrorState } from "@/shared/ui/AsyncStates";
@@ -17,10 +18,10 @@ import { createPagerSelection } from "@/shared/ui/pager-selection";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { useAuthStore } from "@esports/auth";
 import {
-  Certificate24Regular,
-  ChevronLeft24Regular,
-  MoreHorizontal24Regular,
-  Search24Regular,
+    Certificate24Regular,
+    ChevronLeft24Regular,
+    MoreHorizontal24Regular,
+    Search24Regular,
 } from "@fluentui/react-native-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
@@ -28,29 +29,41 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Easing, FlatList, Modal, ScrollView, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
-import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import {
+    Animated,
+    Easing,
+    FlatList,
+    Modal,
+    ScrollView,
+    StyleSheet,
+    Text,
+    useWindowDimensions,
+    View,
+    type LayoutChangeEvent,
+    type NativeScrollEvent,
+    type NativeSyntheticEvent,
+} from "react-native";
 import PagerView from "react-native-pager-view";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchCompanionTags, type CompanionTag } from "../api/home.api";
 import type {
-  ClubDetail,
-  ClubDetailGame,
-  Companion,
-  CompanionFilters,
-  GameKey,
+    ClubDetail,
+    ClubDetailGame,
+    Companion,
+    CompanionFilters,
+    GameKey,
 } from "../api/home.types";
 import {
-  createClubGameFilters,
-  hasActiveClubGameFilters,
-  resetClubGameFilters,
-  type ClubGameFilters,
+    createClubGameFilters,
+    hasActiveClubGameFilters,
+    resetClubGameFilters,
+    type ClubGameFilters,
 } from "../club-game-filters";
 import {
-  useClubCompanions,
-  useClubDetail,
-  useClubGameModes,
-  usePriceList,
+    useClubCompanions,
+    useClubDetail,
+    useClubGameModes,
+    usePriceList,
 } from "../hooks/use-home-data";
 
 // 切图资源（新设计稿：俱乐部主页 455-68151 / 490-84520 / 557-88105）
@@ -360,7 +373,7 @@ export default function ClubDetailScreen() {
   const queryClient = useQueryClient();
   const checkingActiveRef = useRef(false);
   const { openCustomerService } = useCustomerServiceEntry();
-  // 俱乐部「接待派单」流程（创建/切换开黑房并自动呼叫接待）
+  // 俱乐部「接待派单」流程（创建/切换组队房并自动呼叫接待）
   const { dispatch: dispatchReception } = useCustomerDispatch();
 
   /** 有进行中派单则恢复匹配中页；返回 true 表示已跳转 */

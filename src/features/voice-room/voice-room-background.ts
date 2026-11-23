@@ -34,7 +34,7 @@ async function ensureAndroidNotificationPermission() {
       PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
       {
         title: "通知权限",
-        message: "开黑房需要在通知栏显示通话状态",
+        message: "组队房需要在通知栏显示通话状态",
         buttonPositive: "允许",
         buttonNegative: "拒绝",
       },
@@ -49,7 +49,7 @@ export async function startVoiceRoomBackground(microphoneEnabled: boolean) {
   if (!module) return;
   try {
     await ensureAndroidNotificationPermission();
-    await module.start("开黑房进行中", microphoneEnabled);
+    await module.start("组队房进行中", microphoneEnabled);
   } catch (error) {
     // iOS 音频会话激活失败会直接导致听不到远端声音，必须留日志便于排查
     console.error("[voice-room] background service start failed", error);

@@ -22,7 +22,7 @@ function unwrap<T>(response: Envelope<T> | T): T {
     "success" in response &&
     response.success === false
   ) {
-    throw new Error((response as Envelope<T>).info || "开黑房请求失败");
+    throw new Error((response as Envelope<T>).info || "组队房请求失败");
   }
   // panzhi /client/v1 包络成功但省略 data 时表示无数据（如 joined/current 不在房间），必须返回 null
   // 而不是整个包络，否则包络会被误当成业务对象（对齐 PC apiRequest 的 body.data ?? null）。
@@ -73,7 +73,9 @@ export function resolveVoiceRoomId(value: unknown): string | null {
 export const voiceRoomApi = {
   /** 用户已确认跨房退出；后端复核账号归属及实例，房主关闭原房，普通成员仅退出本人。 */
   leaveSession(roomId: string, roomVersion: string | number, token: string) {
-    return post<void>('/client/v1/voiceRoom/session/leave', token, { action: { roomId, roomVersion } });
+    return post<void>("/client/v1/voiceRoom/session/leave", token, {
+      action: { roomId, roomVersion },
+    });
   },
   getJoinedRoom(token: string) {
     return post<VoiceRoomDetail | null>(
@@ -131,7 +133,11 @@ export const voiceRoomApi = {
     return { roomVersion: wire?.roomVersion ?? roomVersion, members };
   },
 
-  async prepareJoin(roomId: string, roomVersion: string | number, token: string) {
+  async prepareJoin(
+    roomId: string,
+    roomVersion: string | number,
+    token: string,
+  ) {
     return post<VoiceRoomJoinPrepare>(
       `/client/v1/voiceRoom/${encodeURIComponent(roomId)}/join/prepare?roomVersion=${encodeURIComponent(String(roomVersion))}`,
       token,
@@ -141,7 +147,11 @@ export const voiceRoomApi = {
   },
 
   /** 只读查询当前账号是否被指定房间实例封禁；入房时仍须走服务端准入校验。 */
-  isVoiceRoomKicked(roomId: string, roomVersion: string | number, token: string) {
+  isVoiceRoomKicked(
+    roomId: string,
+    roomVersion: string | number,
+    token: string,
+  ) {
     return post<boolean>(
       `/client/v1/voiceRoom/${encodeURIComponent(roomId)}/join/kicked?roomVersion=${encodeURIComponent(String(roomVersion))}`,
       token,

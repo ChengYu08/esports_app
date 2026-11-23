@@ -21,7 +21,7 @@ type ChatSheetProps = {
   conversation: ChatSheetConversation | null;
   /** 头部返回 / 安卓返回键：回到消息列表弹窗（表情面板打开时只收面板） */
   onBack: () => void;
-  /** 头部 ×：弹窗整体关闭回开黑房 */
+  /** 头部 ×：弹窗整体关闭回组队房 */
   onClose: () => void;
   /** 跳转原生路由前收起弹窗（选图/主页/订单/图片预览），restorable=返回后可恢复 */
   onBeforeNavigate: (restorable: boolean) => void;
@@ -31,7 +31,7 @@ type ChatSheetProps = {
   onExited?: () => void;
 };
 
-/** 开黑房内从底部拉起的私聊弹窗，复用 message 领域的 ChatConversation。 */
+/** 组队房内从底部拉起的私聊弹窗，复用 message 领域的 ChatConversation。 */
 export function ChatSheet({
   conversation,
   onBack,

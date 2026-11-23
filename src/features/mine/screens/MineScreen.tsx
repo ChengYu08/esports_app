@@ -1,4 +1,6 @@
 import { ensureVoiceDevice } from "@/features/voice-room/voice-room-device";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionSection } from "@/shared/motion/MotionSection";
 import { showToast } from "@/shared/ui/app-toast";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { useAuthStore } from "@esports/auth";
@@ -12,9 +14,14 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect, type Href } from "expo-router";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { AppState, Modal, ScrollView, StyleSheet, Text, View } from "react-native";
-import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
-import { MotionSection } from "@/shared/motion/MotionSection";
+import {
+    AppState,
+    Modal,
+    ScrollView,
+    StyleSheet,
+    Text,
+    View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { clientAuthApi } from "@/features/auth/client-auth.api";
@@ -201,13 +208,13 @@ export default function MineScreen() {
         room = await voiceRoomApi.getJoinedRoom(accessToken);
       }
       if (!resolveVoiceRoomId(room))
-        room = await voiceRoomApi.createRoom("我的开黑房", accessToken);
+        room = await voiceRoomApi.createRoom("我的组队房", accessToken);
       const roomId = resolveVoiceRoomId(room);
       if (!roomId) throw new Error("房间信息不完整，请稍后重试");
       navigateToVoiceRoom({ id: roomId });
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : "进入开黑房失败，请稍后重试";
+        error instanceof Error ? error.message : "进入组队房失败，请稍后重试";
       if (await promptSelfRealNameIfNeeded(message)) {
         return;
       }

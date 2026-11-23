@@ -74,7 +74,7 @@ export function VoiceRoomMiniPlayer() {
 
   const openRoom = useCallback(() => {
     if (!room) return;
-    // 选人页是房内临时页：直接 back 回到压在下面的开黑房实例，不叠层
+    // 选人页是房内临时页：直接 back 回到压在下面的组队房实例，不叠层
     if (pathname.startsWith("/match/matching") && router.canGoBack()) {
       router.back();
       return;
@@ -145,7 +145,7 @@ export function VoiceRoomMiniPlayer() {
         <Animated.View
           accessible
           accessibilityRole="button"
-          accessibilityLabel={`返回${room.roomName || "开黑房"}`}
+          accessibilityLabel={`返回${room.roomName || "组队房"}`}
           accessibilityHint="语音连接保持中，点击展开房间，可沿右侧上下拖动"
           accessibilityValue={{
             text: microphoneMuted ? "麦克风已关闭" : "麦克风已开启",

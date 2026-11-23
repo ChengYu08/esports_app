@@ -1,8 +1,18 @@
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, BackHandler, Easing, Keyboard, Platform, StyleSheet, Text, TextInput, View } from "react-native";
-import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import {
+    Animated,
+    BackHandler,
+    Easing,
+    Keyboard,
+    Platform,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
+} from "react-native";
 import { EmojiKeyboard, type EmojiType } from "rn-emoji-keyboard";
 
 import { convertToJpeg } from "@/shared/media-picker/image-compat";
@@ -195,7 +205,7 @@ export function VoiceRoomCommentPanel({
     return () => subscription.remove();
   }, [closeEmojiToKeyboard, emojiPickerOpen, keyboardVisible, onClose]);
 
-  // 草稿镜像 ref：开黑房整屏很重，草稿更新触发的重渲染可能滞后于下一次点击，
+  // 草稿镜像 ref：组队房整屏很重，草稿更新触发的重渲染可能滞后于下一次点击，
   // 回调闭包里的 draft 会是过期值，快速连点 emoji 时会把上一次的选择覆盖掉。
   // 这里用 ref 同步读写最新草稿，点击追加不再依赖渲染快照
   const draftRef = useRef(draft);
@@ -269,7 +279,7 @@ export function VoiceRoomCommentPanel({
       <View style={styles.content}>
         <View style={styles.textArea}>
           <TextInput
-            accessibilityLabel="开黑房消息输入"
+            accessibilityLabel="组队房消息输入"
             autoFocus
             multiline
             ref={inputRef}
