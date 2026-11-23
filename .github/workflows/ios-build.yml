@@ -92,6 +92,7 @@ jobs:
       XCODE_PROJECT_FILE: ios/app.xcodeproj/project.pbxproj
       XCODE_SCHEME: app
       IOS_BUILD_CONFIGURATION: Release
+      APP_APNS_ENVIRONMENT: production
       REACT_NATIVE_PROJECT: "true"
       USE_CCACHE: ${{ inputs.ccache && '1' || '0' }}
       CCACHE_COMPILERCHECK: content
@@ -223,7 +224,7 @@ jobs:
       # requested values into the generated Info.plist.
       - name: Generate iOS native project
         if: ${{ env.REACT_NATIVE_PROJECT == 'true' }}
-        run: npx expo prebuild --platform ios --no-install
+        run: node scripts/with-env.cjs prod ios npx expo prebuild --platform ios --no-install
 
       - name: Locate Metro cache
         if: ${{ env.REACT_NATIVE_PROJECT == 'true' && inputs.metro_cache == true }}
@@ -530,7 +531,7 @@ jobs:
           archive_log="$RUNNER_TEMP/ios-archive.log"
           archive_args=(archive "${archive_source[@]}" -scheme "$XCODE_SCHEME" -configuration "$IOS_BUILD_CONFIGURATION" -destination generic/platform=iOS -archivePath "$ARCHIVE_PATH" -showBuildTimingSummary -IDEBuildOperationMaxNumberOfConcurrentCompileTasks="${{ steps.concurrency.outputs.tasks }}" "${signing_args[@]}")
           echo "Archiving $XCODE_SCHEME ($IOS_BUILD_CONFIGURATION); full log will be saved to the workflow artifact on failure."
-          if xcodebuild "${archive_args[@]}" > "$archive_log" 2>&1; then
+          if node scripts/with-env.cjs prod ios xcodebuild "${archive_args[@]}" > "$archive_log" 2>&1; then
             echo "Archive succeeded: $ARCHIVE_PATH"
             awk '/^Build Timing Summary/ { summary = 1 } summary { print }' "$archive_log"
           else

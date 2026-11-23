@@ -114,7 +114,7 @@ function withRongCloudIosPush(config) {
     if (!mod.modResults['aps-environment']) {
       // Use 'development' for debug builds; EAS production builds will use 'production'
       mod.modResults['aps-environment'] =
-        process.env.EAS_BUILD_PROFILE === 'production' ? 'production' : 'development';
+        process.env.APP_APNS_ENVIRONMENT ?? (process.env.EAS_BUILD_PROFILE === 'production' ? 'production' : 'development');
     }
     return mod;
   });
