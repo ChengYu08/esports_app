@@ -1,4 +1,9 @@
-import { Dimensions, ScrollView, StyleSheet, View } from "react-native";
+import {
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { Skeleton, SkeletonText } from "@/shared/ui/Skeleton";
 import { colors, radius, spacing } from "@/shared/theme/tokens";
 
@@ -119,9 +124,10 @@ function ProfileReviewSkeletonList() {
 
 /** 与个人主页盼友圈瀑布流布局对齐的骨架：双列卡片（封面 + 标题 + 点赞/时间）。 */
 export function ProfileCircleSkeleton() {
+  const { width: windowWidth } = useWindowDimensions();
   // 与 ProfileScreen 的 CIRCLE_GRID_* 常量一致，保证骨架与实际卡片同宽。
   const cardWidth =
-    (Dimensions.get("window").width - CIRCLE_GRID_PADDING * 2 - CIRCLE_GRID_GAP) / 2;
+    (windowWidth - CIRCLE_GRID_PADDING * 2 - CIRCLE_GRID_GAP) / 2;
   const covers: number[] = [0.8, 1.2, 1.1, 0.9];
   const columns: number[][] = [[], []];
   covers.forEach((aspect, index) => {

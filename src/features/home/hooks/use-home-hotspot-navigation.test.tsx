@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
   showToast: vi.fn(),
+  focusEffect: undefined as (() => void) | undefined,
 }));
 
 vi.mock("@esports/auth", () => ({
@@ -33,6 +34,9 @@ vi.mock("expo-router", () => ({
     navigate: mocks.navigate,
     push: mocks.push,
     replace: mocks.replace,
+  },
+  useFocusEffect: (effect: () => void) => {
+    mocks.focusEffect = effect;
   },
 }));
 
@@ -67,6 +71,7 @@ beforeEach(() => {
   mocks.authState.accessToken = "token";
   mocks.authState.user = { id: "user" };
   mocks.preloadMatchIntroVideo.mockResolvedValue({});
+  mocks.focusEffect = undefined;
   navigation = undefined;
 });
 
@@ -152,6 +157,29 @@ describe("首页视频热区导航", () => {
     });
 
     expect(mocks.push).toHaveBeenCalledWith("/match");
+  });
+
+  it("从匹配页返回首页后 IP 热区仍可再次点击", async () => {
+    await act(async () => {
+      renderer = create(<Harness />);
+    });
+
+    await act(async () => {
+      getNavigation().openQuickMatch();
+      getNavigation().openQuickMatch();
+    });
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      mocks.focusEffect?.();
+    });
+    await act(async () => {
+      getNavigation().openQuickMatch();
+    });
+
+    expect(mocks.push).toHaveBeenCalledTimes(2);
+    expect(mocks.push).toHaveBeenNthCalledWith(1, "/match");
+    expect(mocks.push).toHaveBeenNthCalledWith(2, "/match");
   });
 
   it("转场视频预加载未完成时建筑热区仍立即显示转场", async () => {

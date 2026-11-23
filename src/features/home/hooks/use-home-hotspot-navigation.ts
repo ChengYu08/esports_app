@@ -1,5 +1,5 @@
 import { useAuthStore } from "@esports/auth";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { HomeContentTab } from "@/features/home/home-tabs";
@@ -24,6 +24,12 @@ export function useHomeHotspotNavigation() {
   useEffect(() => {
     void preloadMatchIntroVideo().catch(() => undefined);
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      openingQuickMatch.current = false;
+    }, []),
+  );
 
   const openDiscover = useCallback((contentTab: HomeContentTab) => {
     discoverRequestId.current += 1;

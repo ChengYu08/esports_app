@@ -2,7 +2,14 @@ import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Dimensions, StyleSheet, Text, View } from "react-native";
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+} from "react-native";
 import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { MotionSelectionIndicator } from "@/shared/motion/MotionSelectionIndicator";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -20,11 +27,8 @@ import { Skeleton } from "@/shared/ui/Skeleton";
 const headerBg = require("../../../../assets/svgs/star-recharge-bg.svg");
 const diamondIcon = require("../../../../assets/svgs/star-recharge-diamond.svg");
 
-const SCREEN_WIDTH = Dimensions.get("window").width;
-const HEADER_BG_HEIGHT = (SCREEN_WIDTH * 552) / 750;
 const GRID_GAP = 8;
 const GRID_PADDING = 16;
-const CARD_WIDTH = (SCREEN_WIDTH - GRID_PADDING * 2 - GRID_GAP * 2) / 3;
 
 function formatAmount(value: number): string {
   return value.toLocaleString("zh-CN");
@@ -32,6 +36,7 @@ function formatAmount(value: number): string {
 
 export default function StarRechargeScreen() {
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
   const token = useAuthStore((state) => state.accessToken);
   const profileBalance = useAuthStore((state) => state.user?.starBalance);
   const route = useLocalSearchParams<{ shortfall?: string | string[] }>();
@@ -55,6 +60,7 @@ export default function StarRechargeScreen() {
   );
   const [userTouchedSelection, setUserTouchedSelection] = useState(false);
   const [agreementAccepted, setAgreementAccepted] = useState(true);
+  const [purchaseFooterHeight, setPurchaseFooterHeight] = useState(0);
   const [prompt, setPrompt] = useState<{
     title: string;
     message: string;
@@ -136,6 +142,18 @@ export default function StarRechargeScreen() {
     selectedStoreProduct === undefined ||
     iapStatus === "purchasing" ||
     iapStatus === "verifying";
+  const cardWidth =
+    (windowWidth - GRID_PADDING * 2 - GRID_GAP * 2) / 3;
+
+  const handlePurchaseFooterLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const nextHeight = event.nativeEvent.layout.height;
+      setPurchaseFooterHeight((currentHeight) =>
+        currentHeight === nextHeight ? currentHeight : nextHeight,
+      );
+    },
+    [],
+  );
 
   function handleConfirmPurchase() {
     if (!agreementAccepted || !selectedPackage) {
@@ -165,7 +183,10 @@ export default function StarRechargeScreen() {
       <Image
         source={headerBg}
         contentFit="cover"
-        style={[styles.headerBg, { height: HEADER_BG_HEIGHT }]}
+        style={[
+          styles.headerBg,
+          { width: windowWidth, height: (windowWidth * 552) / 750 },
+        ]}
       />
 
       <ScreenHeader
@@ -177,62 +198,73 @@ export default function StarRechargeScreen() {
         style={{ paddingTop: insets.top, height: insets.top + 44 }}
       />
 
-      <View style={styles.balanceSection}>
-        <Text style={styles.balanceValue}>
-          {balance === null ? "--" : formatAmount(balance)}
-        </Text>
-        <Text style={styles.balanceLabel}>我的钻石余额</Text>
-      </View>
-
-      <View style={styles.contentSection}>
-        <View style={styles.sectionHeading}>
-          <Text style={styles.sectionTitle}>请选择购买数量</Text>
-          <Text style={styles.sectionDescription}>
-            {shortfall ? (
-              <>
-                还需充值{" "}
-                <Text style={styles.shortfallValue}>
-                  {formatAmount(shortfall)}钻石
-                </Text>{" "}
-                以购买本次服务
-              </>
-            ) : (
-              "钻石可用于平台服务消费"
-            )}
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: purchaseFooterHeight + 16 },
+        ]}
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
+      >
+        <View style={styles.balanceSection}>
+          <Text style={styles.balanceValue}>
+            {balance === null ? "--" : formatAmount(balance)}
           </Text>
+          <Text style={styles.balanceLabel}>我的钻石余额</Text>
         </View>
 
-        <View style={styles.packageGrid}>
-          {packagesLoading
-            ? [0, 1, 2, 3, 4, 5].map((index) => (
-                <Skeleton
-                  key={index}
-                  width={CARD_WIDTH}
-                  height={74}
-                  radius={8}
-                />
-              ))
-            : packages.map((item) => {
-                const storeProduct = products.find(
-                  (product) => product.id === item.productId,
-                );
-                return (
-                  <RechargeOption
-                    key={item.productId}
-                    diamonds={item.stars}
-                    price={storeProduct?.displayPrice ?? "--"}
-                    selected={selectedPackage?.productId === item.productId}
-                    onPress={() => {
-                      setSelectedPackageId(item.productId);
-                      setUserTouchedSelection(true);
-                    }}
+        <View style={styles.contentSection}>
+          <View style={styles.sectionHeading}>
+            <Text style={styles.sectionTitle}>请选择购买数量</Text>
+            <Text style={styles.sectionDescription}>
+              {shortfall ? (
+                <>
+                  还需充值{" "}
+                  <Text style={styles.shortfallValue}>
+                    {formatAmount(shortfall)}钻石
+                  </Text>{" "}
+                  以购买本次服务
+                </>
+              ) : (
+                "钻石可用于平台服务消费"
+              )}
+            </Text>
+          </View>
+
+          <View style={styles.packageGrid}>
+            {packagesLoading
+              ? [0, 1, 2, 3, 4, 5].map((index) => (
+                  <Skeleton
+                    key={index}
+                    width={cardWidth}
+                    height={74}
+                    radius={8}
                   />
-                );
-              })}
+                ))
+              : packages.map((item) => {
+                  const storeProduct = products.find(
+                    (product) => product.id === item.productId,
+                  );
+                  return (
+                    <RechargeOption
+                      key={item.productId}
+                      width={cardWidth}
+                      diamonds={item.stars}
+                      price={storeProduct?.displayPrice ?? "--"}
+                      selected={selectedPackage?.productId === item.productId}
+                      onPress={() => {
+                        setSelectedPackageId(item.productId);
+                        setUserTouchedSelection(true);
+                      }}
+                    />
+                  );
+                })}
+          </View>
         </View>
-      </View>
+      </ScrollView>
 
       <View
+        onLayout={handlePurchaseFooterLayout}
         style={[styles.purchaseFooter, { paddingBottom: insets.bottom + 8 }]}
       >
         <View style={styles.agreementRow}>
@@ -318,11 +350,13 @@ export default function StarRechargeScreen() {
 }
 
 function RechargeOption({
+  width,
   diamonds,
   price,
   selected,
   onPress,
 }: {
+  width: number;
   diamonds: number;
   price: string;
   selected: boolean;
@@ -334,7 +368,11 @@ function RechargeOption({
       accessibilityState={{ selected }}
       accessibilityLabel={`${diamonds} 钻石，${price}`}
       onPress={onPress}
-      style={[styles.packageCard, selected && styles.packageCardSelected]}
+      style={[
+        styles.packageCard,
+        { width },
+        selected && styles.packageCardSelected,
+      ]}
     >
       <View style={styles.packageAmount}>
         <Image
@@ -355,7 +393,6 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 0,
     left: 0,
-    width: SCREEN_WIDTH,
   },
   headerTitle: {
     color: "#0D0D0F",
@@ -381,6 +418,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
   },
+  scroll: { flex: 1 },
+  scrollContent: { flexGrow: 1 },
   contentSection: {
     marginTop: 12,
     borderTopLeftRadius: 12,
@@ -411,7 +450,6 @@ const styles = StyleSheet.create({
     ...getDDinProStyle(600),
   },
   packageCard: {
-    width: CARD_WIDTH,
     paddingHorizontal: 12,
     paddingVertical: 16,
     alignItems: "center",

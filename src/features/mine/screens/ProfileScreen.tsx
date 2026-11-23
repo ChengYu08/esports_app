@@ -27,7 +27,14 @@ import {
   type ComponentProps,
   type ReactElement,
 } from "react";
-import { Dimensions, FlatList, Platform, StyleSheet, Text, View } from "react-native";
+import {
+  FlatList,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import PagerView from "react-native-pager-view";
 import Animated, {
@@ -2108,9 +2115,6 @@ const MAX_COVER_ASPECT = 4 / 3;
 const DEFAULT_COVER_ASPECT = 4 / 3;
 const CIRCLE_GRID_GAP = 8;
 const CIRCLE_GRID_PADDING = 8;
-const CIRCLE_CARD_WIDTH =
-  (Dimensions.get("window").width - CIRCLE_GRID_PADDING * 2 - CIRCLE_GRID_GAP) /
-  2;
 const CIRCLE_DELETE_POPOVER_WIDTH = 96;
 const CIRCLE_DELETE_POPOVER_HEIGHT = 44;
 
@@ -2148,7 +2152,7 @@ function CircleDeletePopover({
   onClose: () => void;
   onSelect: () => void;
 }) {
-  const windowWidth = Dimensions.get("window").width;
+  const { width: windowWidth } = useWindowDimensions();
   const centerX = target.rect.x + target.rect.width / 2;
   const left = Math.min(
     Math.max(centerX - CIRCLE_DELETE_POPOVER_WIDTH / 2, 8),
@@ -2350,7 +2354,7 @@ const circleStyles = StyleSheet.create({
     gap: CIRCLE_GRID_GAP,
   },
   card: {
-    width: CIRCLE_CARD_WIDTH,
+    width: "100%",
     borderRadius: 8,
     backgroundColor: "#FFFFFF",
     overflow: "hidden",

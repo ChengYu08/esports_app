@@ -1,8 +1,15 @@
 import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
 import { Image, type ImageSource } from "expo-image";
-import { StyleSheet, Text, View } from "react-native";
-import type { StyleProp, TextStyle, ViewStyle } from "react-native";
-import type { ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
+import {
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+  type StyleProp,
+  type TextStyle,
+  type ViewStyle,
+} from "react-native";
 
 import { MotionPressable } from "@/shared/motion";
 
@@ -19,6 +26,7 @@ type ScreenHeaderProps = {
 };
 
 const BACK_BUTTON_WIDTH = 48;
+const TITLE_SIDE_GAP = 8;
 
 // 公共页头：标题绝对定位居中，左右两侧宽度不对称也不影响居中；
 // 浮层 View 设 pointerEvents="none"，不遮挡两侧按钮的点击。
@@ -34,6 +42,18 @@ export function ScreenHeader({
   style,
 }: ScreenHeaderProps) {
   const iconColor = backIconColor ?? "#0A0A0A";
+  const [rightContentWidth, setRightContentWidth] = useState(0);
+  const handleRightContentLayout = useCallback((event: LayoutChangeEvent) => {
+    const nextWidth = event.nativeEvent.layout.width;
+    setRightContentWidth((currentWidth) =>
+      currentWidth === nextWidth ? currentWidth : nextWidth,
+    );
+  }, []);
+  const titleHorizontalInset = Math.max(
+    BACK_BUTTON_WIDTH,
+    rightContentWidth + TITLE_SIDE_GAP,
+  );
+
   return (
     // 双层结构：根容器只吃 style 传入的 paddingTop/height/paddingHorizontal 等（顶部避让、总高、分隔线），
     // 行容器承载 back + right + titleWrap，高度由 height prop 提供（可被 style 覆盖总高后仍保持行高）。
@@ -62,8 +82,18 @@ export function ScreenHeader({
             <ChevronLeft24Regular color={iconColor} width={24} height={24} />
           )}
         </MotionPressable>
-        <View style={styles.right}>{right}</View>
-        <View pointerEvents="none" style={styles.titleWrap}>
+        <View style={styles.right}>
+          <View onLayout={handleRightContentLayout} style={styles.rightContent}>
+            {right}
+          </View>
+        </View>
+        <View
+          pointerEvents="none"
+          style={[
+            styles.titleWrap,
+            { paddingHorizontal: titleHorizontalInset },
+          ]}
+        >
           <Text numberOfLines={1} style={[styles.title, titleStyle]}>
             {title}
           </Text>
@@ -100,6 +130,10 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     justifyContent: "center",
   },
+  rightContent: {
+    alignItems: "flex-end",
+    justifyContent: "center",
+  },
   titleWrap: {
     position: "absolute",
     left: 0,
@@ -108,7 +142,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: BACK_BUTTON_WIDTH,
   },
   title: {
     color: "#0A0A0A",
