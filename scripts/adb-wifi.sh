@@ -126,7 +126,7 @@ show_success() {
     printf '  adb -s %s reverse tcp:8081 tcp:8081\n' "$WIRELESS_SERIAL"
     printf '\n'
     info "需要重装 debug 包时（Metro 已单独启动加 --no-bundler；本环境不要用 npm / npx）:"
-    printf '  node scripts/with-env.cjs test node node_modules/expo/bin/cli run:android --no-bundler --device %s\n' "$WIRELESS_SERIAL"
+    printf '  node scripts/with-env.cjs test android node node_modules/expo/bin/cli run:android --no-bundler --device %s\n' "$WIRELESS_SERIAL"
     printf '\n'
     printf '==> 断开连接: adb disconnect %s\n' "$WIRELESS_SERIAL"
 }

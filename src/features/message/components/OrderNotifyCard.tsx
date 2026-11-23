@@ -82,9 +82,7 @@ export const OrderNotifyCard = memo(function OrderNotifyCard({
           {item.totalPriceDesc ? (
             <View style={styles.examRow}>
               <Text style={styles.examLabelShort}>价格</Text>
-              <Text style={styles.examValueText}>
-                {item.totalPriceDesc} 钻石
-              </Text>
+              <Text style={styles.examValueText}>{item.totalPriceDesc} 钻石</Text>
             </View>
           ) : null}
           <View style={styles.examRow}>

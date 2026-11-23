@@ -82,8 +82,7 @@ export function useCustomerServiceCall(options: UseCustomerServiceCallOptions) {
   }, [
     accessToken,
     clearCsTimeout,
-    room?.clubId,
-    room?.serviceUserId,
+    room,
     roomId,
     roomVersion,
     serviceCalling,

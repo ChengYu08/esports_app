@@ -18,5 +18,9 @@ android {
 }
 
 dependencies {
+  testImplementation 'junit:junit:4.13.2'
   implementation 'cn.rongcloud.sdk:im_libcore:5.34.2'
+  implementation 'com.umeng.umsdk:common:10.0.1'
+  // 暂用 Android-v3 当前版本联调；收到 MSA 官方 SDK 后替换
+  implementation files('libs/oaid_sdk-2.8.0.aar')
 }

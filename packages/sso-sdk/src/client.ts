@@ -62,6 +62,7 @@ export class SsoClient {
       });
       const response = fetch(`${this.config.baseUrl}/api/server/time`, {
         signal: controller.signal,
+        headers: this.config.getCommonHeaders?.() as Record<string, string> | undefined,
       }).then((res) => res.json());
       this.timeDiffPromise = Promise.race([response, deadline])
         .then((data) => {
@@ -126,6 +127,7 @@ export class SsoClient {
 
     try {
       const headers = {
+        ...this.config.getCommonHeaders?.(),
         ...createSignature(data, method, this.config, timestamp),
         // 必须带 Referer，否则会命中 WAF 被拦截（Android 多一个尾斜杠以匹配风控白名单）
         Referer: this.referer,

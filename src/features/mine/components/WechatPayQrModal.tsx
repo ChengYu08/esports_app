@@ -29,7 +29,7 @@ export function WechatPayQrModal({
   visible: boolean;
   qrCode: string;
   moneyAmount: number;
-  starAmount: number;
+  starAmount: number | string;
   onClose: () => void;
 }) {
   const qrCardRef = useRef<View>(null);

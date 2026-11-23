@@ -2,6 +2,9 @@ package expo.modules.app.toolkit
 
 import android.net.Uri
 import android.os.Build
+import android.content.pm.PackageManager
+import android.provider.Settings
+import android.webkit.WebSettings
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
@@ -17,7 +20,13 @@ class ExpoAppToolkitModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ExpoAppToolkit")
 
-    Events("onRongPushClick")
+    Events("onRongPushClick", "onOaidCertificateStatus")
+
+    OnCreate {
+      MsaOaidManager.onCertificateStatus = { status -> sendEvent("onOaidCertificateStatus", status) }
+    }
+
+    OnDestroy { MsaOaidManager.onCertificateStatus = null }
 
     OnNewIntent { intent ->
       if (intent.getBooleanExtra("rong_push_click", false)) {
@@ -51,11 +60,108 @@ class ExpoAppToolkitModule : Module() {
       withContext(Dispatchers.IO) { md5File(uri) }
     }
 
+    AsyncFunction("getOAID") Coroutine { ->
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      MsaOaidManager.getOaid(context)
+    }
+
+    AsyncFunction("getAndroidId") Coroutine { ->
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      if (!PrivacyConsentState.isAccepted(context)) {
+        ""
+      } else {
+        runCatching {
+          Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+        }.getOrDefault("")
+      }
+    }
+
+    AsyncFunction("getWebViewUserAgent") Coroutine { ->
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      if (!PrivacyConsentState.isAccepted(context)) {
+        ""
+      } else {
+        withContext(Dispatchers.Main) {
+          runCatching { WebSettings.getDefaultUserAgent(context) }.getOrDefault("")
+        }
+      }
+    }
+
+    AsyncFunction("getAttributionAppInfo") Coroutine { ->
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      if (!PrivacyConsentState.isAccepted(context)) {
+        emptyMap<String, Any>()
+      } else {
+        val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) packageInfo.longVersionCode else {
+          @Suppress("DEPRECATION")
+          packageInfo.versionCode.toLong()
+        }
+        mapOf(
+          "packageName" to context.packageName,
+          "versionCode" to versionCode,
+          "versionName" to (packageInfo.versionName ?: ""),
+          "firstInstallTime" to packageInfo.firstInstallTime,
+        )
+      }
+    }
+
+    AsyncFunction("getPzChannel") Coroutine { ->
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      if (!PrivacyConsentState.isAccepted(context)) {
+        ""
+      } else {
+        runCatching {
+          val info = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+          info.metaData?.get("PZ_CHANNEL")?.toString().orEmpty()
+        }.getOrDefault("")
+      }
+    }
+
+    Function("getOaidCertificateState") {
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      MsaOaidManager.getCertificateState(context)
+    }
+
+    AsyncFunction("installOaidCertificate") Coroutine {
+      applicationId: String,
+      certVersion: Int,
+      fileUri: String,
+      md5: String,
+      fileName: String ->
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      withContext(Dispatchers.IO) {
+        MsaOaidManager.installCertificate(
+          context,
+          applicationId,
+          certVersion,
+          fileUri,
+          md5,
+          fileName,
+        )
+      }
+    }
+
+    AsyncFunction("clearOaidCertificate") Coroutine { version: Int, md5: String ->
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      withContext(Dispatchers.IO) { MsaOaidManager.clearCertificate(context, version, md5) }
+    }
+
     Function("markPrivacyConsentAccepted") {
       val context = appContext?.reactContext
         ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
       PrivacyConsentState.markAccepted(context)
       RongPushHook.tryInit()
+      UmengConsentHook.tryInit()
+      MsaOaidManager.initialize(context)
     }
   }
 
