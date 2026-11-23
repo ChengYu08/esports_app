@@ -9,7 +9,7 @@ import { uploadChatImage } from "@/features/message/chat-image-upload";
 import { initializeRongCloud, subscribeRongChatRoomEntries } from "@/features/message/rongcloud-im";
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
 import { getCachedVoiceChatMessages, setCachedVoiceChatMessages } from "@/features/voice-room/voice-room-message-cache";
-import { joinVoiceChatRoom, leaveVoiceChatRoom, getVoiceChatHistory, sendVoiceChatImage, sendVoiceChatMessage, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
+import { joinVoiceChatRoom, leaveVoiceChatRoom, sendVoiceChatImage, sendVoiceChatMessage, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
 import { joinVoiceRtc, leaveVoiceRtc, muteVoiceRtc } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from "@/features/voice-room/voice-room-session";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
@@ -325,16 +325,6 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     }
   }, [clubId, currentRoomId, currentRoomVersion, token]);
   useFocusEffect(useCallback(() => {
-    const chatroomId = room?.rongChatroomId;
-    if (!chatroomId) { return; }
-    const cached = getCachedVoiceChatMessages(chatroomId);
-    setMessages((current) => {
-      const known = new Set(current.map((item) => item.orderInviteId).filter(Boolean));
-      const missing = cached.filter((item) => item.id.startsWith("room-order-created:") && item.orderInviteId && !known.has(item.orderInviteId));
-      return missing.length ? [...current, ...missing].sort((a, b) => a.sentAt - b.sentAt).slice(-500) : current;
-    });
-  }, [room?.rongChatroomId, setMessages]));
-  useFocusEffect(useCallback(() => {
     refreshRoomConfig();
   }, [refreshRoomConfig]));
   useEffect(() => {
@@ -350,6 +340,12 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     const roomId = currentRoomId;
     const chatroomId = room.rongChatroomId;
     messagesRoomRef.current = chatroomId;
+    // 进房不拉云端历史（对齐 PC 端 CHANNEL 房跳过 fetchRoomMessages）；会话内重进
+    // 同房从模块缓存整体恢复，首进/切到新缓存为空时只展示进房后的实时消息
+    const cachedMessages = getCachedVoiceChatMessages(chatroomId);
+    if (cachedMessages.length > 0) {
+      setMessages(cachedMessages);
+    }
     const roomVersion = currentRoomVersion;
     const accessToken = token;
     let refreshing = false;
@@ -448,15 +444,6 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         setMessages((items) => [...items.filter((item) => item.id !== message.id && item.id !== message.localId && !(message.orderInviteId && item.orderInviteId === message.orderInviteId)), { ...message, kind: "chat" as const }].slice(-500));
       }
     });
-    getVoiceChatHistory(chatroomId).then((history) => {
-      if (active) {
-        setMessages((items) => {
-          const combined = [...history.map((item) => ({ ...item, kind: "chat" as const })), ...items];
-          const realInviteIds = new Set(combined.filter((item) => item.orderInviteId && !item.id.startsWith("room-order-restored:")).map((item) => item.orderInviteId));
-          return [...new Map(combined.filter((item) => !item.id.startsWith("room-order-restored:") || !realInviteIds.has(item.orderInviteId)).map((item) => [item.orderInviteId ? `invite:${item.orderInviteId}` : item.id, item])).values()].sort((a, b) => a.sentAt - b.sentAt).slice(-500);
-        });
-      }
-    }).catch(() => {});
     return () => { active = false; messagesRoomRef.current = undefined; refreshMicRef.current = null; stopEntries(); stopMembers(); unsubscribe(); };
   }, [currentRoomId, currentRoomVersion, room?.rongChatroomId, token, clubId, queryClient, user?.id, setMessages, refreshRoomConfig]);
 
@@ -488,19 +475,8 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
             queryClient.setQueryData<ChannelOrderInvite>(["room-order-invite", String(item.inviteId), user.id], (previous) => !previous || Number(item.version ?? 0) >= Number(previous.version ?? 0) ? item : previous);
           }
         });
-        const visible = fetched.filter((item) => String(item.roomId) === String(room.id) && (String(item.creatorUserId) === String(user.id) || String(item.buyerUserId) === String(user.id)));
-        if (visible.length) {
-          setMessages((current) => {
-            const known = new Set(current.map((item) => item.orderInviteId).filter(Boolean));
-            const missing = visible.filter((item) => !known.has(String(item.inviteId)));
-            if (!missing.length) {
-              return current;
-            }
-            const now = Date.now();
-            const restored = missing.reverse().map((item, index) => ({ id: `room-order-restored:${item.inviteId}`, orderInviteId: String(item.inviteId), userId: String(item.creatorUserId), nickname: item.creatorNickname, avatar: item.creatorAvatar || undefined, text: "代客下单邀请", kind: "chat" as const, sentAt: now + index }));
-            return [...current, ...restored].slice(-500);
-          });
-        }
+        // 轮询只同步订单面板与卡片状态（对齐 PC 端 useChannelRoomOrderSync：merge 进 store，
+        // 不往公屏补历史卡片）；公屏订单卡片只来自实时消息与会话缓存恢复
         setOrders((current) => {
           const previous = orderScopeRef.current === orderScope ? current : [];
           orderScopeRef.current = orderScope;
@@ -520,7 +496,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     refreshOrders();
     const timer = setInterval(refreshOrders, 10000);
     return () => { active = false; clearInterval(timer); };
-  }, [orderMessageIds, token, user?.id, room?.id, room?.roomVersion, setMessages, queryClient]);
+  }, [orderMessageIds, token, user?.id, room?.id, room?.roomVersion, queryClient]);
 
   // 麦位操作：返回操作后的最新快照（失败/被并发丢弃时返回 null），
   // 连麦审批的批量同意依赖返回值逐条推进，与 PC 端 mutate(accept(result)) 同口径

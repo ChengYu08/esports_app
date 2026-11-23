@@ -5,8 +5,10 @@ import * as Clipboard from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
 import { Image } from "expo-image";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import Animated, { interpolate, useAnimatedStyle, useEvent, useSharedValue } from "react-native-reanimated";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import PagerView from "react-native-pager-view";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fetchClubDetail } from "@/features/home/api/home.api";
@@ -54,6 +56,9 @@ function LobbyCapsule({ icon, label, accessibilityLabel, onPress }: { icon: numb
   );
 }
 
+// Animated 包装以支持 onPageScroll worklet：驱动 tab 下划线跟手滑动
+const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
+
 export default function ChannelLobbyScreen() {
   const insets = useSafeAreaInsets();
   const { clubId, channelId, roomId } = useLocalSearchParams<{ clubId?: string; channelId?: string; roomId?: string }>();
@@ -67,6 +72,33 @@ export default function ChannelLobbyScreen() {
   });
   const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId);
   const [tab, setTab] = useState<"chat" | "orders">("chat");
+  // 消息/发单通知双页 pager：tab 点击与手势滑动双向联动（同 ChannelDispatchScreen 模式）
+  const tabPagerRef = useRef<PagerView>(null);
+  // pager 滑动进度（position + offset），驱动红色下划线在两个 tab 之间跟手移动
+  const tabPagerProgress = useSharedValue(0);
+  const onTabPagerScroll = useEvent<{ eventName: string; position: number; offset: number }>((event) => {
+    "worklet";
+    if (event.eventName.endsWith("onPageScroll")) {
+      tabPagerProgress.value = event.position + event.offset;
+    }
+  }, ["onPageScroll"]);
+  // 指示条沿 tab 中心连线滑动，需要两个 tab 的实测位置（文案宽度不同，不写死）
+  const [tabLayouts, setTabLayouts] = useState<Record<"chat" | "orders", { x: number; width: number } | undefined>>({ chat: undefined, orders: undefined });
+  const onTabLayout = useCallback((key: "chat" | "orders", event: { nativeEvent: { layout: { x: number; width: number } } }) => {
+    const { x, width } = event.nativeEvent.layout;
+    setTabLayouts((current) => current[key]?.x === x && current[key]?.width === width ? current : { ...current, [key]: { x, width } });
+  }, []);
+  const tabIndicatorStyle = useAnimatedStyle(() => {
+    const chat = tabLayouts.chat;
+    const orders = tabLayouts.orders;
+    return {
+      opacity: chat && orders ? 1 : 0,
+      transform: [{ translateX: interpolate(tabPagerProgress.value, [0, 1], [
+        (chat ? chat.x + chat.width / 2 : 0) - 6,
+        (orders ? orders.x + orders.width / 2 : 0) - 6,
+      ], "clamp") }],
+    };
+  }, [tabLayouts]);
   const [membersSheetVisible, setMembersSheetVisible] = useState(false);
   // 房间列表弹层：底部「房间列表」胶囊拉起，支持分组折叠浏览与切房
   const [roomListVisible, setRoomListVisible] = useState(false);
@@ -179,13 +211,19 @@ export default function ChannelLobbyScreen() {
   const canApproveMic = Boolean(permissions?.canApproveMic);
   // 排队人数：对齐 PC 端 currentQueueCount，取当前麦序队列整体长度
   const queueCount = mic?.queue.length ?? 0;
-  const noticeMessages = messages.filter((message) => Boolean(message.orderInviteId));
-  const noticeIds = new Set(noticeMessages.map((message) => message.orderInviteId));
-  for (const invite of orders) {
-    if (!noticeIds.has(String(invite.inviteId))) {
-      noticeMessages.push({ id: `room-order-restored:${invite.inviteId}`, orderInviteId: String(invite.inviteId), nickname: invite.creatorNickname, avatar: invite.creatorAvatar || undefined, text: "代客下单邀请", sentAt: 0 });
+  // 发单通知只筛公屏消息中出现过、且本人是买家或发单人的邀请（对齐 PC RoomOrderNoticePanel）；
+  // 邀请详情由订单轮询补齐，未参与派单拉不到详情、或历史遗留在公屏之外的邀请都不进本页签
+  const selfId = String(user?.id ?? "");
+  const noticeMessages = messages.flatMap((message) => {
+    if (!message.orderInviteId) {
+      return [];
     }
-  }
+    const invite = orders.find((order) => String(order.inviteId) === message.orderInviteId);
+    if (!invite || (String(invite.buyerUserId) !== selfId && String(invite.creatorUserId) !== selfId)) {
+      return [];
+    }
+    return [message];
+  });
 
   const close = useCallback(async () => {
     try {
@@ -467,12 +505,19 @@ export default function ChannelLobbyScreen() {
         <>
           <ScrollView style={styles.seatsScroll} contentContainerStyle={styles.seatsContent}>{mic ? <ChannelSeats state={mic} members={members} speaking={speaking} onSeatPress={pressSeat} onMemberPress={setProfileMember} /> : error ? <Pressable onPress={retry}><Text style={styles.retry}>麦位加载失败，点击重试</Text></Pressable> : <ActivityIndicator color="#fff" />}</ScrollView>
           <View style={styles.tabs}>
-            <Pressable onPress={() => setTab("chat")} style={styles.tab}><Text style={[styles.tabText, tab === "chat" && styles.selected]}>消息</Text>{tab === "chat" ? <View style={styles.underline} /> : null}</Pressable>
-            <Pressable onPress={() => setTab("orders")} style={styles.tab}><Text style={[styles.tabText, tab === "orders" && styles.selected]}>发单通知</Text>{tab === "orders" ? <View style={styles.underline} /> : null}</Pressable>
+            <Pressable onLayout={(event) => onTabLayout("chat", event)} onPress={() => { setTab("chat"); tabPagerRef.current?.setPage(0); }} style={styles.tab}><Text style={[styles.tabText, tab === "chat" && styles.selected]}>消息</Text></Pressable>
+            <Pressable onLayout={(event) => onTabLayout("orders", event)} onPress={() => { setTab("orders"); tabPagerRef.current?.setPage(1); }} style={styles.tab}><Text style={[styles.tabText, tab === "orders" && styles.selected]}>发单通知</Text></Pressable>
+            {/* 红色指示条单条挂在 tab 栏坐标系，随 pager 进度沿 tab 中心连线滑动（对齐首页/派单屏跟手体验） */}
+            <Animated.View pointerEvents="none" style={[styles.underline, tabIndicatorStyle]} />
           </View>
-          {tab === "chat" ? (
-            <FlatList ref={listRef} onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; }} onContentSizeChange={() => { if (nearBottom.current) { listRef.current?.scrollToEnd({ animated: false }); } }} style={styles.messages} data={messages} keyExtractor={(item) => item.id} ListHeaderComponent={<><View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>遵守法律法规，做文明网友！</Text></View>{room.notice ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: item.nickname, avatar: item.avatar })}><Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><Text style={styles.messageName}>{(() => { const role = members.find((member) => String(member.userId) === String(item.userId)); const color = role?.roleCode ? ROLE_TAG_COLORS[role.roleCode] : undefined; return role?.roleName && color ? <Text style={{ color: color.text, backgroundColor: color.bg, fontSize: 10, fontWeight: "600" }}>{` ${role.roleName} `}</Text> : null; })()} {" "}{item.nickname || (item.userId ? `用户${item.userId}` : "房间消息")}</Text><View style={[styles.bubble, !item.orderInviteId && styles.bubbleHug]}>{item.orderInviteId && orders.find((order) => String(order.inviteId) === item.orderInviteId) ? <RoomOrderNoticeCard invite={orders.find((order) => String(order.inviteId) === item.orderInviteId)!} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} /> : item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>} />
-          ) : <FlatList style={styles.messages} data={noticeMessages} keyExtractor={(item) => item.id} ListEmptyComponent={<Text style={styles.empty}>暂无发单通知</Text>} renderItem={({ item }) => { const invite = orders.find((order) => String(order.inviteId) === item.orderInviteId); return <View style={styles.notice}><View style={styles.noticeSender}><Image source={invite?.creatorAvatar || item.avatar ? { uri: invite?.creatorAvatar || item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.noticeSenderAvatar} /><Text style={styles.noticeSenderName} numberOfLines={1}>{invite?.creatorNickname || item.nickname || "接待"}</Text></View>{invite ? <RoomOrderNoticeCard invite={invite} /> : <RoomOrderPublicNotice summary={item.orderInviteSummary} />}</View>; }} />}
+          <AnimatedPagerView ref={tabPagerRef} style={styles.pager} initialPage={0} onPageScroll={onTabPagerScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>} onPageSelected={(event) => setTab(event.nativeEvent.position === 1 ? "orders" : "chat")}>
+            <View style={styles.pagerPage} collapsable={false}>
+              <FlatList ref={listRef} onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; }} onContentSizeChange={() => { if (nearBottom.current) { listRef.current?.scrollToEnd({ animated: false }); } }} style={styles.messages} data={messages} keyExtractor={(item) => item.id} ListHeaderComponent={<><View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>官方不会以任何名义引导线下交易、索要账号密码或验证码，请仅在平台内完成支付。</Text></View>{room.notice?.trim() ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: item.nickname, avatar: item.avatar })}><Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><Text style={styles.messageName}>{(() => { const role = members.find((member) => String(member.userId) === String(item.userId)); const color = role?.roleCode ? ROLE_TAG_COLORS[role.roleCode] : undefined; return role?.roleName && color ? <Text style={{ color: color.text, backgroundColor: color.bg, fontSize: 10, fontWeight: "600" }}>{` ${role.roleName} `}</Text> : null; })()} {" "}{item.nickname || (item.userId ? `用户${item.userId}` : "房间消息")}</Text><View style={[styles.bubble, !item.orderInviteId && styles.bubbleHug]}>{item.orderInviteId && orders.find((order) => String(order.inviteId) === item.orderInviteId) ? <RoomOrderNoticeCard invite={orders.find((order) => String(order.inviteId) === item.orderInviteId)!} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} /> : item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>} />
+            </View>
+            <View style={styles.pagerPage} collapsable={false}>
+              <FlatList style={styles.messages} data={noticeMessages} keyExtractor={(item) => item.id} ListEmptyComponent={<Text style={styles.empty}>暂无发单通知</Text>} renderItem={({ item }) => { const invite = orders.find((order) => String(order.inviteId) === item.orderInviteId); return <View style={styles.notice}><View style={styles.noticeSender}><Image source={invite?.creatorAvatar || item.avatar ? { uri: invite?.creatorAvatar || item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.noticeSenderAvatar} /><Text style={styles.noticeSenderName} numberOfLines={1}>{invite?.creatorNickname || item.nickname || "接待"}</Text></View>{invite ? <RoomOrderNoticeCard invite={invite} /> : <RoomOrderPublicNotice summary={item.orderInviteSummary} />}</View>; }} />
+            </View>
+          </AnimatedPagerView>
           {error || (tab === "orders" && orderError) ? <Text style={styles.error}>{error || orderError}</Text> : null}
           {/* 底部胶囊组：静态渲染，无入场/布局动画——LinearTransition/FadeIn 的动画中间态在消息
               高频重渲染下会卡在旧位置，画到聊天滚动区上造成重叠；静态布局天然由 flex 让位互不重叠 */}
@@ -599,11 +644,12 @@ const styles = StyleSheet.create({
   subtitle: { flexDirection: "row", alignItems: "center", gap: 6 }, subtitleText: { color: "rgba(255,255,255,0.6)", fontSize: 11, lineHeight: 16 }, subtitleDivider: { width: 1, height: 8, backgroundColor: "rgba(255,255,255,0.2)" }, navActions: { flexDirection: "row", alignItems: "center" }, navButton: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 }, centerText: { color: "#fff" }, retry: { color: "#FE1F4C" },
   seatsScroll: { flexGrow: 0, maxHeight: 260 }, seatsContent: { paddingTop: 16, paddingBottom: 16 },
-  tabs: { flexDirection: "row", paddingHorizontal: 16, gap: 24 }, tab: { height: 32, alignItems: "center" }, tabText: { fontSize: 14, lineHeight: 22, color: "rgba(255,255,255,0.6)" }, selected: { color: "#fff", fontWeight: "500" }, underline: { position: "absolute", bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" },
+  tabs: { flexDirection: "row", paddingHorizontal: 16, gap: 24 }, tab: { height: 32, alignItems: "center" }, tabText: { fontSize: 14, lineHeight: 22, color: "rgba(255,255,255,0.6)" }, selected: { color: "#fff", fontWeight: "500" }, underline: { position: "absolute", left: 0, bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" },
   messages: { flex: 1, marginHorizontal: 16, marginTop: 12 }, notice: { backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 6, marginBottom: 4 }, noticeTitle: { color: "#FF943D", fontSize: 12, lineHeight: 18, fontWeight: "500" }, messageText: { color: "#fff", fontSize: 14, lineHeight: 22 },
   noticeSender: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 }, noticeSenderAvatar: { width: 20, height: 20, borderRadius: 10 }, noticeSenderName: { color: "#fff", fontSize: 12, lineHeight: 18, flexShrink: 1 },
   message: { flexDirection: "row", gap: 8, paddingVertical: 6 }, messageAvatar: { width: 36, height: 36, borderRadius: 18 }, messageBody: { flex: 1, gap: 2 }, messageName: { color: "#fff", fontSize: 12, lineHeight: 18 }, bubble: { backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 8, paddingVertical: 6, paddingHorizontal: 8 }, // 文字/图片气泡宽度自适应内容；订单通知卡保持撑满整行
-  bubbleHug: { alignSelf: "flex-start" }, empty: { color: "rgba(255,255,255,0.6)", textAlign: "center", marginTop: 32 },
+  bubbleHug: { alignSelf: "flex-start" }, empty: { color: "rgba(255,255,255,0.6)", fontSize: 14, textAlign: "center", marginTop: 32 },
+  pager: { flex: 1 }, pagerPage: { flex: 1 },
   messageImage: { width: 80, height: 73, borderRadius: 8 },
   error: { color: "#FF943D", paddingHorizontal: 16, fontSize: 12 }, capsules: { paddingHorizontal: 16, paddingVertical: 4, flexDirection: "row", gap: 8 }, capsule: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderColor: "rgba(255,255,255,0.3)", borderRadius: 20, paddingHorizontal: 8, paddingVertical: 4 }, capsuleIcon: { width: 16, height: 16 }, capsuleText: { color: "#fff", fontSize: 12, lineHeight: 18, fontWeight: "500" }, navIcon: { width: 24, height: 24 },
   commentBackdrop: StyleSheet.absoluteFill,
