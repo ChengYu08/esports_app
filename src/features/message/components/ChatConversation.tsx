@@ -1,3 +1,4 @@
+import { useChannelWindow } from "@/features/channel/channel-window";
 import { useAuthStore } from "@esports/auth";
 import {
   Channel20Regular,
@@ -432,10 +433,7 @@ export function ChatConversation({
           }
           const target = await resolveChannelInviteTarget(clubId, roomId);
           navigateWithSheetDismiss(() => {
-            router.push({
-              pathname: "/club/channel-lobby",
-              params: { clubId, channelId: target.channelId, channelName: target.channelName, roomId },
-            });
+            useChannelWindow.getState().open({ clubId, channelId: target.channelId, roomId });
           }, false);
         } catch (cause) {
           void useAppConfirm.getState().confirm({

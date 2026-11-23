@@ -46,6 +46,7 @@ import ExpoAppToolkit from "../../modules/expo-app-toolkit";
 import { D_DIN_PRO_FONTS } from "@/shared/theme/typography";
 import { VoiceRoomKickListener } from "@/features/voice-room/components/VoiceRoomKickListener";
 import { VoiceRoomMiniPlayer } from "@/features/voice-room/components/VoiceRoomMiniPlayer";
+import { ChannelWindowHost } from "@/features/channel/components/ChannelWindowHost";
 import { ChannelMiniBar } from "@/features/channel/components/ChannelMiniBar";
 import { VoiceRoomJoinedSyncHost } from "@/features/voice-room/use-sync-joined-voice-room";
 import { checkVoiceDeviceRelease } from "@/features/voice-room/voice-room-device";
@@ -375,6 +376,7 @@ export default function RootLayout() {
               />
               <ActionNoticeHost />
               <VoiceRoomMiniPlayer />
+              <ChannelWindowHost />
               <ChannelMiniBar />
               <VoiceRoomJoinedSyncHost enabled={privacyAccepted} />
               <VoiceRoomKickListener />

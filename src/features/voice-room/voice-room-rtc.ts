@@ -19,6 +19,7 @@ export type VoiceRtcCallbacks = {
   onRemoteAudioActive?: (uid: string) => void;
   onSpeakingChanged?: (uids: string[]) => void;
   onConnectionRejected?: () => void;
+  onConnectionStateChanged?: (state: "connected" | "connecting" | "failed") => void;
 };
 
 /** joinChannel 被拒：用户仍在频道内（须等 Disconnected 后再 join） */
@@ -241,6 +242,10 @@ async function createEngineAndJoin(
       if (engine !== current) {
         return;
       }
+      activeCallbacks?.onConnectionStateChanged?.(
+        state === agora.ConnectionStateType.ConnectionStateConnected ? "connected" :
+          isDisconnectedState(state, agora) ? "failed" : "connecting",
+      );
       if (isDisconnectedState(state, agora)) {
         notifyDisconnected();
         finishJoin(new Error(`语音连接失败（${reason}）`));

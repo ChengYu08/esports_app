@@ -1,7 +1,6 @@
 import { useAuthStore } from "@esports/auth";
 import { randomUUID } from "expo-crypto";
 import { useQueryClient } from "@tanstack/react-query";
-import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
 
 import { useUserProfileStore } from "@/features/auth/user-profile-store";
@@ -59,6 +58,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   const [orderError, setOrderError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
+  const [voiceConnection, setVoiceConnection] = useState<"connected" | "connecting" | "failed">("connecting");
   const [revision, setRevision] = useState(0);
   const [password, setPassword] = useState<string | undefined>();
   // 进房目标房间：私聊邀请卡带 roomId 进入时作为初始值（对齐 PC 端分享 roomId 明确进房），
@@ -233,7 +233,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         if (!valid() || useVoiceRoomSessionStore.getState().joiningRoom !== session) {
           throw new Error("入房已取消");
         }
-        const rtcJoined = await joinVoiceRtc({ appId: rtc.appId, token: rtcToken, channelName: rtcChannel, uid: Number(rtc.uid || rtc.agoraUid || user.id), callbacks: { onSpeakingChanged: (ids) => {
+        const rtcJoined = await joinVoiceRtc({ appId: rtc.appId, token: rtcToken, channelName: rtcChannel, uid: Number(rtc.uid || rtc.agoraUid || user.id), callbacks: { onConnectionStateChanged: (state) => { if (!cancelled) { setVoiceConnection(state); } }, onSpeakingChanged: (ids) => {
           if (!cancelled) {
             // 音量回调每 200ms 都会带新数组进来：内容没变时返回原引用，避免无意义的重渲染累积触发 Maximum update depth
             setSpeaking((previous) => {
@@ -245,6 +245,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         if (!rtcJoined || !valid() || !useVoiceRoomSessionStore.getState().completeRoomJoin(session)) {
           throw new Error("语音频道连接失败");
         }
+        setVoiceConnection("connected");
         // 切房进入新房间：清掉上一房间的消息/麦位/在房等，避免旧数据串房，等待新房间数据刷新
         setMessages([]);
         setMic(null);
@@ -324,9 +325,9 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       // 下次房间事件或定时刷新时重试。
     }
   }, [clubId, currentRoomId, currentRoomVersion, token]);
-  useFocusEffect(useCallback(() => {
+  useEffect(() => {
     refreshRoomConfig();
-  }, [refreshRoomConfig]));
+  }, [refreshRoomConfig]);
   useEffect(() => {
     const timer = setInterval(refreshRoomConfig, 15000);
     return () => { clearInterval(timer); configRequestRef.current += 1; };
@@ -569,14 +570,23 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   // 麦克风开关（对齐 PC 端 useChannelMic.setMicOpen）：先记偏好并立即切本地 RTC 静音，
   // 在麦时若服务端席位闭麦状态与目标相悖，再发 MUTE 操作同步给全房；返回本地 RTC 是否切换成功
   const setMicOpen = useCallback(async (open: boolean) => {
-    setMicOpenPreference(open);
-    const rtcResult = muteVoiceRtc(!open);
     const seat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
-    if (seat && seat.muted === open) {
-      await operate({ type: "MUTE", micId: seat.micId, muted: !open });
+    const previousOpen = seat ? !seat.muted : micOpenPreference;
+    const rtcResult = muteVoiceRtc(!open);
+    if (rtcResult !== 0) {
+      return false;
     }
-    return rtcResult === 0;
-  }, [mic, user?.id, operate]);
+    setMicOpenPreference(open);
+    if (seat && seat.muted === open) {
+      const result = await operate({ type: "MUTE", micId: seat.micId, muted: !open });
+      if (!result) {
+        muteVoiceRtc(!previousOpen);
+        setMicOpenPreference(previousOpen);
+        return false;
+      }
+    }
+    return true;
+  }, [mic, micOpenPreference, user?.id, operate]);
 
   // 上麦后自动对齐（对齐 PC 端 alignedMicId watcher）：服务端席位默认闭麦，
   // 上麦前预设了开麦偏好时，上新席位后自动发 MUTE 把闭麦状态对齐成偏好；每个席位只同步一次
@@ -708,7 +718,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   // 麦克风开关状态（对齐 PC 端 micOpen）：在麦以席位闭麦状态为准，未在麦看开麦偏好
   const selfSeat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
   const micOpen = selfSeat ? !selfSeat.muted : micOpenPreference;
-  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword: (value: string, blockedRoomId?: string) => { if (blockedRoomId) { setTargetRoomId(blockedRoomId); } setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1), targetRoomId, passwordBlockedRoom };
+  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, voiceConnection, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword: (value: string, blockedRoomId?: string) => { if (blockedRoomId) { setTargetRoomId(blockedRoomId); } setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1), targetRoomId, passwordBlockedRoom };
 }
 
 function joinedIdSafe(room: ChannelRoom, activeRoom: ActiveVoiceRoom | null) {

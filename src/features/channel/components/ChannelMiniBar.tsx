@@ -1,11 +1,12 @@
+import { useChannelWindow } from "../channel-window";
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
-import { router, usePathname } from "expo-router";
-import { useMemo, useState } from "react";
+import { usePathname } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Animated, { clamp, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import Animated, { clamp, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "@esports/auth";
 
@@ -14,6 +15,10 @@ import { voiceRoomApi } from "@/features/voice-room/voice-room.api";
 import { leaveVoiceChatRoom } from "@/features/voice-room/voice-room-rongcloud";
 import { leaveVoiceRtc, muteVoiceRtc } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
+
+function saveMiniBarPoint(x: number, y: number) {
+  useChannelWindow.getState().setPoint({ x, y });
+}
 
 const fallbackClubIcon = require("../../../../assets/images/channel/club-icon.png");
 
@@ -41,6 +46,7 @@ const EDGE_MARGIN = 12;
  */
 export function ChannelMiniBar() {
   const pathname = usePathname();
+  const windowMode = useChannelWindow((state) => state.mode);
   const token = useAuthStore((state) => state.accessToken);
   const room = useVoiceRoomSessionStore((state) => state.activeRoom);
   const insets = useSafeAreaInsets();
@@ -59,6 +65,11 @@ export function ChannelMiniBar() {
 
   // 拖动位移（对齐悬浮球：基准位 + 位移 clamp，胶囊隐藏期间组件保持挂载，位置不丢）。
   // 横向基准贴右缘（right: 12），translateX 0 = 右缘，负值向左移；纵向基准距底 204
+  const visibility = useSharedValue(windowMode === "open" ? 0 : 1);
+  useEffect(() => {
+    visibility.set(withTiming(windowMode === "open" ? 0 : 1, { duration: 200 }));
+  }, [windowMode, visibility]);
+  const visibilityStyle = useAnimatedStyle(() => ({ opacity: visibility.get() }));
   const barWidth = useSharedValue(0);
   const offsetX = useSharedValue(0);
   const offsetY = useSharedValue(0);
@@ -88,10 +99,13 @@ export function ChannelMiniBar() {
         const shift = Math.max(0, screenWidth - EDGE_MARGIN * 2 - barWidth.get());
         // 松手按当前位置就近吸附左/右边缘（中点为界），纵向留在拖动位置
         const currentX = clamp(dragStartX.get() + event.translationX, -shift, 0);
-        offsetX.value = withSpring(currentX <= -shift / 2 ? -shift : 0);
-        offsetY.value = withSpring(clamp(dragStartY.get() + event.translationY, minY, maxY));
+        offsetX.set(withSpring(currentX <= -shift / 2 ? -shift : 0));
+        const targetX = currentX <= -shift / 2 ? -shift : 0;
+        const targetY = clamp(dragStartY.get() + event.translationY, minY, maxY);
+        offsetY.set(withSpring(targetY));
+        runOnJS(saveMiniBarPoint)(screenWidth - EDGE_MARGIN - barWidth.get() / 2 + targetX, defaultY + targetY + BAR_HEIGHT / 2);
       });
-  }, [barWidth, dragStartX, dragStartY, maxY, minY, offsetX, offsetY, screenHeight, screenWidth]);
+  }, [barWidth, dragStartX, dragStartY, maxY, minY, offsetX, offsetY, screenWidth, defaultY]);
 
   const positionStyle = useAnimatedStyle(() => ({
     transform: [
@@ -106,10 +120,7 @@ export function ChannelMiniBar() {
 
   // 最小化回大厅：带俱乐部/频道上下文重新进栈，进房流程由 useChannelLobby 依据在房会话恢复
   function openRoom() {
-    router.push({
-      pathname: "/club/channel-lobby",
-      params: { clubId: String(room?.clubId), channelId: String(room?.channelId), channelName: room.roomName },
-    });
+    useChannelWindow.getState().open({ clubId: String(room?.clubId), channelId: String(room?.channelId), roomId: room?.roomId }, "icon");
   }
 
   // 退出频道房：与 use-channel-lobby.leave 同序——静音并退服务端房间，成功后才清本地 RTC/IM 连接与会话
@@ -136,15 +147,20 @@ export function ChannelMiniBar() {
       await Promise.allSettled([leaveVoiceRtc(), room.rongChatroomId ? leaveVoiceChatRoom(room.rongChatroomId) : Promise.resolve()]);
       if (isCurrent()) {
         useVoiceRoomSessionStore.getState().clearActiveRoom(room.roomId);
+        useChannelWindow.getState().close();
       }
     }
     setLeaving(false);
   }
 
   return (
-    <View pointerEvents="box-none" style={styles.overlay}>
+    <View pointerEvents={windowMode === "open" ? "none" : "box-none"} style={styles.overlay}>
       <GestureDetector gesture={gesture}>
-        <Animated.View onLayout={(event) => { barWidth.set(event.nativeEvent.layout.width); }} style={[styles.bar, positionStyle]}>
+        <Animated.View onLayout={(event) => {
+          const width = event.nativeEvent.layout.width;
+          barWidth.set(width);
+          useChannelWindow.getState().setPoint({ x: screenWidth - EDGE_MARGIN - width / 2 + offsetX.get(), y: defaultY + offsetY.get() + BAR_HEIGHT / 2 });
+        }} style={[styles.bar, positionStyle, visibilityStyle]}>
           <Pressable
             accessible
             accessibilityRole="button"

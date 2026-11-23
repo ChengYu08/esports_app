@@ -1,3 +1,4 @@
+import { useChannelWindow } from "@/features/channel/channel-window";
 import {
   ClubDetailMemberSkeletonList,
   ClubDetailSkeleton,
@@ -419,15 +420,8 @@ export default function ClubDetailScreen() {
       return;
     }
     channelNavigationRef.current = true;
-    router.push({
-      pathname: "/club/channel-lobby",
-      params: {
-        clubId: club.id,
-        channelId: clubChannel.id,
-        channelName: clubChannel.channelName,
-        ...(roomId ? { roomId } : {}),
-      },
-    });
+    useChannelWindow.getState().open({ clubId: String(club.id), channelId: String(clubChannel.id), roomId });
+    channelNavigationRef.current = false;
   }, [club, clubChannel]);
   /** 频道大厅 Tab：仅切换页内内容区，不跳转 */
   const openChannelLobby = useCallback(() => {

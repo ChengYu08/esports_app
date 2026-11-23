@@ -1,5 +1,6 @@
 import { Image } from "expo-image";
 import { memo } from "react";
+import Animated, { FadeIn } from "react-native-reanimated";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { ChannelMicState } from "../api/channel.api";
@@ -46,7 +47,7 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
           >
             <View style={styles.avatarWrap}>
               {seat ? (
-                <>
+                <Animated.View key={String(seat.userId)} entering={FadeIn.duration(180)} style={styles.avatarWrap}>
                   {/* 说话波纹：三圈同心圆，由外到内描边渐实（对齐 Figma） */}
                   {isSpeaking ? (
                     <>
@@ -57,9 +58,9 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
                   ) : null}
                   <Image source={member?.headImage ? { uri: member.headImage } : require("../../../../assets/images/avatar_default.webp")} style={styles.avatar} contentFit="cover" />
                   {seat.muted ? <Image source={SEAT_MUTED} style={styles.muted} /> : <Image source={isSpeaking ? SEAT_MIC_ON : SEAT_MIC_IDLE} style={styles.micStatus} />}
-                </>
+                </Animated.View>
               ) : (
-                <Image source={SEAT_EMPTY} style={styles.emptyAvatar} />
+                <Animated.View key="empty" entering={FadeIn.duration(180)}><Image source={SEAT_EMPTY} style={styles.emptyAvatar} /></Animated.View>
               )}
             </View>
             <View style={styles.nameRow}>
