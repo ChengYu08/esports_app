@@ -623,7 +623,7 @@ export default function VoiceRoomScreen() {
       });
       return;
     }
-    const inviteLink = `https://djpc.jlgkj.top/chat?type=chat-room&id=${encodeURIComponent(roomId)}&v=${encodeURIComponent(String(room.roomVersion ?? "1"))}`;
+    const inviteLink = `https://djpc.jiaolongge.cn/chat?type=chat-room&id=${encodeURIComponent(roomId)}&v=${encodeURIComponent(String(room.roomVersion ?? "1"))}`;
     try {
       await Clipboard.setStringAsync(inviteLink);
       Toast.show("邀请链接已复制，去发给好友吧", {

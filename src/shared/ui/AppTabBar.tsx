@@ -15,12 +15,12 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { preloadMatchIntroVideo } from "@/features/match/match-intro-player";
 import { useMessageStore } from "@/features/message/message-store";
 import {
   formatUnreadCount,
   sumVisibleUnreadCount,
 } from "@/features/message/message-unread";
-import { preloadMatchIntroVideo } from "@/features/match/match-intro-player";
 import { motionEasing } from "@/shared/motion/tokens";
 import {
   getProtectedNavigationAction,
@@ -56,7 +56,7 @@ const items = [
   },
   {
     route: "discover",
-    label: "发现",
+    label: "俱乐部",
     // 内容为原首页：沿用盼友圈图标作为发现入口视觉。
     icon: require("../../../assets/svgs/tab-community.svg"),
     selectedIcon: require("../../../assets/svgs/tab-community-selected.svg"),

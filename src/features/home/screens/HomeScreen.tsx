@@ -20,6 +20,7 @@ import {
 } from "@/features/home/hooks/use-home-data";
 import {
   hasHomePopupShownThisSession,
+  isHomePopupEnabled,
   markHomePopupShownThisSession,
 } from "@/features/home/home-popup-session";
 import {
@@ -29,7 +30,7 @@ import {
 } from "@/features/startup-dialog/startup-dialog-gate";
 import { useIsFocused } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
@@ -119,33 +120,40 @@ export default function HomeScreen({
     (games.data ?? []).some((item) => String(item.id) === game)
       ? game
       : "";
-  const homePopupQuery = useHomePopup(topTab === "home" && focused);
-  const [homePopupVisible, setHomePopupVisible] = useState(false);
+  const homePopupEnabled = isHomePopupEnabled(Platform.OS);
+  const homePopupQuery = useHomePopup(
+    homePopupEnabled && topTab === "home" && focused,
+  );
+  const [homePopupDismissed, setHomePopupDismissed] = useState(false);
   const canPresentHomePopup = useStartupDialogGate((state) =>
     state.canPresent("homePopup"),
   );
   const homePopup = homePopupQuery.data ?? null;
+  const homePopupVisible = Boolean(
+    homePopupEnabled &&
+      topTab === "home" &&
+      focused &&
+      !homePopupDismissed &&
+      !hasHomePopupShownThisSession() &&
+      homePopup &&
+      homePopup.items.length > 0 &&
+      canPresentHomePopup,
+  );
 
   useEffect(() => {
-    if (topTab !== "home" || !focused) {
+    if (!homePopupEnabled) {
+      markStartupDialogDone("homePopup");
       return;
     }
-    if (hasHomePopupShownThisSession()) {
-      return;
-    }
-    if (!homePopup || homePopup.items.length === 0) {
-      return;
-    }
-    if (!canPresentHomePopup) {
+    if (!homePopupVisible) {
       return;
     }
     markStartupDialogActive("homePopup");
-    setHomePopupVisible(true);
-  }, [canPresentHomePopup, focused, homePopup, topTab]);
+  }, [homePopupEnabled, homePopupVisible]);
 
   const dismissHomePopup = useCallback(() => {
     markHomePopupShownThisSession();
-    setHomePopupVisible(false);
+    setHomePopupDismissed(true);
     markStartupDialogDone("homePopup");
   }, []);
 
@@ -380,7 +388,7 @@ export default function HomeScreen({
           ))}
         </AnimatedPagerView>
       </HorizontalSwipePriorityContext.Provider>
-      {homePopup ? (
+      {homePopupEnabled && homePopup ? (
         <HomePopupModal
           visible={homePopupVisible}
           items={homePopup.items}

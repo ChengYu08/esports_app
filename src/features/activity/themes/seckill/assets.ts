@@ -1,4 +1,4 @@
-const OSS_BASE = "https://djoss.panzhi.com/dj-oss-upload/moblie";
+const OSS_BASE = "https://djoss.jiaolongge.cn/dj-oss-upload/moblie";
 
 export const ACTIVITY_SECKILL_ASSETS = {
   bg: `${OSS_BASE}/bg_activity_seckill.webp`,

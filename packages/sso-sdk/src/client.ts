@@ -33,8 +33,8 @@ export class SsoClient {
     };
     const defaultReferer =
       this.config.os === "iOS"
-        ? "https://djpc.jlgkj.top"
-        : "https://dj.panzhi.com";
+        ? "https://djpc.jiaolongge.cn"
+        : "https://dj.jiaolongge.cn";
     // 后端风控白名单要求 Android 的 Referer 带尾斜杠，iOS 不带
     this.referer =
       this.config.referer ??
@@ -55,10 +55,13 @@ export class SsoClient {
       let timer: ReturnType<typeof setTimeout>;
       // 时间同步发生在业务请求超时计时之前，必须独立限时，且覆盖响应体读取。
       const deadline = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          reject(new Error("服务器时间同步超时"));
-          controller.abort();
-        }, Math.min(this.config.timeoutMs ?? 5_000, 5_000));
+        timer = setTimeout(
+          () => {
+            reject(new Error("服务器时间同步超时"));
+            controller.abort();
+          },
+          Math.min(this.config.timeoutMs ?? 5_000, 5_000),
+        );
       });
       const response = fetch(`${this.config.baseUrl}/api/server/time`, {
         signal: controller.signal,

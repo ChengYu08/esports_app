@@ -12,7 +12,7 @@ React Native 统一认证客户端，按 Web SSO 的 OAuth2 接口和签名协�
 
 ```ts
 const client = new SsoClient({
-  baseUrl: "https://auth.yingbowl.com",
+  baseUrl: "https://auth.jiaolongge.cn",
   clientAppId: "dianjing-android",
   clientSecret: runtimeSecret,
   os: "Android",

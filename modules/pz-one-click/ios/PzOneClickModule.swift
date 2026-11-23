@@ -4,11 +4,7 @@ import ExpoModulesCore
 import UIKit
 
 private let quickLoginTag = "[DEBUG-QUICK-LOGIN]"
-#if DEBUG
-private let protocolBaseURL = "https://djpc.yingbowl.com"
-#else
-private let protocolBaseURL = "https://djpc.jlgkj.top"
-#endif
+private let protocolBaseURL = "https://djpc.jiaolongge.cn"
 // 协议编码按平台追加 `_ios` 后缀，与 RN 侧 links.ts 的 protocolCode 规则一致（后台按平台区分协议内容）
 private let userAgreementURL = "\(protocolBaseURL)/public/protocols?code=user_server_ios"
 private let privacyPolicyURL = "\(protocolBaseURL)/public/protocols?code=user_privacy_ios"

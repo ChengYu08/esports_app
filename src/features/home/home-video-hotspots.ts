@@ -38,7 +38,7 @@ export const HOME_VIDEO_HOTSPOTS: readonly HomeVideoHotspot[] = [
   },
   {
     id: "panzhi-club",
-    accessibilityLabel: "进入盼之俱乐部主页",
+    accessibilityLabel: "进入游戏俱乐部",
     action: "panzhiClub",
     frame: { x: 55, y: 230, width: 290, height: 215 },
   },

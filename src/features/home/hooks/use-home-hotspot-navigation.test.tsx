@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
     accessToken: "token" as string | null,
     user: { id: "user" } as { id: string } | null,
   },
-  fetchClubPage: vi.fn(),
   navigate: vi.fn(),
   preloadMatchIntroVideo: vi.fn(),
   push: vi.fn(),
@@ -25,16 +24,16 @@ vi.mock("@esports/auth", () => ({
   ) => selector(mocks.authState),
 }));
 
+vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
+}));
+
 vi.mock("expo-router", () => ({
   router: {
     navigate: mocks.navigate,
     push: mocks.push,
     replace: mocks.replace,
   },
-}));
-
-vi.mock("@/features/home/api/home.api", () => ({
-  fetchClubPage: mocks.fetchClubPage,
 }));
 
 vi.mock("@/features/match/match-intro-player", () => ({
@@ -80,11 +79,6 @@ afterEach(async () => {
 
 describe("首页视频热区导航", () => {
   it("建筑与角色入口跳转到对应页面", async () => {
-    mocks.fetchClubPage.mockResolvedValue({
-      items: [{ id: "first-club" }],
-      hasMore: false,
-      nextPage: 2,
-    });
     await act(async () => {
       renderer = create(<Harness />);
     });
@@ -113,21 +107,6 @@ describe("首页视频热区导航", () => {
     expect(mocks.navigate).toHaveBeenLastCalledWith({
       pathname: "/(tabs)/discover",
       params: { contentTab: "god", requestId: "2" },
-    });
-
-    await act(async () => {
-      await getNavigation().openPanzhiClub();
-    });
-    expect(mocks.push).not.toHaveBeenCalledWith({
-      pathname: "/club/[id]",
-      params: { id: "first-club" },
-    });
-    await act(async () => {
-      await getNavigation().finishHouseTransition();
-    });
-    expect(mocks.push).toHaveBeenLastCalledWith({
-      pathname: "/club/[id]",
-      params: { id: "first-club" },
     });
 
     await act(async () => {
@@ -160,29 +139,37 @@ describe("首页视频热区导航", () => {
     expect(mocks.push).not.toHaveBeenCalledWith("/match");
   });
 
-  it("片头预加载完成后才进入一键匹配页", async () => {
-    let finishPreload: ((value: object) => void) | undefined;
-    const preloadTask = new Promise<object>((resolve) => {
-      finishPreload = resolve;
-    });
+  it("片头预加载未完成时一键匹配仍立即响应", async () => {
+    const preloadTask = new Promise<object>(() => undefined);
     mocks.preloadMatchIntroVideo.mockImplementation(() => preloadTask);
 
     await act(async () => {
       renderer = create(<Harness />);
     });
 
-    const navigationTask = getNavigation().openQuickMatch();
-    expect(mocks.push).not.toHaveBeenCalledWith("/match");
-
     await act(async () => {
-      finishPreload?.({});
-      await navigationTask;
+      getNavigation().openQuickMatch();
     });
+
     expect(mocks.push).toHaveBeenCalledWith("/match");
   });
 
-  it("俱乐部请求失败时在转场结束后提示且不跳转", async () => {
-    mocks.fetchClubPage.mockRejectedValue(new Error("network"));
+  it("转场视频预加载未完成时建筑热区仍立即显示转场", async () => {
+    const preloadTask = new Promise<object>(() => undefined);
+    mocks.preloadMatchIntroVideo.mockImplementation(() => preloadTask);
+
+    await act(async () => {
+      renderer = create(<Harness />);
+    });
+
+    await act(async () => {
+      getNavigation().openGameClub();
+    });
+
+    expect(getNavigation().houseTransitionVisible).toBe(true);
+  });
+
+  it("盼之电竞房子在转场结束后直接进入游戏俱乐部首页", async () => {
     await act(async () => {
       renderer = create(<Harness />);
     });
@@ -194,10 +181,33 @@ describe("首页视频热区导航", () => {
       await getNavigation().finishHouseTransition();
     });
 
-    expect(mocks.showToast).toHaveBeenCalledWith("俱乐部加载失败，请稍后重试");
+    expect(mocks.navigate).toHaveBeenCalledWith({
+      pathname: "/(tabs)/discover",
+      params: { contentTab: "club", requestId: "1" },
+    });
     expect(mocks.push).not.toHaveBeenCalledWith(
       expect.objectContaining({ pathname: "/club/[id]" }),
     );
+    expect(mocks.showToast).not.toHaveBeenCalled();
     expect(getNavigation().houseTransitionVisible).toBe(false);
+  });
+
+  it("iOS 完成一次穿梭导航后返回首页仍可再次点击热区", async () => {
+    await act(async () => {
+      renderer = create(<Harness />);
+    });
+
+    await act(async () => {
+      getNavigation().openGameClub();
+    });
+    await act(async () => {
+      await getNavigation().finishHouseTransition();
+    });
+
+    await act(async () => {
+      getNavigation().openGameGod();
+    });
+
+    expect(getNavigation().houseTransitionVisible).toBe(true);
   });
 });

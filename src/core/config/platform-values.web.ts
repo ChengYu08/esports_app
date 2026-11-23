@@ -1,7 +1,6 @@
 // 各平台仅引用本端使用的环境变量。
 export const platformValues = {
   EXPO_PUBLIC_AGORA_APP_ID: process.env.EXPO_PUBLIC_AGORA_APP_ID,
-  EXPO_PUBLIC_ALIPAY_APP_ID: undefined,
   EXPO_PUBLIC_ALIYUN_ANDROID_AUTH_KEY: undefined,
   EXPO_PUBLIC_ALIYUN_IOS_AUTH_KEY: undefined,
   EXPO_PUBLIC_API_BASE_URL_ANDROID: undefined,

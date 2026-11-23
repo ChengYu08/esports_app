@@ -1,5 +1,4 @@
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
-import { router } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
@@ -15,6 +14,7 @@ import {
   type ConfirmPayState,
 } from "@/features/match/quick-match-confirm-pay";
 import { useStarBalance } from "@/features/mine/hooks/use-star-balance";
+import { navigateToStarRecharge } from "@/features/mine/navigate-star-recharge";
 import { getDDinProStyle } from "@/shared/theme/typography";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
@@ -133,7 +133,7 @@ export function MatchPaySheet({
               }
               // 去充值前先关掉支付弹窗，否则原生 Modal 会盖住跳转后的充值页
               onClose(state.ordersCreated ? "ordersCreated" : "previewing");
-              router.push("/star-recharge");
+              navigateToStarRecharge();
             }}
           />
         }

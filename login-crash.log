@@ -26116,7 +26116,7 @@
 10-14 15:55:34.183 26263 26845 F esportsapp.apps: runtime.cc:777]   at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:651)
 10-14 15:55:34.183 26263 26845 F esportsapp.apps: runtime.cc:777]   at java.lang.Thread.run(Thread.java:1126)
 10-14 15:55:34.183 26263 26845 F esportsapp.apps: runtime.cc:777] 
-10-14 15:55:34.183 26263 26845 F esportsapp.apps: runtime.cc:777] "OkHttp https://djapi.jlgkj.top/..." prio=5 tid=67 Native
+10-14 15:55:34.183 26263 26845 F esportsapp.apps: runtime.cc:777] "OkHttp https://djapi.jiaolongge.cn/..." prio=5 tid=67 Native
 10-14 15:55:34.183 26263 26845 F esportsapp.apps: runtime.cc:777]   | group="" sCount=1 ucsCount=0 flags=1 obj=0x8e13e68 self=0xb40000768b6e93a0
 10-14 15:55:34.183 26263 26845 F esportsapp.apps: runtime.cc:777]   | sysTid=26847 nice=0 cgrp=foreground sched=0/0 handle=0x73bc84f440
 10-14 15:55:34.183 26263 26845 F esportsapp.apps: runtime.cc:777]   | state=S schedstat=( 4824376 694687 13 ) utm=0 stm=0 core=3 HZ=100

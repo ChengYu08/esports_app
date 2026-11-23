@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  DISPATCH_ASSISTANT_AVATAR,
-  ORDER_ASSISTANT_AVATAR,
-  resolveConversationAvatar,
+    DISPATCH_ASSISTANT_AVATAR,
+    ORDER_ASSISTANT_AVATAR,
+    resolveConversationAvatar,
 } from "./message-avatar";
 
 describe("resolveConversationAvatar", () => {
@@ -17,7 +17,7 @@ describe("resolveConversationAvatar", () => {
 
   it("uses the Dispatch Assistant avatar asset", () => {
     expect(DISPATCH_ASSISTANT_AVATAR).toBe(
-      "https://djoss.panzhi.com/dj-oss-upload/pc/public/chat/dispatch-assistant.png",
+      "https://djoss.jiaolongge.cn/dj-oss-upload/pc/public/chat/dispatch-assistant.png",
     );
     expect(
       resolveConversationAvatar(undefined, defaultAvatar, "rc_p_50000001"),

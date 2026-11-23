@@ -34,7 +34,7 @@ npm run android
 - `npm run start:prod` — Metro 开发调试，正式环境
 - `npm run android` / `npm run android:prod`、`npm run ios` / `npm run ios:prod` — 真机调试，同理
 
-临时用单个变量覆盖：`EXPO_PUBLIC_API_BASE_URL=https://djapi.jlgkj.top npm start`（shell 变量优先于 env 文件）。
+临时用单个变量覆盖：`EXPO_PUBLIC_API_BASE_URL=https://djapi.jiaolongge.cn npm start`（shell 变量优先于 env 文件）。
 
 `EXPO_PUBLIC_*` 变量在打包时内联进 JS bundle，**切换环境必须重新打包/重启 Metro，无法运行时切换**。
 
@@ -88,11 +88,11 @@ EAS 云构建默认 `NODE_ENV=production`，走 `.env.production`；如需 EAS �
 
 ### 触发策略
 
-| 流水线 | 事件 | 分支 | 说明 |
-| --- | --- | --- | --- |
-| `android-deployment` | `push` | 仅 `test`、`test_debug` | 合入测试分支后自动打测试包 |
-| `android-deployment-manual` | `custom` | 排除 `prod` / `*prod*` | Drone UI 手动触发；功能分支 push **不会**自动构建 |
-| `android-prod` | `push` / `custom` | `prod` / `*prod*` | 正式包 |
+| 流水线                      | 事件              | 分支                    | 说明                                              |
+| --------------------------- | ----------------- | ----------------------- | ------------------------------------------------- |
+| `android-deployment`        | `push`            | 仅 `test`、`test_debug` | 合入测试分支后自动打测试包                        |
+| `android-deployment-manual` | `custom`          | 排除 `prod` / `*prod*`  | Drone UI 手动触发；功能分支 push **不会**自动构建 |
+| `android-prod`              | `push` / `custom` | `prod` / `*prod*`       | 正式包                                            |
 
 功能分支（如 `feature-lizhi-face-verify`）需要装机包时：在 Drone 选中该分支 → **New Build / Custom** → 可选填下方参数。
 
@@ -100,10 +100,10 @@ EAS 云构建默认 `NODE_ENV=production`，走 `.env.production`；如需 EAS �
 
 按分支名自动选择构建环境：
 
-| 分支名                         | 环境 | 说明                          |
-| ------------------------------ | ---- | ----------------------------- |
-| `prod` 或包含 `prod` 的分支    | 正式 | `.env.production`（`android-prod`） |
-| 其它分支（含 `test` / 功能分支） | 测试 | `.env.development`            |
+| 分支名                           | 环境 | 说明                                |
+| -------------------------------- | ---- | ----------------------------------- |
+| `prod` 或包含 `prod` 的分支      | 正式 | `.env.production`（`android-prod`） |
+| 其它分支（含 `test` / 功能分支） | 测试 | `.env.development`                  |
 
 ### 构建流程
 
@@ -133,7 +133,6 @@ EAS 云构建默认 `NODE_ENV=production`，走 `.env.production`；如需 EAS �
 - 2026-11-02 修复开黑房 PC 图片不显示、主页双头部切换阈值、简介展开按钮按需显示、游戏标签底部裁剪兼容；重建 MR 触发验证
 
   1.0.0 分支 只要有原生的改动合并进入当前分支
-
 
 ## 环境变量与平台构建
 

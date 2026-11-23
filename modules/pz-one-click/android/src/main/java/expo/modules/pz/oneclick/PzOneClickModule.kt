@@ -46,8 +46,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.lang.ref.WeakReference
 
 private const val TAG = "PzOneClick"
-private val PROTOCOL_BASE_URL =
-  if (BuildConfig.DEBUG) "https://djpc.yingbowl.com" else "https://dj.panzhi.com"
+private const val PROTOCOL_BASE_URL = "https://dj.jiaolongge.cn"
 private val USER_AGREEMENT_URL = "$PROTOCOL_BASE_URL/public/protocols?code=user_server"
 private val PRIVACY_POLICY_URL = "$PROTOCOL_BASE_URL/public/protocols?code=user_privacy"
 

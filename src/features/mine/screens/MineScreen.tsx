@@ -25,6 +25,7 @@ import {
     resolveMineMenuKeys,
     type MineMenuKey,
 } from "@/features/mine/mine-menu";
+import { navigateToStarRecharge } from "@/features/mine/navigate-star-recharge";
 import { calculateAge } from "@/features/mine/profile-utils";
 import {
     ensureRealNameBeforeVoiceRoomEnter,
@@ -188,7 +189,7 @@ export default function MineScreen() {
     if (!requireLogin()) {
       return;
     }
-    router.push("/star-recharge");
+    navigateToStarRecharge();
   };
   const openMyRoom = async () => {
     if (!requireLogin() || !accessToken || openingVoiceRoom) return;

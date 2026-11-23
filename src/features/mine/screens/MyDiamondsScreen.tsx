@@ -8,6 +8,7 @@ import {
 } from "@/features/mine/api/recharge-records.api";
 import { MyDiamondsBalanceCard } from "@/features/mine/components/MyDiamondsBalanceCard";
 import { MyDiamondsEntry } from "@/features/mine/components/MyDiamondsEntry";
+import { navigateToStarRecharge } from "@/features/mine/navigate-star-recharge";
 import { usePullToRefresh } from "@/shared/hooks/use-pull-to-refresh";
 import { openInAppWebView } from "@/shared/navigation/open-web-view";
 import { spacing } from "@/shared/theme/tokens";
@@ -59,7 +60,7 @@ export default function MyDiamondsScreen() {
   });
 
   const openRecharge = useCallback(() => {
-    router.push("/star-recharge");
+    navigateToStarRecharge();
   }, []);
 
   const openAgreement = useCallback(() => {

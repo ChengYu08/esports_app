@@ -11,7 +11,6 @@
       },
       "ios": {
         "exclude": [
-          "alipay-payment",
           "react-native-update"
         ]
       }
@@ -106,6 +105,7 @@
     "android:prod": "node scripts/with-env.cjs prod android expo run:android --device",
     "ios": "node scripts/with-env.cjs test ios expo run:ios --device --no-bundler",
     "ios:start": "node scripts/with-env.cjs test ios expo start --dev-client",
+    "ios:start:prod": "node scripts/with-env.cjs prod ios expo start --dev-client",
     "ios:test": "node scripts/with-env.cjs test ios expo run:ios --device --no-bundler",
     "ios:prod": "node scripts/with-env.cjs prod ios expo run:ios --device",
     "web": "node scripts/with-env.cjs test web expo start --web",

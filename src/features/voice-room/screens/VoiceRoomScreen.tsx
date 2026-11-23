@@ -8,6 +8,7 @@ import {
 import { ClubQuickMatchSheet } from "@/features/match/components/ClubQuickMatchSheet";
 import { useQuickMatchEndSignals } from "@/features/match/quick-match-end-signals";
 import { messageStore } from "@/features/message/message-store";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
 import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
@@ -19,8 +20,19 @@ import { Image } from "expo-image";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Keyboard, LayoutAnimation, Linking, Platform, ScrollView, StyleSheet, Text, UIManager, View } from "react-native";
-import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import {
+    ActivityIndicator,
+    FlatList,
+    Keyboard,
+    LayoutAnimation,
+    Linking,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    UIManager,
+    View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getConversationAvatarUri } from "@/features/message/message-avatar";
@@ -1198,7 +1210,7 @@ export default function VoiceRoomScreen() {
       showToast("房间信息加载中，请稍后再试");
       return null;
     }
-    return `https://djpc.jlgkj.top/chat?type=chat-room&id=${encodeURIComponent(roomId)}&v=${encodeURIComponent(String(room.roomVersion ?? "1"))}`;
+    return `https://djpc.jiaolongge.cn/chat?type=chat-room&id=${encodeURIComponent(roomId)}&v=${encodeURIComponent(String(room.roomVersion ?? "1"))}`;
   };
 
   /** @returns 是否发送成功；成功 Toast 由 ConversationsSheet 在关闭后再展示，避免随 Modal 卸载闪退 */

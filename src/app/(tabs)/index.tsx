@@ -2,7 +2,7 @@ import { HomeHouseTransition } from "@/features/home/components/home-house-trans
 import { HomeVideoHotspots } from "@/features/home/components/home-video-hotspots";
 import { useHomeBackgroundVideo } from "@/features/home/hooks/use-home-background-video";
 import { useHomeHotspotNavigation } from "@/features/home/hooks/use-home-hotspot-navigation";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { useVideoPlayer, VideoView } from "react-native-video";
 
 const homeBackgroundVideo = require("../../../assets/videos/home_bg.mp4");
@@ -28,6 +28,7 @@ export default function HomeTabScreen() {
         pointerEvents="none"
         resizeMode="cover"
         style={StyleSheet.absoluteFill}
+        surfaceType={Platform.OS === "android" ? "texture" : undefined}
       />
       <HomeVideoHotspots
         onGameClubPress={navigation.openGameClub}

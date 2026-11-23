@@ -1,5 +1,4 @@
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
-import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
@@ -9,6 +8,7 @@ import { StarNotEnoughError } from "@/features/match/api/match.api";
 import { MatchLinearGradient } from "@/features/match/components/MatchLinearGradient";
 import { payCompanionOrder } from "@/features/mine/api/companion-order.api";
 import { useStarBalance } from "@/features/mine/hooks/use-star-balance";
+import { navigateToStarRecharge } from "@/features/mine/navigate-star-recharge";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 
@@ -67,7 +67,7 @@ export function StarPaymentSheet({
     onGoRecharge?.();
     // 去充值前先关掉支付弹窗，否则原生 Modal 会盖住跳转后的充值页
     await onClose();
-    router.push("/star-recharge");
+    navigateToStarRecharge();
   }
 
   async function pay() {
