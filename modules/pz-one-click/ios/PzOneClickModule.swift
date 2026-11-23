@@ -4,10 +4,10 @@ import ExpoModulesCore
 import UIKit
 
 private let quickLoginTag = "[DEBUG-QUICK-LOGIN]"
-private let protocolBaseURL = "https://djpc.jiaolongge.cn"
+private let protocolBaseURL = "https://djoss.jiaolongge.cn/dj-oss-upload"
 // 协议编码按平台追加 `_ios` 后缀，与 RN 侧 links.ts 的 protocolCode 规则一致（后台按平台区分协议内容）
-private let userAgreementURL = "\(protocolBaseURL)/public/protocols?code=user_server_ios"
-private let privacyPolicyURL = "\(protocolBaseURL)/public/protocols?code=user_privacy_ios"
+private let userAgreementURL = "\(protocolBaseURL)/protocol/protocol.html?code=user_server_ios"
+private let privacyPolicyURL = "\(protocolBaseURL)/protocol/protocol.html?code=user_privacy_ios"
 
 public class PzOneClickModule: Module {
   private let authHandler = TXCommonHandler.sharedInstance()

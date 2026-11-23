@@ -29,7 +29,7 @@ const protocolBaseUrl =
   (isIos
     ? platformValues.EXPO_PUBLIC_PROTOCOL_BASE_URL_IOS
     : platformValues.EXPO_PUBLIC_PROTOCOL_BASE_URL_ANDROID) ??
-  (isIos ? "https://djpc.jiaolongge.cn" : "https://dj.jiaolongge.cn");
+  "https://djoss.jiaolongge.cn/dj-oss-upload";
 const refererBase = protocolBaseUrl;
 const referer = isIos ? refererBase : `${refererBase}/`;
 
