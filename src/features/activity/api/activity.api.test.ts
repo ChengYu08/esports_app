@@ -8,7 +8,7 @@ vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
 afterEach(() => vi.clearAllMocks());
 
 describe("秒杀活动详情接口", () => {
-  it("公开接口不带 token，请求体为 {action:{activityCode}}", async () => {
+  it("详情接口不显式传 token（由 apiClient 按登录态自动附带），请求体为 {action:{activityCode}}", async () => {
     vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS", data: {} });
 
     await fetchActivityDetail("SECKILL001");

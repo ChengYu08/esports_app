@@ -1,9 +1,26 @@
+import { useAuthStore } from "@esports/auth";
 import { isAxiosError, isCancel, type Method } from "axios";
 
 import { logger } from "@/core/logging/logger";
 
 import { apiAxios } from "./axios-instance";
 import { getDeviceHeaders } from "./device-headers";
+
+/** 显式传入优先；未传时回落当前登录态 token（有则带上，无则匿名）。 */
+function resolveRequestToken(explicit?: string): string | undefined {
+  const fromOptions = typeof explicit === "string" ? explicit.trim() : "";
+  if (fromOptions) {
+    return fromOptions;
+  }
+  const fromStore = useAuthStore.getState().accessToken;
+  if (typeof fromStore === "string") {
+    const trimmed = fromStore.trim();
+    if (trimmed) {
+      return trimmed;
+    }
+  }
+  return undefined;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -146,6 +163,7 @@ export type RequestOptions = Omit<RequestInit, 'body'> & {
 
 export async function apiClient<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { token, timeoutMs, body, method, suppressRealNameRedirect, skipAuthSideEffects } = options;
+  const resolvedToken = resolveRequestToken(token);
   const startedAt = Date.now();
 
   try {
@@ -155,14 +173,14 @@ export async function apiClient<T>(path: string, options: RequestOptions = {}): 
       data: body === undefined ? undefined : JSON.stringify(body),
       headers: {
         ...getDeviceHeaders(),
-        ...(token ? { token } : {}),
+        ...(resolvedToken ? { token: resolvedToken } : {}),
         ...(options.headers as Record<string, string> | undefined),
       },
       timeout: timeoutMs,
       signal: options.signal ?? undefined,
     });
     logger.debug('api.request', { path, status: response.status, durationMs: Date.now() - startedAt, response: serializeResponseData(response.data) });
-    return await processResponse<T>(path, response.status, response.data, token, suppressRealNameRedirect, skipAuthSideEffects);
+    return await processResponse<T>(path, response.status, response.data, resolvedToken, suppressRealNameRedirect, skipAuthSideEffects);
   } catch (error) {
     // React Query 取消请求时原样抛出，不当作网络失败。
     if (isCancel(error)) throw error;
@@ -170,7 +188,7 @@ export async function apiClient<T>(path: string, options: RequestOptions = {}): 
 
     if (isAxiosError(error) && error.response) {
       logger.debug('api.request', { path, status: error.response.status, durationMs: Date.now() - startedAt, response: serializeResponseData(error.response.data) });
-      return await processResponse<T>(path, error.response.status, error.response.data, token, suppressRealNameRedirect, skipAuthSideEffects);
+      return await processResponse<T>(path, error.response.status, error.response.data, resolvedToken, suppressRealNameRedirect, skipAuthSideEffects);
     }
 
     logger.warn('api.network_error', { path, durationMs: Date.now() - startedAt });

@@ -139,8 +139,8 @@ function mapMyActivityCoupon(data: ApiMyActivityCoupon): MyActivityCoupon {
 }
 
 /**
- * 秒杀活动详情。公开接口：apiClient 仅在显式传入 token 时携带请求头，
- * 这里不传即满足"未登录不带 token"的约定。
+ * 秒杀活动详情。公开可匿名；已登录时由 apiClient 自动附带 token，
+ * 以便返回 usableUserCouponId 等用户态字段。
  */
 export async function fetchActivityDetail(activityCode: string, signal?: AbortSignal): Promise<ActivityDetail> {
   const response = await apiClient<ApiEnvelope<ApiActivityDetail>>("/client/v1/activity/detail", {
