@@ -25,7 +25,8 @@ export type ConfirmPayDeps = {
   /** 预览时的选择快照，建单按快照执行 */
   grabIds: string[];
   surchargeAmount: number;
-  /** 当前钻石余额（打开弹窗时拉取） */
+  userCardId?: string | number;
+  /** 当前支付方式的余额 */
   balance: number;
   /** 当前选择是否仍与预览快照一致（防御：正常被冻结机制保证） */
   selectionMatchesSnapshot: () => boolean;
@@ -67,7 +68,10 @@ export async function confirmQuickMatchPay(
   let orders = state.orders;
   if (!ordersCreated) {
     try {
-      const created = await selectAndCreateOrder(deps.requestNo, deps.grabIds, deps.token, deps.surchargeAmount);
+      const args = [deps.requestNo, deps.grabIds, deps.token, deps.surchargeAmount] as const;
+      const created = deps.userCardId == null
+        ? await selectAndCreateOrder(...args)
+        : await selectAndCreateOrder(...args, deps.userCardId);
       ordersCreated = true;
       orders = created.orders;
       deps.onOrdersCreated();

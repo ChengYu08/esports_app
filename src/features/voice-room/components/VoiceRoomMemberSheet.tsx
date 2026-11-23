@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchProfileGameDetail } from "@/features/mine/api/profile.api";
 import type { ProfileSkillCard } from "@/features/mine/api/profile.types";
 import { CompanionOrderSheet } from "@/features/mine/components/CompanionOrderSheet";
+import type { PendingCompanionPayment } from "@/features/mine/api/companion-order.api";
 import { StarPaymentSheet } from "@/features/mine/components/StarPaymentSheet";
 import { useProfileDetail } from "@/features/mine/hooks/use-profile-data";
 import {
@@ -139,10 +140,7 @@ export function VoiceRoomMemberSheet({
     pendingOrderTargetRef.current = null;
     rechargeRestoreSkipRef.current = false;
   }, [visible]);
-  const [paymentOrder, setPaymentOrder] = useState<{
-    orderId: number;
-    total: number;
-  } | null>(null);
+  const [paymentOrder, setPaymentOrder] = useState<PendingCompanionPayment | null>(null);
   const [paymentSheetVisible, setPaymentSheetVisible] = useState(false);
   const [profileBlockHeight, setProfileBlockHeight] = useState(0);
 

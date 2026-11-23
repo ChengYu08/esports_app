@@ -1,3 +1,4 @@
+import { confirmCardRechargeDelivery } from "@/features/panxiang-card/card-recharge-return";
 import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
@@ -32,7 +33,8 @@ export default function StarRechargeScreen() {
   const insets = useSafeAreaInsets();
   const token = useAuthStore((state) => state.accessToken);
   const profileBalance = useAuthStore((state) => state.user?.starBalance);
-  const route = useLocalSearchParams<{ shortfall?: string | string[] }>();
+  const route = useLocalSearchParams<{ shortfall?: string | string[]; cardRechargeId?: string }>();
+  const { cardRechargeId } = route;
   const rawShortfall = Array.isArray(route.shortfall)
     ? route.shortfall[0]
     : route.shortfall;
@@ -70,13 +72,14 @@ export default function StarRechargeScreen() {
   }, [token]);
 
   const handleDelivered = useCallback(() => {
+    confirmCardRechargeDelivery(cardRechargeId);
     // 到账以服务端钱包为准，重新拉取余额。
     refreshBalance();
     setPrompt({
       title: "充值成功",
       message: "钻石已到账，可用于平台服务消费。",
     });
-  }, [refreshBalance]);
+  }, [cardRechargeId, refreshBalance]);
 
   const handlePending = useCallback(() => {
     setPrompt({
@@ -303,13 +306,17 @@ export default function StarRechargeScreen() {
         }
         onCancel={() => setPrompt(null)}
         confirmText={
-          requiresSelfRealNameVerification(prompt?.message ?? "")
-            ? "去实名"
-            : undefined
+          cardRechargeId && prompt?.title === "充值成功"
+            ? "继续"
+            : requiresSelfRealNameVerification(prompt?.message ?? "")
+              ? "去实名"
+              : undefined
         }
         onConfirm={() => {
           setPrompt(null);
-          if (requiresSelfRealNameVerification(prompt?.message ?? "")) {
+          if (cardRechargeId && prompt?.title === "充值成功") {
+            router.back();
+          } else if (requiresSelfRealNameVerification(prompt?.message ?? "")) {
             router.push("/real-name-verification");
           }
         }}

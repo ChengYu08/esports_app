@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fetchClubGameServices, fetchQuickMatchPaymentPreview, raiseQuickMatchPrice } from "@/features/match/api/match.api";
 import {
+  isActivityQuickMatch,
   isMultiCompanionRequest,
   isQuickMatchActive,
   type MatchGame,
@@ -237,20 +238,47 @@ export default function MatchMatchingScreen({
       showToast("请先选择陪玩");
       return;
     }
-    const surchargeAtPreview = session.detailRef.current?.surchargeAmount ?? 0;
+    const detail = session.detailRef.current;
+    const grabIds = [...session.selectedGrabIds];
+    const surchargeAtPreview = detail?.surchargeAmount ?? 0;
+    const preferCard = Boolean(
+      userId != null && detail && (!detail.buyerUserId || detail.buyerUserId === String(userId)) &&
+        !isActivityQuickMatch(detail) && detail.publishSource !== "ACTIVITY",
+    );
     session.setSubmitting(true);
     try {
-      const preview = await fetchQuickMatchPaymentPreview(
-        requestNo,
-        [...session.selectedGrabIds],
-        token,
-      );
+      let preview: QuickMatchPaymentPreview;
+      try {
+        preview = preferCard
+          ? await fetchQuickMatchPaymentPreview(requestNo, grabIds, token, { paymentMethodCode: "PANXIANG_CARD" })
+          : await fetchQuickMatchPaymentPreview(requestNo, grabIds, token);
+      } catch (error) {
+        if (!preferCard || !(error instanceof Error) || !error.message.includes("支付方式暂不支持")) {
+          throw error;
+        }
+        preview = await fetchQuickMatchPaymentPreview(requestNo, grabIds, token);
+      }
+      const bestCard = preferCard ? preview.paymentMethods.filter((method) =>
+        method.code === "PANXIANG_CARD" && method.userCardId != null && method.balance >= method.payableAmount,
+      ).sort((a, b) => b.discountAmount - a.discountAmount || b.balance - a.balance)[0] : undefined;
+      if (bestCard && !bestCard.selected) {
+        preview = await fetchQuickMatchPaymentPreview(requestNo, grabIds, token, {
+          paymentMethodCode: "PANXIANG_CARD",
+          userCardId: bestCard.userCardId,
+        });
+      }
+      if (!preferCard) {
+        preview = { ...preview, paymentMethods: preview.paymentMethods.filter((method) => method.code === "DIAMOND") };
+      }
+      if (!preview.paymentMethods.length || useAuthStore.getState().accessToken !== token) {
+        throw new Error("支付明细预览获取失败");
+      }
       if ((session.detailRef.current?.surchargeAmount ?? 0) !== surchargeAtPreview) {
         showToast("加价金额已变化，请重新确认下单");
         return;
       }
       setSurchargeSnapshot(surchargeAtPreview);
-      setSelectionSnapshot([...session.selectedGrabIds]);
+      setSelectionSnapshot(grabIds);
       setPayPreview(preview);
       setPaySessionId((id) => id + 1);
       session.setSelectionLocked(true);
@@ -260,7 +288,7 @@ export default function MatchMatchingScreen({
     } finally {
       session.setSubmitting(false);
     }
-  }, [requestNo, session, token]);
+  }, [requestNo, session, token, userId]);
 
   /** 支付弹窗关闭：未建单回匹配继续选人；已建单提示去订单中心补付 */
   const handlePaySheetClose = useCallback(

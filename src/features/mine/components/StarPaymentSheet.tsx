@@ -6,15 +6,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MatchLinearGradient } from "@/features/match/components/MatchLinearGradient";
 import { StarNotEnoughError } from "@/features/match/api/match.api";
-import { payCompanionOrder } from "@/features/mine/api/companion-order.api";
+import { payCompanionOrder, type PendingCompanionPayment } from "@/features/mine/api/companion-order.api";
 import { useStarBalance } from "@/features/mine/hooks/use-star-balance";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CARD_QUERY_KEY, panxiangCardApi } from "@/features/panxiang-card/panxiang-card.api";
+import { diamond } from "@/features/panxiang-card/panxiang-card";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 
 const CONFIRM_GRADIENT = ["#FF1F2E", "#FF1F69"] as const;
 
 type StarPaymentSheetProps = {
-  order: { orderId: number; total: number };
+  order: PendingCompanionPayment;
   visible: boolean;
   token: string | null;
   onClose: () => void | Promise<void>;
@@ -42,13 +45,26 @@ export function StarPaymentSheet({
     title?: string;
     message: string;
   } | null>(null);
-  const balance = useStarBalance(token, visible, {
+  const queryClient = useQueryClient();
+  const card = order.card;
+  const discount = card && order.originalTotal != null
+    ? Number((order.originalTotal - order.total).toFixed(2))
+    : 0;
+  const cardDetail = useQuery({
+    queryKey: [...CARD_QUERY_KEY, "detail", token, card?.userCardId],
+    queryFn: ({ signal }) => panxiangCardApi.detail(card!.userCardId, token!, signal),
+    enabled: visible && Boolean(card && token),
+  });
+  const starBalance = useStarBalance(token, visible && !card, {
     refreshKey: balanceAttempt,
     onError: (error) => {
       setBalanceFailed(true);
       setPrompt({ title: "余额加载失败", message: error.message });
     },
   });
+  const balance = card ? diamond(cardDetail.data?.balance ?? card.balance) : starBalance;
+  const insufficientTitle = card ? "卡内余额不足" : "余额不足";
+  const insufficientMessage = card ? "请续充店存卡后再支付" : "当前钻石余额不足，请充值后再支付";
   const payDisabled = paying || balance === null;
 
   async function confirmPrompt() {
@@ -76,20 +92,23 @@ export function StarPaymentSheet({
     if (!token) return setPrompt({ message: "请先登录" });
     if ((balance ?? 0) < order.total)
       return setPrompt({
-        title: "余额不足",
-        message: "当前钻石余额不足，请充值后再支付",
+        title: insufficientTitle,
+        message: insufficientMessage,
       });
     payingRef.current = true;
     setPaying(true);
     try {
       await payCompanionOrder(order.orderId, token);
+      if (card) {
+        queryClient.invalidateQueries({ queryKey: CARD_QUERY_KEY });
+      }
       onPaid();
     } catch (error) {
       if (error instanceof StarNotEnoughError) {
         // 服务端判定余额不足（本地余额过期）：弹内嵌余额不足提示，保留弹窗可充值后重试
         setPrompt({
-          title: "余额不足",
-          message: "当前钻石余额不足，请充值后再支付",
+          title: insufficientTitle,
+          message: insufficientMessage,
         });
         return;
       }
@@ -134,7 +153,7 @@ export function StarPaymentSheet({
       >
         <View style={styles.paymentModalHeader}>
           <View style={styles.paymentModalHeading}>
-            <Text style={styles.paymentModalTitle}>钻石支付</Text>
+            <Text style={styles.paymentModalTitle}>{card ? `店存卡支付 · ${card.cardName}` : "钻石支付"}</Text>
             <Text style={styles.paymentModalHint}>
               请在5分钟内支付，否则订单自动取消
             </Text>
@@ -152,15 +171,27 @@ export function StarPaymentSheet({
           </Pressable>
         </View>
         <View style={styles.paymentRows}>
+          {discount > 0 ? (
+            <>
+              <View style={styles.paymentRow}>
+                <Text style={styles.paymentRowLabel}>订单原价</Text>
+                <Text style={styles.paymentBalanceValue}>{order.originalTotal} 钻石</Text>
+              </View>
+              <View style={styles.paymentRow}>
+                <Text style={styles.paymentRowLabel}>优惠减免</Text>
+                <Text style={styles.paymentBalanceValue}>{discount} 钻石</Text>
+              </View>
+            </>
+          ) : null}
           <View style={styles.paymentRow}>
-            <Text style={styles.paymentRowLabel}>订单金额</Text>
+            <Text style={styles.paymentRowLabel}>{card ? "实付金额" : "订单金额"}</Text>
             <View style={styles.paymentRowValue}>
               <Text style={styles.paymentTotalValue}>{order.total}</Text>
               <Text style={styles.diamondUnit}>钻石</Text>
             </View>
           </View>
           <View style={styles.paymentRow}>
-            <Text style={styles.paymentRowLabel}>我的余额</Text>
+            <Text style={styles.paymentRowLabel}>{card ? "卡内余额" : "我的余额"}</Text>
             <View style={styles.paymentRowValue}>
               <Text style={styles.paymentBalanceValue}>
                 {balance === null ? (balanceFailed ? "加载失败" : "...") : balance}

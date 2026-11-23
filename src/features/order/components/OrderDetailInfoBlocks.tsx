@@ -40,6 +40,7 @@ export function OrderDetailInfoBlocks({
   onChat: (companion?: MultiCompanionCandidateModel) => void;
 }) {
   const freeSummary = formatOrderFreeSummary(order);
+  const cardPayment = scope === "place" && order.payMethodCode === "PANXIANG_CARD";
   const amountLabel = scope === "accept" ? "合计" : "实付款";
   const multiple = scope === "place" && (order.companions?.length ?? 0) > 0;
   return (
@@ -150,7 +151,7 @@ export function OrderDetailInfoBlocks({
           ) : null}
           <OrderDetailInfoRow
             acceptStyle={scope === "accept"}
-            label={freeSummary ? `原${amountLabel}` : amountLabel}
+            label={cardPayment ? "订单金额" : freeSummary ? `原${amountLabel}` : amountLabel}
             value={`${order.totalPrice}钻石`}
           />
           {(order.discountAmount ?? 0) > 0 ? (
@@ -159,6 +160,14 @@ export function OrderDetailInfoBlocks({
               label="优惠"
               value={`已优惠 ${formatStar(order.discountAmount ?? 0)} 钻石`}
             />
+          ) : null}
+          {cardPayment ? (
+            <>
+              <OrderDetailInfoRow label="支付方式" value={order.cardName ? `店存卡 · ${order.cardName}` : "店存卡"} />
+              {order.cardDeductAmount != null ? (
+                <OrderDetailInfoRow label="卡内扣减" value={`${formatStar(order.cardDeductAmount)}钻石`} />
+              ) : null}
+            </>
           ) : null}
           {freeSummary ? (
             <>

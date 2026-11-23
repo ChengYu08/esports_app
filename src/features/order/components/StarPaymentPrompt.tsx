@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { CARD_QUERY_KEY } from "@/features/panxiang-card/panxiang-card.api";
 import { router } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -6,6 +8,7 @@ import { fetchStarBalance, payCompanionOrder } from "@/features/mine/api/compani
 import { StarNotEnoughError } from "@/features/match/api/match.api";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
+import { formatStar } from "../free-amount";
 import type { OrderItemModel } from "../order.types";
 
 export function StarPaymentPrompt({
@@ -20,6 +23,12 @@ export function StarPaymentPrompt({
   onPaid: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
+  const cardPayment = item?.payMethodCode === "PANXIANG_CARD";
+  const cardTotal = item?.cardDeductAmount ?? (
+    Number(item?.realPayAmount) > 0 ? Number(item?.realPayAmount) : item?.totalPrice
+  );
+  const cardDiscount = cardPayment ? item?.discountAmount ?? 0 : 0;
   const [balance, setBalance] = useState<number | null>(null);
   const [paying, setPaying] = useState(false);
   const [prompt, setPrompt] = useState<{
@@ -31,7 +40,7 @@ export function StarPaymentPrompt({
   const [balanceFailed, setBalanceFailed] = useState(false);
 
   useEffect(() => {
-    if (!item || !token) {
+    if (!item || !token || cardPayment) {
       return;
     }
     let active = true;
@@ -49,14 +58,14 @@ export function StarPaymentPrompt({
         }
       });
     return () => { active = false; };
-  }, [item, token, balanceAttempt]);
+  }, [item, token, cardPayment, balanceAttempt]);
 
   const pay = async () => {
     if (!item || !token || payingRef.current) {
       return;
     }
     const total = Number(item.totalPrice) || 0;
-    if ((balance ?? 0) < total) {
+    if (!cardPayment && (balance ?? 0) < total) {
       setPrompt({
         title: "余额不足",
         message: "当前钻石余额不足，请充值后再支付",
@@ -67,13 +76,16 @@ export function StarPaymentPrompt({
     setPaying(true);
     try {
       await payCompanionOrder(Number(item.id), token);
+      if (cardPayment) {
+        queryClient.invalidateQueries({ queryKey: CARD_QUERY_KEY });
+      }
       onPaid();
     } catch (error) {
       if (error instanceof StarNotEnoughError) {
         // 服务端判定余额不足（本地余额过期）：弹内嵌余额不足提示，保留弹窗可充值后重试
         setPrompt({
-          title: "余额不足",
-          message: "当前钻石余额不足，请充值后再支付",
+          title: cardPayment ? "卡内余额不足" : "余额不足",
+          message: cardPayment ? "请续充店存卡后再支付" : "当前钻石余额不足，请充值后再支付",
         });
         return;
       }
@@ -132,12 +144,19 @@ export function StarPaymentPrompt({
           />
         }
       >
-        <Text style={styles.paymentTitle}>钻石支付</Text>
+        <Text style={styles.paymentTitle}>{cardPayment ? "店存卡支付" : "钻石支付"}</Text>
         <Text style={styles.paymentAmount}>
-          支付 {item?.totalPrice ?? 0} 钻石
+          {cardPayment ? "实付" : "支付"} {(cardPayment ? cardTotal : item?.totalPrice) ?? 0} 钻石
         </Text>
+        {cardDiscount > 0 ? (
+          <Text style={styles.paymentBalance}>
+            订单原价 {item?.totalPrice} 钻石 · 优惠减免 {formatStar(cardDiscount)} 钻石
+          </Text>
+        ) : null}
         <Text style={styles.paymentBalance}>
-          当前余额：{balance === null ? (balanceFailed ? "加载失败" : "加载中...") : `${balance} 钻石`}
+          {cardPayment
+            ? item?.cardName ?? "店存卡"
+            : `当前余额：${balance === null ? (balanceFailed ? "加载失败" : "加载中...") : `${balance} 钻石`}`}
         </Text>
         <View style={styles.paymentActions}>
           <Pressable
@@ -150,7 +169,7 @@ export function StarPaymentPrompt({
           <Pressable
             style={styles.paymentConfirm}
             accessibilityLabel="确认支付"
-            disabled={paying || balance === null}
+            disabled={paying || (!cardPayment && balance === null)}
             onPress={pay}
           >
             <Text style={styles.paymentConfirmText}>

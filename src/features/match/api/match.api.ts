@@ -117,6 +117,11 @@ type ApiPaymentMethodItem = {
   balance?: number | string;
   discountAmount?: number | string;
   payableAmount?: number | string;
+  selected?: boolean;
+  userCardId?: number | string | null;
+  cardName?: string | null;
+  bgUrl?: string | null;
+  textColor?: string | null;
 };
 
 type ApiPaymentPreview = {
@@ -483,6 +488,7 @@ export async function selectAndCreateOrder(
   grabIds: string[],
   token: string,
   surchargeAmount = 0,
+  userCardId?: number | string,
 ): Promise<QuickMatchCreatedOrders> {
   // 活动归属由后端按 requestNo 反查，请求不携带活动 ID。
   const response = await apiClient<ApiEnvelope<ApiCreatedOrders>>(
@@ -495,6 +501,7 @@ export async function selectAndCreateOrder(
           requestNo,
           grabIds,
           surchargeAmount,
+          ...(userCardId != null ? { userCardId } : {}),
         },
       },
     },
@@ -536,11 +543,12 @@ export async function fetchQuickMatchPaymentPreview(
   requestNo: string,
   grabIds: string[],
   token: string,
+  payment?: { paymentMethodCode: "DIAMOND" | "PANXIANG_CARD"; userCardId?: number | string },
 ): Promise<QuickMatchPaymentPreview> {
   const response = await apiClient<ApiEnvelope<ApiPaymentPreview>>("/client/v1/pay/preview", {
     method: "POST",
     token,
-    body: { action: { requestNo, grabIds } },
+    body: { action: { requestNo, grabIds, ...payment } },
   });
   const data = requireSuccess(response, "支付明细预览获取失败");
   const paymentMethods = (data.paymentMethods ?? []).map((item) => ({
@@ -549,6 +557,11 @@ export async function fetchQuickMatchPaymentPreview(
     balance: toNumber(item.balance),
     discountAmount: toNumber(item.discountAmount),
     payableAmount: toNumber(item.payableAmount),
+    ...(item.selected !== undefined ? { selected: item.selected } : {}),
+    ...(item.userCardId != null ? { userCardId: item.userCardId } : {}),
+    ...(item.cardName ? { cardName: item.cardName } : {}),
+    ...(item.bgUrl ? { bgUrl: item.bgUrl } : {}),
+    ...(item.textColor ? { textColor: item.textColor } : {}),
   }));
   return { totalPrice: toNumber(data.totalPrice), paymentMethods };
 }

@@ -1,4 +1,5 @@
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
+import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -23,6 +24,7 @@ import {
   createCompanionOrder,
   fetchCompanionServices,
   type CompanionOrderContext,
+  type PendingCompanionPayment,
   type CompanionServiceOption,
 } from "@/features/mine/api/companion-order.api";
 import type {
@@ -37,6 +39,9 @@ import {
 import { addSurcharge, filterSurchargeInput, isValidSurcharge } from "@/features/order/surcharge";
 import { calculateAge } from "@/features/mine/profile-utils";
 import { getDDinProStyle } from "@/shared/theme/typography";
+import { CardPaymentOptions } from "@/features/panxiang-card/CardPaymentOptions";
+import { getCardPaymentOptions, isCardPaymentAvailable } from "@/features/panxiang-card/panxiang-card";
+import { CARD_QUERY_KEY, panxiangCardApi } from "@/features/panxiang-card/panxiang-card.api";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { CachedImage } from "@/shared/ui/CachedImage";
 
@@ -61,7 +66,7 @@ type CompanionOrderSheetProps = {
   token: string | null;
   onClose: () => void;
   onRealNameVerificationRequired: () => void;
-  onOrderCreated: (order: { orderId: number; total: number }) => void;
+  onOrderCreated: (order: PendingCompanionPayment) => void;
   initialServiceName?: string;
   initialQuantity?: number;
 };
@@ -90,6 +95,13 @@ export function CompanionOrderSheet({
   const [surcharge, setSurcharge] = useState("");
   const [loading, setLoading] = useState(Boolean(token));
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const [manualPaymentKey, setManualPaymentKey] = useState<string | null>(null);
+  const ownedCards = useQuery({
+    queryKey: [...CARD_QUERY_KEY, "owned", token, String(context.clubId)],
+    queryFn: ({ signal }) => panxiangCardApi.owned(context.clubId, token!, signal),
+    enabled: Boolean(token && context.clubId),
+  });
   const [prompt, setPrompt] = useState<{
     title?: string;
     message: string;
@@ -99,7 +111,7 @@ export function CompanionOrderSheet({
   const closing = useRef(false);
   const age = profile.birth ? calculateAge(profile.birth) : "";
   const submitDisabled =
-    submitting || loading || (Boolean(token) && !selectedServiceId);
+    submitting || loading || ownedCards.isLoading || (Boolean(token) && !selectedServiceId);
 
   useEffect(() => {
     Animated.parallel([
@@ -180,6 +192,12 @@ export function CompanionOrderSheet({
   const surchargeValid = isValidSurcharge(surcharge, true);
   const total = addSurcharge((selectedService?.price ?? card.price) * quantity, surchargeValid ? Number(surcharge) : 0);
 
+  const cardPayments = getCardPaymentOptions(ownedCards.data ?? [], selectedService && surchargeValid ? total : 0);
+  const paymentCard = cardPayments.find(
+    (option) => isCardPaymentAvailable(option) &&
+      (manualPaymentKey === null || String(option.userCardId) === manualPaymentKey),
+  );
+
   async function submitOrder() {
     if (!token) {
       router.push("/login");
@@ -193,9 +211,10 @@ export function CompanionOrderSheet({
       setPrompt({ message: "加价金额须为10～100万钻石，最多两位小数" });
       return;
     }
-    if (submitting) {
+    if (submittingRef.current) {
       return;
     }
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const action = buildCreateOrderAction(
@@ -205,10 +224,21 @@ export function CompanionOrderSheet({
         remark,
         Number(surcharge),
       );
-      const order = await createCompanionOrder(action, token);
+      const order = await createCompanionOrder(
+        paymentCard ? { ...action, userCardId: paymentCard.userCardId } : action,
+        token,
+      );
+      const cardAmount = paymentCard ? order.cardDeductAmount ?? order.realPayAmount : undefined;
+      const cardTotal = cardAmount != null && Number.isFinite(Number(cardAmount)) && Number(cardAmount) > 0
+        ? Number(cardAmount)
+        : paymentCard?.payableAmount;
       onOrderCreated({
         orderId: order.orderId,
-        total: Number(order.totalPrice) || action.total,
+        total: cardTotal ?? (Number(order.totalPrice) || action.total),
+        ...(paymentCard ? {
+          card: paymentCard,
+          originalTotal: Number(order.totalPrice ?? action.total),
+        } : {}),
       });
     } catch (error) {
       setPrompt({
@@ -216,6 +246,7 @@ export function CompanionOrderSheet({
         message: error instanceof Error ? error.message : "创建订单失败",
       });
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -450,9 +481,24 @@ export function CompanionOrderSheet({
                 />
               </OrderFieldRow>
 
-              <OrderFieldRow label="预估价格" required>
+              <CardPaymentOptions
+                cards={cardPayments}
+                diamondPayableAmount={total}
+                selectedKey={paymentCard ? String(paymentCard.userCardId) : "DIAMOND"}
+                disabled={submitting}
+                onSelect={setManualPaymentKey}
+              />
+              {paymentCard ? (
+                <OrderFieldRow label="优惠减免">
+                  <View style={styles.orderPriceRow}>
+                    <Text style={styles.orderPriceValue}>{Number((total - paymentCard.payableAmount).toFixed(2))}</Text>
+                    <Text style={styles.diamondUnit}>钻石</Text>
+                  </View>
+                </OrderFieldRow>
+              ) : null}
+              <OrderFieldRow label={paymentCard ? "预计实付" : "预估价格"} required>
                 <View style={styles.orderPriceRow}>
-                  <Text style={styles.orderPriceValue}>{total}</Text>
+                  <Text style={styles.orderPriceValue}>{paymentCard?.payableAmount ?? total}</Text>
                   <Text style={styles.diamondUnit}>钻石</Text>
                 </View>
               </OrderFieldRow>

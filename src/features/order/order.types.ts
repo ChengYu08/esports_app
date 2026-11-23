@@ -82,8 +82,11 @@ export type OrderItemModel = {
   productId?: number;
   /** 活动周期 ID（活动订单输出，普通订单不输出） */
   activityId?: number;
-  /** 优惠金额（活动订单输出，普通订单不输出） */
+  /** 活动或店存卡优惠金额 */
   discountAmount?: number;
+  payMethodCode?: string;
+  cardName?: string;
+  cardDeductAmount?: number;
   /** 原价口径退款基数（活动订单免单传参用，普通订单不输出） */
   refundBaseAmount?: number;
   /** 已免单的钻石金额，来自订单退款信息 */
