@@ -1,5 +1,5 @@
 import {
-  fetchBanners,
+  fetchHomeTopBanner,
   fetchClubDetail,
   fetchClubGameModes,
   fetchClubPage,
@@ -16,11 +16,13 @@ import type {
 } from "@/features/home/api/home.types";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
-export function useHomeBanners(tab: HomeTab, focused = true) {
+/** 发现页二级 Tab 顶部 Banner：页面聚焦且位于首页频道时拉取。 */
+export function useHomeTopBanner(enabled: boolean) {
   return useQuery({
-    queryKey: ["home-banner-slots"],
-    queryFn: ({ signal }) => fetchBanners(signal),
-    enabled: tab === "home" && focused,
+    queryKey: ["home-top-banner"],
+    queryFn: ({ signal }) => fetchHomeTopBanner(signal),
+    enabled,
+    staleTime: 60_000,
   });
 }
 

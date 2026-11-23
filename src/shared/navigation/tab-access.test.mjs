@@ -9,24 +9,21 @@ import {
 
 test("only message and mine require authentication", () => {
   assert.equal(isProtectedTab("index"), false);
-  assert.equal(isProtectedTab("ranking"), false);
-  assert.equal(isProtectedTab("court"), false);
+  assert.equal(isProtectedTab("discover"), false);
   assert.equal(isProtectedTab("message"), true);
   assert.equal(isProtectedTab("mine"), true);
 });
 
-test("unauthenticated users can open home, ranking, and court but not protected tabs", () => {
+test("unauthenticated users can open home and discover but not protected tabs", () => {
   assert.equal(canOpenTab("index", false), true);
-  assert.equal(canOpenTab("ranking", false), true);
-  assert.equal(canOpenTab("court", false), true);
+  assert.equal(canOpenTab("discover", false), true);
   assert.equal(canOpenTab("message", false), false);
   assert.equal(canOpenTab("mine", false), false);
 });
 
 test("authenticated users can open every tab", () => {
   assert.equal(canOpenTab("index", true), true);
-  assert.equal(canOpenTab("ranking", true), true);
-  assert.equal(canOpenTab("court", true), true);
+  assert.equal(canOpenTab("discover", true), true);
   assert.equal(canOpenTab("message", true), true);
   assert.equal(canOpenTab("mine", true), true);
 });
@@ -47,9 +44,9 @@ test("authenticated and home tab presses navigate to the requested tab", () => {
     type: "navigate",
     tab: "index",
   });
-  assert.deepEqual(getTabPressAction("court", false), {
+  assert.deepEqual(getTabPressAction("discover", false), {
     type: "navigate",
-    tab: "court",
+    tab: "discover",
   });
   assert.deepEqual(getTabPressAction("mine", true), {
     type: "navigate",
@@ -68,12 +65,8 @@ test("quick match requires authentication before navigation", () => {
   });
 });
 
-test("ranking navigation is available with or without authentication", () => {
+test("ranking secondary navigation is available with or without authentication", () => {
   for (const isAuthenticated of [false, true]) {
-    assert.deepEqual(getTabPressAction("ranking", isAuthenticated), {
-      type: "navigate",
-      tab: "ranking",
-    });
     assert.deepEqual(getProtectedNavigationAction("ranking", isAuthenticated), {
       type: "navigate",
       destination: "ranking",

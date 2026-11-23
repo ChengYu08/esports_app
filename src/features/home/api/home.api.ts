@@ -1,7 +1,7 @@
 import { apiClient } from "@/core/network/api-client";
 import {
+    APP_HOME_TOP_BANNER_SLOT_CODE,
     APP_HOME_POPUP_SLOT_CODE,
-    HOME_BANNER_SLOT_CODES,
 } from "../home-banner.contract";
 import type {
     Banner,
@@ -14,8 +14,8 @@ import type {
     CompanionPage,
     Game,
     GameCategory,
-    HomeBannerSlot,
     HomePopupContent,
+    HomeTopBannerSlot,
     PriceListTab,
 } from "./home.types";
 
@@ -42,7 +42,7 @@ type ApiBanner = {
 type ApiBannerSlot = {
   slotCode: string;
   slotName?: string;
-  displayMode: HomeBannerSlot["displayMode"];
+  displayMode: "CAROUSEL" | "TILE";
   intervalSec?: number | null;
   items?: ApiBanner[] | null;
 };
@@ -100,26 +100,28 @@ async function fetchAdSlots(
   return response.data ?? [];
 }
 
-export async function fetchBanners(
+/** 拉取发现页二级 Tab 上方的一楼 Banner；没有有效素材时不占位。 */
+export async function fetchHomeTopBanner(
   signal?: AbortSignal,
-): Promise<HomeBannerSlot[]> {
-  const data = await fetchAdSlots([...HOME_BANNER_SLOT_CODES], signal);
-  // 固定 App 楼层顺序，不依赖接口返回资源位的排列，也不混入 PC 端素材。
-  return HOME_BANNER_SLOT_CODES.flatMap((code) => {
-    const slot = data.find((item) => item.slotCode === code);
-    if (!slot) {
-      return [];
-    }
-    return [
-      {
-        code,
-        name: slot.slotName || "首页活动",
-        displayMode: slot.displayMode,
-        intervalMs: resolveIntervalMs(slot.intervalSec),
-        items: mapSlotItems(slot.items),
-      },
-    ];
-  });
+): Promise<HomeTopBannerSlot | null> {
+  const data = await fetchAdSlots([APP_HOME_TOP_BANNER_SLOT_CODE], signal);
+  const slot = data.find(
+    (item) => item.slotCode === APP_HOME_TOP_BANNER_SLOT_CODE,
+  );
+  if (!slot) {
+    return null;
+  }
+  const items = mapSlotItems(slot.items);
+  if (items.length === 0) {
+    return null;
+  }
+  return {
+    code: APP_HOME_TOP_BANNER_SLOT_CODE,
+    name: slot.slotName || "首页活动",
+    displayMode: slot.displayMode,
+    intervalMs: resolveIntervalMs(slot.intervalSec),
+    items,
+  };
 }
 
 /** 拉取首页开屏弹窗素材；无有效展示图时返回 null。 */

@@ -49,6 +49,7 @@ const menuCompanionIcon = require("../../../../assets/svgs/mine-menu-companion.s
 const menuSettingsIcon = require("../../../../assets/svgs/mine-menu-settings.svg");
 const menuServiceIcon = require("../../../../assets/svgs/mine-menu-service.svg");
 const menuOrderIcon = require("../../../../assets/svgs/mine-menu-order.svg");
+const menuCourtIcon = require("../../../../assets/svgs/mine-menu-court.svg");
 
 type MenuItem = {
   key: string;
@@ -311,6 +312,16 @@ export default function MineScreen() {
       onPress: openCustomerService,
       disabled: enteringCustomerService,
       busy: enteringCustomerService,
+    },
+    {
+      key: "court",
+      title: "小法庭",
+      icon: menuIcon(menuCourtIcon),
+      onPress: () => {
+        if (requireLogin()) {
+          router.push("/court");
+        }
+      },
     },
   ];
 

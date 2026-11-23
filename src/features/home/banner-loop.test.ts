@@ -5,7 +5,13 @@ import { loopSnapOffset, toLogicalIndex, withLoopBuffers } from "./banner-loop";
 describe("withLoopBuffers", () => {
   it("页数大于 1 时首尾各补一页缓冲", () => {
     expect(withLoopBuffers(["a", "b"])).toEqual(["b", "a", "b", "a"]);
-    expect(withLoopBuffers(["a", "b", "c"])).toEqual(["c", "a", "b", "c", "a"]);
+    expect(withLoopBuffers(["a", "b", "c"])).toEqual([
+      "c",
+      "a",
+      "b",
+      "c",
+      "a",
+    ]);
   });
 
   it("单页或空页时不加缓冲", () => {

@@ -31,6 +31,7 @@ import {
     useMatchForm,
 } from "@/features/match/hooks/use-match-form";
 import { useRestoreActiveMatch } from "@/features/match/hooks/use-quick-match-session";
+import { preloadMatchFindingVideo } from "@/features/match/match-finding-player";
 import {
     ensureRealNameBeforeVoiceRoomEnter,
     promptSelfRealNameIfNeeded,
@@ -70,6 +71,10 @@ export default function MatchPublishScreen() {
   const user = useAuthStore((state) => state.user);
   const form = useMatchForm();
   const { restoring } = useRestoreActiveMatch();
+
+  useEffect(() => {
+    void preloadMatchFindingVideo().catch(() => undefined);
+  }, []);
 
   const ensureRemarkAboveKeyboard = useCallback(() => {
     const scrollView = scrollRef.current;

@@ -355,6 +355,10 @@ export default function RootLayout() {
                       options={{ headerShown: false }}
                     />
                     <Stack.Screen
+                      name="match"
+                      options={{ animation: "none", headerShown: false }}
+                    />
+                    <Stack.Screen
                       name="image-preview"
                       dangerouslySingular
                       options={{ headerShown: false, animation: "fade" }}

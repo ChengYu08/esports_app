@@ -29,6 +29,7 @@ import {
 import { MatchCelebrationOverlay } from "@/features/match/components/MatchCelebrationOverlay";
 import { MatchPaySheet } from "@/features/match/components/MatchPaySheet";
 import { MatchingGrabListView } from "@/features/match/components/MatchingGrabListView";
+import { MatchingFindingBackground } from "@/features/match/components/MatchingFindingBackground";
 import { MatchingWaitingView } from "@/features/match/components/MatchingWaitingView";
 import { useQuickMatchSession } from "@/features/match/hooks/use-quick-match-session";
 import {
@@ -72,7 +73,6 @@ export default function MatchMatchingScreen({
   const focused = useIsFocused();
   const token = useAuthStore((state) => state.accessToken);
   const userId = useAuthStore((state) => state.user?.id);
-  const userAvatarUrl = useAuthStore((state) => state.user?.headImage);
   const [payVisible, setPayVisible] = useState(false);
   /** 建单前支付明细预览（对齐 PC：先看明细，确认支付才建单） */
   const [payPreview, setPayPreview] = useState<QuickMatchPaymentPreview | null>(
@@ -390,6 +390,7 @@ export default function MatchMatchingScreen({
         contentFit="fill"
         pointerEvents="none"
       />
+      {!hasCandidates ? <MatchingFindingBackground /> : null}
 
       <View style={[styles.nav, { paddingTop: insets.top }]}>
         <View style={styles.navBar}>
@@ -470,7 +471,6 @@ export default function MatchMatchingScreen({
           <MatchingWaitingView
             countdownText={session.countdownText}
             countdownSec={session.countdownSec}
-            avatarUrl={userAvatarUrl}
             onCancel={openCancelPrompt}
           />
         )}

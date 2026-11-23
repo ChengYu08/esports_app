@@ -393,7 +393,7 @@ export default function CourtComplaintScreen() {
       checkAccount();
       if (mode === "ticket") {
         router.dismissTo({
-          pathname: "/(tabs)/court",
+          pathname: "/court",
           params: { ticketSubmitted: "1" },
         });
       } else {

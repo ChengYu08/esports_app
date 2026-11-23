@@ -2,7 +2,15 @@ import { useHorizontalSwipePriority } from "@/shared/ui/HorizontalSwipePriority"
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { router, useIsFocused } from "expo-router";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import Animated, {
@@ -99,11 +107,13 @@ const FILTER_MENU_EXIT = FadeOut.duration(motionDuration.overlayExit)
 function FilterMenu({
   options,
   value,
+  top,
   onSelect,
   onClose,
 }: {
   options: { value: string; label: string }[];
   value: string;
+  top: number;
   onSelect: (value: string) => void;
   onClose: () => void;
 }) {
@@ -112,7 +122,7 @@ function FilterMenu({
       <Animated.View
         entering={FILTER_OVERLAY_ENTER}
         exiting={FILTER_MENU_EXIT}
-        style={styles.menuOverlay}
+        style={[styles.menuOverlay, { top }]}
       >
         <Pressable
           accessibilityLabel="关闭筛选"
@@ -124,7 +134,7 @@ function FilterMenu({
       <Animated.View
         entering={FILTER_MENU_ENTER}
         exiting={FILTER_MENU_EXIT}
-        style={styles.menuPanel}
+        style={[styles.menuPanel, { top }]}
       >
         <View style={styles.menuOptions}>
           {options.map((option) => {
@@ -201,7 +211,19 @@ const GodCard = memo(function GodCard({
   );
 });
 
-export default function GodListScreen({ active = true }: { active?: boolean }) {
+type GodListScreenProps = {
+  active?: boolean;
+  listHeader: ReactNode;
+  sharedRefreshing: boolean;
+  onRefreshShared: () => Promise<void>;
+};
+
+export default function GodListScreen({
+  active = true,
+  listHeader,
+  sharedRefreshing,
+  onRefreshShared,
+}: GodListScreenProps) {
   const insets = useSafeAreaInsets();
   const offline = useIsOffline();
   const focused = useIsFocused();
@@ -219,13 +241,25 @@ export default function GodListScreen({ active = true }: { active?: boolean }) {
   const [gameKey, setGameKey] = useState(ALL_GAME_KEY);
   const [filters, setFilters] = useState<GodFilters>(GOD_EMPTY_FILTERS);
   const [openFilter, setOpenFilter] = useState<FilterKey | null>(null);
+  const [filterMenuTop, setFilterMenuTop] = useState(FILTER_BAR_HEIGHT);
+  const screenRef = useRef<View>(null);
+  const filterBarRef = useRef<View>(null);
 
   const selectGame = useCallback((nextGameKey: string) => {
     setGameKey(nextGameKey);
   }, []);
 
   const openFilterMenu = (key: FilterKey) => {
-    setOpenFilter((current) => (current === key ? null : key));
+    if (openFilter === key) {
+      setOpenFilter(null);
+      return;
+    }
+    filterBarRef.current?.measureInWindow((_, filterY, __, filterHeight) => {
+      screenRef.current?.measureInWindow((___, screenY) => {
+        setFilterMenuTop(filterY + filterHeight - screenY);
+        setOpenFilter(key);
+      });
+    });
   };
 
   const closeFilterMenu = () => {
@@ -316,18 +350,20 @@ export default function GodListScreen({ active = true }: { active?: boolean }) {
 
   const renderCard = useCallback(
     ({ item }: { item: GodListItem }) => (
-      <GodCard
-        item={item}
-        gameIconUrl={gameIconByName.get(item.gameName)}
-        // 仅把播放中卡片的 voiceUrl 传入，其余卡片恒为 null：语音启停时只有新旧两张卡片重渲染。
-        playingUrl={
-          voicePlayer.playingUrl === item.voiceUrl && item.voiceUrl
-            ? voicePlayer.playingUrl
-            : null
-        }
-        onToggleVoice={voicePlayer.toggle}
-        onItemPress={handleItemPress}
-      />
+      <View style={styles.cardCell}>
+        <GodCard
+          item={item}
+          gameIconUrl={gameIconByName.get(item.gameName)}
+          // 仅把播放中卡片的 voiceUrl 传入，其余卡片恒为 null：语音启停时只有新旧两张卡片重渲染。
+          playingUrl={
+            voicePlayer.playingUrl === item.voiceUrl && item.voiceUrl
+              ? voicePlayer.playingUrl
+              : null
+          }
+          onToggleVoice={voicePlayer.toggle}
+          onItemPress={handleItemPress}
+        />
+      </View>
     ),
     [
       gameIconByName,
@@ -337,130 +373,148 @@ export default function GodListScreen({ active = true }: { active?: boolean }) {
     ],
   );
 
+  const handleRefresh = async () => {
+    await Promise.all([onRefreshShared(), godList.refetch()]);
+  };
+
+  const loadMoreGods = async () => {
+    if (godList.hasNextPage && !godList.isFetchingNextPage) {
+      await godList.fetchNextPage();
+    }
+  };
+
   return (
-    <View style={styles.screen}>
-      <GamePillRow
-        items={gamePillItems}
-        activeKey={gameKey}
-        onSelect={selectGame}
-      />
-      <View style={styles.listSheet}>
-        <View style={styles.filterBar}>
-          {FILTER_DEFS.map((def) => {
-            const filterSelected = Boolean(filters[def.key]);
-            const selected = def.options.find(
-              (option) => option.value === filters[def.key],
-            );
-            const open = active && openFilter === def.key;
-            return (
-              <View key={def.key} style={styles.filterWrap}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: open }}
-                  onPress={() => openFilterMenu(def.key)}
-                  style={styles.filterChip}
-                >
-                  <Text
-                    style={[
-                      styles.filterText,
-                      (filterSelected || open) && styles.filterTextActive,
-                      open && styles.filterTextOpen,
-                    ]}
-                  >
-                    {filterSelected
-                      ? `${def.label}·${selected?.label ?? ""}`
-                      : def.label}
-                  </Text>
-                  <Image
-                    source={
-                      def.arrow === "sort" ? arrowUpDownIcon : arrowDownIcon
-                    }
-                    style={[
-                      styles.filterArrowIcon,
-                      (filterSelected || open) && styles.filterArrowActive,
-                      def.arrow === "down" && open && styles.filterArrowOpen,
-                    ]}
-                  />
-                </Pressable>
-              </View>
-            );
-          })}
-        </View>
-        <FlatList
-          style={styles.cardList}
-          data={list}
-          keyExtractor={(item) => String(item.userId)}
-          renderItem={renderCard}
-          ItemSeparatorComponent={CardSpacer}
-          ListEmptyComponent={
-            godList.isLoading ? (
-              <LoadingState />
-            ) : (
-              <ListFallbackState
-                kind={
-                  godList.isError || (offline && godList.data === undefined)
-                    ? offline
-                      ? "offline"
-                      : "loadFailed"
-                    : hasFilter
-                      ? "filterEmpty"
-                      : "empty"
-                }
-                onRetry={godList.refetch}
-              />
-            )
-          }
-          ListFooterComponent={
-            list.length > 0 ? (
-              <PaginationFooter
-                loading={godList.isFetchingNextPage}
-                hasMore={godList.hasNextPage}
-                pageCount={godList.data?.pages.length}
-                failed={godList.isFetchNextPageError}
-                onRetry={godList.fetchNextPage}
-              />
-            ) : null
-          }
-          // 与首页俱乐部列表同口径：悬浮 tab 栏高 58 + 底部安全区，24 不足会被遮末行
-          contentContainerStyle={{
-            flexGrow: 1,
-            paddingTop: 12,
-            paddingHorizontal: 12,
-            paddingBottom: 100 + insets.bottom,
-          }}
-          refreshControl={
-            <RefreshControl
-              refreshing={godList.isRefetching && !godList.isFetchingNextPage}
-              onRefresh={() => void godList.refetch()}
-              tintColor="#FE1F4C"
+    <View ref={screenRef} style={styles.screen}>
+      <FlatList
+        style={styles.cardList}
+        data={list}
+        keyExtractor={(item) => String(item.userId)}
+        renderItem={renderCard}
+        ItemSeparatorComponent={CardSpacer}
+        ListHeaderComponent={
+          <View style={styles.listHeader}>
+            {listHeader}
+            <GamePillRow
+              items={gamePillItems}
+              activeKey={gameKey}
+              onSelect={selectGame}
             />
-          }
-          onEndReached={() => {
-            if (godList.hasNextPage && !godList.isFetchingNextPage) {
-              void godList.fetchNextPage();
+            <View style={styles.listSheet}>
+              <View ref={filterBarRef} style={styles.filterBar}>
+                {FILTER_DEFS.map((def) => {
+                  const filterSelected = Boolean(filters[def.key]);
+                  const selected = def.options.find(
+                    (option) => option.value === filters[def.key],
+                  );
+                  const open = active && openFilter === def.key;
+                  return (
+                    <View key={def.key} style={styles.filterWrap}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: open }}
+                        onPress={() => openFilterMenu(def.key)}
+                        style={styles.filterChip}
+                      >
+                        <Text
+                          style={[
+                            styles.filterText,
+                            (filterSelected || open) && styles.filterTextActive,
+                            open && styles.filterTextOpen,
+                          ]}
+                        >
+                          {filterSelected
+                            ? `${def.label}·${selected?.label ?? ""}`
+                            : def.label}
+                        </Text>
+                        <Image
+                          source={
+                            def.arrow === "sort"
+                              ? arrowUpDownIcon
+                              : arrowDownIcon
+                          }
+                          style={[
+                            styles.filterArrowIcon,
+                            (filterSelected || open) && styles.filterArrowActive,
+                            def.arrow === "down" && open && styles.filterArrowOpen,
+                          ]}
+                        />
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+            <View style={styles.listHeaderGap} />
+          </View>
+        }
+        ListEmptyComponent={
+          godList.isLoading ? (
+            <LoadingState />
+          ) : (
+            <ListFallbackState
+              kind={
+                godList.isError || (offline && godList.data === undefined)
+                  ? offline
+                    ? "offline"
+                    : "loadFailed"
+                  : hasFilter
+                    ? "filterEmpty"
+                    : "empty"
+              }
+              onRetry={godList.refetch}
+            />
+          )
+        }
+        ListFooterComponent={
+          list.length > 0 ? (
+            <PaginationFooter
+              loading={godList.isFetchingNextPage}
+              hasMore={godList.hasNextPage}
+              pageCount={godList.data?.pages.length}
+              failed={godList.isFetchNextPageError}
+              onRetry={godList.fetchNextPage}
+            />
+          ) : null
+        }
+        // 与首页俱乐部列表同口径：底部为悬浮 tab 栏和安全区留白。
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingHorizontal: 12,
+          paddingBottom: 100 + insets.bottom,
+        }}
+        refreshControl={
+          <RefreshControl
+            refreshing={
+              sharedRefreshing ||
+              (godList.isRefetching && !godList.isFetchingNextPage)
             }
-          }}
-          onEndReachedThreshold={0.2}
-          windowSize={7}
-          maxToRenderPerBatch={6}
-          updateCellsBatchingPeriod={50}
-          initialNumToRender={6}
-        />
-        {activeFilterDef ? (
-          <FilterMenu
-            options={activeFilterDef.options}
-            value={filters[activeFilterDef.key]}
-            onSelect={(value) => {
-              setFilters((current) => ({
-                ...current,
-                [activeFilterDef.key]: value,
-              }));
-              closeFilterMenu();
-            }}
-            onClose={closeFilterMenu}
+            onRefresh={handleRefresh}
+            tintColor="#FE1F4C"
           />
-        ) : null}
-      </View>
+        }
+        onEndReached={loadMoreGods}
+        onEndReachedThreshold={0.2}
+        onScrollBeginDrag={closeFilterMenu}
+        windowSize={7}
+        maxToRenderPerBatch={6}
+        updateCellsBatchingPeriod={50}
+        initialNumToRender={6}
+      />
+      {activeFilterDef ? (
+        <FilterMenu
+          options={activeFilterDef.options}
+          value={filters[activeFilterDef.key]}
+          top={filterMenuTop}
+          onSelect={(value) => {
+            setFilters((current) => ({
+              ...current,
+              [activeFilterDef.key]: value,
+            }));
+            closeFilterMenu();
+          }}
+          onClose={closeFilterMenu}
+        />
+      ) : null}
     </View>
   );
 }
@@ -581,13 +635,15 @@ const styles = StyleSheet.create({
   gamePillTextSelected: { color: "#FE1F4C", fontWeight: "500" },
   gameIcon: { width: 20, height: 20, borderRadius: 4 },
   listSheet: {
-    flex: 1,
     backgroundColor: "#FFF",
     borderTopLeftRadius: 12,
     borderTopRightRadius: 12,
     paddingTop: 6,
   },
+  listHeader: { marginHorizontal: -12 },
+  listHeaderGap: { height: 12, backgroundColor: "#F5F6F7" },
   cardList: { backgroundColor: "#F5F6F7" },
+  cardCell: {},
   cardSpacer: { height: 12 },
   filterBar: {
     flexDirection: "row",
@@ -611,7 +667,6 @@ const styles = StyleSheet.create({
   filterArrowOpen: { transform: [{ rotate: "180deg" }] },
   menuOverlay: {
     position: "absolute",
-    top: 6 + FILTER_BAR_HEIGHT,
     left: 0,
     right: 0,
     bottom: 0,
@@ -620,7 +675,6 @@ const styles = StyleSheet.create({
   menuOverlayPress: { flex: 1 },
   menuPanel: {
     position: "absolute",
-    top: 6 + FILTER_BAR_HEIGHT,
     left: 0,
     right: 0,
     backgroundColor: "#FFF",

@@ -1,17 +1,19 @@
 import Animated, { interpolate, interpolateColor, useAnimatedStyle, type SharedValue } from "react-native-reanimated";
 import { useHorizontalSwipePriority } from "@/shared/ui/HorizontalSwipePriority";
-import { HOME_TABS } from "@/features/home/home-tabs";
+import {
+  HOME_CONTENT_TABS,
+  HOME_TABS,
+  type HomeContentTab,
+} from "@/features/home/home-tabs";
 import type {
-  HomeBannerSlot,
   Game,
   GameKey,
+  HomeTopBannerSlot,
   HomeTab,
 } from "@/features/home/api/home.types";
-import type { HomeContentTab } from "@/features/home/home-tabs";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
-import { HomeBannerSections } from "./HomeBannerSections";
 import { HomeContentTabs } from "./HomeContentTabs";
-import { HomeRankingCarousel } from "./HomeRankingCarousel";
+import { HomeTopBanner } from "./HomeBannerSections";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { Image } from "expo-image";
 import { router } from "expo-router";
@@ -30,12 +32,9 @@ type HomeHeaderProps = {
   games: Game[];
   filterError?: boolean;
   onRetryFilters: () => void;
-  bannerSlots: HomeBannerSlot[];
+  bannerSlot: HomeTopBannerSlot | null;
+  bannerPaused?: boolean;
   onGameChange: (game: GameKey) => void;
-  /** 外层列表滚动期间暂停轮播自动跳页。 */
-  carouselPaused?: boolean;
-  /** 首页不可见时暂停榜单请求与轮播。 */
-  active?: boolean;
 };
 
 export function HomeHeader({
@@ -45,14 +44,10 @@ export function HomeHeader({
   games,
   filterError,
   onRetryFilters,
-  bannerSlots,
+  bannerSlot,
+  bannerPaused = false,
   onGameChange,
-  carouselPaused = false,
-  active = true,
 }: HomeHeaderProps) {
-  const firstBannerSlots = bannerSlots.filter(
-    (slot) => slot.code === "APP_HOME_FLOOR1",
-  );
   /** "全部" 与游戏项结构对齐，交给同一个虚拟化行渲染。 */
   const gameTabItems = useMemo<HomeGameTabItem[]>(
     () => [
@@ -69,11 +64,7 @@ export function HomeHeader({
 
   return (
     <>
-      <HomeBannerSections
-        slots={firstBannerSlots}
-        carouselPaused={carouselPaused}
-      />
-      <HomeRankingCarousel active={active} paused={carouselPaused} />
+      <HomeTopBanner slot={bannerSlot} paused={bannerPaused} />
       <HomeContentTabs
         value={contentTab}
         onChange={onContentTabChange}
@@ -231,28 +222,51 @@ const HomeGameTab = memo(function HomeGameTab({
 
 export function HomeTopBar({
   tab,
+  contentTab,
   onTabChange,
   progress,
 }: {
   tab: HomeTab;
+  contentTab: HomeContentTab;
   onTabChange: (tab: HomeTab) => void;
   progress: SharedValue<number>;
 }) {
   const [layouts, setLayouts] = useState<Record<number, { x: number; width: number }>>({});
+  const tabs = useMemo(() => {
+    const contentLabel =
+      HOME_CONTENT_TABS.find((item) => item.key === contentTab)?.label ?? "首页";
+    return HOME_TABS.map((item) =>
+      item.key === "home" ? { ...item, label: contentLabel } : item,
+    );
+  }, [contentTab]);
   const { input, widths, centers, ready } = useMemo(() => {
-    const input = HOME_TABS.map((_, index) => index);
-    const widths = HOME_TABS.map(({ label }) => label.length === 2 ? 34 : 51);
-    const centers = HOME_TABS.map((_, index) => {
+    const input = tabs.map((_, index) => index);
+    const widths = tabs.map(({ label }) => label.length * 17);
+    const centers = tabs.map((_, index) => {
       const layout = layouts[index];
       return layout ? layout.x + layout.width / 2 : 0;
     });
-    return { input, widths, centers, ready: Object.keys(layouts).length === HOME_TABS.length };
-  }, [layouts]);
-  const indicatorStyle = useAnimatedStyle(() => ({
-    opacity: ready ? 1 : 0,
-    width: interpolate(progress.value, input, widths, "clamp"),
-    transform: [{ translateX: interpolate(progress.value, input, centers, "clamp") - interpolate(progress.value, input, widths, "clamp") / 2 }],
-  }), [input, centers, ready, widths]);
+    return { input, widths, centers, ready: Object.keys(layouts).length === tabs.length };
+  }, [layouts, tabs]);
+  const indicatorStyle = useAnimatedStyle(() => {
+    if (input.length === 1) {
+      const width = widths[0] ?? 0;
+      return {
+        opacity: ready ? 1 : 0,
+        width,
+        transform: [{ translateX: (centers[0] ?? 0) - width / 2 }],
+      };
+    }
+    const width = interpolate(progress.value, input, widths, "clamp");
+    return {
+      opacity: ready ? 1 : 0,
+      width,
+      transform: [{
+        translateX:
+          interpolate(progress.value, input, centers, "clamp") - width / 2,
+      }],
+    };
+  }, [input, centers, ready, widths]);
   const onTabLayout = useCallback((index: number, event: LayoutChangeEvent) => {
     const { x, width } = event.nativeEvent.layout;
     setLayouts((current) => current[index]?.x === x && current[index]?.width === width
@@ -262,7 +276,7 @@ export function HomeTopBar({
     <View style={styles.topBar}>
       <View style={styles.topTabs}>
         <Animated.View pointerEvents="none" style={[styles.line, indicatorStyle]} />
-        {HOME_TABS.map(({ key, label }, index) => (
+        {tabs.map(({ key, label }, index) => (
           <Tab key={key} progress={progress} index={index} onLayout={(event) => onTabLayout(index, event)} label={label} selected={tab === key} onPress={() => onTabChange(key)} />
         ))}
       </View>
@@ -322,7 +336,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  // 三个频道。
+  // 顶部频道。
   topTabs: { flexDirection: "row", gap: 16, height: "100%" },
   tab: { justifyContent: "center", minWidth: 42, position: "relative" },
   tabText: {

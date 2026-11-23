@@ -89,6 +89,11 @@ import {
 import { createImagePreviewParams } from "@/features/mine/image-preview.params";
 import { createProfileAvatarPreviewParams } from "@/features/mine/profile-avatar-preview";
 import { createProfileChatParams } from "@/features/mine/profile-chat";
+import {
+  PROFILE_TABS,
+  selectProfilePagerPages,
+  type ProfileTab,
+} from "@/features/mine/profile-pager-pages";
 import { calculateAge } from "@/features/mine/profile-utils";
 import { afterOrderPaidOpenChat } from "@/features/order/notify-order-paid";
 import { invalidateOrderQueries } from "@/features/order/order-query";
@@ -112,13 +117,6 @@ const NAV_BAR_CONTENT_HEIGHT = 44;
 const PROFILE_IDENTITY_TOP_GAP = 12;
 // 共享头部的标签行高度（styles.tabsBar），用于头部塌陷位移与列表内容 padding 的计算
 const PROFILE_TABS_BAR_HEIGHT = 48;
-type ProfileTab = "技能" | "评价" | "盼友圈";
-const PROFILE_TABS: ProfileTab[] = [
-  "技能",
-  "评价",
-  // 本期暂不上盼友圈；下期恢复时取消下面一行注释。
-  // "盼友圈",
-];
 type ProfileListItem = { key: string; content: ReactElement };
 
 const profileKeyExtractor = (item: ProfileListItem) => item.key;
@@ -1040,6 +1038,72 @@ export default function ProfileScreen() {
     </Pressable>
   ) : null;
 
+  const pagerPages = selectProfilePagerPages({
+    技能: (
+      <View key="skill" style={styles.pane} collapsable={false}>
+        <Animated.FlatList
+          style={styles.scrollView}
+          data={skillPageItems}
+          keyExtractor={profileKeyExtractor}
+          renderItem={profileRenderItem}
+          initialNumToRender={6}
+          maxToRenderPerBatch={5}
+          windowSize={5}
+          onScroll={handleSkillScroll}
+          scrollEventThrottle={16}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
+            paddingBottom: 88 + insets.bottom,
+          }}
+        />
+      </View>
+    ),
+    评价: (
+      <View key="review" style={styles.pane} collapsable={false}>
+        <Animated.FlatList
+          style={styles.scrollView}
+          data={reviewPageItems}
+          keyExtractor={profileKeyExtractor}
+          renderItem={profileRenderItem}
+          initialNumToRender={6}
+          maxToRenderPerBatch={5}
+          windowSize={5}
+          onScroll={handleReviewScroll}
+          scrollEventThrottle={16}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
+            paddingBottom: 88 + insets.bottom,
+          }}
+        />
+      </View>
+    ),
+    盼友圈: (
+      <View key="circle" style={styles.pane} collapsable={false}>
+        <Animated.FlatList
+          style={styles.scrollView}
+          data={circlePageItems}
+          keyExtractor={profileKeyExtractor}
+          renderItem={profileRenderItem}
+          initialNumToRender={6}
+          maxToRenderPerBatch={5}
+          windowSize={5}
+          onScroll={handleCircleScroll}
+          scrollEventThrottle={16}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
+            paddingBottom: 88 + insets.bottom,
+          }}
+        />
+      </View>
+    ),
+  });
+
   return (
     <View style={styles.screen}>
       <StatusBar style="light" />
@@ -1065,65 +1129,7 @@ export default function ProfileScreen() {
             >
           }
         >
-          <View style={styles.pane} collapsable={false}>
-            <Animated.FlatList
-              style={styles.scrollView}
-              data={skillPageItems}
-              keyExtractor={profileKeyExtractor}
-              renderItem={profileRenderItem}
-              initialNumToRender={6}
-              maxToRenderPerBatch={5}
-              windowSize={5}
-              onScroll={handleSkillScroll}
-              scrollEventThrottle={16}
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={{
-                flexGrow: 1,
-                paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
-                paddingBottom: 88 + insets.bottom,
-              }}
-            />
-          </View>
-          <View style={styles.pane} collapsable={false}>
-            <Animated.FlatList
-              style={styles.scrollView}
-              data={reviewPageItems}
-              keyExtractor={profileKeyExtractor}
-              renderItem={profileRenderItem}
-              initialNumToRender={6}
-              maxToRenderPerBatch={5}
-              windowSize={5}
-              onScroll={handleReviewScroll}
-              scrollEventThrottle={16}
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={{
-                flexGrow: 1,
-                paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
-                paddingBottom: 88 + insets.bottom,
-              }}
-            />
-          </View>
-          {PROFILE_TABS.includes("盼友圈") ? (
-            <View style={styles.pane} collapsable={false}>
-              <Animated.FlatList
-                style={styles.scrollView}
-                data={circlePageItems}
-                keyExtractor={profileKeyExtractor}
-                renderItem={profileRenderItem}
-                initialNumToRender={6}
-                maxToRenderPerBatch={5}
-                windowSize={5}
-                onScroll={handleCircleScroll}
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={{
-                  flexGrow: 1,
-                  paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
-                  paddingBottom: 88 + insets.bottom,
-                }}
-              />
-            </View>
-          ) : null}
+          {pagerPages}
         </AnimatedPagerView>
       </HorizontalSwipePriorityContext.Provider>
       {/* 共享头部：封面 + 技能/评价标签行，悬浮在 pager 之上；

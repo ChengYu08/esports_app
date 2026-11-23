@@ -1,6 +1,7 @@
 import { SYSTEM_FONT } from "@/shared/theme/typography";
 import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
 import { useIsOffline } from "@/shared/hooks/use-is-offline";
+import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import { Info16Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -14,7 +15,7 @@ import {
   getRankingParams,
   getRankingProfileParams,
 } from "../api/ranking.contract";
-import type { RankingBoard, RankingFilters, RankingItem } from "../api/ranking.types";
+import type { RankingBoard, RankingItem } from "../api/ranking.types";
 import { MyRankingCard } from "../components/MyRankingCard";
 import { LastWeekPodium } from "../components/LastWeekPodium";
 import { RankingBackground } from "../components/RankingBackground";
@@ -32,27 +33,17 @@ const turnoverLabel = require("../../../../assets/svgs/ranking-title-turnover.sv
 // 原 svg 内嵌 2048x2048 位图且依赖 pattern/mask，iOS 的 SVGKit 不支持，改用抽取后的 PNG
 const trophy = require("../../../../assets/images/ranking-trophy.png");
 const emptyRows: RankingItem[] = [];
-const TAB_BAR_HEIGHT = 58;
 
-export default function RankingScreen({
-  embedded = false,
-  active = true,
-  initialFilters = DEFAULT_RANKING_FILTERS,
-}: {
-  /** 作为首页顶部 tab 内嵌时，安全区和首页大导航由父页面负责。 */
-  embedded?: boolean;
-  active?: boolean;
-  initialFilters?: RankingFilters;
-}) {
+export default function RankingScreen() {
   const insets = useSafeAreaInsets();
   const offline = useIsOffline();
   const focused = useIsFocused();
-  const [filters, setFilters] = useState(initialFilters);
+  const [filters, setFilters] = useState(DEFAULT_RANKING_FILTERS);
   const [rulesVisible, setRulesVisible] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const { top, games, myRank, lastWeek, user, isAuthenticated } = useRankingData(
     filters,
-    active && focused,
+    focused,
   );
 
   const board = getRankingBoard(filters.boardCode);
@@ -110,6 +101,10 @@ export default function RankingScreen({
     setRulesVisible(false);
   };
 
+  const goBack = () => {
+    router.back();
+  };
+
   async function refresh() {
     if (refreshing) {
       return;
@@ -164,16 +159,21 @@ export default function RankingScreen({
     <View
       style={[
         styles.screen,
-        embedded && styles.embeddedScreen,
         {
-          paddingTop: embedded ? 0 : insets.top,
-          paddingBottom: TAB_BAR_HEIGHT + insets.bottom,
+          paddingBottom: insets.bottom,
           paddingLeft: insets.left,
           paddingRight: insets.right,
         },
       ]}
     >
-      {embedded ? null : <RankingBackground />}
+      <RankingBackground />
+      <ScreenHeader
+        title="巅峰榜"
+        onBack={goBack}
+        backgroundColor="transparent"
+        titleStyle={styles.headerTitle}
+        style={{ paddingTop: insets.top, height: insets.top + 44 }}
+      />
       <View style={styles.boardTabsArea}>
         <RankingBoardTabs value={filters.boardCode} onChange={changeBoard} />
       </View>
@@ -264,7 +264,9 @@ export default function RankingScreen({
         </MotionSection>
       </View>
       {isAuthenticated && myRank.isError ? (
-        <View style={styles.myRankNotice}>
+        <View
+          style={[styles.myRankNotice, { bottom: insets.bottom + 10 }]}
+        >
           <RetryNotice message="我的排名暂不可用" onRetry={retryMyRank} />
         </View>
       ) : null}
@@ -272,7 +274,7 @@ export default function RankingScreen({
         <MotionSection
           style={[
             styles.myRank,
-            { bottom: TAB_BAR_HEIGHT + insets.bottom + 10 },
+            { bottom: insets.bottom + 10 },
           ]}
         >
           <MyRankingCard
@@ -284,7 +286,7 @@ export default function RankingScreen({
         </MotionSection>
       ) : null}
       <RankingRulesSheet
-        visible={active && rulesVisible}
+        visible={rulesVisible}
         board={filters.boardCode}
         period={filters.rankType}
         onClose={closeRules}
@@ -357,7 +359,13 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFF8F1",
     overflow: "hidden",
   },
-  embeddedScreen: { backgroundColor: "transparent" },
+  headerTitle: {
+    fontFamily: SYSTEM_FONT,
+    color: "#0D0D0F",
+    fontSize: 16,
+    lineHeight: 24,
+    fontWeight: "600",
+  },
   boardTabsArea: {
     height: 56,
     alignItems: "center",
@@ -478,7 +486,6 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 16,
     right: 16,
-    bottom: TAB_BAR_HEIGHT + 10,
     zIndex: 10,
   },
   notice: {

@@ -1,15 +1,12 @@
 import { Platform } from "react-native";
 
-import type { Banner, BannerJumpConfig, HomeBannerSlot, HomeBannerSlotCode } from "./api/home.types";
+import type { Banner, BannerJumpConfig } from "./api/home.types";
 import { isDeniedBannerRoute } from "./banner-route-deny";
 
-export const HOME_BANNER_SLOT_CODES: HomeBannerSlotCode[] = [
-  "APP_HOME_FLOOR1",
-  "APP_HOME_FLOOR2",
-  "APP_HOME_FLOOR3",
-];
+/** 发现页二级 Tab 上方保留的一楼 Banner 资源位。 */
+export const APP_HOME_TOP_BANNER_SLOT_CODE = "APP_HOME_FLOOR1";
 
-/** 首页开屏弹窗资源位（与楼层 Banner 分离请求，不混入楼层渲染）。 */
+/** 首页开屏弹窗资源位（独立请求，不混入楼层渲染）。 */
 export const APP_HOME_POPUP_SLOT_CODE = "APP_HOME_POPUP";
 
 /** 按端跳转协议动作：route 为 App 内路由，url 为外链，none 为未配置或配置非法。 */
@@ -17,16 +14,6 @@ export type BannerJump =
   | { type: "route"; path: string; params: Record<string, string> }
   | { type: "url"; url: string }
   | { type: "none" };
-
-/** 一、二层同层返回多张素材时轮播展示（不看后台 displayMode）；第三层固定平铺。 */
-export function isBannerSlotCarousel(
-  slot: Pick<HomeBannerSlot, "code" | "items" | "displayMode">,
-): boolean {
-  if (slot.code === "APP_HOME_FLOOR3") {
-    return slot.displayMode === "CAROUSEL";
-  }
-  return slot.items.length > 1;
-}
 
 type BannerAction =
   | { type: "image" | "link"; url: string }

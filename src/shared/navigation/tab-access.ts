@@ -1,5 +1,5 @@
-export type AppTab = "index" | "ranking" | "court" | "message" | "mine";
-export type ProtectedDestination = AppTab | "match";
+export type AppTab = "index" | "discover" | "message" | "mine";
+export type ProtectedDestination = AppTab | "match" | "ranking";
 
 const protectedTabs = new Set<AppTab>(["message", "mine"]);
 

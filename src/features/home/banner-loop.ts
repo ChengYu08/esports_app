@@ -7,7 +7,10 @@ export function withLoopBuffers<T>(pages: T[]): T[] {
 }
 
 /** 缓冲布局下的物理页码转逻辑页码（0 起，用于指示点与自动轮播）。 */
-export function toLogicalIndex(physicalIndex: number, pageCount: number): number {
+export function toLogicalIndex(
+  physicalIndex: number,
+  pageCount: number,
+): number {
   if (pageCount < 2) {
     return physicalIndex;
   }

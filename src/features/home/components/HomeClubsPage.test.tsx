@@ -94,18 +94,16 @@ describe("HomeClubsPage 分页", () => {
           topTab="home"
           focused
           bottomInset={0}
-          headerHeight={0}
+          listHeader="页面头部"
           sharedRefreshing={false}
           onRefreshShared={vi.fn()}
-          onScrollActive={vi.fn()}
-          onScrollSettled={vi.fn()}
         />,
       );
     });
 
     const list = renderer!.root.findByType(FlashListHost);
+    expect(list.props.ListHeaderComponent.props.children[0]).toBe("页面头部");
     act(() => {
-      list.props.onScrollBeginDrag();
       list.props.onEndReached();
     });
 

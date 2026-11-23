@@ -5,13 +5,7 @@ import { FlashList, type ListRenderItemInfo } from "@shopify/flash-list";
 import type { Club, HomeTab } from "@/features/home/api/home.types";
 import { ClubCard } from "@/features/home/components/ClubCard";
 import { useHomeClubs } from "@/features/home/hooks/use-home-data";
-import {
-  beginClubListScroll,
-  CLUB_LIST_SCROLL_SETTLE_MS,
-  initialClubListScrollState,
-  settleClubListScroll,
-} from "@/features/home/club-list-scroll";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useMemo, type ReactNode } from "react";
 import { RefreshControl, StyleSheet, View } from "react-native";
 
 type HomeClubsPageProps = {
@@ -22,14 +16,11 @@ type HomeClubsPageProps = {
   topTab: HomeTab;
   focused: boolean;
   bottomInset: number;
-  /** 共享头部高度：列表内容向下让出头部区域 */
-  headerHeight: number;
-  /** 共享的 Banner 和筛选数据正在下拉刷新 */
+  /** 页面头部进入列表滚动区域，与俱乐部卡片一起滚动 */
+  listHeader: ReactNode;
+  /** 共享的游戏筛选数据正在下拉刷新 */
   sharedRefreshing: boolean;
-  onRefreshShared: () => void;
-  /** 列表滚动开始/结束：父级据此暂停头部轮播 */
-  onScrollActive: () => void;
-  onScrollSettled: () => void;
+  onRefreshShared: () => Promise<void>;
 };
 
 const renderClub = ({ item }: ListRenderItemInfo<Club>) => (
@@ -45,11 +36,9 @@ export function HomeClubsPage({
   topTab,
   focused,
   bottomInset,
-  headerHeight,
+  listHeader,
   sharedRefreshing,
   onRefreshShared,
-  onScrollActive,
-  onScrollSettled,
 }: HomeClubsPageProps) {
   const offline = useIsOffline();
   const clubs = useHomeClubs(
@@ -57,54 +46,6 @@ export function HomeClubsPage({
     { gameId: gameKey || undefined, gameCategoryId: gameCategoryId || undefined },
     focused,
   );
-  // 用拖拽/惯性的起止事件跟踪本页滚动，仅用于暂停头部轮播。
-  const scrollStateRef = useRef(initialClubListScrollState);
-  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const markScrollActive = useCallback(() => {
-    if (settleTimer.current !== null) {
-      clearTimeout(settleTimer.current);
-      settleTimer.current = null;
-    }
-    const wasScrolling = scrollStateRef.current.scrolling;
-    scrollStateRef.current = beginClubListScroll(scrollStateRef.current);
-    if (!wasScrolling) {
-      onScrollActive();
-    }
-  }, [onScrollActive]);
-  const settleScroll = useCallback(() => {
-    scrollStateRef.current = settleClubListScroll(scrollStateRef.current);
-    onScrollSettled();
-  }, [onScrollSettled]);
-  const scheduleScrollSettle = useCallback(() => {
-    if (settleTimer.current !== null) {
-      clearTimeout(settleTimer.current);
-    }
-    settleTimer.current = setTimeout(() => {
-      settleTimer.current = null;
-      settleScroll();
-    }, CLUB_LIST_SCROLL_SETTLE_MS);
-  }, [settleScroll]);
-  // 失焦会中断惯性滚动事件流，滚动标志可能停在 true，事件侧兜底恢复轮播。
-  useEffect(() => {
-    if (focused) {
-      return;
-    }
-    if (settleTimer.current !== null) {
-      clearTimeout(settleTimer.current);
-      settleTimer.current = null;
-    }
-    if (scrollStateRef.current.scrolling) {
-      scrollStateRef.current = initialClubListScrollState;
-      onScrollSettled();
-    }
-  }, [focused, onScrollSettled]);
-  useEffect(() => {
-    return () => {
-      if (settleTimer.current !== null) {
-        clearTimeout(settleTimer.current);
-      }
-    };
-  }, []);
   const clubItems = useMemo(
     () => clubs.data?.pages.flatMap((page) => page.items) ?? [],
     [clubs.data],
@@ -116,9 +57,8 @@ export function HomeClubsPage({
     }
     fetchNextPage();
   }, [fetchNextPage, hasNextPage, isFetching]);
-  const handleRefresh = () => {
-    onRefreshShared();
-    clubs.refetch();
+  const handleRefresh = async () => {
+    await Promise.all([onRefreshShared(), clubs.refetch()]);
   };
   // 列表兜底态：首屏失败或断网未加载出走失败/无网络态，否则走空态
   const fallbackKind =
@@ -136,10 +76,15 @@ export function HomeClubsPage({
       masonry
       numColumns={2}
       optimizeItemArrangement={false}
+      ListHeaderComponent={
+        <View style={styles.listHeader}>
+          {listHeader}
+          <View style={styles.listHeaderGap} />
+        </View>
+      }
       contentContainerStyle={{
         flexGrow: 1,
         backgroundColor: "#F5F6F7",
-        paddingTop: headerHeight + 8,
         paddingBottom: 100 + bottomInset,
         paddingHorizontal: 8,
       }}
@@ -154,10 +99,6 @@ export function HomeClubsPage({
       }
       onEndReached={loadMoreClubs}
       onEndReachedThreshold={0.3}
-      onScrollBeginDrag={markScrollActive}
-      onScrollEndDrag={scheduleScrollSettle}
-      onMomentumScrollBegin={markScrollActive}
-      onMomentumScrollEnd={scheduleScrollSettle}
       ListEmptyComponent={
         clubs.isLoading ? (
           <LoadingState />
@@ -186,5 +127,7 @@ export function HomeClubsPage({
 
 const styles = StyleSheet.create({
   clubList: { flex: 1, backgroundColor: "#F5F6F7" },
+  listHeader: { marginHorizontal: -8 },
+  listHeaderGap: { height: 8 },
   clubCell: { paddingHorizontal: 4, paddingBottom: 8 },
 });

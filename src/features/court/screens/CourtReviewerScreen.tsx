@@ -71,7 +71,7 @@ export default function CourtReviewerScreen() {
     setSubmitting(true);
     try {
       await courtApi.applyReviewer();
-      router.dismissTo({ pathname: "/(tabs)/court", params: { reviewerApplied: "1" } });
+      router.dismissTo({ pathname: "/court", params: { reviewerApplied: "1" } });
     } catch (error) {
       showToast(error instanceof Error ? error.message : "申请失败");
     } finally {

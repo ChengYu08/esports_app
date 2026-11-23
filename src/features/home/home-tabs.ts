@@ -1,8 +1,7 @@
-export type HomeTab = "home" | "ranking" | "circle";
+export type HomeTab = "home" | "circle";
 
 export const HOME_TABS: readonly { key: HomeTab; label: string }[] = [
   { key: "home", label: "首页" },
-  { key: "ranking", label: "排行榜" },
   // 本期暂不上盼友圈；下期恢复时取消下面一行注释。
   // { key: "circle", label: "盼友圈" },
 ];

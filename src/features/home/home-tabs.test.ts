@@ -3,11 +3,8 @@ import { describe, expect, it } from "vitest";
 import { HOME_CONTENT_TABS, HOME_TABS } from "./home-tabs";
 
 describe("HOME_TABS", () => {
-  it("本期顶部频道暂不包含盼友圈", () => {
-    expect(HOME_TABS).toEqual([
-      { key: "home", label: "首页" },
-      { key: "ranking", label: "排行榜" },
-    ]);
+  it("发现页顶部不再展示排行榜和盼友圈入口", () => {
+    expect(HOME_TABS).toEqual([{ key: "home", label: "首页" }]);
   });
 
   it("首页内容使用固定的大神与俱乐部双 tab", () => {

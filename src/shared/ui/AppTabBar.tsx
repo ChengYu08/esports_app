@@ -1,10 +1,10 @@
+import { MotionBadge } from "@/shared/motion/MotionBadge";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { MotionBadge } from "@/shared/motion/MotionBadge";
-import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import Animated, {
   ReduceMotion,
   interpolate,
@@ -15,15 +15,20 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { formatUnreadCount, sumVisibleUnreadCount } from "@/features/message/message-unread";
 import { useMessageStore } from "@/features/message/message-store";
-import { layout } from "@/shared/theme/tokens";
-import { motionEasing } from "@/shared/motion/tokens";
-import { AppPrompt } from "@/shared/ui/AppPrompt";
 import {
+  formatUnreadCount,
+  sumVisibleUnreadCount,
+} from "@/features/message/message-unread";
+import { preloadMatchIntroVideo } from "@/features/match/match-intro-player";
+import { motionEasing } from "@/shared/motion/tokens";
+import {
+  getProtectedNavigationAction,
   getTabPressAction,
   type AppTab,
 } from "@/shared/navigation/tab-access";
+import { layout } from "@/shared/theme/tokens";
+import { AppPrompt } from "@/shared/ui/AppPrompt";
 
 type AppTabBarProps = {
   state: { index: number; routes: { name: string }[] };
@@ -50,9 +55,9 @@ const items = [
     selectedIcon: require("../../../assets/svgs/tab-home-selected.svg"),
   },
   {
-    route: "court",
-    label: "小法庭",
-    // 临时复用盼友圈图标，后续恢复导航位置时只需调整此处配置。
+    route: "discover",
+    label: "发现",
+    // 内容为原首页：沿用盼友圈图标作为发现入口视觉。
     icon: require("../../../assets/svgs/tab-community.svg"),
     selectedIcon: require("../../../assets/svgs/tab-community-selected.svg"),
   },
@@ -69,6 +74,10 @@ const items = [
     selectedIcon: require("../../../assets/svgs/tab-mine-selected.svg"),
   },
 ] as const;
+
+const MAIN_BUTTON_IMAGE_WIDTH = 71;
+const MAIN_BUTTON_IMAGE_HEIGHT = 60;
+const mainButtonSource = require("../../../assets/svgs/tab-main.svg");
 
 function AppTabVisual({
   item,
@@ -99,11 +108,7 @@ function AppTabVisual({
     ],
   }));
   const labelStyle = useAnimatedStyle(() => ({
-    color: interpolateColor(
-      progress.get(),
-      [0, 1],
-      ["#979799", "#0D0D0F"],
-    ),
+    color: interpolateColor(progress.get(), [0, 1], ["#979799", "#0D0D0F"]),
     opacity: interpolate(progress.get(), [0, 1], [0.82, 1]),
   }));
 
@@ -135,6 +140,23 @@ function AppTabVisual({
   );
 }
 
+function TabBarCenterButton({ onPress }: { onPress: () => void }) {
+  return (
+    <View style={styles.centerButtonSlot} pointerEvents="box-none">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="快速下单"
+        feedback="button"
+        haptic="selection"
+        style={styles.centerButtonHit}
+        onPress={onPress}
+      >
+        <Image source={mainButtonSource} style={styles.centerButtonImage} />
+      </Pressable>
+    </View>
+  );
+}
+
 export function AppTabBar({ state, navigation }: AppTabBarProps) {
   const insets = useSafeAreaInsets();
   const isAuthenticated = useAuthStore((authState) =>
@@ -142,24 +164,45 @@ export function AppTabBar({ state, navigation }: AppTabBarProps) {
   );
   const userId = useAuthStore((authState) => authState.user?.id);
   const unreadCount = useMessageStore((messageState) =>
-    sumVisibleUnreadCount(messageState.conversations, userId, messageState.blacklistedUserIds),
+    sumVisibleUnreadCount(
+      messageState.conversations,
+      userId,
+      messageState.blacklistedUserIds,
+    ),
   );
   const unreadLabel = formatUnreadCount(unreadCount);
   const activeRoute = state.routes[state.index]?.name;
-  const compensatedCount = useMessageStore((messageState) => messageState.compensatedCount);
+  const compensatedCount = useMessageStore(
+    (messageState) => messageState.compensatedCount,
+  );
   const [diagnosticVisible, setDiagnosticVisible] = useState(false);
-  const [diagnosticTaps, setDiagnosticTaps] = useState({ count: 0, windowStartAt: 0 });
+  const [diagnosticTaps, setDiagnosticTaps] = useState({
+    count: 0,
+    windowStartAt: 0,
+  });
+  const openingQuickMatch = useRef(false);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      return;
+    }
+    void preloadMatchIntroVideo().catch(() => undefined);
+  }, [isAuthenticated]);
 
   const handleTabPress = (tab: AppTab) => {
     if (tab === "message") {
       const tapAt = nowMs();
-      const withinWindow = tapAt - diagnosticTaps.windowStartAt <= DIAGNOSTIC_TAP_WINDOW_MS;
+      const withinWindow =
+        tapAt - diagnosticTaps.windowStartAt <= DIAGNOSTIC_TAP_WINDOW_MS;
       const count = withinWindow ? diagnosticTaps.count + 1 : 1;
       if (count >= DIAGNOSTIC_TAP_THRESHOLD) {
         setDiagnosticTaps({ count: 0, windowStartAt: 0 });
         setDiagnosticVisible(true);
       } else {
-        setDiagnosticTaps({ count, windowStartAt: withinWindow ? diagnosticTaps.windowStartAt : tapAt });
+        setDiagnosticTaps({
+          count,
+          windowStartAt: withinWindow ? diagnosticTaps.windowStartAt : tapAt,
+        });
       }
     } else {
       setDiagnosticTaps({ count: 0, windowStartAt: 0 });
@@ -170,6 +213,26 @@ export function AppTabBar({ state, navigation }: AppTabBarProps) {
       return;
     }
     navigation.navigate(action.tab);
+  };
+
+  const handleMainButtonPress = async () => {
+    setDiagnosticTaps({ count: 0, windowStartAt: 0 });
+    const action = getProtectedNavigationAction("match", isAuthenticated);
+    if (action.type === "login") {
+      router.replace("/login");
+      return;
+    }
+    if (openingQuickMatch.current) {
+      return;
+    }
+
+    openingQuickMatch.current = true;
+    try {
+      await preloadMatchIntroVideo().catch(() => undefined);
+      router.push("/match");
+    } finally {
+      openingQuickMatch.current = false;
+    }
   };
 
   const renderTabItem = (item: (typeof items)[number]) => {
@@ -199,8 +262,22 @@ export function AppTabBar({ state, navigation }: AppTabBarProps) {
     );
   };
 
+  const renderTabOrMainButton = (item: (typeof items)[number]) => {
+    if (item.route === "message") {
+      return (
+        <Fragment key={`${item.route}-with-main`}>
+          <TabBarCenterButton onPress={handleMainButtonPress} />
+          {renderTabItem(item)}
+        </Fragment>
+      );
+    }
+    return renderTabItem(item);
+  };
+
   return (
-    <View style={[styles.bottom, { height: TAB_CONTENT_HEIGHT + insets.bottom }]}>
+    <View
+      style={[styles.bottom, { height: TAB_CONTENT_HEIGHT + insets.bottom }]}
+    >
       <View
         style={[
           styles.barFill,
@@ -213,7 +290,7 @@ export function AppTabBar({ state, navigation }: AppTabBarProps) {
         ]}
       />
       <View style={styles.iconArea}>
-        {items.map((item) => renderTabItem(item))}
+        {items.map((item) => renderTabOrMainButton(item))}
       </View>
       <AppPrompt
         visible={diagnosticVisible}
@@ -254,6 +331,23 @@ const styles = StyleSheet.create({
     height: TAB_ITEM_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
+  },
+  centerButtonSlot: {
+    flex: 1,
+    height: TAB_CONTENT_HEIGHT,
+    alignItems: "center",
+    justifyContent: "flex-end",
+  },
+  centerButtonHit: {
+    width: MAIN_BUTTON_IMAGE_WIDTH,
+    height: MAIN_BUTTON_IMAGE_HEIGHT,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  centerButtonImage: {
+    width: MAIN_BUTTON_IMAGE_WIDTH,
+    height: MAIN_BUTTON_IMAGE_HEIGHT,
+    transform: [{ translateY: 2 }],
   },
   bottomItem: {
     width: 46,

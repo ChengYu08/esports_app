@@ -5,9 +5,10 @@ import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CourtHomeScreen } from "@/features/court/screens/CourtHomeScreen";
+import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import { showToast, toastDurations } from "@/shared/ui/app-toast";
 
-export default function CourtTabScreen() {
+export default function CourtScreen() {
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { reviewerApplied, ticketSubmitted } = useLocalSearchParams<{
@@ -41,7 +42,12 @@ export default function CourtTabScreen() {
   );
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <View style={styles.root}>
+      <ScreenHeader
+        title="小法庭"
+        onBack={() => router.back()}
+        style={{ paddingTop: insets.top, height: insets.top + 44 }}
+      />
       <CourtHomeScreen
         key={entry}
         active={focused}

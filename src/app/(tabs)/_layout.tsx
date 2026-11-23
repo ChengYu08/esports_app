@@ -36,11 +36,7 @@ export default function TabsLayout() {
         screenOptions={{ headerShown: false, animation: "none" }}
       >
         <Tabs.Screen name="index" />
-        <Tabs.Screen
-          name="ranking"
-          options={{ title: "排行榜", href: null }}
-        />
-        <Tabs.Screen name="court" />
+        <Tabs.Screen name="discover" />
         <Tabs.Protected guard={isAuthenticated}>
           <Tabs.Screen name="message" />
           <Tabs.Screen name="mine" />

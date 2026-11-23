@@ -17,6 +17,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { preloadMatchIntroVideo } from "@/features/match/match-intro-player";
 import { getProtectedNavigationAction } from "@/shared/navigation/tab-access";
 
 const fabImage = require("../../../../assets/images/ic_quick_match_order.png");
@@ -52,6 +53,13 @@ export function MatchQuickOrderFab() {
   );
   const overlayRef = useRef<View>(null);
   const [host, setHost] = useState<HostLayout | null>(null);
+
+  useEffect(() => {
+    if (!focused || !isAuthenticated) {
+      return;
+    }
+    void preloadMatchIntroVideo().catch(() => undefined);
+  }, [focused, isAuthenticated]);
 
   const tabBarHeight = TAB_CONTENT_HEIGHT + insets.bottom;
   const tabTopInWindow = windowHeight - tabBarHeight;
@@ -143,12 +151,13 @@ export function MatchQuickOrderFab() {
     top,
   ]);
 
-  const openMatch = useCallback(() => {
+  const openMatch = useCallback(async () => {
     const action = getProtectedNavigationAction("match", isAuthenticated);
     if (action.type === "login") {
       router.replace("/login");
       return;
     }
+    await preloadMatchIntroVideo().catch(() => undefined);
     router.push("/match");
   }, [isAuthenticated]);
 

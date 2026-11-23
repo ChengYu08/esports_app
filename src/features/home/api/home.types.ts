@@ -34,13 +34,9 @@ export type Banner = {
   linkConfig?: BannerJumpConfig;
 };
 
-export type HomeBannerSlotCode =
-  | "APP_HOME_FLOOR1"
-  | "APP_HOME_FLOOR2"
-  | "APP_HOME_FLOOR3";
-
-export type HomeBannerSlot = {
-  code: HomeBannerSlotCode;
+/** 发现页「游戏大神 / 游戏俱乐部」上方的顶部活动资源位。 */
+export type HomeTopBannerSlot = {
+  code: "APP_HOME_FLOOR1";
   name: string;
   displayMode: "CAROUSEL" | "TILE";
   intervalMs: number;

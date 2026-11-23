@@ -1,9 +1,9 @@
 import { StyleSheet, type StyleProp, type ViewStyle } from "react-native";
-import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 
 import type { Banner } from "@/features/home/api/home.types";
 import { getBannerAction } from "@/features/home/home-banner.contract";
 import { navigateBannerAction } from "@/features/home/navigate-banner-action";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { CachedImage } from "@/shared/ui/CachedImage";
 
 type HomeBannerCardProps = {
@@ -26,7 +26,11 @@ export function HomeBannerCard({ banner, label, style }: HomeBannerCardProps) {
       onPress={handlePress}
       style={[styles.card, style]}
     >
-      <CachedImage source={{ uri: banner.imageUrl }} contentFit="cover" style={styles.image} />
+      <CachedImage
+        source={{ uri: banner.imageUrl }}
+        contentFit="cover"
+        style={styles.image}
+      />
     </Pressable>
   );
 }
