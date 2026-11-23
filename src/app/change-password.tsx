@@ -22,6 +22,7 @@ export default function ChangePasswordRoute() {
             baseUrl: env.ssoBaseUrl,
             clientAppId: env.ssoClientAppId,
             clientSecret: env.ssoClientSecret,
+            referer: env.referer,
             os: Platform.OS === "ios" ? "iOS" : "Android",
             sourceType:
               Platform.OS === "ios" ? "dianjing-ios" : "dianjing-android",

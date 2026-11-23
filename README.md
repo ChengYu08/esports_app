@@ -133,3 +133,16 @@ EAS 云构建默认 `NODE_ENV=production`，走 `.env.production`；如需 EAS �
 - 2026-11-02 修复开黑房 PC 图片不显示、主页双头部切换阈值、简介展开按钮按需显示、游戏标签底部裁剪兼容；重建 MR 触发验证
 
   1.0.0 分支 只要有原生的改动合并进入当前分支
+
+
+## 环境变量与平台构建
+
+环境配置位于 `config/env/`，每个环境分为 `common`、`android`、`ios` 三份。`development` 对应 test，`production` 对应 prod；Android 的 vivo 配置只用于原生构建。
+
+使用 `npm run android:test`、`npm run ios:test` 和 `npm run ios:start` 启动对应平台。默认 `npm start` 使用 Android 测试配置；iOS 应使用 `npm run ios:start`。每个 Metro 进程只服务一个平台。生产构建使用 `npm run build:apk` 和 `npm run build:ppk`。预构建需使用 `npm run prebuild -- --platform android` 或 `npm run prebuild -- --platform ios`，设置 `APP_BUILD_ENV=prod` 可选择生产环境。
+
+直接运行 `npx expo prebuild -p android` 时，Android 推送插件默认读取测试环境；需要生产环境时，先设置 `APP_BUILD_ENV=prod`。Expo SDK 57 的 prebuild 默认会清理原生目录，需要保留现有目录时使用 `--no-clean`。
+
+EAS 构建的 development、preview 使用测试配置，production 使用生产配置。GitHub iOS 工作流使用生产配置。修改配置后重新生成原生项目和应用包；Android 推送的原生配置不能仅通过 PPK 更新。
+
+客户端配置会包含在应用中，不能用于保存服务端秘密。

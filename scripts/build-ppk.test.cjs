@@ -62,17 +62,21 @@ test('仅接受 prod/test，禁止覆写 minify、发布参数与历史基线', 
 test('测试接口也使用 release 构建，隔离 shell 和 dotenv 覆盖且不改写本地文件', (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ppk-env-'));
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(folder, '.env.development'), 'EXPO_PUBLIC_API_BASE_URL="https://test.invalid"\nEXPO_PUBLIC_ENVIRONMENT=development\nIGNORED=dotenv-only\n');
+  fs.mkdirSync(path.join(folder, 'config/env'), { recursive: true });
+  fs.writeFileSync(path.join(folder, 'config/env/development.common.env'), 'EXPO_PUBLIC_ENVIRONMENT=development\n');
+  fs.writeFileSync(path.join(folder, 'config/env/development.android.env'), 'EXPO_PUBLIC_API_BASE_URL_ANDROID="https://test.invalid"\n');
+  fs.writeFileSync(path.join(folder, 'config/env/development.ios.env'), 'EXPO_PUBLIC_IOS_ONLY=ios-value\n');
   fs.writeFileSync(path.join(folder, '.env.development.local'), 'local-stays-unchanged');
-  const inherited = { NODE_ENV: 'development', EXPO_PUBLIC_API_BASE_URL: 'wrong', EXPO_PUBLIC_STALE: 'wrong', KEEP: 'yes' };
+  const inherited = { NODE_ENV: 'development', EXPO_PUBLIC_API_BASE_URL_ANDROID: 'wrong', EXPO_PUBLIC_STALE: 'wrong', KEEP: 'yes' };
   const env = buildEnvironment('test', inherited, folder);
   assert.equal(env.NODE_ENV, 'production');
-  assert.equal(env.EXPO_PUBLIC_API_BASE_URL, 'https://test.invalid');
+  assert.equal(env.EXPO_PUBLIC_API_BASE_URL_ANDROID, 'https://test.invalid');
   assert.equal(env.EXPO_PUBLIC_ENVIRONMENT, 'development');
   assert.equal(env.EXPO_PUBLIC_STALE, undefined);
   assert.equal(env.IGNORED, undefined);
   assert.equal(env.KEEP, 'yes');
-  assert.equal(env.__EXPO_ENV_LOADED, '[]');
+  assert.equal(env.EXPO_NO_DOTENV, '1');
+  assert.equal(env.EXPO_PUBLIC_IOS_ONLY, undefined);
   assert.equal(inherited.EXPO_PUBLIC_STALE, 'wrong');
   assert.equal(fs.readFileSync(path.join(folder, '.env.development.local'), 'utf8'), 'local-stays-unchanged');
 });

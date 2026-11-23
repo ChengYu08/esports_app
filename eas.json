@@ -7,15 +7,27 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
-      "environment": "development"
+      "environment": "development",
+      "env": {
+        "EXPO_NO_DOTENV": "1"
+      },
+      "node": "22.20.0"
     },
     "preview": {
       "distribution": "internal",
-      "environment": "preview"
+      "environment": "preview",
+      "env": {
+        "EXPO_NO_DOTENV": "1"
+      },
+      "node": "22.20.0"
     },
     "production": {
       "autoIncrement": true,
-      "environment": "production"
+      "environment": "production",
+      "env": {
+        "EXPO_NO_DOTENV": "1"
+      },
+      "node": "22.20.0"
     }
   },
   "submit": {
