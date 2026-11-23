@@ -10,7 +10,7 @@ import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
 import { useStarBalance } from "@/features/mine/hooks/use-star-balance";
 import { colors } from "@/shared/theme/tokens";
 import { getDDinProStyle } from "@/shared/theme/typography";
-import { showToast } from "@/shared/ui/app-toast";
+import { showGlobalToast, showToast } from "@/shared/ui/app-toast";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { CachedImage } from "@/shared/ui/CachedImage";
@@ -90,8 +90,8 @@ export function CardTransactionSheet({ card, kind, token, visible, onClose }: {
       queryClient.invalidateQueries({ queryKey: CARD_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: ["pay", "starBalance"] });
       queryClient.invalidateQueries({ queryKey: ["pay", "chargeRecords"] });
-      showToast(buying ? "购买成功" : "续充成功");
       onClose();
+      showGlobalToast(buying ? "店存卡购买成功" : "店存卡续充成功");
     } catch (error) {
       if (error instanceof ApiError && (error.code === "STAR_NOT_ENOUGH" || error.message.includes("钻石余额不足"))) {
         setPrompt("balance");

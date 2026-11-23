@@ -1,11 +1,11 @@
 import { useAuthStore } from "@esports/auth";
-import { Info16Regular } from "@fluentui/react-native-icons";
+import { ChevronRight16Regular, Dismiss20Regular, Info16Regular } from "@fluentui/react-native-icons";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { requireLogin } from "@/shared/navigation/require-login";
 import { colors } from "@/shared/theme/tokens";
 import { getDDinProStyle } from "@/shared/theme/typography";
@@ -100,6 +100,10 @@ export default function PanxiangCardScreen() {
     }
   }
 
+  function closeIntro() {
+    setIntroCard(null);
+  }
+
   function showRules() {
     router.push({ pathname: "/panxiang-card/protocol", params: { kind: "intro" } });
   }
@@ -143,6 +147,7 @@ export default function PanxiangCardScreen() {
           const color = cardTextColor(card.textColor);
           const buyTime = card.buyTime?.replace("T", " ").slice(0, 19) || "-";
           const invalid = card.status === "INVALID";
+          const intro = card.intro?.trim();
           const amount = diamond(showingSale ? card.price : card.balance);
           return (
             <View style={styles.item}>
@@ -178,10 +183,18 @@ export default function PanxiangCardScreen() {
                     {!showingSale ? <Text style={styles.cardMeta}>购买于 {buyTime}</Text> : null}
                   </>
                 )}
-                {card.intro?.trim() ? (
-                  <Pressable accessibilityRole="button" accessibilityLabel={`查看${card.cardName}介绍`} onPress={() => setIntroCard(card)} style={styles.introButton}>
-                    <Info16Regular width={16} height={16} color={colors.textSecondary} />
-                    <Text style={styles.rulesText}>介绍</Text>
+                {intro ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`查看${card.cardName}完整介绍`}
+                    onPress={() => setIntroCard(card)}
+                    style={({ pressed }) => [styles.detailRow, styles.introRow, pressed && styles.pressedButton]}
+                  >
+                    <Text style={styles.detailLabel}>介绍</Text>
+                    <View style={styles.introPreview}>
+                      <Text numberOfLines={2} style={styles.detailValue}>{intro}</Text>
+                      <ChevronRight16Regular width={14} height={14} color={colors.textSecondary} />
+                    </View>
                   </Pressable>
                 ) : null}
                 <View style={[styles.cardFooter, !clubId && styles.myCardFooter]}>
@@ -238,13 +251,29 @@ export default function PanxiangCardScreen() {
       {introCard ? (
         <BottomSheet
           visible={focused}
-          scrollable
-          onClose={() => setIntroCard(null)}
+          onClose={closeIntro}
           contentStyle={[styles.introSheet, { paddingBottom: Math.max(insets.bottom, 16) }]}
         >
-          <Text accessibilityRole="header" style={styles.introTitle}>{introCard.cardName}</Text>
-          <Text style={styles.introText}>{introCard.intro}</Text>
-          <CardButton label="知道了" primary onPress={() => setIntroCard(null)} />
+          <View style={styles.introHeader}>
+            <Text accessibilityRole="header" numberOfLines={2} style={styles.introTitle}>
+              {introCard.cardName}
+            </Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="关闭介绍" onPress={closeIntro} style={styles.introClose}>
+              <Dismiss20Regular width={20} height={20} color={colors.textSecondary} />
+            </Pressable>
+          </View>
+          <ScrollView style={styles.introScroll} contentContainerStyle={styles.introBody} bounces={false}>
+            <Text style={styles.introText}>{introCard.intro?.trim()}</Text>
+          </ScrollView>
+          <View style={styles.introFooter}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={closeIntro}
+              style={({ pressed }) => [styles.button, styles.primaryButton, styles.introConfirm, pressed && styles.pressedButton]}
+            >
+              <Text style={[styles.buttonText, styles.primaryButtonText]}>知道了</Text>
+            </Pressable>
+          </View>
         </BottomSheet>
       ) : null}
       {action && action.token === token ? (
@@ -319,10 +348,31 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 22, lineHeight: 28, fontWeight: "700" },
   discount: { fontSize: 14, lineHeight: 20, fontWeight: "500" },
   cardBody: { padding: 14, gap: 8 },
-  introButton: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 5, minHeight: 32 },
-  introSheet: { padding: 20, gap: 16 },
-  introTitle: { color: colors.text, fontSize: 18, fontWeight: "600" },
+  introRow: { minHeight: 36, paddingVertical: 8 },
+  introPreview: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
+  introSheet: {
+    maxHeight: "75%",
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    overflow: "hidden",
+  },
+  introHeader: { minHeight: 56, paddingHorizontal: 52, paddingVertical: 12, justifyContent: "center" },
+  introTitle: { color: colors.text, fontSize: 17, lineHeight: 24, fontWeight: "700", textAlign: "center" },
+  introClose: {
+    position: "absolute",
+    top: 6,
+    right: 10,
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  introScroll: { flexGrow: 0, flexShrink: 1 },
+  introBody: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 8 },
   introText: { color: colors.text, fontSize: 14, lineHeight: 24 },
+  introFooter: { paddingHorizontal: 20, paddingTop: 12 },
+  introConfirm: { minHeight: 48, borderRadius: 12, alignItems: "center" },
   cardMeta: { color: colors.textTertiary, fontSize: 12, lineHeight: 18 },
   cardDetails: { gap: 6 },
   detailRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12 },
