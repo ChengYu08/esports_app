@@ -46,3 +46,7 @@ example
 
 /.android-signing/
 
+
+/.env*
+/android
+/ios
