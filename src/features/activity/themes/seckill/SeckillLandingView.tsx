@@ -20,6 +20,8 @@ import type { ActivityThemeProps } from "@/features/activity/themes/types";
 import { fitContainSize } from "@/features/home/home-popup-layout";
 
 import { ACTIVITY_SECKILL_ASSETS } from "./assets";
+import { CouponClaimSuccessDialog } from "./CouponClaimSuccessDialog";
+import { useSeckillCouponClaim } from "./use-seckill-coupon-claim";
 import { useSeckillJoin } from "./use-seckill-join";
 import { useSeckillReservation } from "./use-seckill-reservation";
 
@@ -73,6 +75,16 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
     successVisible,
     closeSuccessDialog,
   } = useSeckillReservation(detail, computed);
+  const {
+    showGoUse,
+    showGrabCoupon,
+    canClaim,
+    claiming,
+    claimedCoupon,
+    successVisible: claimSuccessVisible,
+    closeSuccessDialog: closeClaimSuccessDialog,
+    handleClaim,
+  } = useSeckillCouponClaim(detail, computed);
 
   const [dialogNatural, setDialogNatural] = useState<{ width: number; height: number } | null>(
     null,
@@ -198,6 +210,19 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
                 contentFit="fill"
               />
             </Pressable>
+          ) : showGoUse ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="去使用"
+              style={styles.joinButton}
+            >
+              <Image
+                source={{ uri: ACTIVITY_SECKILL_ASSETS.goUseBtn }}
+                style={styles.joinBg}
+                contentFit="fill"
+              />
+              {stockText(STOCK_COLOR_JOIN)}
+            </Pressable>
           ) : computed.status === "SOLD_OUT" ? (
             <Pressable
               accessibilityRole="button"
@@ -243,6 +268,25 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
                 contentFit="fill"
               />
               {stockText(STOCK_COLOR_INCOMING)}
+            </Pressable>
+          ) : showGrabCoupon ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="立即抢券"
+              disabled={!canClaim || claiming}
+              onPress={handleClaim}
+              style={({ pressed }) => [
+                styles.joinButton,
+                (!canClaim || claiming) && styles.joinDisabled,
+                pressed && canClaim && !claiming && styles.joinPressed,
+              ]}
+            >
+              <Image
+                source={{ uri: ACTIVITY_SECKILL_ASSETS.grabCouponBtn }}
+                style={styles.joinBg}
+                contentFit="fill"
+              />
+              {stockText(STOCK_COLOR_JOIN)}
             </Pressable>
           ) : (
             <Pressable
@@ -298,6 +342,12 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
           </Pressable>
         </Pressable>
       </Modal>
+
+      <CouponClaimSuccessDialog
+        visible={claimSuccessVisible}
+        coupon={claimedCoupon}
+        onClose={closeClaimSuccessDialog}
+      />
     </View>
   );
 }

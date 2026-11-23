@@ -1,4 +1,6 @@
 import { apiClient } from "@/core/network/api-client";
+import type { MyActivityCoupon, UserCouponStatus } from "@/features/coupon/api/coupon.types";
+
 import type { ActivityButtonStatus, ActivityDetail, ActivityPublishResult } from "./activity.types";
 
 type ApiEnvelope<T> = { success?: boolean; code?: string; info?: string; data?: T };
@@ -6,6 +8,7 @@ type ApiEnvelope<T> = { success?: boolean; code?: string; info?: string; data?: 
 type ApiActivityDetail = {
   activityId?: number | string;
   activityCode?: string;
+  activityType?: string | null;
   displayTag?: string | null;
   actionText?: string | null;
   mainTitle?: string;
@@ -16,9 +19,37 @@ type ApiActivityDetail = {
   serverTime?: string;
   product?: { originalPrice?: number | string | null; activityPrice?: number | string | null; billingUnitName?: string | null } | null;
   stock?: { remainingStock?: number | null } | null;
+  usableUserCouponId?: number | string | null;
   buttonStatus?: string;
   disabledReason?: string | null;
 };
+
+type ApiMyActivityCoupon = {
+  userCouponId?: number | string;
+  couponId?: number | string;
+  couponName?: string | null;
+  discountType?: string | null;
+  discountValue?: number | string | null;
+  paymentMethodCode?: string | null;
+  sourceType?: string | null;
+  activityId?: number | string;
+  activityType?: string | null;
+  activityName?: string | null;
+  clubId?: number | string | null;
+  clubName?: string | null;
+  acquiredTime?: string | null;
+  validStartTime?: string | null;
+  validEndTime?: string | null;
+  status?: string | null;
+  usable?: boolean | null;
+};
+
+const USER_COUPON_STATUSES: readonly UserCouponStatus[] = [
+  "UNUSED",
+  "USED",
+  "EXPIRED",
+  "INVALID",
+];
 
 type ApiActivityPublishResult = {
   requestNo?: string;
@@ -60,6 +91,53 @@ function readButtonStatus(value: unknown): ActivityButtonStatus {
   return "ACTIVE";
 }
 
+function readUserCouponStatus(value: unknown): UserCouponStatus {
+  const text = typeof value === "string" ? value.trim() : "";
+  if ((USER_COUPON_STATUSES as readonly string[]).includes(text)) {
+    return text as UserCouponStatus;
+  }
+  return "UNUSED";
+}
+
+function readOptionalId(value: unknown): string | null {
+  if (value == null || value === "") {
+    return null;
+  }
+  const text = String(value).trim();
+  return text || null;
+}
+
+function mapMyActivityCoupon(data: ApiMyActivityCoupon): MyActivityCoupon {
+  const userCouponId = Number(data.userCouponId);
+  if (!Number.isFinite(userCouponId)) {
+    throw new Error("抢券结果无效");
+  }
+  const discountType =
+    data.discountType === "PERCENTAGE" ? "PERCENTAGE" : "FIXED_AMOUNT";
+  return {
+    userCouponId,
+    couponId: Math.trunc(toNumber(data.couponId)),
+    couponName: (data.couponName || "").trim(),
+    discountType,
+    discountValue: toNumber(data.discountValue),
+    paymentMethodCode: data.paymentMethodCode ?? null,
+    sourceType: (data.sourceType || "").trim() || "ACTIVITY",
+    activityId: Math.trunc(toNumber(data.activityId)),
+    activityType: (data.activityType || "").trim(),
+    activityName: data.activityName ?? null,
+    clubId:
+      data.clubId == null || data.clubId === ""
+        ? null
+        : Math.trunc(toNumber(data.clubId)),
+    clubName: data.clubName ?? null,
+    acquiredTime: data.acquiredTime ?? null,
+    validStartTime: data.validStartTime ?? null,
+    validEndTime: data.validEndTime ?? null,
+    status: readUserCouponStatus(data.status),
+    usable: Boolean(data.usable),
+  };
+}
+
 /**
  * 秒杀活动详情。公开接口：apiClient 仅在显式传入 token 时携带请求头，
  * 这里不传即满足"未登录不带 token"的约定。
@@ -74,6 +152,7 @@ export async function fetchActivityDetail(activityCode: string, signal?: AbortSi
   return {
     activityId: String(data.activityId ?? ""),
     activityCode: (data.activityCode || "").trim(),
+    activityType: (data.activityType || "").trim() || "ACTIVITY_BASED_DISPATCHING",
     displayTag: (data.displayTag || "").trim() || "活动",
     actionText: (data.actionText || "").trim() || "立即参与",
     mainTitle: (data.mainTitle || "").trim(),
@@ -88,9 +167,29 @@ export async function fetchActivityDetail(activityCode: string, signal?: AbortSi
       billingUnitName: (data.product?.billingUnitName || "").trim(),
     },
     remainingStock: Math.max(0, Math.trunc(toNumber(data.stock?.remainingStock))),
+    usableUserCouponId: readOptionalId(data.usableUserCouponId),
     buttonStatus: readButtonStatus(data.buttonStatus),
     disabledReason: (data.disabledReason || "").trim() || undefined,
   };
+}
+
+/** 领取活动优惠券，需登录。响应直接用于成功弹窗卡券展示。 */
+export async function claimActivityCoupon(
+  activityId: string,
+  token: string,
+  signal?: AbortSignal,
+): Promise<MyActivityCoupon> {
+  const response = await apiClient<ApiEnvelope<ApiMyActivityCoupon>>(
+    "/client/v1/activity/coupon/claim",
+    {
+      method: "POST",
+      token,
+      body: { action: { activityId: Number(activityId) } },
+      signal,
+    },
+  );
+  const data = requireSuccess(response, "抢券失败");
+  return mapMyActivityCoupon(data);
 }
 
 /** 参与活动：发布活动派单，需登录（token 显式传入）。 */

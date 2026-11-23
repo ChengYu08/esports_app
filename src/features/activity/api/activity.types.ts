@@ -15,9 +15,14 @@ export type ActivityProduct = {
   billingUnitName: string;
 };
 
+/** 活动类型：秒杀派单 / 活动领券 */
+export type ActivityType = "ACTIVITY_BASED_DISPATCHING" | "ACTIVITY_COUPON_CLAIM" | string;
+
 export type ActivityDetail = {
   activityId: string;
   activityCode: string;
+  /** 活动类型，缺省按秒杀派单处理 */
+  activityType: ActivityType;
   /** 活动角标文案，默认"活动" */
   displayTag: string;
   /** 主按钮文案，默认"立即参与" */
@@ -32,6 +37,11 @@ export type ActivityDetail = {
   serverTime: string;
   product: ActivityProduct;
   remainingStock: number;
+  /**
+   * 当前用户可用的活动券 ID；有值时领券活动应优先展示「去使用」。
+   * 未登录或无可用券时为 null。
+   */
+  usableUserCouponId: string | null;
   buttonStatus: ActivityButtonStatus;
   disabledReason?: string;
 };

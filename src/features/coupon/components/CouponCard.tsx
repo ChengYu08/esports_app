@@ -16,13 +16,15 @@ const badgeBolt = require("../../../../assets/svgs/coupon-badge-bolt.svg");
 
 type CouponCardProps = {
   coupon: MyActivityCoupon;
+  /** 是否展示右侧状态按钮，默认 true；成功弹窗等场景可隐藏 */
+  showAction?: boolean;
 };
 
 const USABLE_GRADIENT = ["#FF1F2E", "#FF1F4B", "#FF1F69"] as const;
 const DISABLED_GRADIENT = ["#373BE4", "#1C7FF2", "#00C4FF"] as const;
 
 /** 活动优惠券票券卡片（只展示，按钮无点击） */
-export function CouponCard({ coupon }: CouponCardProps) {
+export function CouponCard({ coupon, showAction = true }: CouponCardProps) {
   const usable = coupon.usable;
   const amount = couponDiscountAmount(coupon);
   const unit = couponDiscountUnit(coupon);
@@ -88,17 +90,19 @@ export function CouponCard({ coupon }: CouponCardProps) {
           ) : null}
         </View>
 
-        <View
-          style={[
-            styles.action,
-            usable ? styles.actionUsable : styles.actionDisabled,
-          ]}
-          pointerEvents="none"
-        >
-          <Text style={[styles.actionText, usable ? styles.actionTextUsable : styles.actionTextDisabled]}>
-            {action}
-          </Text>
-        </View>
+        {showAction ? (
+          <View
+            style={[
+              styles.action,
+              usable ? styles.actionUsable : styles.actionDisabled,
+            ]}
+            pointerEvents="none"
+          >
+            <Text style={[styles.actionText, usable ? styles.actionTextUsable : styles.actionTextDisabled]}>
+              {action}
+            </Text>
+          </View>
+        ) : null}
 
         {expiry ? (
           <Text style={styles.expiry} numberOfLines={1}>

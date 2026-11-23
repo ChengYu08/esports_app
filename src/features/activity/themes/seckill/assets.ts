@@ -9,6 +9,8 @@ export const ACTIVITY_SECKILL_ASSETS = {
   countdownBg: `${OSS_BASE}/activity_seckill_countdown_bg2.png`,
   btnText: `${OSS_BASE}/activity_seckill_btn_text.png`,
   joinBtn: `${OSS_BASE}/activity_seckill_join.png`,
+  grabCouponBtn: `${OSS_BASE}/activity_seckill_grab_coupon.png`,
+  goUseBtn: `${OSS_BASE}/activity_seckill_go_use.png`,
   matchingBtn: `${OSS_BASE}/activity_seckill_matching.png`,
   soldOutBtn: `${OSS_BASE}/activity_seckill_sold_out.png`,
   incomingBtn: `${OSS_BASE}/activity_seckill_incoming.png`,
