@@ -318,6 +318,14 @@ export function getVoiceRtcMuted() {
   return useVoiceRoomSessionStore.getState().microphoneMuted;
 }
 
+/** 仅更新当前频道的凭证，防止旧房间的请求覆盖新连接。 */
+export function renewVoiceRtcToken(channelName: string, token: string) {
+  if (!engine || activeChannelName !== channelName) {
+    return -1;
+  }
+  return engine.renewToken(token);
+}
+
 export function muteVoiceRtc(muted: boolean) {
   if (!engine) return -1;
   const result = engine.updateChannelMediaOptions({

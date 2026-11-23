@@ -278,10 +278,10 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
     if (!target || !token || !roomId || !roomVersion) {
       return;
     }
-    // 确认文案对齐 PC 端 ChannelMemberCard.kickOut：明确 60 分钟禁入规则，避免误操作
+    // 确认文案对齐 PC 端 ChannelMemberCard.kickOut：明确 1 分钟禁入规则，避免误操作
     void useAppConfirm.getState().confirm({
       title: "踢出成员",
-      message: "移出当前房间后，该成员 60 分钟内不能重新进入；房间关闭并重新开启后可以进入。确定继续吗？",
+      message: "移出当前房间后，该成员 1 分钟内不能重新进入；房间关闭并重新开启后可以进入。确定继续吗？",
       confirmText: "确认踢出",
     }).then((confirmed) => {
       if (!confirmed) {

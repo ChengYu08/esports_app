@@ -64,5 +64,6 @@ export type VoiceRoomRtcToken = {
   rtcChannelName?: string;
   uid?: string | number;
   agoraUid?: string | number;
+  role?: 'BROADCASTER' | 'AUDIENCE' | string;
 };
 

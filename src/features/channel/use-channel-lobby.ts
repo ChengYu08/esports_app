@@ -9,7 +9,7 @@ import { initializeRongCloud, subscribeRongChatRoomEntries } from "@/features/me
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
 import { getCachedVoiceChatMessages, setCachedVoiceChatMessages } from "@/features/voice-room/voice-room-message-cache";
 import { joinVoiceChatRoom, leaveVoiceChatRoom, sendVoiceChatImage, sendVoiceChatMessage, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
-import { joinVoiceRtc, leaveVoiceRtc, muteVoiceRtc } from "@/features/voice-room/voice-room-rtc";
+import { joinVoiceRtc, leaveVoiceRtc, muteVoiceRtc, renewVoiceRtcToken } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from "@/features/voice-room/voice-room-session";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
@@ -575,15 +575,13 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   const setMicOpen = useCallback(async (open: boolean) => {
     const seat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
     const previousOpen = seat ? !seat.muted : micOpenPreference;
-    const rtcResult = muteVoiceRtc(!open);
-    if (rtcResult !== 0) {
+    if (!open && muteVoiceRtc(true) !== 0) {
       return false;
     }
     setMicOpenPreference(open);
     if (seat && seat.muted === open) {
       const result = await operate({ type: "MUTE", micId: seat.micId, muted: !open });
       if (!result) {
-        muteVoiceRtc(!previousOpen);
         setMicOpenPreference(previousOpen);
         return false;
       }
@@ -607,18 +605,67 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     if (alignedMicIdRef.current === seatMicId) {
       if (typeof seat?.muted === "boolean" && previousSeatMutedRef.current !== seat.muted) {
         previousSeatMutedRef.current = seat.muted;
-        muteVoiceRtc(seat.muted);
+        if (seat.muted) {
+          muteVoiceRtc(true);
+        }
       }
       return;
     }
     alignedMicIdRef.current = seatMicId;
     previousSeatMutedRef.current = seat?.muted ?? null;
-    // 上麦后同时恢复本地音频发布；下麦时本地已被静音，不能只更新服务端席位。
-    muteVoiceRtc(!micOpenPreference);
     if (typeof seat?.muted === "boolean" && seat.muted === micOpenPreference) {
       void operate({ type: "MUTE", micId: seatMicId, muted: !micOpenPreference });
     }
   }, [mic, user?.id, micOpenPreference, operate]);
+
+  const selfMediaSeat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
+  const selfMediaMicId = selfMediaSeat?.micId;
+  const selfMediaMuted = selfMediaSeat?.muted;
+  useEffect(() => {
+    if (!currentRoomId || !currentRoomVersion || !token || !user?.id || !mic) {
+      return;
+    }
+    let cancelled = false;
+    const session = useVoiceRoomSessionStore.getState().activeRoom;
+    const isCurrent = () => {
+      const active = useVoiceRoomSessionStore.getState().activeRoom;
+      return !cancelled && active === session && active?.roomId === currentRoomId
+        && active.roomVersion === currentRoomVersion && useAuthStore.getState().accessToken === token;
+    };
+    // 下麦或闭麦立即停止发送，等待网络期间不能继续发布。
+    if (!selfMediaMicId || selfMediaMuted) {
+      muteVoiceRtc(true);
+    }
+    async function syncMedia() {
+      try {
+        const access = await voiceRoomApi.getRtcToken(currentRoomId!, currentRoomVersion!, token!);
+        if (!isCurrent()) {
+          return;
+        }
+        const expectedRole = selfMediaMicId ? "BROADCASTER" : "AUDIENCE";
+        const rtcToken = access.token || access.rtcToken;
+        const channelName = access.channelName || access.rtcChannelName;
+        if ((access.accessStatus && access.accessStatus !== "READY") || !rtcToken || !channelName || access.role !== expectedRole) {
+          throw new Error("获取频道语音资格失败，请重试");
+        }
+        const result = renewVoiceRtcToken(channelName, rtcToken);
+        if (result !== 0) {
+          throw new Error(`更新语音凭证失败（${result}）`);
+        }
+        if (selfMediaMicId && !selfMediaMuted && muteVoiceRtc(false) !== 0) {
+          throw new Error("开启语音发送失败，请重试");
+        }
+      } catch (cause) {
+        if (isCurrent()) {
+          muteVoiceRtc(true);
+          console.warn("[channel] 同步语音资格失败", cause);
+          showToast(cause instanceof Error ? cause.message : "同步语音资格失败，请重试");
+        }
+      }
+    }
+    syncMedia();
+    return () => { cancelled = true; };
+  }, [currentRoomId, currentRoomVersion, token, user?.id, Boolean(mic), selfMediaMicId, selfMediaMuted]);
 
   const leave = useCallback(async () => {
     if (!room || !token) {

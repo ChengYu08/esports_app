@@ -9,15 +9,16 @@
 #   tail -f .expo/start_metro_mac.log                     # 另开窗口看实时日志
 #
 # 启动前交互选择（回车即默认）：
-#   1. 环境：test（默认）/ prod，对应 .env.development / .env.production
-#   2. 是否清理 Metro 缓存启动：默认不清理；只有首次启动应用该选择，保活/定时重启不清理
-#   3. 是否打开 Metro 日志：默认不打开，即不在终端回显 Metro 输出（日志文件始终写入）
-#   也可用环境变量跳过交互：METRO_ENV=test|prod、METRO_CLEAR_CACHE=1|0、METRO_ECHO_LOG=1|0
+#   1. 环境：test（默认）/ prod，对应 config/env/development.common.env / config/env/production.common.env
+#   2. 平台：android（默认）/ ios，Metro 按平台隔离，一个实例只服务一个平台
+#   3. 是否清理 Metro 缓存启动：默认不清理；只有首次启动应用该选择，保活/定时重启不清理
+#   4. 是否打开 Metro 日志：默认不打开，即不在终端回显 Metro 输出（日志文件始终写入）
+#   也可用环境变量跳过交互：METRO_ENV=test|prod、METRO_PLATFORM=android|ios、METRO_CLEAR_CACHE=1|0、METRO_ECHO_LOG=1|0
 #
 # 行为：
 #   1. 单实例锁，避免多个守护进程互相抢占 8081；
 #   2. 启动前检查 8081 端口，被占用则先终止占用进程；
-#   3. 按所选环境（默认 .env.development/test）启动 Metro 到 8081（--host lan，真机可连）；
+#   3. 按所选环境/平台（默认 test + android，config/env/development.*.env）启动 Metro 到 8081（--host lan，真机可连）；
 #   4. 每 10 秒检查服务可用性，端口/接口失联立即拉起（带重启退避）；
 #   5. 每 30 分钟体检一次：内存占用超上限则自动重启；
 #   6. 每 2 小时无条件启动一次 Metro，不依赖服务状态和内存占用；
@@ -26,6 +27,7 @@
 #
 # 可覆盖的环境变量：
 #   METRO_ENV=test|prod                 跳过环境交互选择（缺省走交互，回车= test）
+#   METRO_PLATFORM=android|ios          跳过平台交互选择（缺省走交互，回车= android）
 #   METRO_CLEAR_CACHE=1|0               跳过缓存交互选择（缺省走交互，回车= 不清理）
 #   METRO_ECHO_LOG=1|0                  跳过日志交互选择（缺省走交互，回车= 不打开）
 #   METRO_PORT=8081                     监听端口
@@ -101,8 +103,9 @@ fi
 # 是否打开 Metro 日志（默认否，即不回显到终端，但仍写入日志文件）
 # stdin 不可读（nohup/后台）时直接走默认值；显式设置环境变量可跳过对应选择
 ENVIRONMENT="${METRO_ENV:-}"
+PLATFORM="${METRO_PLATFORM:-}"
 CLEAR_CACHE="${METRO_CLEAR_CACHE:-}"
-if [ -z "$ENVIRONMENT" ] || [ -z "$CLEAR_CACHE" ] || [ -z "${METRO_ECHO_LOG:-}" ]; then
+if [ -z "$ENVIRONMENT" ] || [ -z "$PLATFORM" ] || [ -z "$CLEAR_CACHE" ] || [ -z "${METRO_ECHO_LOG:-}" ]; then
   if [ -r /dev/stdin ]; then
     if [ -z "$ENVIRONMENT" ]; then
       printf '选择环境 [test/prod]，回车默认 test: '
@@ -110,6 +113,14 @@ if [ -z "$ENVIRONMENT" ] || [ -z "$CLEAR_CACHE" ] || [ -z "${METRO_ECHO_LOG:-}" 
       case "${input_env:-test}" in
         prod|PROD|p) ENVIRONMENT="prod" ;;
         *) ENVIRONMENT="test" ;;
+      esac
+    fi
+    if [ -z "$PLATFORM" ]; then
+      printf '选择平台 [android/ios]，回车默认 android: '
+      read -r input_platform || input_platform="android"
+      case "${input_platform:-android}" in
+        ios|IOS|i) PLATFORM="ios" ;;
+        *) PLATFORM="android" ;;
       esac
     fi
     if [ -z "$CLEAR_CACHE" ]; then
@@ -130,15 +141,18 @@ if [ -z "$ENVIRONMENT" ] || [ -z "$CLEAR_CACHE" ] || [ -z "${METRO_ECHO_LOG:-}" 
     fi
   else
     ENVIRONMENT="${ENVIRONMENT:-test}"
+    PLATFORM="${PLATFORM:-android}"
     CLEAR_CACHE="${CLEAR_CACHE:-0}"
     ECHO_LOG="${METRO_ECHO_LOG:-0}"
   fi
 fi
+# 环境配置已迁移到 config/env/（由 scripts/platform-env.cjs 加载，EXPO_NO_DOTENV=1），
+# 旧方案根目录的 .env.development / .env.production 已废弃，这里检查实际生效的公共配置
 if [ "$ENVIRONMENT" = "prod" ]; then
-  ENV_FILE=".env.production"
+  ENV_FILE="config/env/production.common.env"
 else
   ENVIRONMENT="test"
-  ENV_FILE=".env.development"
+  ENV_FILE="config/env/development.common.env"
 fi
 if [ ! -f "$SCRIPT_DIR/$ENV_FILE" ]; then
   echo "缺少 $ENV_FILE" >&2
@@ -208,12 +222,12 @@ start_metro() {
   # 仅显式传入 clear 时清理缓存（保活/定时/体检的重启一律不清理，避免反复全量重编译）
   local do_clear="${1:-}"
   stop_metro
-  log "启动 Metro：端口 ${PORT}，host=${HOST}，环境 ${ENV_FILE}（${ENVIRONMENT}），清理缓存=$([ "$do_clear" = "clear" ] && echo 是 || echo 否)"
+  log "启动 Metro：端口 ${PORT}，host=${HOST}，平台 ${PLATFORM}，环境 ${ENV_FILE}（${ENVIRONMENT}），清理缓存=$([ "$do_clear" = "clear" ] && echo 是 || echo 否)"
   # Metro 输出始终写入日志文件；ECHO_LOG=1 时额外回显到终端。
   # 回显必须用进程替换 >(tee) 而不是管道 | tee：管道会让 $! 变成 tee 的 PID，
   # 导致下面「进程提前退出」的判断失效。
   local -a metro_cmd
-  metro_cmd=(node "$ENV_RUNNER" "$ENVIRONMENT" node "$CLI" start --port "$PORT" --host "$HOST")
+  metro_cmd=(node "$ENV_RUNNER" "$ENVIRONMENT" "$PLATFORM" node "$CLI" start --port "$PORT" --host "$HOST")
   if [ "$do_clear" = "clear" ]; then
     metro_cmd+=(--clear)
   fi
@@ -348,7 +362,7 @@ cleanup() {
 # 主循环随后又拉起，形成「自己不断重启自己」（v1 的 bug）。
 trap cleanup INT TERM
 
-log "==== 守护启动（端口 ${PORT}，host=${HOST}，环境 ${ENVIRONMENT}，清理缓存=$([ "$CLEAR_CACHE" = "1" ] && echo 是 || echo 否)，终端日志=$([ "$ECHO_LOG" = "1" ] && echo 开 || echo 关)，体检间隔 ${CHECK_INTERVAL}s，内存上限 ${MEM_LIMIT_MB}MB，定时启动间隔 ${FORCE_RESTART_INTERVAL}s）===="
+log "==== 守护启动（端口 ${PORT}，host=${HOST}，平台 ${PLATFORM}，环境 ${ENVIRONMENT}，清理缓存=$([ "$CLEAR_CACHE" = "1" ] && echo 是 || echo 否)，终端日志=$([ "$ECHO_LOG" = "1" ] && echo 开 || echo 关)，体检间隔 ${CHECK_INTERVAL}s，内存上限 ${MEM_LIMIT_MB}MB，定时启动间隔 ${FORCE_RESTART_INTERVAL}s）===="
 if [ "$ECHO_LOG" != "1" ]; then
   log "Metro 日志未回显到终端，仍写入 ${LOG_FILE}，可用 tail -f 查看"
 fi

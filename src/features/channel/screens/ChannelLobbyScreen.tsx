@@ -353,11 +353,18 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
         closeComment();
         return true;
       }
-      close();
+      // 左/右滑返回手势与返回键同为缩小（对齐语聊房返回即最小化：音频/IM 会话保持，
+      // 悬浮胶囊承接恢复入口）；在房才能缩小，未在房（加载中/进房失败）无可缩小，维持关闭窗口，
+      // 进房中断由 enter 的取消清理兜底；真正退出房间仍走右上角关闭按钮的二次确认
+      if (!room) {
+        close();
+        return true;
+      }
+      minimize();
       return true;
     });
     return () => listener.remove();
-  }, [commentOpen, closeComment, close, windowParams, windowMode, pathname]);
+  }, [commentOpen, closeComment, close, minimize, room, windowParams, windowMode, pathname]);
   async function performSeatOperation(action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string }) {
     if (seatPendingRef.current) {
       return;
