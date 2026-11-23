@@ -1,4 +1,5 @@
 import { env } from "@/core/config/env";
+import { getDeviceHeaders } from "@/core/network/device-headers";
 import { createAuthSsoAdapter, ForgotPasswordScreen } from "@esports/auth";
 import { SsoClient } from "@esports/sso-sdk";
 import { router, Stack, useLocalSearchParams } from "expo-router";
@@ -20,6 +21,7 @@ export default function ForgotPasswordRoute() {
             baseUrl: env.ssoBaseUrl,
             clientAppId: env.ssoClientAppId,
             clientSecret: env.ssoClientSecret,
+            getCommonHeaders: getDeviceHeaders,
             os: Platform.OS === "ios" ? "iOS" : "Android",
             sourceType:
               Platform.OS === "ios" ? "dianjing-ios" : "dianjing-android",

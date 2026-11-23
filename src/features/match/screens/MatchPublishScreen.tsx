@@ -275,7 +275,7 @@ export default function MatchPublishScreen() {
     } finally {
       setSubmitting(false);
     }
-  }, [form, goMatching, submitting, user?.id]);
+  }, [form, goMatching, submitting, user]);
 
   const handlePublish = useCallback(async () => {
     // 先完成表单必填校验，再查语聊房，避免未选俱乐部等就弹退房提示
