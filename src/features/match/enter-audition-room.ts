@@ -55,7 +55,7 @@ export async function openAuditionRoom(
     }
     const room = await ensureAuditionRoom(requestNo, token);
     const roomId = resolveVoiceRoomId(room) || room.id;
-    if (!roomId) {
+    if (!roomId || room.roomVersion == null) {
       throw new Error("试音房信息不存在");
     }
     await ensureVoiceDevice(token, { id: roomId, roomVersion: room.roomVersion });

@@ -4,7 +4,7 @@
 > **盘点范围**：`esports_app` 工程依赖、本地原生模块（`modules/`）、Expo 配置插件（`plugins/`）及业务实际调用。  
 > **盘点基准**：以当前代码仓库为准（`package.json`、原生 AAR/Framework、Android 合并权限）。  
 > **重要声明**：下文「可能收集的信息」综合自各 SDK **现行公开隐私政策 / 开发者文档** 与工程集成情况；厂商政策可能变更，**对外披露前请法务以官方最新链接为准复核**。  
-> **整理日期**：2026-11-05
+> **整理日期**：2026-11-18
 
 ---
 
@@ -17,7 +17,7 @@
 | Android 包名 | `com.esportsapp.apps` |
 | iOS Bundle ID | `com.esportsapp.apps` |
 | 技术栈 | Expo / React Native |
-| 隐私同意门控 | 用户同意《隐私政策》前，热更新检查、网络恢复监听、应用升级检查等不会启动 |
+| 隐私同意门控 | 用户同意《隐私政策》前，MSA OAID SDK、热更新检查、网络恢复监听、应用升级检查等不会启动 |
 
 ---
 
@@ -43,6 +43,7 @@
 | 7 | 支付宝 App 支付 SDK | 支付宝（中国）网络技术有限公司 | **仅 Android** | 星币充值支付 | 是 |
 | 8 | 应用内购（StoreKit / Google Play Billing，经 `expo-iap`） | Apple / Google | 双端 | 虚拟商品（星币）内购 | 是 |
 | 9 | Expo Audio / 媒体与文件相关组件 | Expo 及相关开源社区 | 双端 | 麦克风、相册、本地文件、剪贴板等系统能力封装 | 是 |
+| 10 | MSA 移动智能终端补充设备标识体系统一调用 SDK（2.8.0） | 中国信息通信研究院泰尔终端实验室、移动安全工作委员会 | **仅 Android** | 隐私同意后读取 OAID | 是 |
 | 10 | NetInfo 网络状态库 | React Native Community | 双端 | 网络连通状态监听 | 是 |
 | 11 | 自研语聊房后台保活模块 | 本应用自研 | 双端 | 语聊房前台服务 / 后台音频保活 | 是 |
 | 12 | 自研 APK 安装工具模块 | 本应用自研 | 仅 Android | 整包升级安装校验 | 是 |
@@ -213,6 +214,7 @@
 | `expo-app-toolkit` | `modules/expo-app-toolkit` | Android | 是否可请求安装未知应用、文件 MD5 校验 | 否 |
 | `pz-one-click` | `modules/pz-one-click` | 双端 | 封装阿里云一键登录（采集见 4.5 / 4.6） | 经第三方 SDK |
 | `alipay-payment` | `modules/alipay-payment` | Android | 封装支付宝支付（采集见 4.7） | 经第三方 SDK |
+| `expo-app-toolkit`（MSA OAID） | `modules/expo-app-toolkit` | Android | 隐私同意后初始化 MSA SDK 并提供 OAID 获取能力 | OAID 及 SDK 为此读取的设备品牌/型号、运营商名称和应用包名信息 |
 
 ---
 
@@ -251,6 +253,7 @@
 | 阿里云号码认证 SDK | 阿里云计算有限公司 | 本机号一键登录 | IP、设备型号与系统、SIM/运营商信息等 | https://terms.aliyun.com/legal-agreement/terms/suit_bu1_ali_cloud/suit_bu1_ali_cloud202112211045_86198.html |
 | 运营商号码认证 SDK | 中国移动 / 中国联通 / 中国电信 | 本机号取号认证 | 本机号码、网络与终端信息等 | 各运营商认证服务隐私政策 |
 | 支付宝 App 支付 SDK | 支付宝（中国）网络技术有限公司 | Android 支付 | Android ID、OAID、设备信息、网络与 Wi‑Fi 信息等 | https://opendocs.alipay.com/open/54/01g6qm （及支付宝隐私政策） |
+| MSA 移动智能终端补充设备标识体系统一调用 SDK | 中国信息通信研究院泰尔终端实验室、移动安全工作委员会 | 隐私同意后读取 OAID | OAID；设备品牌、型号、运营商名称及应用包名/签名信息（依调用能力而定） | https://www.msa-alliance.cn/col.jsp?id=122 |
 | 应用商店内购服务 | Apple / Google | 虚拟商品支付 | 交易与商店账户相关信息 | Apple / Google 隐私政策 |
 
 ---

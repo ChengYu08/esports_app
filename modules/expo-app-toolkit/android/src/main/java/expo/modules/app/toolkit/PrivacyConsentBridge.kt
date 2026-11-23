@@ -34,3 +34,22 @@ object RongPushHook {
     init()
   }
 }
+
+/** 友盟 SDK 在用户同意隐私政策后初始化，每次进程启动最多执行一次。 */
+object UmengConsentHook {
+  @Volatile
+  var initializer: (() -> Unit)? = null
+
+  @Volatile
+  private var initialized = false
+
+  @Synchronized
+  fun tryInit() {
+    if (initialized) {
+      return
+    }
+    val init = initializer ?: return
+    init()
+    initialized = true
+  }
+}

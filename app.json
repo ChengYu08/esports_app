@@ -2,7 +2,7 @@
   "expo": {
     "name": "盼之电竞",
     "slug": "esportsapp",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "portrait",
     "scheme": "esportsapp",
     "userInterfaceStyle": "light",
@@ -55,6 +55,8 @@
       ],
       "./plugins/withNodeCommandUtf8",
       "./plugins/withAndroidOverridePathCheck",
+      "./plugins/withOaidAllowBackup",
+      "./plugins/withAndroidAttribution",
       "./plugins/withAndroidReleaseBuild",
       "./plugins/withPushyDeepLink",
       "./plugins/withPzOneClickLibs",
@@ -64,6 +66,7 @@
       "./plugins/withHonorPush",
       "./plugins/withHuaweiPush",
       "./plugins/withRongCloudAndroidInit",
+      "./plugins/withUmengAndroid",
       "./plugins/withRongCloudAndroidPushClick",
       "./plugins/withRongCloudIosPush",
       [

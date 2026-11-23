@@ -1,4 +1,5 @@
 import { env } from "@/core/config/env";
+import { getDeviceHeaders } from "@/core/network/device-headers";
 import { APP_LINKS } from "@/core/config/links";
 import {
   CancellationCoolingDialog,
@@ -68,6 +69,7 @@ export default function LoginRoute() {
             baseUrl: env.ssoBaseUrl,
             clientAppId: env.ssoClientAppId,
             clientSecret: env.ssoClientSecret,
+            getCommonHeaders: getDeviceHeaders,
             os: Platform.OS === "ios" ? "iOS" : "Android",
             sourceType:
               Platform.OS === "ios" ? "dianjing-ios" : "dianjing-android",

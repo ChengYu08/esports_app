@@ -1,4 +1,5 @@
 import { env } from "@/core/config/env";
+import { getDeviceHeaders } from "@/core/network/device-headers";
 import { signOut } from "@/features/auth/sign-out";
 import { createAuthSsoAdapter, ForgotPasswordScreen, useAuthStore } from "@esports/auth";
 import { SsoClient } from "@esports/sso-sdk";
@@ -22,10 +23,11 @@ export default function ChangePasswordRoute() {
             baseUrl: env.ssoBaseUrl,
             clientAppId: env.ssoClientAppId,
             clientSecret: env.ssoClientSecret,
-            referer: env.referer,
+            getCommonHeaders: getDeviceHeaders,
             os: Platform.OS === "ios" ? "iOS" : "Android",
             sourceType:
               Platform.OS === "ios" ? "dianjing-ios" : "dianjing-android",
+            referer: env.referer,
           })
         : null,
     [],
