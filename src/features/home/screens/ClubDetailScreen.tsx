@@ -1,3 +1,4 @@
+import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
 import { useChannelWindow } from "@/features/channel/channel-window";
 import {
   ClubDetailMemberSkeletonList,
@@ -408,7 +409,7 @@ export default function ClubDetailScreen() {
   const pendingChannelEntryRef = useRef<string | null>(null);
   const channelNavigationRef = useRef(false);
   /** 进入频道大厅页：带 roomId 定向进房（校验房间仍上架）；不带 roomId 由大厅页自动进入第一个无密码频道（老入口行为） */
-  const enterChannelLobby = useCallback((roomId?: string) => {
+  const enterChannelLobby = useCallback(async (roomId?: string) => {
     if (!club || !clubChannel) {
       return;
     }
@@ -420,8 +421,21 @@ export default function ClubDetailScreen() {
       return;
     }
     channelNavigationRef.current = true;
-    useChannelWindow.getState().open({ clubId: String(club.id), channelId: String(clubChannel.id), roomId });
-    channelNavigationRef.current = false;
+    try {
+      const token = useAuthStore.getState().accessToken;
+      if (!token) {
+        return;
+      }
+      await checkChannelEntryCapacity(String(club.id), String(clubChannel.id), token, roomId);
+      if (useAuthStore.getState().accessToken !== token) {
+        return;
+      }
+      useChannelWindow.getState().open({ clubId: String(club.id), channelId: String(clubChannel.id), roomId });
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "暂时无法进入频道，请稍后重试");
+    } finally {
+      channelNavigationRef.current = false;
+    }
   }, [club, clubChannel]);
   /** 频道大厅 Tab：仅切换页内内容区，不跳转 */
   const openChannelLobby = useCallback(() => {
@@ -447,7 +461,6 @@ export default function ClubDetailScreen() {
   // 从登录页返回本页时检查意图：登录成功则直接进入频道大厅，取消登录则清除意图
   useFocusEffect(
     useCallback(() => {
-      channelNavigationRef.current = false;
       const roomId = pendingChannelEntryRef.current;
       if (roomId === null) {
         return;

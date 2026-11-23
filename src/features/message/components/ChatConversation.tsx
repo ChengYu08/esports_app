@@ -1,3 +1,4 @@
+import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
 import { useChannelWindow } from "@/features/channel/channel-window";
 import { useAuthStore } from "@esports/auth";
 import {
@@ -427,11 +428,15 @@ export function ChatConversation({
     (clubId: string, roomId: string) => {
       void (async () => {
         try {
+          const target = await resolveChannelInviteTarget(clubId, roomId);
+          const token = useAuthStore.getState().accessToken;
+          if (token) {
+            await checkChannelEntryCapacity(clubId, target.channelId, token, roomId);
+          }
           const proceed = await leaveActiveRoomForChannelInvite(roomId);
           if (!proceed) {
             return;
           }
-          const target = await resolveChannelInviteTarget(clubId, roomId);
           navigateWithSheetDismiss(() => {
             useChannelWindow.getState().open({ clubId, channelId: target.channelId, roomId });
           }, false);

@@ -13,6 +13,7 @@ import { joinVoiceRtc, leaveVoiceRtc, muteVoiceRtc } from "@/features/voice-room
 import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from "@/features/voice-room/voice-room-session";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
+import { showToast } from "@/shared/ui/app-toast";
 import { ApiError } from "@/core/network/api-client";
 
 import { channelRoomApi, fetchClubChannelDirectory, getChannelRoomCandidates, type ChannelMicState, type ChannelOrderInvite, type ChannelRoom, type ChannelRoomPermissions } from "./api/channel.api";
@@ -77,6 +78,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   const [micOpenPreference, setMicOpenPreference] = useState(false);
   // 已做过「席位闭麦状态 ↔ 开麦偏好」自动对齐的席位 micId：每个席位会话只同步一次，避免与人工开关互搏
   const alignedMicIdRef = useRef<string | null>(null);
+  const previousSeatMutedRef = useRef<boolean | null>(null);
   const activeRef = useRef(true);
   const operationRef = useRef(false);
   // 麦位状态手动刷新入口：弹窗（连麦管理/排队列表）打开时补拉一次最新快照（对齐 PC 端打开即 refresh）；
@@ -205,7 +207,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           }
         }
         if (!prepared) {
-          throw new Error(!candidates.length ? "频道暂无房间，请联系俱乐部" : targetRoomId ? "房间人数已满，请联系客服" : "频道人数已满，请联系客服");
+          throw new Error(!candidates.length ? "频道暂无房间，请联系俱乐部" : targetRoomId ? "房间人数已满" : "频道人数已满");
         }
         if (!prepared.rongChatroomId || prepared.roomType !== "CHANNEL" || String(prepared.channelId) !== channelId) {
           throw new Error("频道房间信息不完整，请稍后重试");
@@ -290,6 +292,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   useEffect(() => {
     setMicOpenPreference(false);
     alignedMicIdRef.current = null;
+    previousSeatMutedRef.current = null;
     if (roomSessionKey) {
       muteVoiceRtc(true);
     }
@@ -594,13 +597,24 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     const seat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
     const seatMicId = seat?.micId ?? null;
     if (!seatMicId) {
+      if (alignedMicIdRef.current) {
+        muteVoiceRtc(true);
+      }
       alignedMicIdRef.current = null;
+      previousSeatMutedRef.current = null;
       return;
     }
     if (alignedMicIdRef.current === seatMicId) {
+      if (typeof seat?.muted === "boolean" && previousSeatMutedRef.current !== seat.muted) {
+        previousSeatMutedRef.current = seat.muted;
+        muteVoiceRtc(seat.muted);
+      }
       return;
     }
     alignedMicIdRef.current = seatMicId;
+    previousSeatMutedRef.current = seat?.muted ?? null;
+    // 上麦后同时恢复本地音频发布；下麦时本地已被静音，不能只更新服务端席位。
+    muteVoiceRtc(!micOpenPreference);
     if (typeof seat?.muted === "boolean" && seat.muted === micOpenPreference) {
       void operate({ type: "MUTE", micId: seatMicId, muted: !micOpenPreference });
     }
@@ -643,8 +657,12 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       await channelRoomApi.preflight(roomId, randomUUID(), token, password, moveToken);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "进入房间失败";
-      if (!message.includes("密码")) {
+      if (moveToken || !message.includes("密码")) {
         setError(message);
+        if (moveToken) {
+          throw new Error(message);
+        }
+        showToast(message);
         return false;
       }
     }

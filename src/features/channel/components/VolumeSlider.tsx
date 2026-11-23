@@ -34,9 +34,14 @@ export function VolumeSlider({
   accessibilityLabel,
 }: VolumeSliderProps) {
   const [trackWidth, setTrackWidth] = useState(0);
+  const trackRef = useRef<View | null>(null);
   // 拖动中跳过受控值同步：回调链路（SDK→状态→回传）有延迟，直接跟手势走更顺滑
   const draggingRef = useRef(false);
   const [dragRatio, setDragRatio] = useState(0);
+  // 轨道在窗口中的横向偏移。不能用 locationX 计算拖动位置：它相对“手指按下的最深层子视图”
+  // （圆钮 16px / 红色填充层），在圆钮上起手时 locationX 只有 0-16，值会瞬间跌回 0，
+  // 表现为拖不动、圆钮跟不上手、拖不到两端；改用 pageX - 轨道窗口偏移，跨端稳定
+  const trackPageXRef = useRef<number | null>(null);
 
   const span = Math.max(1, max - min);
   // 圆钮中心可移动行程：[PAD + KNOB/2, trackW - PAD - KNOB/2]
@@ -61,19 +66,34 @@ export function VolumeSlider({
         onStartShouldSetPanResponder: () => !disabled,
         onMoveShouldSetPanResponder: () => !disabled,
         onPanResponderGrant: (event) => {
-          if (disabled) return;
+          if (disabled) {
+            return;
+          }
           draggingRef.current = true;
-          emitValue(event.nativeEvent.locationX);
+          // 起手时实测轨道的窗口坐标，本次拖动全程沿用（设置面板固定无滚动，不会漂移）；
+          // measureInWindow 是异步回调，返回前一两帧的 move 事件会被丢弃，肉眼不可感知
+          trackRef.current?.measureInWindow((x) => {
+            trackPageXRef.current = x;
+            emitValue(event.nativeEvent.pageX - x);
+          });
         },
         onPanResponderMove: (event) => {
-          if (disabled) return;
-          emitValue(event.nativeEvent.locationX);
+          if (disabled) {
+            return;
+          }
+          const originX = trackPageXRef.current;
+          if (originX == null) {
+            return;
+          }
+          emitValue(event.nativeEvent.pageX - originX);
         },
         onPanResponderRelease: () => {
           draggingRef.current = false;
+          trackPageXRef.current = null;
         },
         onPanResponderTerminate: () => {
           draggingRef.current = false;
+          trackPageXRef.current = null;
         },
       }),
     [disabled, emitValue],
@@ -94,6 +114,7 @@ export function VolumeSlider({
         const delta = event.nativeEvent.actionName === "increment" ? step : -step;
         onChange(Math.max(min, Math.min(max, value + delta)));
       }}
+      ref={trackRef}
       onLayout={handleLayout}
       style={[styles.track, disabled && styles.disabled]}
       {...panResponder.panHandlers}

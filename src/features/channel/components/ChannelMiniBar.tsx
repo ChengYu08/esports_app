@@ -67,7 +67,14 @@ export function ChannelMiniBar() {
   // 横向基准贴右缘（right: 12），translateX 0 = 右缘，负值向左移；纵向基准距底 204
   const visibility = useSharedValue(windowMode === "open" ? 0 : 1);
   useEffect(() => {
-    visibility.set(withTiming(windowMode === "open" ? 0 : 1, { duration: 200 }));
+    // 房间窗口与胶囊互斥：窗口打开时胶囊同帧立即隐藏，不做淡出，
+    // 避免与房间 300ms 入场动画叠显（如从联盟首页进房时胶囊跟着房间一起冒出来）；
+    // 最小化时保留 200ms 淡入，与窗口缩小收进胶囊的退场动画衔接
+    if (windowMode === "open") {
+      visibility.set(0);
+    } else {
+      visibility.set(withTiming(1, { duration: 200 }));
+    }
   }, [windowMode, visibility]);
   const visibilityStyle = useAnimatedStyle(() => ({ opacity: visibility.get() }));
   const barWidth = useSharedValue(0);
@@ -195,7 +202,8 @@ export function ChannelMiniBar() {
 }
 
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFill, zIndex: 100 },
+  // 层级低于 ChannelWindowHost 的 90：即使动画时序差导致两者短暂共存，胶囊也在房间底层
+  overlay: { ...StyleSheet.absoluteFill, zIndex: 80 },
   bar: {
     position: "absolute",
     top: 0,
