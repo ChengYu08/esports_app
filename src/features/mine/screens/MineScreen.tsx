@@ -38,7 +38,7 @@ import {
 import { requireLogin } from "@/shared/navigation/require-login";
 
 const avatar = require("../../../../assets/images/icon.png");
-const heroBackground = require("../../../../assets/mine/mine-hero-bg.webp");
+const heroBackground = require("../../../../assets/svgs/mine-hero-bg.svg");
 const menuClubIcon = require("../../../../assets/svgs/mine-menu-club.svg");
 const settingsIcon = require("../../../../assets/svgs/mine-settings.svg");
 const clubFlag = require("../../../../assets/svgs/mine-club-flag.svg");

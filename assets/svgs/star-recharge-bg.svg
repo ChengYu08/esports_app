@@ -1,0 +1,19 @@
+<svg width="750" height="552" viewBox="0 0 750 552" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="base" x1="375" y1="0" x2="375" y2="552" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF9F7"/>
+      <stop offset="1" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <radialGradient id="pink" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(104 70) rotate(47.5) scale(390 370)">
+      <stop stop-color="#FFEBED"/>
+      <stop offset="1" stop-color="#FFEBED" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cream" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(626 184) rotate(132) scale(344 330)">
+      <stop stop-color="#FFF3DF" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#FFF3DF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="750" height="552" fill="url(#base)"/>
+  <rect width="750" height="552" fill="url(#pink)"/>
+  <rect width="750" height="552" fill="url(#cream)"/>
+</svg>
