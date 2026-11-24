@@ -54,6 +54,7 @@ export function ChannelRoomPasswordDialog({ visible, onSubmit, onClose, initialL
   useEffect(() => {
     if (!visible) {
       Keyboard.dismiss();
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 弹窗关闭即同步复位输入态，刻意为之
       setPassword("");
       setBusy(false);
       setError(null);

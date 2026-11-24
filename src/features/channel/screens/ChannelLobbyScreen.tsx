@@ -223,6 +223,7 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
   // 用户手动关闭后 error 不变不会再次自动弹出，由中央「输入密码」入口重新拉起
   useEffect(() => {
     if (busy || room) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 进房成功/流程进行中即收起输密框，联动房间状态
       setEntryPasswordVisible(false);
       return;
     }

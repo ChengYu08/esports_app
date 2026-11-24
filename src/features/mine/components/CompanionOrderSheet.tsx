@@ -147,6 +147,7 @@ export function CompanionOrderSheet({
 
   useEffect(() => {
     if (!token) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 未登录态直接收起加载，刻意同步复位
       setLoading(false);
       return;
     }

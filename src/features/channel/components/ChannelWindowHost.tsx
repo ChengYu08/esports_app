@@ -23,29 +23,33 @@ export function ChannelWindowHost() {
   // 派单二级页、App 内 WebView 等）。栈顶一旦偏离打开时所在的页面，必须隐藏窗口让位给新页面，
   // 否则新页面会被盖在窗口下面（如点发送图片后相册打开在房间下一层）；返回原页面时窗口自动恢复。
   // 注意不能用路由白名单判断：房间还能从私信页等页面打开/恢复，白名单会把这些底页误判成二级页
-  const basePathnameRef = useRef<string | null>(null);
+  const [basePathname, setBasePathname] = useState<string | null>(null);
   const prevModeRef = useRef(mode);
   useEffect(() => {
     // 只在进入 open 的瞬间记录锚点页（含从最小化恢复）；打开期间的路由变化只用于对比，不重录锚点
-    if (mode === "open" && prevModeRef.current !== "open") {
-      basePathnameRef.current = pathname;
+    if (mode === "open" && prevModeRef.current !== "open" && pathname !== basePathname) {
+      setBasePathname(pathname);
     }
     // 关闭/最小化时清掉锚点：下次在其他页面打开时第一帧不会被旧锚点误判成二级页
-    if (mode !== "open") {
-      basePathnameRef.current = null;
+    if (mode !== "open" && basePathname != null) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 锚点随窗口生命周期登记/清理，非渲染派生状态
+      setBasePathname(null);
     }
     prevModeRef.current = mode;
-  }, [mode, pathname]);
+  }, [mode, pathname, basePathname]);
   // 栈顶偏离锚点 = 房间内发起了跳转：立即停掉窗口交互（转场期间不可再点房间），
   // 但窗口本身延迟 SECONDARY_COVER_DELAY_MS 再隐藏，让新页面先在窗口下面完成转场
-  const routeDiverged = mode === "open" && basePathnameRef.current != null && pathname !== basePathnameRef.current;
+  const routeDiverged = mode === "open" && basePathname != null && pathname !== basePathname;
   const [secondary, setSecondary] = useState(false);
   useEffect(() => {
     if (!routeDiverged) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 路由归位即恢复窗口显示，联动状态刻意同步
       setSecondary(false);
       return;
     }
-    const timer = setTimeout(() => { setSecondary(true); }, SECONDARY_COVER_DELAY_MS);
+    const timer = setTimeout(() => {
+      setSecondary(true);
+    }, SECONDARY_COVER_DELAY_MS);
     return () => clearTimeout(timer);
   }, [routeDiverged]);
 
