@@ -114,6 +114,7 @@ export type MessageStoreState = {
   closeConversation: (peerId?: string) => void;
   loadOlder: (peerId: string) => Promise<void>;
   sendText: (peerId: string, text: string, useChatPush?: boolean) => Promise<void>;
+  recordSentGift: (peerId: string, gift: Extract<ManagedMessage, { kind: 'gift' }>) => void;
   sendAfterSaleCard: (peerId: string, payload: import('@/features/order/after-sale-card').AfterSaleCardPayload) => Promise<boolean>;
   sendImage: (peerId: string, path: string, useChatPush?: boolean) => Promise<void>;
   resolveImagePreview: (message: ManagedMessage) => Promise<string>;
@@ -875,6 +876,16 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
           ? await adapter.downloadImage(message)
           : message.imageUrl;
         return imageUrl;
+      },
+
+      recordSentGift: (peerId, gift) => {
+        set((state) => ({
+          messagesByPeerId: {
+            ...state.messagesByPeerId,
+            [peerId]: mergeMessages(state.messagesByPeerId[peerId] || [], gift),
+          },
+        }));
+        updateLocalPreview(peerId, gift);
       },
 
       sendAfterSaleCard: async (peerId, payload) => {

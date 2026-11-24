@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type ComponentProps, type Ref, type React
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { PrivateGiftSheet, type PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
-import type { MockRoomGiftOrder, RoomGiftRecipient } from "@/features/gift/gift.mock";
+import type { RoomGiftOrder, RoomGiftRecipient } from "@/features/gift/gift.api";
 import { colors } from "@/shared/theme/tokens";
 import { showToast } from "@/shared/ui/app-toast";
 
@@ -14,15 +14,16 @@ type VoiceRoomGiftPanelProps = Pick<ComponentProps<typeof PrivateGiftSheet>, "ac
   ref?: Ref<PrivateGiftSheetHandle>;
   giftOriginRef?: Ref<View>;
   roomKey: string;
+  roomId: string;
   sender: RoomGiftRecipient;
   members: RoomGiftRecipient[];
   initialRecipientId?: string;
   bottomInset: number;
-  onSent: (order: MockRoomGiftOrder) => void;
+  onSent: (order: RoomGiftOrder) => void;
 };
 
 export function VoiceRoomGiftPanel({
-  ref, giftOriginRef, roomKey, sender, members, initialRecipientId, bottomInset, active, token, onClose, onRecharge, onSent,
+  ref, giftOriginRef, roomKey, roomId, sender, members, initialRecipientId, bottomInset, active, token, onClose, onRecharge, onSent,
 }: VoiceRoomGiftPanelProps) {
   const recipients = useMemo(() => {
     const unique = new Map<string, RoomGiftRecipient>();
@@ -107,7 +108,7 @@ export function VoiceRoomGiftPanel({
         senderName={sender.nickname}
         onClose={onClose}
         onRecharge={onRecharge}
-        room={{ key: roomKey, senderAvatar: sender.avatar, recipients: selected, recipientBar, bottomInset, giftOriginRef, onSent }}
+        room={{ key: roomKey, roomId, source: initialRecipientId ? "ROOM_MEMBER_CARD" : "ROOM_BAR", senderAvatar: sender.avatar, recipients: selected, recipientBar, bottomInset, giftOriginRef, onSent }}
       />
     </KeyboardAvoidingView>
   );

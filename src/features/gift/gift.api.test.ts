@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/core/network/api-client";
-import { fetchGiftBalance, fetchPrivateGiftShop, GiftSendRejectedError, sendPrivateGift } from "./gift.api";
+import { fetchGiftBalance, fetchPrivateGiftShop, GiftSendRejectedError, sendGift, sendPrivateGift } from "./gift.api";
 
 vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
 
@@ -43,7 +43,7 @@ describe("私聊礼物接口", () => {
 
   it("使用当前会话收礼人以及同一个幂等请求号", async () => {
     request.mockResolvedValue({ code: "SUCCESS", data: { successCount: 1, results: [{ orderId: "90" }] } });
-    await expect(sendPrivateGift("token", action)).resolves.toBeUndefined();
+    await expect(sendPrivateGift("token", action)).resolves.toBe("90");
     expect(request).toHaveBeenCalledWith("/client/v1/gift/send", {
       method: "POST",
       token: "token",
@@ -59,4 +59,25 @@ describe("私聊礼物接口", () => {
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(GiftSendRejectedError);
   });
+});
+
+
+it("房间多选只返回实际送达的收礼人，并提交后端房间 ID", async () => {
+  request.mockResolvedValue({ code: "SUCCESS", data: { successCount: 1, results: [
+    { receiverId: "71", status: "CREATED", orderId: "90" },
+    { receiverId: "72", status: "FAILED", reason: "用户已离开房间" },
+  ] } });
+  const roomAction = {
+    shopType: "ROOM", source: "ROOM_MEMBER_CARD", roomId: "88",
+    ...action, receiverIds: ["71", "72"],
+  } as const;
+  const body = { ...roomAction, receiverIds: [...roomAction.receiverIds] };
+  await expect(sendGift("token", body)).resolves.toEqual(new Map([["71", "90"]]));
+  expect(request).toHaveBeenCalledWith("/client/v1/gift/send", { method: "POST", token: "token", body: { action: body } });
+});
+
+it("陪玩主页跳入私聊后首次送礼使用主页来源", async () => {
+  request.mockResolvedValue({ code: "SUCCESS", data: { successCount: 1, results: [{ receiverId: action.receiverId, orderId: "91" }] } });
+  await expect(sendPrivateGift("token", { ...action, source: "PERSONAL_HOME" })).resolves.toBe("91");
+  expect(request.mock.calls[0]?.[1]?.body).toMatchObject({ action: { source: "PERSONAL_HOME", shopType: "IM" } });
 });

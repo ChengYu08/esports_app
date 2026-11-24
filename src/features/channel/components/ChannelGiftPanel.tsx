@@ -4,7 +4,7 @@ import { useEffect, useState, type Ref } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type View as NativeView } from "react-native";
 
 import { PrivateGiftSheet, type PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
-import type { MockRoomGiftOrder, RoomGiftRecipient } from "@/features/gift/gift.mock";
+import type { RoomGiftOrder, RoomGiftRecipient } from "@/features/gift/gift.api";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { showToast } from "@/shared/ui/app-toast";
 
@@ -15,6 +15,7 @@ type Props = {
   ref: Ref<PrivateGiftSheetHandle>;
   giftOriginRef: Ref<NativeView>;
   roomKey: string;
+  roomId: string;
   sender: RoomGiftRecipient;
   micRecipients: RoomGiftRecipient[];
   memberIds: ReadonlySet<string>;
@@ -24,11 +25,11 @@ type Props = {
   token: string;
   onClose: () => void;
   onRecharge: () => void;
-  onSent: (order: MockRoomGiftOrder) => void;
+  onSent: (order: RoomGiftOrder) => void;
 };
 
 export function ChannelGiftPanel({
-  ref, giftOriginRef, roomKey, sender, micRecipients, memberIds, initialRecipient, initialRecipientOnMic,
+  ref, giftOriginRef, roomKey, roomId, sender, micRecipients, memberIds, initialRecipient, initialRecipientOnMic,
   active, token, onClose, onRecharge, onSent,
 }: Props) {
   // 全麦只选点击当下的麦位，后续新上麦的成员需要手动加入。
@@ -147,7 +148,7 @@ export function ChannelGiftPanel({
         senderName={sender.nickname}
         onClose={onClose}
         onRecharge={onRecharge}
-        room={{ key: roomKey, channel: true, senderAvatar: sender.avatar, recipients, recipientBar, bottomInset: 0, giftOriginRef, onSent }}
+        room={{ key: roomKey, roomId, source: initialRecipient ? "ROOM_MEMBER_CARD" : "ROOM_BAR", channel: true, senderAvatar: sender.avatar, recipients, recipientBar, bottomInset: 0, giftOriginRef, onSent }}
       />
       <AppPrompt
         visible={active && memberLeft}

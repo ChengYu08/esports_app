@@ -1,4 +1,4 @@
-import type { MockRoomGiftOrder } from "@/features/gift/gift.mock";
+import type { RoomGiftOrder } from "@/features/gift/gift.api";
 
 export type VoiceRoomMemberRole = 'owner' | 'service' | 'player' | 'guest';
 
@@ -21,7 +21,7 @@ export type VoiceRoomMessage = {
   orderInviteId?: string;
   orderInviteSummary?: string;
   kind?: 'notice' | 'system' | 'chat' | 'gift';
-  gift?: MockRoomGiftOrder;
+  gift?: RoomGiftOrder;
   sentAt: number;
 };
 

@@ -40,8 +40,9 @@ vi.mock("@fluentui/react-native-icons", () => ({
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
-  useQuery: useQuery.mockImplementation(({ queryKey }: { queryKey: string[] }) => ({
-    data: queryKey[1] === "balance" ? wallet.balance : {
+  useInfiniteQuery: () => ({}),
+  useQuery: useQuery.mockImplementation(({ queryKey, enabled }: { queryKey: string[]; enabled?: boolean }) => ({
+    data: enabled === false ? undefined : queryKey[1] === "wallet" ? wallet.balance : {
       enabled: true,
       categories: [{ categoryId: "gift", name: "礼物", gifts: [{ giftId: "42", name: "粉玫晶束", price: 50 }] }],
       quantities: [3, 5, 10],
@@ -120,6 +121,7 @@ afterEach(async () => {
   renderer = undefined;
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 function button(label: string | number) {
@@ -135,6 +137,7 @@ async function press(label: string | number) {
 
 async function loadMockSheet() {
   vi.stubGlobal("__DEV__", true);
+  vi.stubEnv("EXPO_PUBLIC_GIFT_MOCK", "1");
   vi.resetModules();
   const { PrivateGiftSheet: MockPrivateGiftSheet } = await import("./PrivateGiftSheet");
   const mock = await import("../gift.mock");
@@ -277,7 +280,7 @@ it("竹子兑换校验余额，余额和两种货币的流水同时更新", asyn
   const { WalletExchangeDialog } = await import("@/features/mine/components/WalletExchangeDialog");
   const onSuccess = vi.fn();
   await act(async () => {
-    renderer = create(<WalletExchangeDialog userId="52" balance={300_000} onSuccess={onSuccess} onClose={vi.fn()} />);
+    renderer = create(<WalletExchangeDialog userId="52" token="token" balance={300_000} onSuccess={onSuccess} onClose={vi.fn()} />);
   });
   const input = renderer!.root.findByType(TextInputHost);
   await act(async () => { input.props.onChangeText("3001"); });
@@ -455,7 +458,7 @@ it("语聊房可全麦或单选，按人数计费，送出后保留面板和选�
   const roomKey = "88:1";
   const onSent = vi.fn();
   await act(async () => { renderer = create(
-    <VoiceRoomGiftPanel {...props} sender={sender} members={members} roomKey={roomKey} bottomInset={16} onSent={onSent} />,
+    <VoiceRoomGiftPanel {...props} sender={sender} members={members} roomId="88" roomKey={roomKey} bottomInset={16} onSent={onSent} />,
   ); });
 
   expect(button("全麦").props.accessibilityState.checked).toBe(true);
@@ -496,7 +499,7 @@ it("资料卡预选成员离房后会取消选择并阻止赠送", async () => {
   const first = { userId: "71", nickname: "小菲" };
   const second = { userId: "82", nickname: "小周" };
   const panel = (members: typeof first[]) => (
-    <VoiceRoomGiftPanel {...props} sender={sender} members={members} roomKey="88:1" bottomInset={16} initialRecipientId="71" />
+    <VoiceRoomGiftPanel {...props} sender={sender} members={members} roomId="88" roomKey="88:1" bottomInset={16} initialRecipientId="71" />
   );
   await act(async () => { renderer = create(panel([sender, first, second])); });
   expect(button("小菲").props.accessibilityState.checked).toBe(true);
@@ -513,7 +516,7 @@ it("语聊房面板打开后首批成员同步时默认选中，主动取消后�
   const sender = { userId: "52", nickname: "小泽" };
   const recipient = { userId: "71", nickname: "11-女玩" };
   const panel = (members: typeof sender[]) => (
-    <VoiceRoomGiftPanel {...props} sender={sender} members={members} roomKey="88:1" bottomInset={16} />
+    <VoiceRoomGiftPanel {...props} sender={sender} members={members} roomId="88" roomKey="88:1" bottomInset={16} />
   );
   await act(async () => { renderer = create(panel([sender])); });
   expect(button("请选择收礼人").props.disabled).toBe(true);
@@ -548,7 +551,7 @@ it("语聊房长按每半秒连送，松手立即停止且不会额外送出一�
   const sender = { userId: "52", nickname: "小泽" };
   const recipient = { userId: "71", nickname: "小菲" };
   await act(async () => { renderer = create(
-    <VoiceRoomGiftPanel {...props} sender={sender} members={[sender, recipient]} roomKey="88:1" bottomInset={16} />,
+    <VoiceRoomGiftPanel {...props} sender={sender} members={[sender, recipient]} roomId="88" roomKey="88:1" bottomInset={16} />,
   ); });
   const list = renderer!.root.findByType(ListHost);
   const star = list.props.data.find((item: { giftId: string }) => item.giftId === "room-mock-starlight");
@@ -592,7 +595,7 @@ it("语聊房长按时余额不足会停下，点击后才打开充值", async (
     useGiftMockStore.setState({ accounts: {
       "52": { balance: 500, messagesByPeer: {}, playedGiftIds: new Set(), pendingGiftPlaybackByPeer: {} },
     } });
-    renderer = create(<VoiceRoomGiftPanel {...props} sender={sender} members={[sender, recipient]} roomKey="88:1" bottomInset={16} />);
+    renderer = create(<VoiceRoomGiftPanel {...props} sender={sender} members={[sender, recipient]} roomId="88" roomKey="88:1" bottomInset={16} />);
   });
   const control = button("赠送礼物").props;
   await act(async () => { control.onPressIn(); await control.onLongPress(); });
@@ -693,7 +696,7 @@ it("频道房从资料卡预填麦下成员，全麦只切换麦上成员，合�
         memberIds={new Set([offMic.userId, mic.userId])}
         initialRecipient={offMic}
         initialRecipientOnMic={false}
-        roomKey={roomKey}
+        roomId="88" roomKey={roomKey}
         onSent={onSent}
       />,
     );
@@ -735,7 +738,7 @@ it("频道房取消已下麦的预选，离房弹窗要求重新确认", async (
       memberIds={new Set(memberIds)}
       initialRecipient={first}
       initialRecipientOnMic
-      roomKey="channel:88:1"
+      roomId="88" roomKey="channel:88:1"
     />
   );
   await act(async () => { renderer = create(panel([first, second], ["71", "82"])); });

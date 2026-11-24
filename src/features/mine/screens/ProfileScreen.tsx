@@ -1,6 +1,5 @@
 import { JoinClubEntry } from "@/features/mine/components/JoinClubEntry";
 import { ProfileGiftWall } from "@/features/gift/components/ProfileGiftWall";
-import { PRIVATE_GIFT_MOCK_ENABLED } from "@/features/gift/gift.mock";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { createHorizontalSwipeLock } from "@/shared/ui/horizontal-swipe-lock";
 import {
@@ -121,9 +120,7 @@ const PROFILE_IDENTITY_TOP_GAP = 12;
 // 共享头部的标签行高度（styles.tabsBar），用于头部塌陷位移与列表内容 padding 的计算
 const PROFILE_TABS_BAR_HEIGHT = 48;
 type ProfileTab = "技能" | "评价" | "礼物墙" | "盼友圈";
-const PROFILE_TABS: ProfileTab[] = PRIVATE_GIFT_MOCK_ENABLED
-  ? ["技能", "评价", "礼物墙", "盼友圈"]
-  : ["技能", "评价", "盼友圈"];
+const PROFILE_TABS: ProfileTab[] = ["技能", "评价", "礼物墙", "盼友圈"];
 const PROFILE_PAGE_POSITIONS = PROFILE_TABS.map((_, index) => index);
 type ProfileListItem = { key: string; content: ReactElement };
 
@@ -178,9 +175,7 @@ function useHeaderFade(
     const progress = interpolate(
       pagerProgress.value,
       PROFILE_PAGE_POSITIONS,
-      PRIVATE_GIFT_MOCK_ENABLED
-        ? [skillProgress, reviewProgress, giftProgress, circleProgress]
-        : [skillProgress, reviewProgress, circleProgress],
+      [skillProgress, reviewProgress, giftProgress, circleProgress],
     );
     return { opacity: inverse ? 1 - progress : progress };
   }, [
@@ -790,9 +785,7 @@ export default function ProfileScreen() {
     const offset = interpolate(
       pagerProgress.value,
       PROFILE_PAGE_POSITIONS,
-      PRIVATE_GIFT_MOCK_ENABLED
-        ? [skillOffset, reviewOffset, giftOffset, circleOffset]
-        : [skillOffset, reviewOffset, circleOffset],
+      [skillOffset, reviewOffset, giftOffset, circleOffset],
     );
     return { transform: [{ translateY: -offset }] };
   }, [circleScrollY, coverHeight, giftScrollY, pagerProgress, reviewScrollY, skillScrollY]);
@@ -1151,24 +1144,22 @@ export default function ProfileScreen() {
               }}
             />
           </View>
-          {PRIVATE_GIFT_MOCK_ENABLED ? (
-            <View style={styles.pane} collapsable={false}>
-              <Animated.FlatList
-                style={styles.scrollView}
-                data={giftWallItems}
-                keyExtractor={profileKeyExtractor}
-                renderItem={profileRenderItem}
-                onScroll={handleGiftScroll}
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={{
-                  flexGrow: 1,
-                  paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
-                  paddingBottom: 88 + insets.bottom,
-                }}
-              />
-            </View>
-          ) : null}
+          <View style={styles.pane} collapsable={false}>
+            <Animated.FlatList
+              style={styles.scrollView}
+              data={giftWallItems}
+              keyExtractor={profileKeyExtractor}
+              renderItem={profileRenderItem}
+              onScroll={handleGiftScroll}
+              scrollEventThrottle={16}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{
+                flexGrow: 1,
+                paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
+                paddingBottom: 88 + insets.bottom,
+              }}
+            />
+          </View>
           <View style={styles.pane} collapsable={false}>
             <Animated.FlatList
               style={styles.scrollView}
@@ -1327,22 +1318,20 @@ export default function ProfileScreen() {
               style={styles.followButton}
               onPress={() => void handleFollowPress()}
             >
-              <Text style={[styles.followText, PRIVATE_GIFT_MOCK_ENABLED && styles.giftActionText]}>
+              <Text style={[styles.followText, styles.giftActionText]}>
                 {followStateQuery.data?.followed ? "已关注" : "关注"}
               </Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              style={PRIVATE_GIFT_MOCK_ENABLED ? styles.followButton : styles.chatButton}
+              style={styles.followButton}
               onPress={() => void handleChatPress()}
             >
-              <Text style={PRIVATE_GIFT_MOCK_ENABLED ? [styles.followText, styles.giftActionText] : styles.chatText}>聊一聊</Text>
+              <Text style={[styles.followText, styles.giftActionText]}>聊一聊</Text>
             </Pressable>
-            {PRIVATE_GIFT_MOCK_ENABLED ? (
-              <Pressable accessibilityRole="button" onPress={handleGiftPress} style={styles.chatButton}>
-                <Text style={[styles.chatText, styles.giftActionText]}>送礼</Text>
-              </Pressable>
-            ) : null}
+            <Pressable accessibilityRole="button" onPress={handleGiftPress} style={styles.chatButton}>
+              <Text style={[styles.chatText, styles.giftActionText]}>送礼</Text>
+            </Pressable>
           </>
         )}
       </View>

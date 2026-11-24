@@ -8,7 +8,7 @@ import { colors } from "@/shared/theme/tokens";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { showToast } from "@/shared/ui/app-toast";
-import { fetchGiftBalance, fetchPrivateGiftShop, GiftSendRejectedError, MAX_GIFT_QUANTITY, sendPrivateGift } from "../gift.api";
+import { fetchGiftShop, fetchGiftWallet, GIFT_WALLET_QUERY, GiftSendRejectedError, MAX_GIFT_QUANTITY, roomGiftMessageId, sendGift, sendPrivateGift, type RoomGiftOrder } from "../gift.api";
 import {
   getMockChannelGiftShop,
   getMockPrivateGiftShop,
@@ -18,7 +18,6 @@ import {
   sendMockRoomGift,
   takeMockGiftOffSale,
   type MockGiftMessage,
-  type MockRoomGiftOrder,
   type RoomGiftRecipient,
   useMockGiftBalance,
 } from "../gift.mock";
@@ -32,13 +31,15 @@ export type PrivateGiftSheetHandle = { dismiss: () => void };
 
 type RoomGiftPanelOptions = {
   key: string;
+  roomId: string;
+  source: "ROOM_BAR" | "ROOM_MEMBER_CARD";
   recipients: RoomGiftRecipient[];
   recipientBar: ReactNode;
   senderAvatar?: string;
   bottomInset: number;
   channel?: boolean;
   giftOriginRef?: Ref<View>;
-  onSent: (order: MockRoomGiftOrder) => void;
+  onSent: (order: RoomGiftOrder) => void;
 };
 
 type PrivateGiftSheetProps = {
@@ -50,8 +51,8 @@ type PrivateGiftSheetProps = {
   onClose: () => void;
   onRecharge: () => void;
 } & (
-  | { room?: undefined; receiverId: string; receiverName: string; onSent: (message?: MockGiftMessage) => void }
-  | { room: RoomGiftPanelOptions; receiverId?: undefined; receiverName?: undefined; onSent?: undefined }
+  | { room?: undefined; receiverId: string; receiverName: string; source?: "IM_SESSION" | "PERSONAL_HOME"; onSent: (message?: MockGiftMessage) => void }
+  | { room: RoomGiftPanelOptions; source?: undefined; receiverId?: undefined; receiverName?: undefined; onSent?: undefined }
 );
 
 function formatDiamonds(value: number) {
@@ -83,6 +84,7 @@ function PrivateGiftPanel({
   senderName,
   receiverId,
   receiverName,
+  source,
   room,
   onClose,
   onRecharge,
@@ -111,15 +113,17 @@ function PrivateGiftPanel({
   const roomGiftPress = useRef<"tap" | "holding" | "held">("tap");
   const mockBalance = useMockGiftBalance(senderId);
 
+  const shopType = room ? "ROOM" : "IM";
   const shop = useQuery({
-    queryKey: ["gift", "shop", "IM", token],
-    queryFn: () => fetchPrivateGiftShop(token),
+    queryKey: ["gift", "shop", shopType, token],
+    queryFn: ({ signal }) => fetchGiftShop(token, shopType, signal),
     enabled: active && !PRIVATE_GIFT_MOCK_ENABLED,
     retry: false,
   });
   const wallet = useQuery({
-    queryKey: ["gift", "balance", token],
-    queryFn: () => fetchGiftBalance(token),
+    queryKey: [...GIFT_WALLET_QUERY, token],
+    queryFn: ({ signal }) => fetchGiftWallet(token, signal),
+    select: (value) => value.diamondBalance,
     enabled: active && !PRIVATE_GIFT_MOCK_ENABLED,
     retry: false,
   });
@@ -135,7 +139,7 @@ function PrivateGiftPanel({
   const recipientCount = room?.recipients.length ?? 1;
   const total = gift ? gift.price * selectedQuantity * recipientCount : 0;
   const gridHeight = room?.channel ? Math.min(224, height * 0.28) : Math.min(room ? 224 : 200, height * 0.30);
-  const recipientKey = room?.recipients.map((recipient) => recipient.userId).join(",") ?? "";
+  const recipientKey = room ? [room.roomId, room.source, ...room.recipients.map(({ userId }) => userId).sort()].join(":") : `${source ?? "IM_SESSION"}:${receiverId}`;
   const requestKey = gift ? `${gift.giftId}:${selectedQuantity}:${recipientKey}` : "";
   const needsRecharge = balance !== undefined && balance < total && !pendingRequests.has(requestKey);
   const canRepeat = Boolean(room && active && !prompt && gift && recipientCount
@@ -195,7 +199,8 @@ function PrivateGiftPanel({
     if (PRIVATE_GIFT_MOCK_ENABLED) {
       return;
     }
-    void queryClient.invalidateQueries({ queryKey: ["gift", "balance", token] });
+    void queryClient.invalidateQueries({ queryKey: [...GIFT_WALLET_QUERY, token] });
+    void queryClient.invalidateQueries({ queryKey: ["gift", "wallet-details", token] });
     void queryClient.invalidateQueries({ queryKey: ["pay", "starBalance", token] });
   }
 
@@ -232,10 +237,10 @@ function PrivateGiftPanel({
     sendingRef.current = true;
     setSending(true);
     let message: MockGiftMessage | undefined;
-    let roomOrder: MockRoomGiftOrder | undefined;
+    let roomOrder: RoomGiftOrder | undefined;
     try {
       const action = { giftId: gift.giftId, quantity: selectedQuantity, requestNo };
-      if (room) {
+      if (room && PRIVATE_GIFT_MOCK_ENABLED) {
         roomOrder = await Promise.resolve(sendMockRoomGift({
           ...action,
           roomKey: room.key,
@@ -243,10 +248,34 @@ function PrivateGiftPanel({
           sender: { userId: senderId, nickname: senderName, avatar: room.senderAvatar },
           recipients: room.recipients,
         }));
+      } else if (room) {
+        const recipients = room.recipients;
+        const sent = await sendGift(token, {
+          ...action, shopType: "ROOM", roomId: room.roomId, source: room.source,
+          receiverIds: recipients.map(({ userId }) => userId),
+        });
+        roomOrder = {
+          id: roomGiftMessageId(requestNo), sender: { userId: senderId, nickname: senderName, avatar: room.senderAvatar },
+          recipients: recipients.filter(({ userId }) => sent.has(userId)), gift, quantity: selectedQuantity, sentAt: Date.now(),
+        };
+        if (sent.size < recipients.length) {
+          stopRepeating();
+          setPrompt({ message: `已成功赠送给${sent.size}人，${recipients.length - sent.size}人赠送失败` });
+        }
+        void queryClient.invalidateQueries({ queryKey: ["gift", "room-records", room.roomId, token] });
       } else if (PRIVATE_GIFT_MOCK_ENABLED) {
         message = sendMockPrivateGift({ ...action, receiverId, senderId, senderName, receiverName });
       } else {
-        await sendPrivateGift(token, { ...action, receiverId });
+        const orderId = await sendPrivateGift(token, source === "PERSONAL_HOME" ? { ...action, receiverId, source } : { ...action, receiverId });
+        if (orderId) {
+          const now = new Date();
+          message = {
+            id: `gift-order-${orderId}`, kind: "gift", status: "sent", isMine: true, senderName, receiverName, giftName: gift.name,
+            iconUrl: gift.iconUrl || gift.staticResourceUrl, quantity: selectedQuantity, sentAt: now.getTime(),
+            time: now.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }),
+          };
+        }
+        void queryClient.invalidateQueries({ queryKey: ["gift", "wall", receiverId] });
       }
     } catch (error) {
       sendingRef.current = false;
@@ -278,13 +307,13 @@ function PrivateGiftPanel({
     }
     requests.current.delete(requestKey);
     setPendingRequests(new Set(requests.current.keys()));
+    refreshBalance();
     if (room && roomOrder) {
       sendingRef.current = false;
       setSending(false);
       room.onSent(roomOrder);
       return;
     }
-    refreshBalance();
     onSent?.(message);
     onClose();
     if (!PRIVATE_GIFT_MOCK_ENABLED) {

@@ -2,7 +2,7 @@ import { Image } from "expo-image";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { Animated, Easing, StyleSheet, View, type ViewStyle } from "react-native";
 
-import type { MockRoomGiftOrder } from "../gift.mock";
+import type { RoomGiftOrder } from "../gift.api";
 import { MockGiftAnimation, StaticGiftEffect } from "./MockGiftAnimation";
 
 const FLIGHT_MS = 900;
@@ -12,7 +12,7 @@ const HALO_MS = 400;
 type Point = { x: number; y: number };
 type Flight = { from: Point; to: Point; userId: string };
 export type RoomGiftPlaybackEntry = {
-  order: MockRoomGiftOrder;
+  order: RoomGiftOrder;
   origin: Promise<Point | null>;
 };
 
@@ -158,7 +158,7 @@ function GiftFlightLayer({
   );
 }
 
-function FlyingGift({ flight, gift }: { flight: Flight; gift: MockRoomGiftOrder["gift"] }) {
+function FlyingGift({ flight, gift }: { flight: Flight; gift: RoomGiftOrder["gift"] }) {
   const [travel] = useState(() => new Animated.Value(0));
   const [halo] = useState(() => new Animated.Value(0));
   const { from, to } = flight;

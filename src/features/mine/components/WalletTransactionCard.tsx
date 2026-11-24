@@ -7,7 +7,7 @@ export type WalletTransaction = {
   title: string;
   type: string;
   balanceAfter?: number | string | null;
-  orderId: string;
+  orderId?: string;
   timestamp: string;
 };
 
@@ -30,7 +30,7 @@ export function WalletTransactionCard({ entry, unit }: { entry: WalletTransactio
       </View>
       <View style={styles.divider} />
       <View style={styles.section}>
-        <LedgerRow label="订单ID" value={entry.orderId} />
+        {entry.orderId ? <LedgerRow label="订单ID" value={entry.orderId} /> : null}
         <LedgerRow label="流水时间" value={entry.timestamp} />
       </View>
     </View>

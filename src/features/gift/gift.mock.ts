@@ -1,9 +1,9 @@
 import { create } from "zustand";
 
 import type { ManagedMessage } from "@/features/message/message-state";
-import { GiftSendRejectedError, MAX_GIFT_QUANTITY, type PrivateGiftShop, type ShopGift } from "./gift.api";
+import { GiftSendRejectedError, MAX_GIFT_QUANTITY, type PrivateGiftShop, type RoomGiftOrder, type RoomGiftRecipient, type ShopGift } from "./gift.api";
 
-export const PRIVATE_GIFT_MOCK_ENABLED = typeof __DEV__ !== "undefined" && __DEV__;
+export const PRIVATE_GIFT_MOCK_ENABLED = typeof __DEV__ !== "undefined" && __DEV__ && process.env.EXPO_PUBLIC_GIFT_MOCK === "1";
 export const MOCK_RECHARGE_AMOUNT = 1000;
 export const MOCK_BAMBOO_PER_DIAMOND = 100;
 
@@ -34,15 +34,7 @@ const initialWallet: MockWallet = {
 };
 
 export type MockGiftMessage = Extract<ManagedMessage, { kind: "gift" }>;
-export type RoomGiftRecipient = { userId: string; nickname: string; avatar?: string };
-export type MockRoomGiftOrder = {
-  id: string;
-  sender: RoomGiftRecipient;
-  recipients: RoomGiftRecipient[];
-  gift: ShopGift;
-  quantity: number;
-  sentAt: number;
-};
+export type { RoomGiftOrder as MockRoomGiftOrder, RoomGiftRecipient } from "./gift.api";
 export type MockGiftReceipt = {
   id: string;
   sender: RoomGiftRecipient;
@@ -69,7 +61,7 @@ const initialAccount: MockGiftAccount = {
 export const useGiftMockStore = create<{
   accounts: Record<string, MockGiftAccount>;
   unavailableGiftIds: ReadonlySet<string>;
-  roomOrders: Record<string, MockRoomGiftOrder[]>;
+  roomOrders: Record<string, RoomGiftOrder[]>;
   receiptsByUser: Record<string, MockGiftReceipt[]>;
   wallets: Record<string, MockWallet>;
 }>(() => ({ accounts: {}, unavailableGiftIds: new Set(), roomOrders: {}, receiptsByUser: {}, wallets: {} }));
@@ -253,7 +245,7 @@ export function sendMockRoomGift({
   quantity: number;
   requestNo: string;
   channel?: boolean;
-}): MockRoomGiftOrder {
+}): RoomGiftOrder {
   const { accounts, roomOrders, receiptsByUser, wallets } = useGiftMockStore.getState();
   const account = accounts[sender.userId] ?? initialAccount;
   const orders = roomOrders[roomKey] ?? [];

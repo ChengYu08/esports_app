@@ -1,39 +1,31 @@
-import { PRIVATE_GIFT_MOCK_ENABLED, useMockGiftBalance } from "@/features/gift/gift.mock";
-import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
+import { PRIVATE_GIFT_MOCK_ENABLED, useMockGiftBalance, useMockWallet } from "@/features/gift/gift.mock";
+import { useGiftWallet } from "@/features/gift/use-gift-wallet";
 import { EmptyState } from "@/shared/ui/AsyncStates";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
-import { showToast } from "@/shared/ui/app-toast";
+import { showGlobalToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
-import { useQuery } from "@tanstack/react-query";
-import { router, useIsFocused } from "expo-router";
+import { router } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { WalletBalanceCard } from "../components/WalletBalanceCard";
 import { WalletExchangeDialog } from "../components/WalletExchangeDialog";
-import { useManagementAccount } from "../hooks/use-companion-management";
-import { useWalletBambooBalance } from "../hooks/use-wallet-bamboo-balance";
 import { openWalletRecharge } from "../wallet-navigation";
 
 export default function MyDiamondsScreen() {
   const insets = useSafeAreaInsets();
-  const focused = useIsFocused();
   const token = useAuthStore((state) => state.accessToken);
   const userId = useAuthStore((state) => state.user?.id) ?? "";
   const cachedBalance = useAuthStore((state) => state.user?.starBalance);
-  const account = useManagementAccount();
   const mockBalance = useMockGiftBalance(userId);
-  const bambooBalance = useWalletBambooBalance();
+  const mockWallet = useMockWallet(userId);
+  const wallet = useGiftWallet();
+  const bambooBalance = PRIVATE_GIFT_MOCK_ENABLED ? mockWallet.bamboo : wallet.data?.bambooBalance ?? null;
+  const exchangeBalance = PRIVATE_GIFT_MOCK_ENABLED ? mockWallet.bamboo : wallet.data?.availableBamboo;
   const [exchangeUserId, setExchangeUserId] = useState<string | null>(null);
 
-  const balance = useQuery({
-    queryKey: ["pay", "starBalance", token],
-    queryFn: () => fetchStarBalance(token!),
-    enabled: !PRIVATE_GIFT_MOCK_ENABLED && Boolean(token) && focused,
-    staleTime: 30_000,
-  });
-  const canExchange = PRIVATE_GIFT_MOCK_ENABLED && Boolean(userId);
+  const canExchange = Boolean(token && userId && exchangeBalance != null);
   const closeExchange = () => setExchangeUserId(null);
 
   return (
@@ -43,20 +35,14 @@ export default function MyDiamondsScreen() {
         <ScrollView contentContainerStyle={[styles.cards, { paddingBottom: Math.max(insets.bottom, 16) }]}>
           <WalletBalanceCard
             currency="diamond"
-            balance={PRIVATE_GIFT_MOCK_ENABLED ? mockBalance : (balance.data ?? cachedBalance ?? null)}
+            balance={PRIVATE_GIFT_MOCK_ENABLED ? mockBalance : (wallet.data?.diamondBalance ?? cachedBalance ?? null)}
             onDetails={() => router.push({ pathname: "/wallet-details", params: { currency: "diamond" } })}
             onAction={openWalletRecharge}
           />
           <WalletBalanceCard
             currency="bamboo"
             balance={bambooBalance}
-            onDetails={() => {
-              if (PRIVATE_GIFT_MOCK_ENABLED || account.enabled) {
-                router.push({ pathname: "/wallet-details", params: { currency: "bamboo" } });
-              } else {
-                showToast(account.unavailable ?? "暂无竹子明细");
-              }
-            }}
+            onDetails={() => router.push({ pathname: "/wallet-details", params: { currency: "bamboo" } })}
             onAction={() => setExchangeUserId(userId)}
             actionDisabled={!canExchange}
           />
@@ -64,14 +50,15 @@ export default function MyDiamondsScreen() {
       ) : (
         <EmptyState message="请先登录后查看钱包" />
       )}
-      {canExchange && exchangeUserId === userId && typeof bambooBalance === "number" ? (
+      {canExchange && token && exchangeUserId === userId && typeof exchangeBalance === "number" ? (
         <WalletExchangeDialog
           userId={userId}
-          balance={bambooBalance}
+          balance={exchangeBalance}
+          token={token}
           onClose={closeExchange}
           onSuccess={() => {
             closeExchange();
-            showToast("兑换成功");
+            showGlobalToast("兑换成功");
           }}
         />
       ) : null}

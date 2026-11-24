@@ -1,4 +1,4 @@
-import type { MockRoomGiftOrder, RoomGiftRecipient } from "@/features/gift/gift.mock";
+import type { RoomGiftOrder, RoomGiftRecipient } from "@/features/gift/gift.api";
 
 export const GIFT_BUBBLE_MS = 3000;
 export const GIFT_COMBO_MS = 10000;
@@ -8,7 +8,7 @@ export type ChannelGiftNotice = {
   id: string;
   sender: RoomGiftRecipient;
   recipients: RoomGiftRecipient[];
-  gift: MockRoomGiftOrder["gift"];
+  gift: RoomGiftOrder["gift"];
   quantity: number;
   sentAt: number;
 };
@@ -18,7 +18,7 @@ export type ChannelGiftCombo = Omit<ChannelGiftNotice, "recipients"> & {
   updatedAt: number;
 };
 
-export function getChannelGiftFeedback(orders: readonly MockRoomGiftOrder[]) {
+export function getChannelGiftFeedback(orders: readonly RoomGiftOrder[]) {
   const noticesByRecipient = new Map<string, ChannelGiftCombo>();
   const combosByRecipient = new Map<string, ChannelGiftCombo>();
   const notices: ChannelGiftCombo[] = [];

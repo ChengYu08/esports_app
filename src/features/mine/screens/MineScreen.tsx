@@ -22,14 +22,14 @@ import { showToast } from "@/shared/ui/app-toast";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { clientAuthApi } from "@/features/auth/client-auth.api";
-import { PRIVATE_GIFT_MOCK_ENABLED, useMockGiftBalance } from "@/features/gift/gift.mock";
+import { PRIVATE_GIFT_MOCK_ENABLED, useMockGiftBalance, useMockWallet } from "@/features/gift/gift.mock";
 import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
 import { MineWalletSummary } from "@/features/mine/components/WalletBalanceCard";
 import { resolveMineMenuKeys, type MineMenuKey } from "@/features/mine/mine-menu";
 import { calculateAge } from "@/features/mine/profile-utils";
 import { useCustomerServiceEntry } from "@/features/mine/hooks/use-customer-service-entry";
 import { useUserFollowCount } from "@/features/mine/hooks/use-user-follow";
-import { useWalletBambooBalance } from "@/features/mine/hooks/use-wallet-bamboo-balance";
+import { useGiftWallet } from "@/features/gift/use-gift-wallet";
 import { openWalletRecharge } from "@/features/mine/wallet-navigation";
 import {
   ensureRealNameBeforeVoiceRoomEnter,
@@ -81,8 +81,10 @@ export default function MineScreen() {
 
   const userId = user?.id;
   const mockDiamondBalance = useMockGiftBalance(userId ?? "");
-  const bambooBalance = useWalletBambooBalance();
-  const diamondBalance = PRIVATE_GIFT_MOCK_ENABLED && userId ? mockDiamondBalance : (user?.starBalance ?? null);
+  const mockWallet = useMockWallet(userId ?? "");
+  const giftWallet = useGiftWallet();
+  const bambooBalance = PRIVATE_GIFT_MOCK_ENABLED && userId ? mockWallet.bamboo : giftWallet.data?.bambooBalance ?? null;
+  const diamondBalance = PRIVATE_GIFT_MOCK_ENABLED && userId ? mockDiamondBalance : (giftWallet.data?.diamondBalance ?? user?.starBalance ?? null);
 
   useFocusEffect(
     useCallback(() => {

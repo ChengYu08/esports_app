@@ -4,6 +4,9 @@ export const MAX_GIFT_QUANTITY = 9999;
 const DEFAULT_GIFT_QUANTITIES = [1, 10, 66, 520];
 
 export type GiftAnimationSize = "SMALL" | "MEDIUM" | "LARGE";
+export type GiftShopType = "IM" | "ROOM";
+export type GiftOrderSource = "IM_SESSION" | "PERSONAL_HOME" | "ROOM_BAR" | "ROOM_MEMBER_CARD";
+export const GIFT_WALLET_QUERY = ["gift", "wallet"] as const;
 
 export type ShopGift = {
   giftId: string;
@@ -12,6 +15,8 @@ export type ShopGift = {
   iconUrl?: string;
   iconAsset?: number;
   staticResourceUrl?: string;
+  mobileAnimationUrl?: string;
+  animationSize?: GiftAnimationSize;
   tagImageUrl?: string;
   mockAnimationSize?: GiftAnimationSize;
   roomBubbleEnabled?: boolean;
@@ -34,7 +39,31 @@ type GiftShopResponse = {
 
 type GiftSendResponse = {
   successCount: number;
-  results: { orderId?: string; reason?: string }[];
+  results: {
+    receiverId?: string | number;
+    orderId?: string;
+    status?: string;
+    reason?: string;
+  }[];
+};
+
+export type RoomGiftRecipient = { userId: string; nickname: string; avatar?: string };
+export type RoomGiftOrder = {
+  id: string;
+  sender: RoomGiftRecipient;
+  recipients: RoomGiftRecipient[];
+  gift: ShopGift;
+  quantity: number;
+  sentAt: number;
+};
+export type GiftReceipt = {
+  id: string;
+  sender: RoomGiftRecipient;
+  gift: ShopGift;
+  quantity: number;
+  sentAt: number;
+  source: string;
+  value?: number;
 };
 
 type ApiEnvelope<T> = { code?: string; info?: string; data?: T };
@@ -55,67 +84,253 @@ export class GiftSendRejectedError extends Error {
   }
 }
 
-export async function fetchPrivateGiftShop(token: string): Promise<PrivateGiftShop> {
+export async function fetchGiftShop(token: string, shopType: GiftShopType, signal?: AbortSignal): Promise<PrivateGiftShop> {
   const response = await apiClient<ApiEnvelope<GiftShopResponse>>(
-    "/client/v1/gift/shop?shopType=IM",
-    { token },
+    `/client/v1/gift/shop?shopType=${shopType}`,
+    { token, signal },
   );
   const shop = requireData(response, "礼物加载失败");
   const categories: GiftCategory[] = [];
-  for (const category of shop.enabled ? shop.categories : []) {
+  for (const category of shop.enabled ? shop.categories ?? [] : []) {
     if (category.visible === false) {
       continue;
     }
     const gifts = new Map<string, ShopGift>();
-    for (const gift of category.gifts) {
+    for (const gift of category.gifts ?? []) {
       const price = Number(gift.price);
-      if (Number.isSafeInteger(price) && price > 0 && !gifts.has(gift.giftId)) {
-        gifts.set(gift.giftId, { ...gift, price });
+      const giftId = String(gift.giftId ?? "");
+      if (giftId && Number.isSafeInteger(price) && price > 0 && !gifts.has(giftId)) {
+        gifts.set(giftId, { ...gift, giftId, price, iconUrl: gift.iconUrl || gift.staticResourceUrl });
       }
     }
-    categories.push({ categoryId: category.categoryId, name: category.name, gifts: [...gifts.values()] });
+    categories.push({ categoryId: String(category.categoryId), name: category.name, gifts: [...gifts.values()] });
   }
-  const quantities = [...new Set((shop.quickQuantities ?? DEFAULT_GIFT_QUANTITIES).filter(
+  const quantities = [...new Set((shop.quickQuantities ?? DEFAULT_GIFT_QUANTITIES).map(Number).filter(
     (value) => Number.isInteger(value) && value >= 1 && value <= MAX_GIFT_QUANTITY,
   ))].slice(0, 5);
   return { enabled: shop.enabled, categories, quantities: quantities.length ? quantities : DEFAULT_GIFT_QUANTITIES };
 }
 
-export async function fetchGiftBalance(token: string): Promise<number> {
-  const response = await apiClient<ApiEnvelope<{ diamondBalance: string | number }>>(
+export function fetchPrivateGiftShop(token: string, signal?: AbortSignal) {
+  return fetchGiftShop(token, "IM", signal);
+}
+
+type Numeric = string | number;
+export type GiftWallet = {
+  diamondBalance: number;
+  bambooBalance: number;
+  availableBamboo: number;
+  pendingBamboo: number;
+  realNameVerified: boolean;
+};
+
+function giftNumber(value: Numeric | null | undefined) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+export async function fetchGiftWallet(token: string, signal?: AbortSignal): Promise<GiftWallet> {
+  const response = await apiClient<ApiEnvelope<{
+    diamondBalance: Numeric; bambooBalance?: Numeric; availableBamboo?: Numeric; pendingBamboo?: Numeric; realNameVerified?: boolean;
+  }>>(
     "/client/v1/gift/wallet",
-    { token },
+    { token, signal },
   );
-  const value = requireData(response, "钻石余额加载失败").diamondBalance;
+  const wallet = requireData(response, "礼物钱包加载失败");
+  const value = wallet.diamondBalance;
   const balance = Number(value);
   if (value == null || value === "" || !Number.isFinite(balance)) {
     throw new Error("钻石余额加载失败");
   }
-  return balance;
+  return {
+    diamondBalance: balance,
+    bambooBalance: giftNumber(wallet.bambooBalance),
+    availableBamboo: giftNumber(wallet.availableBamboo),
+    pendingBamboo: giftNumber(wallet.pendingBamboo),
+    realNameVerified: wallet.realNameVerified === true,
+  };
+}
+
+export async function fetchGiftBalance(token: string, signal?: AbortSignal) {
+  return (await fetchGiftWallet(token, signal)).diamondBalance;
+}
+
+type GiftAction = { giftId: string; quantity: number; requestNo: string };
+type SendGiftAction = GiftAction & {
+  shopType: GiftShopType;
+  source: GiftOrderSource;
+  receiverIds: string[];
+  roomId?: string;
+};
+
+export async function sendGift(token: string, action: SendGiftAction) {
+  const response = await apiClient<ApiEnvelope<GiftSendResponse>>("/client/v1/gift/send", {
+    method: "POST",
+    token,
+    body: { action },
+  });
+  if (response.code !== "SUCCESS" && response.info && /余额不足|已下架|不可售|不可用/.test(response.info)) {
+    throw new GiftSendRejectedError(response.info, /已下架|不可售|不可用/.test(response.info));
+  }
+  const result = requireData(response, "暂未确认送礼结果");
+  if (result.successCount === 0 && result.results?.length) {
+    const reason = result.results.find((item) => item.reason)?.reason || "赠送失败，请重试";
+    throw new GiftSendRejectedError(reason, /已下架|不可售|不可用/.test(reason));
+  }
+  const sent = new Map((result.results ?? []).flatMap((item) => {
+    const status = item.status?.toUpperCase();
+    const receiverId = item.receiverId == null && action.receiverIds.length === 1 ? action.receiverIds[0] : String(item.receiverId);
+    return action.receiverIds.includes(receiverId) && status !== "FAILED" && status !== "REFUNDED"
+      && (item.orderId || status === "CREATED" || status === "SETTLED") ? [[receiverId, item.orderId] as const] : [];
+  }));
+  if (!sent.size || sent.size !== result.successCount) {
+    throw new Error("暂未确认送礼结果");
+  }
+  return sent;
 }
 
 export async function sendPrivateGift(
   token: string,
-  { giftId, receiverId, quantity, requestNo }: {
-    giftId: string;
-    receiverId: string;
-    quantity: number;
-    requestNo: string;
-  },
-): Promise<void> {
-  const response = await apiClient<ApiEnvelope<GiftSendResponse>>("/client/v1/gift/send", {
-    method: "POST",
-    token,
-    body: {
-      action: { shopType: "IM", source: "IM_SESSION", giftId, receiverIds: [receiverId], quantity, requestNo },
-    },
+  { receiverId, source = "IM_SESSION", ...action }: GiftAction & { receiverId: string; source?: "IM_SESSION" | "PERSONAL_HOME" },
+) {
+  const sent = await sendGift(token, { ...action, shopType: "IM", source, receiverIds: [receiverId] });
+  return sent.get(receiverId);
+}
+
+export function roomGiftMessageId(requestNo: string) {
+  return `gift-room-${requestNo}`;
+}
+
+type GiftPage<T> = { total?: Numeric; records?: T[] };
+export function nextGiftPage<T>(last: GiftPage<T>, pages: GiftPage<T>[]) {
+  const loaded = pages.reduce((count, page) => count + (page.records?.length ?? 0), 0);
+  return last.records?.length && loaded < giftNumber(last.total) ? pages.length + 1 : undefined;
+}
+
+const GIFT_PAGE_SIZE = 20;
+async function fetchGiftPage<T>(
+  token: string, path: string, page: number, action: object, signal?: AbortSignal,
+) {
+  const result = await apiClient<ApiEnvelope<GiftPage<T>>>(path, {
+    method: "POST", token, signal, body: { page, pageSize: GIFT_PAGE_SIZE, action },
   });
-  const result = requireData(response, "暂未确认送礼结果");
-  if (result.successCount === 0 && result.results?.length === 1) {
-    const reason = result.results[0].reason || "赠送失败，请重试";
-    throw new GiftSendRejectedError(reason, /已下架|不可售|不可用/.test(reason));
-  }
-  if (result.successCount !== 1 || !result.results?.[0]?.orderId) {
-    throw new Error("暂未确认送礼结果");
-  }
+  return requireData(result, "明细加载失败");
+}
+
+type RawGiftWallItem = {
+  giftId: Numeric;
+  name: string;
+  iconUrl?: string;
+  lit?: boolean;
+  receivedCount?: Numeric;
+  firstReceivedAt?: string;
+  giftValue?: Numeric;
+};
+
+type GiftWall = { litGiftCount: number; totalGiftCount: number; selfView: boolean; gifts: ReturnType<typeof mapWallGift>[] };
+
+function mapWallGift(item: RawGiftWallItem) {
+  const gift: ShopGift = {
+    giftId: String(item.giftId), name: item.name, iconUrl: item.iconUrl, price: giftNumber(item.giftValue),
+  };
+  return {
+    gift, lit: item.lit === true, quantity: giftNumber(item.receivedCount),
+    firstLitAt: item.firstReceivedAt ? giftTimestamp(item.firstReceivedAt) : undefined,
+  };
+}
+
+function giftTimestamp(value: string) {
+  return new Date(value.replace(" ", "T")).getTime();
+}
+
+export async function fetchGiftWall(userId: string, token?: string | null, signal?: AbortSignal): Promise<GiftWall> {
+  const payload = await apiClient<ApiEnvelope<{
+    gifts?: RawGiftWallItem[]; litGiftCount?: Numeric; totalGiftCount?: Numeric; selfView?: boolean;
+  }>>(`/client/v1/gift/wall/${encodeURIComponent(userId)}`, { token: token ?? undefined, signal });
+  const wall = requireData(payload, "礼物墙加载失败");
+  const gifts = (wall.gifts ?? []).map(mapWallGift);
+  return {
+    gifts,
+    litGiftCount: giftNumber(wall.litGiftCount),
+    totalGiftCount: giftNumber(wall.totalGiftCount),
+    selfView: wall.selfView === true,
+  };
+}
+
+export async function fetchGiftWallDetail(userId: string, giftId: string, token?: string | null, signal?: AbortSignal) {
+  const result = await apiClient<ApiEnvelope<RawGiftWallItem>>(
+    `/client/v1/gift/wall/${encodeURIComponent(userId)}/gift/${encodeURIComponent(giftId)}`,
+    { token: token ?? undefined, signal },
+  );
+  return mapWallGift(requireData(result, "礼物详情加载失败"));
+}
+
+type RawGiftRecord = {
+  senderId: Numeric;
+  senderNickname?: string;
+  senderAvatar?: string;
+  giftId: Numeric;
+  giftName: string;
+  iconUrl?: string;
+  quantity: number;
+  sentAt: string;
+};
+function mapGiftRecord(item: RawGiftRecord, page: number, index: number) {
+  return {
+    id: `${page}:${index}:${item.senderId}:${item.giftId}:${item.sentAt}`,
+    sender: { userId: String(item.senderId), nickname: item.senderNickname || "匿名用户", avatar: item.senderAvatar },
+    gift: { giftId: String(item.giftId), name: item.giftName, price: 0, iconUrl: item.iconUrl },
+    quantity: Number(item.quantity),
+    sentAt: giftTimestamp(item.sentAt),
+  };
+}
+
+export async function fetchGiftReceipts(token: string, page: number, signal?: AbortSignal): Promise<GiftPage<GiftReceipt>> {
+  const result = await fetchGiftPage<RawGiftRecord & { scene?: string; diamondValue?: Numeric }>(
+    token, "/client/v1/gift/wall/received/page", page, {}, signal,
+  );
+  const sceneNames: Record<string, string> = { IM_PRIVATE: "私聊", IM_SESSION: "私聊", PERSONAL_HOME: "个人主页", VOICE_ROOM: "语聊房", GIFT_MALL: "礼物商城" };
+  return {
+    total: result.total,
+    records: (result.records ?? []).map((item, index) => ({
+      ...mapGiftRecord(item, page, index), value: giftNumber(item.diamondValue),
+      source: sceneNames[item.scene ?? ""] || "礼物",
+    })),
+  };
+}
+
+export async function fetchRoomGiftRecords(token: string, roomId: string, page: number, signal?: AbortSignal): Promise<GiftPage<RoomGiftOrder>> {
+  const result = await fetchGiftPage<RawGiftRecord & {
+    receivers?: { userId: Numeric; nickname?: string; avatarUrl?: string }[];
+  }>(token, "/client/v1/gift/room/send-record/page", page, { roomId }, signal);
+  return {
+    total: result.total,
+    records: (result.records ?? []).map((item, index) => ({
+      ...mapGiftRecord(item, page, index),
+      recipients: (item.receivers ?? []).map((receiver) => ({
+        userId: String(receiver.userId), nickname: receiver.nickname || String(receiver.userId), avatar: receiver.avatarUrl,
+      })),
+    })),
+  };
+}
+
+export function fetchGiftWalletDetails(
+  token: string, currency: "DIAMOND" | "BAMBOO", direction: "ALL" | "INCOME" | "EXPENSE", page: number, signal?: AbortSignal,
+) {
+  return fetchGiftPage<{ time: string; direction: "INCOME" | "EXPENSE"; type: string; sourceInfo?: string; amountChange: Numeric }>(
+    token, "/client/v1/gift/wallet/detail/page", page, { currency, direction }, signal,
+  );
+}
+
+type GiftExchangeResponse = {
+  bambooAmount: Numeric; diamondAmount: Numeric; exchangeTime?: string; canExchange: boolean; blockReason?: string;
+  blockReasonCode?: string;
+};
+
+export async function exchangeGiftBamboo(token: string, bambooAmount: number, preview = false) {
+  const endpoint = preview ? "/client/v1/gift/wallet/exchange/preview" : "/client/v1/gift/wallet/exchange";
+  const response = await apiClient<ApiEnvelope<GiftExchangeResponse>>(endpoint, {
+    method: "POST", token, body: { action: { bambooAmount } },
+  });
+  return requireData(response, preview ? "兑换预览失败" : "兑换失败");
 }

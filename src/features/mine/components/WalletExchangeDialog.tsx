@@ -1,22 +1,29 @@
-import { exchangeMockBamboo, MOCK_BAMBOO_PER_DIAMOND } from "@/features/gift/gift.mock";
+import { exchangeGiftBamboo, GIFT_WALLET_QUERY } from "@/features/gift/gift.api";
+import { useQueryClient } from "@tanstack/react-query";
+import { exchangeMockBamboo, MOCK_BAMBOO_PER_DIAMOND, PRIVATE_GIFT_MOCK_ENABLED } from "@/features/gift/gift.mock";
 import { useEffect, useRef, useState } from "react";
 import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { WalletCurrencyIcon } from "./WalletBalanceCard";
 
-export function WalletExchangeDialog({ userId, balance, onClose, onSuccess }: {
+export function WalletExchangeDialog({ userId, balance, token, onClose, onSuccess }: {
   userId: string;
   balance: number;
+  token: string;
   onClose: () => void;
   onSuccess: () => void;
 }) {
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
   const [quantity, setQuantity] = useState("");
   const [error, setError] = useState("");
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const input = useRef<TextInput>(null);
   const exchanged = useRef(false);
   const diamonds = Number(quantity);
-  const insufficient = diamonds * MOCK_BAMBOO_PER_DIAMOND > balance;
+  const bambooPerDiamond = PRIVATE_GIFT_MOCK_ENABLED ? MOCK_BAMBOO_PER_DIAMOND : 1;
+  const bambooAmount = diamonds * bambooPerDiamond;
+  const insufficient = bambooAmount > balance;
   const invalid = !Number.isSafeInteger(diamonds) || diamonds <= 0;
 
   useEffect(() => {
@@ -33,27 +40,44 @@ export function WalletExchangeDialog({ userId, balance, onClose, onSuccess }: {
     };
   }, []);
 
-  function confirmExchange() {
+  async function confirmExchange() {
     if (exchanged.current || invalid || insufficient) {
       return;
     }
+    exchanged.current = true;
+    setBusy(true);
     try {
-      exchanged.current = true;
-      exchangeMockBamboo(userId, diamonds);
+      if (PRIVATE_GIFT_MOCK_ENABLED) {
+        exchangeMockBamboo(userId, diamonds);
+      } else {
+        const preview = await exchangeGiftBamboo(token, bambooAmount, true);
+        if (!preview.canExchange) {
+          throw new Error(preview.blockReason || "当前无法兑换");
+        }
+        const result = await exchangeGiftBamboo(token, bambooAmount);
+        if (!result.canExchange) {
+          throw new Error(result.blockReason || "兑换未完成");
+        }
+        queryClient.invalidateQueries({ queryKey: [...GIFT_WALLET_QUERY, token] });
+        queryClient.invalidateQueries({ queryKey: ["gift", "wallet-details", token] });
+        queryClient.invalidateQueries({ queryKey: ["pay", "starBalance", token] });
+      }
       onSuccess();
     } catch (cause) {
       exchanged.current = false;
       setError(cause instanceof Error ? cause.message : "兑换失败，请重试");
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
-    <Modal transparent visible animationType="fade" onRequestClose={onClose} onShow={() => input.current?.focus()}>
+    <Modal transparent visible animationType="fade" onRequestClose={busy ? undefined : onClose} onShow={() => input.current?.focus()}>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={[styles.overlay, keyboardVisible && styles.keyboardOverlay]}
       >
-        <Pressable accessibilityLabel="关闭兑换弹窗" style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Pressable accessibilityLabel="关闭兑换弹窗" style={StyleSheet.absoluteFill} onPress={onClose} disabled={busy} />
         <View style={[styles.dialog, keyboardVisible && styles.keyboardDialog]}>
           <Text accessibilityRole="header" style={styles.title}>兑换钻石</Text>
           <View style={styles.row}>
@@ -73,12 +97,13 @@ export function WalletExchangeDialog({ userId, balance, onClose, onSuccess }: {
                 }
               }}
               maxLength={13}
-              placeholder="输入竹子数量"
+              placeholder={PRIVATE_GIFT_MOCK_ENABLED ? "输入兑换钻石数量" : "输入竹子数量"}
+              editable={!busy}
               placeholderTextColor="#C8C8CC"
               value={quantity}
               style={styles.input}
             />
-            <Text style={styles.text}>×{MOCK_BAMBOO_PER_DIAMOND}</Text>
+            {PRIVATE_GIFT_MOCK_ENABLED ? <Text style={styles.text}>×{bambooPerDiamond}</Text> : <Text style={styles.text}>竹子</Text>}
           </View>
           <View style={styles.row}>
             <Text style={styles.text}>兑换钻石数量</Text>
@@ -86,11 +111,11 @@ export function WalletExchangeDialog({ userId, balance, onClose, onSuccess }: {
           </View>
           {error ? <Text style={styles.error}>{error}</Text> : null}
           <View style={styles.buttons}>
-            <Pressable accessibilityRole="button" onPress={onClose} style={[styles.button, styles.cancel]}>
+            <Pressable accessibilityRole="button" onPress={onClose} disabled={busy} style={[styles.button, styles.cancel]}>
               <Text style={[styles.buttonText, styles.cancelText]}>取消</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" disabled={invalid || insufficient} onPress={confirmExchange} style={[styles.button, styles.confirm, insufficient && styles.disabled]}>
-              <Text style={styles.buttonText}>确认兑换</Text>
+            <Pressable accessibilityRole="button" disabled={busy || invalid || insufficient} onPress={confirmExchange} style={[styles.button, styles.confirm, insufficient && styles.disabled]}>
+              <Text style={styles.buttonText}>{busy ? "兑换中…" : "确认兑换"}</Text>
             </Pressable>
           </View>
         </View>

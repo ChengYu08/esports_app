@@ -26,7 +26,7 @@ const voiceRoomViewports = StyleSheet.create<Record<GiftAnimationSize, ViewStyle
   LARGE: { width: "100%", height: "100%" },
 });
 
-type PlaybackGift = Pick<MockGiftMessage, "id" | "iconAsset" | "mockAnimationSize">;
+type PlaybackGift = Pick<MockGiftMessage, "id" | "iconAsset" | "iconUrl" | "mockAnimationSize">;
 type PlaybackProps = { gift: PlaybackGift; onFinished: () => void };
 type GiftScene = "private-chat" | "voice-room" | "channel-room";
 
@@ -126,6 +126,7 @@ function GiftPlayback({ gift, player, viewport, duration, onFinished }: Playback
 export function StaticGiftEffect({ gift, onFinished }: PlaybackProps) {
   const [failed, setFailed] = useState(false);
   const [progress] = useState(() => new Animated.Value(0));
+  const source = gift.iconAsset ?? gift.iconUrl;
 
   useEffect(() => {
     const effect = Animated.timing(progress, {
@@ -147,8 +148,8 @@ export function StaticGiftEffect({ gift, onFinished }: PlaybackProps) {
         transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [12, -12] }) }],
       }}
     >
-      {gift.iconAsset && !failed ? (
-        <Image source={gift.iconAsset} contentFit="contain" onError={() => setFailed(true)} style={styles.staticGift} />
+      {source && !failed ? (
+        <Image source={source} contentFit="contain" onError={() => setFailed(true)} style={styles.staticGift} />
       ) : (
         <GiftRegular color={colors.brand} width={72} height={72} />
       )}

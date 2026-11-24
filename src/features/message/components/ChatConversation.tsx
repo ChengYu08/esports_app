@@ -226,6 +226,7 @@ export function ChatConversation({
   const myNickname = useAuthStore((state) => state.user?.nickname);
   const [afterSaleSending, setAfterSaleSending] = useState(false);
   const [giftVisible, setGiftVisible] = useState(openGiftOnEntry);
+  const [giftSource, setGiftSource] = useState<"PERSONAL_HOME" | "IM_SESSION">(openGiftOnEntry ? "PERSONAL_HOME" : "IM_SESSION");
   const giftSheetRef = useRef<PrivateGiftSheetHandle>(null);
   // 复制菜单锚定的气泡窗口坐标与消息文本。菜单用页面内浮层而非 Modal 承载：
   // Android 下 Modal(Dialog) 会抢走输入框焦点导致软键盘收起，浮层不参与焦点，
@@ -374,6 +375,7 @@ export function ChatConversation({
     if (giftPanelVisible) {
       dismissGift();
     } else {
+      setGiftSource("IM_SESSION");
       setGiftVisible(true);
     }
   }, [dismissGift, giftPanelVisible]);
@@ -413,10 +415,14 @@ export function ChatConversation({
   }, []);
   const handleGiftSent = useCallback((gift?: MockGiftMessage) => {
     if (gift) {
-      play(gift);
+      if (PRIVATE_GIFT_MOCK_ENABLED) {
+        play(gift);
+      } else if (useAuthStore.getState().accessToken === accessToken) {
+        messageStore.getState().recordSentGift(conversationId, gift);
+      }
     }
     scrollToLatest();
-  }, [play, scrollToLatest]);
+  }, [accessToken, conversationId, play, scrollToLatest]);
 
   function simulateIncomingGift() {
     if (!userId || !canSendGift) {
@@ -1095,6 +1101,7 @@ export function ChatConversation({
           senderName={myNickname || "我"}
           receiverId={conversationId}
           receiverName={conversationBaseTitle}
+          source={giftSource}
           onClose={closeGift}
           onRecharge={openGiftRecharge}
           onSent={handleGiftSent}

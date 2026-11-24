@@ -1,3 +1,5 @@
+import { useAuthStore } from "@esports/auth";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ChevronRight16Regular, Dismiss24Regular, Gift24Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -7,16 +9,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { colors } from "@/shared/theme/tokens";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
-import type { ShopGift } from "../gift.api";
-import { getMockGiftWall, getMockGiftWallCatalog, MOCK_PROFILE_GIFT_RECEIPTS, type MockGiftReceipt, useGiftMockStore } from "../gift.mock";
+import { fetchGiftReceipts, fetchGiftWall, fetchGiftWallDetail, nextGiftPage, type GiftReceipt, type ShopGift } from "../gift.api";
+import { getMockGiftWall, getMockGiftWallCatalog, MOCK_PROFILE_GIFT_RECEIPTS, PRIVATE_GIFT_MOCK_ENABLED, useGiftMockStore } from "../gift.mock";
 
 const roomFlower = typeof __DEV__ !== "undefined" && __DEV__ ? require("../../../../assets/gift/mock-room-flower.png") as number : undefined;
 const unlitFlower = typeof __DEV__ !== "undefined" && __DEV__ ? require("../../../../assets/gift/mock-room-flower-unlit.png") as number : undefined;
 const unlitRose = typeof __DEV__ !== "undefined" && __DEV__ ? require("../../../../assets/gift/mock-rose-unlit.png") as number : undefined;
 const diamond = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
-const EMPTY_RECEIPTS: MockGiftReceipt[] = [];
+const EMPTY_RECEIPTS: GiftReceipt[] = [];
 
-function formatGiftDate(timestamp: number, withSeconds = false) {
+function formatGiftDate(timestamp: number | undefined, withSeconds = false) {
+  if (timestamp == null || !Number.isFinite(timestamp)) {
+    return "-";
+  }
   const date = new Date(timestamp);
   const pad = (value: number) => String(value).padStart(2, "0");
   const day = [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join("/");
@@ -29,17 +34,45 @@ export function ProfileGiftWall({ userId, isMine }: { userId: string; isMine: bo
   const receipts = useMemo(() => [...MOCK_PROFILE_GIFT_RECEIPTS, ...localReceipts], [localReceipts]);
   const unavailableGiftIds = useGiftMockStore((state) => state.unavailableGiftIds);
   const catalog = useMemo(() => getMockGiftWallCatalog(unavailableGiftIds), [unavailableGiftIds]);
-  const { lit, unlit } = useMemo(() => getMockGiftWall(receipts, catalog), [receipts, catalog]);
+  const mockWall = useMemo(() => PRIVATE_GIFT_MOCK_ENABLED ? getMockGiftWall(receipts, catalog) : null, [receipts, catalog]);
   const [openedGiftId, setOpenedGiftId] = useState<string | null>(null);
   const [historyVisible, setHistoryVisible] = useState(false);
-  const openedGift = lit.find(({ gift }) => gift.giftId === openedGiftId);
+  const token = useAuthStore((state) => state.accessToken);
+  const wall = useQuery({
+    queryKey: ["gift", "wall", userId, token],
+    queryFn: ({ signal }) => fetchGiftWall(userId, token, signal),
+    enabled: !PRIVATE_GIFT_MOCK_ENABLED && Boolean(userId),
+  });
+  const detail = useQuery({
+    queryKey: ["gift", "wall", userId, token, "detail", openedGiftId],
+    queryFn: ({ signal }) => fetchGiftWallDetail(userId, openedGiftId!, token, signal),
+    enabled: !PRIVATE_GIFT_MOCK_ENABLED && Boolean(openedGiftId),
+  });
+  const history = useInfiniteQuery({
+    queryKey: ["gift", "received", token],
+    queryFn: ({ pageParam, signal }) => fetchGiftReceipts(token!, pageParam, signal),
+    initialPageParam: 1,
+    getNextPageParam: nextGiftPage,
+    enabled: !PRIVATE_GIFT_MOCK_ENABLED && historyVisible && isMine && Boolean(token),
+  });
+  const lit = mockWall?.lit ?? wall.data?.gifts.filter((item) => item.lit) ?? [];
+  const unlit = mockWall?.unlit ?? wall.data?.gifts.filter((item) => !item.lit).map((item) => item.gift) ?? [];
+  const openedGift = openedGiftId ? detail.data ?? lit.find(({ gift }) => gift.giftId === openedGiftId) : undefined;
+  const historyRows = PRIVATE_GIFT_MOCK_ENABLED ? receipts : history.data?.pages.flatMap((page) => page.records ?? []) ?? [];
+  const litCount = wall.data?.litGiftCount ?? lit.length;
+  const unlitCount = wall.data ? Math.max(0, wall.data.totalGiftCount - litCount) : unlit.length;
+  function loadMoreHistory() {
+    if (history.hasNextPage && !history.isFetching) {
+      history.fetchNextPage();
+    }
+  }
   const closeDetail = () => setOpenedGiftId(null);
   const closeHistory = () => setHistoryVisible(false);
 
   return (
     <View style={styles.wall}>
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>已点亮 <Text style={styles.count}>{lit.length}</Text></Text>
+        <Text style={styles.sectionTitle}>已点亮 <Text style={styles.count}>{litCount}</Text></Text>
         {isMine ? (
           <Pressable accessibilityRole="button" onPress={() => setHistoryVisible(true)} style={styles.historyLink}>
             <Text style={styles.historyLinkText}>收礼记录</Text>
@@ -47,7 +80,13 @@ export function ProfileGiftWall({ userId, isMine }: { userId: string; isMine: bo
           </Pressable>
         ) : null}
       </View>
-      {lit.length ? (
+      {wall.isError ? (
+        <Pressable accessibilityRole="button" onPress={() => wall.refetch()}>
+          <Text style={styles.empty}>礼物墙加载失败，点击重试</Text>
+        </Pressable>
+      ) : wall.isLoading ? (
+        <Text style={styles.empty}>礼物墙加载中…</Text>
+      ) : lit.length ? (
         <View style={styles.grid}>
           {lit.map(({ gift, quantity }) => (
             <View key={gift.giftId} style={styles.cell}>
@@ -63,7 +102,7 @@ export function ProfileGiftWall({ userId, isMine }: { userId: string; isMine: bo
         <Text style={styles.empty}>暂无已点亮的礼物</Text>
       )}
       <View style={[styles.sectionHeader, styles.unlitHeader]}>
-        <Text style={styles.sectionTitle}>未点亮 <Text style={styles.count}>{unlit.length}</Text></Text>
+        <Text style={styles.sectionTitle}>未点亮 <Text style={styles.count}>{unlitCount}</Text></Text>
       </View>
       <View style={styles.grid}>
         {unlit.map((gift) => (
@@ -105,7 +144,14 @@ export function ProfileGiftWall({ userId, isMine }: { userId: string; isMine: bo
           </View>
         </Modal>
       ) : null}
-      {isMine ? <GiftHistorySheet receipts={receipts} visible={historyVisible} onClose={closeHistory} /> : null}
+      {isMine ? (
+        <GiftHistorySheet
+          receipts={historyRows} visible={historyVisible} onClose={closeHistory}
+          onEndReached={loadMoreHistory}
+          emptyMessage={history.isError ? "收礼记录加载失败" : history.isLoading ? "加载中…" : "暂无收礼记录"}
+          onRetry={history.isError ? () => history.refetch() : undefined}
+        />
+      ) : null}
     </View>
   );
 }
@@ -121,8 +167,11 @@ function GiftImage({ gift, size, unlit = false }: { gift: ShopGift; size: number
 }
 
 function GiftHistorySheet({
-  receipts, visible, onClose,
-}: { receipts: MockGiftReceipt[]; visible: boolean; onClose: () => void }) {
+  receipts, visible, onClose, onEndReached, emptyMessage, onRetry,
+}: {
+  receipts: GiftReceipt[]; visible: boolean; onClose: () => void; onEndReached: () => void;
+  emptyMessage: string; onRetry?: () => void;
+}) {
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const history = useMemo(() => [...receipts].sort((left, right) => right.sentAt - left.sentAt), [receipts]);
@@ -139,7 +188,10 @@ function GiftHistorySheet({
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.historyList, { paddingBottom: Math.max(16, insets.bottom) }]}
-        ListEmptyComponent={<Text style={styles.empty}>暂无收礼记录</Text>}
+        onEndReached={onEndReached}
+        ListEmptyComponent={onRetry ? (
+          <Pressable accessibilityRole="button" onPress={onRetry}><Text style={styles.empty}>{emptyMessage}，点击重试</Text></Pressable>
+        ) : <Text style={styles.empty}>{emptyMessage}</Text>}
         renderItem={({ item }) => (
           <View style={styles.historyCard}>
             <GiftImage gift={item.gift} size={60} />
@@ -147,7 +199,7 @@ function GiftHistorySheet({
               <Text style={styles.historySender}>{item.sender.nickname} 送出 {item.gift.name}</Text>
               <View style={styles.inline}>
                 <Text style={styles.detailLabel}>
-                  {item.quantity > 1 ? `数量 ${item.quantity}  |  ` : ""}价值 {item.gift.price * item.quantity}
+                  {item.quantity > 1 ? `数量 ${item.quantity}  |  ` : ""}价值 {item.value ?? item.gift.price * item.quantity}
                 </Text>
                 <Image source={diamond} style={styles.diamond} />
               </View>
