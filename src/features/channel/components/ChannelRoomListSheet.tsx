@@ -25,7 +25,7 @@ const ACCESS_TAGS = {
 
 const defaultRoomCover = require("../../../../assets/images/channel/room-cover-default.svg");
 
-function RoomCover({ url }: { url?: string }) {
+function RoomCover({ url }: { url?: string | null }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const source = url && /^https?:\/\//i.test(url) && url !== failedUrl ? { uri: url } : defaultRoomCover;
   return <Image source={source} style={styles.cover} contentFit="cover" onError={() => { if (url) { setFailedUrl(url); } }} />;
@@ -143,7 +143,9 @@ export function ChannelRoomListSheet({ visible, clubId, currentRoomId, onEnterRo
                   onPress={() => pressRoom(item.node)}
                   style={styles.card}
                 >
-                  <RoomCover url={room.backgroundUrl} />
+                  {/* 房间头像取后台配置的房间封面 coverUrl（与俱乐部首页 ClubRoomList 同源）；
+                      backgroundUrl 是房内背景壁纸，一般不配置，误用它会导致列表全部显示占位图 */}
+                  <RoomCover url={room.coverUrl} />
                   <View style={styles.info}>
                     <View style={styles.titleArea}>
                       <Text numberOfLines={1} style={styles.roomName}>{item.node.nodeName}</Text>

@@ -94,6 +94,7 @@ const BROADCASTER: VoiceRtcRole = 1;
 const AUDIENCE: VoiceRtcRole = 2;
 
 let engine: IRtcEngine | null = null;
+let activeAgora: AgoraModule | null = null;
 let handler: IRtcEngineEventHandler | null = null;
 let session: VoiceRtcSession | null = null;
 let activeCallbacks: VoiceRtcCallbacks | undefined;
@@ -162,7 +163,7 @@ function finishRenewal(code: number) {
 }
 
 export function isVoiceRtcAvailable() {
-  return Boolean(loadAgoraModule());
+  return Boolean(activeAgora ?? loadAgoraModule());
 }
 
 /**
@@ -170,7 +171,7 @@ export function isVoiceRtcAvailable() {
  * 引擎未就绪时调用只返回 false，由进房成功后的 applyVoiceAudioPrefs 兜底生效。
  */
 function withVoiceRtcEngine(action: (engine: IRtcEngine, agora: AgoraModule) => number): boolean {
-  const agora = loadAgoraModule();
+  const agora = activeAgora ?? loadAgoraModule();
   if (!engine || !agora) return false;
   try {
     return action(engine, agora) === 0;
@@ -282,6 +283,7 @@ async function createEngineAndJoin(
   isCurrent: () => boolean,
 ): Promise<boolean> {
   if (!engine) engine = agora.createAgoraRtcEngine();
+  activeAgora = agora;
   activeCallbacks = options.callbacks;
   useVoiceRoomSessionStore.getState().setMicrophoneMuted(true);
   setVoiceRoomOwnsAudioSession(Platform.OS, true);
@@ -479,7 +481,7 @@ export function getVoiceRtcMuted() {
 
 /** 当前连接的本地快照，不产生网络请求 */
 export function getVoiceRtcSnapshot(): VoiceRtcSnapshot {
-  const agora = loadAgoraModule();
+  const agora = activeAgora ?? loadAgoraModule();
   const state = agora ? readConnectionState(agora) : 1;
   const connected = Boolean(agora && state === agora.ConnectionStateType.ConnectionStateConnected);
   return {
@@ -538,7 +540,7 @@ export function renewVoiceRtcToken(channelName: string, token: string): Promise<
  * 返回 false 表示未生效：连接已断开、凭证续签失败、SDK 拒绝或未确认角色切换。
  */
 export function applyVoiceRtcRole(channelName: string, token: string, role: VoiceRtcPublishRole): Promise<boolean> {
-  const agora = loadAgoraModule();
+  const agora = activeAgora ?? loadAgoraModule();
   if (!agora) {
     return Promise.resolve(false);
   }
@@ -553,7 +555,7 @@ async function applyVoiceRtcRoleLocked(
   isCurrent: () => boolean,
 ): Promise<boolean> {
   const current = engine;
-  const agora = loadAgoraModule();
+  const agora = activeAgora ?? loadAgoraModule();
   if (!current || !agora || !session || !session.live || session.channelName !== channelName) {
     return false;
   }
@@ -643,7 +645,7 @@ async function leaveVoiceRtcLocked() {
   finishRenewal(-1);
   if (!engine) return;
   const current = engine;
-  const agora = loadAgoraModule();
+  const agora = activeAgora ?? loadAgoraModule();
   try {
     // 先 leave，保留 handler 以收到 Disconnected，再 release（避免未断线就 join 触发 -17）
     current.leaveChannel();
@@ -658,6 +660,7 @@ async function leaveVoiceRtcLocked() {
     notifyDisconnected();
     handler = null;
     engine = null;
+    activeAgora = null;
     session = null;
     activeCallbacks = undefined;
     useVoiceRoomSessionStore.getState().setMicrophoneMuted(true);

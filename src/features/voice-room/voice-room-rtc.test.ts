@@ -114,6 +114,7 @@ const agoraMocks = vi.hoisted(() => {
   }
   return {
     current: null as ReturnType<typeof createEngine> | null,
+    requireAppId: false,
     createEngine,
     module: {
       ...enums,
@@ -128,7 +129,7 @@ const agoraMocks = vi.hoisted(() => {
 });
 
 // 声网 SDK 经间接模块加载，这里整体替换为假模块
-vi.mock("./voice-rtc-sdk", () => ({ loadAgoraModule: () => agoraMocks.module }));
+vi.mock("./voice-rtc-sdk", () => ({ loadAgoraModule: (appId?: string) => agoraMocks.requireAppId && !appId ? null : agoraMocks.module }));
 
 const {
   applyVoiceRtcRole,
@@ -150,7 +151,7 @@ async function settle() {
 }
 
 /** 进房并模拟 SDK 上报接入成功，返回假引擎 */
-async function joinAndConnect(options: { channelName?: string; uid?: number; live?: boolean; role?: "BROADCASTER" | "AUDIENCE"; token?: string; callbacks?: Parameters<typeof joinVoiceRtc>[0]["callbacks"] }) {
+async function joinAndConnect(options: { appId?: string; channelName?: string; uid?: number; live?: boolean; role?: "BROADCASTER" | "AUDIENCE"; token?: string; callbacks?: Parameters<typeof joinVoiceRtc>[0]["callbacks"] }) {
   const joining = joinVoiceRtc({ token: "token-a", channelName: CHANNEL, uid: UID, ...options });
   await settle();
   const engine = agoraMocks.current;
@@ -213,6 +214,24 @@ describe("声网连接（频道直播场景）", () => {
     expect(engine.calls).toEqual(["setChannelProfile:1", "setClientRole:2", "joinChannel"]);
     expect(engine.joinOptions).toEqual({ autoSubscribeAudio: true, publishMicrophoneTrack: false, clientRoleType: 2 });
     expect(getVoiceRtcSnapshot()).toMatchObject({ live: true, role: 2, connected: true, publishState: null });
+  });
+
+  it("本地未配置 App ID 时，服务端 App ID 建立的连接仍可读取状态并切换角色", async () => {
+    agoraMocks.requireAppId = true;
+    try {
+      const engine = await joinAndConnect({ appId: "server-app-id", live: true, role: "AUDIENCE" });
+      expect(getVoiceRtcSnapshot()).toMatchObject({ connected: true, role: 2 });
+      const applying = applyVoiceRtcRole(CHANNEL, "publisher-token", "BROADCASTER");
+      await settle();
+      engine.emit("onRenewTokenResult", { channelId: CHANNEL }, "publisher-token", 0);
+      await settle();
+      engine.emit("onClientRoleChanged", { channelId: CHANNEL }, 2, 1, {});
+      await expect(applying).resolves.toBe(true);
+      expect(muteVoiceRtc(false)).toBe(0);
+    } finally {
+      await leaveVoiceRtc();
+      agoraMocks.requireAppId = false;
+    }
   });
 
   it("观众不能打开发送", async () => {
