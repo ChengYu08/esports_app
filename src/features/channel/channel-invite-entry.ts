@@ -7,6 +7,8 @@ import { leaveVoiceRtc, muteVoiceRtc } from "@/features/voice-room/voice-room-rt
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
 import { voiceRoomApi } from "@/features/voice-room/voice-room.api";
 
+import { beginChannelMediaExit } from "./channel-media-exit";
+
 /**
  * 频道邀请卡进入前的在房会话处理（对齐 PC 端 useChannelRoomEntry.confirmSwitch 语义）：
  * 无在房 / 目标即当前房 → 直接放行（大厅按在房恢复，不重复退进）；
@@ -26,13 +28,23 @@ export async function leaveActiveRoomForChannelInvite(targetRoomId: string): Pro
     return true;
   }
   if (active.roomType === "CHANNEL") {
+    // 大厅里可能仍有在途的进房、续期、切角色与重连：退出意图先行，避免它们在切房过程中重建连接
+    beginChannelMediaExit();
     muteVoiceRtc(true);
     await Promise.allSettled([
       voiceRoomApi.leave(active.roomId, active.roomVersion, token),
       leaveVoiceRtc(),
       active.rongChatroomId ? leaveVoiceChatRoom(active.rongChatroomId) : Promise.resolve(),
     ]);
-    useVoiceRoomSessionStore.getState().clearActiveRoom(active.roomId);
+    // 退房请求期间会话可能已被别的房间实例替换：按房间实例判断（会话对象会被多端同步整体替换），
+    // 不能清理或覆盖后来的会话
+    const current = useVoiceRoomSessionStore.getState().activeRoom;
+    if (current && (current.roomId !== active.roomId || current.roomVersion !== active.roomVersion)) {
+      return false;
+    }
+    if (current) {
+      useVoiceRoomSessionStore.getState().clearActiveRoom(active.roomId);
+    }
     return true;
   }
   const userId = String(useAuthStore.getState().user?.id || "");

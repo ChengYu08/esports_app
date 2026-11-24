@@ -391,7 +391,7 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
   }
 
   // 麦克风开关（对齐 PC 端 ChannelAudioPanel.toggleMic）：开麦前先过权限流程，
-  // 切换由大厅 setMicOpen 完成（本地 RTC + 在麦时服务端 MUTE 同步），并提示结果
+  // 切换由大厅 setMicOpen 完成；开麦以 SDK 确认发布成功为准，未上麦只记录偏好，各自给出准确提示
   async function handleToggleMic() {
     if (micPending) {
       return;
@@ -405,12 +405,20 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
           return;
         }
       }
-      const switched = await setMicOpen(next);
-      if (switched) {
+      const result = await setMicOpen(next);
+      if (result === "applied") {
         showToast(next ? "已开麦" : "已闭麦");
         return;
       }
-      showToast("麦克风不可用，当前可以听到房间语音，请检查设备或权限");
+      if (result === "preferred") {
+        showToast(next ? "已开启麦克风，上麦后自动开麦" : "上麦后默认闭麦");
+        return;
+      }
+      if (result === "closed-unsynced") {
+        showToast("已在本地闭麦，房间内状态同步失败，请重试");
+        return;
+      }
+      showToast(next ? "开麦未生效，请稍后重试" : "闭麦失败，请稍后重试");
     } catch {
       showToast("麦克风操作失败，请稍后重试");
     } finally {

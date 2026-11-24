@@ -2,7 +2,7 @@ import { useAuthStore } from '@esports/auth';
 import { apiClient } from '@/core/network/api-client';
 import { useAppConfirm } from '@/shared/ui/app-confirm';
 import { showToast } from '@/shared/ui/app-toast';
-import { leaveVoiceRtc } from './voice-room-rtc';
+import { invalidateVoiceRtcOperations, leaveVoiceRtc } from './voice-room-rtc';
 import { leaveVoiceChatRoom } from './voice-room-rongcloud';
 import { useVoiceRoomSessionStore } from './voice-room-session';
 import type { VoiceRoomDetail } from './voice-room.types';
@@ -168,6 +168,8 @@ export function checkVoiceDeviceRelease(token: string, force = false, snapshot?:
     releasePending = occupancy.releaseRequired;
     const room = occupancy.room;
     if (local) {
+      // 先让在途的进房、续期与切角色失效，再交出会话：迟到的结果不能把本设备重新接回语音
+      invalidateVoiceRtcOperations();
       useVoiceRoomSessionStore.setState({ activeRoom: null, joiningRoom: null, lastKickedRoom: local, microphoneMuted: true });
       showToast('语聊已切换到其他设备');
     }

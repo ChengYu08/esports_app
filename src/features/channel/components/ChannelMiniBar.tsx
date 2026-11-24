@@ -15,6 +15,7 @@ import { voiceRoomApi } from "@/features/voice-room/voice-room.api";
 import { leaveVoiceChatRoom } from "@/features/voice-room/voice-room-rongcloud";
 import { leaveVoiceRtc, muteVoiceRtc } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
+import { beginChannelMediaExit, resumeChannelMedia } from "../channel-media-exit";
 
 function saveMiniBarPoint(x: number, y: number) {
   useChannelWindow.getState().setPoint({ x, y });
@@ -130,11 +131,13 @@ export function ChannelMiniBar() {
     useChannelWindow.getState().open({ clubId: String(room?.clubId), channelId: String(room?.channelId), roomId: room?.roomId }, "icon");
   }
 
-  // 退出频道房：与 use-channel-lobby.leave 同序——静音并退服务端房间，成功后才清本地 RTC/IM 连接与会话
+  // 退出频道房：与 use-channel-lobby.leave 同序——先停止恢复，再静音并退服务端房间，成功后才清本地 RTC/IM 连接与会话
   async function leaveRoom() {
     if (!room || !token || leaving) {
       return;
     }
+    // 大厅处于最小化时恢复任务仍在运行：退出意图先行，在途的进房、续期、切角色与重连立即失效
+    beginChannelMediaExit();
     setLeaving(true);
     const isCurrent = () => {
       const active = useVoiceRoomSessionStore.getState().activeRoom;
@@ -146,6 +149,8 @@ export function ChannelMiniBar() {
       }
       await voiceRoomApi.leave(room.roomId, room.roomVersion, token);
     } catch (cause) {
+      // 退房失败：用户仍在房内，恢复语音连接调度
+      resumeChannelMedia();
       setLeaving(false);
       Alert.alert("退出失败", cause instanceof Error ? cause.message : "请稍后重试");
       return;

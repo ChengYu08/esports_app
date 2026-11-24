@@ -2,26 +2,57 @@ import { useAuthStore } from "@esports/auth";
 import { randomUUID } from "expo-crypto";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
+import { AppState } from "react-native";
 
+import { logger } from "@/core/logging/logger";
+import { ApiError } from "@/core/network/api-client";
 import { useUserProfileStore } from "@/features/auth/user-profile-store";
 import { uploadChatImage } from "@/features/message/chat-image-upload";
 import { initializeRongCloud, subscribeRongChatRoomEntries } from "@/features/message/rongcloud-im";
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
+import { checkVoiceDeviceRelease, confirmVoiceDevice } from "@/features/voice-room/voice-room-device";
 import { getCachedVoiceChatMessages, setCachedVoiceChatMessages } from "@/features/voice-room/voice-room-message-cache";
 import { joinVoiceChatRoom, leaveVoiceChatRoom, sendVoiceChatImage, sendVoiceChatMessage, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
-import { joinVoiceRtc, leaveVoiceRtc, muteVoiceRtc, renewVoiceRtcToken } from "@/features/voice-room/voice-room-rtc";
+import { applyVoiceRtcRole, getVoiceRtcSnapshot, isVoiceRtcPublishing, joinVoiceRtc, leaveVoiceRtc, muteVoiceRtc, type VoiceRtcCallbacks, type VoiceRtcPublishRole } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from "@/features/voice-room/voice-room-session";
+import { classifyRtcAccess, rtcAccessTerminalMessage } from "@/features/voice-room/voice-rtc-access";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showToast } from "@/shared/ui/app-toast";
-import { ApiError } from "@/core/network/api-client";
 
 import { channelRoomApi, fetchClubChannelDirectory, getChannelRoomCandidates, type ChannelMicState, type ChannelOrderInvite, type ChannelRoom, type ChannelRoomPermissions } from "./api/channel.api";
 import { fetchChannelMemberRoles } from "./channel-member-roles";
+import { createChannelMediaScheduler, type ChannelMediaIntent } from "./channel-media-scheduler";
+import { beginChannelMediaExit, bindChannelMediaScheduler, isChannelMediaExiting, requestChannelMediaSync, resetChannelMediaExit, resumeChannelMedia, stopChannelMediaScheduler } from "./channel-media-exit";
 import { acceptChannelMicState } from "./channel-seat-state";
 import { leaveActiveRoomForChannelInvite } from "./channel-invite-entry";
 
 type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; roleWeight: number };
+
+/** SDK 自动重连的观察窗口：期间不打断 SDK 自愈，超时后才主动重入（对齐 PC 端） */
+const RTC_RECONNECT_GRACE_MS = 60_000;
+/** 后台巡检间隔：只读本地快照，连接健康时不产生网络请求 */
+const RTC_WATCHDOG_INTERVAL_MS = 30_000;
+/** 开麦后等待 SDK 上报发布状态的兜底时间，超时按未生效反馈 */
+const MIC_PUBLISH_TIMEOUT_MS = 10_000;
+/** 发布请求已被 SDK 接受后，再额外等待上报状态的时间；到时仍未上报则按已开麦处理 */
+const MIC_PUBLISH_REPORT_WAIT_MS = 2_000;
+/** 刚发起发布后的观察窗口：期间不因 SDK 尚未上报发布成功而重复请求准入 */
+const PUBLISH_SETTLE_GRACE_MS = 5_000;
+/** SDK StreamPublishState.PubStatePublished */
+const PUBLISH_STATE_PUBLISHED = 3;
+
+/**
+ * 麦克风开关的结果：
+ * - applied：已生效（开麦以 SDK 确认发布成功为准）
+ * - preferred：未上麦，仅记录偏好，上麦后自动对齐
+ * - closed-unsynced：本地已闭麦，但服务端席位状态同步失败
+ * - failed：未生效
+ */
+export type ChannelMicSwitchResult = "applied" | "preferred" | "closed-unsynced" | "failed";
+
+/** 本人在麦位快照中的席位状态，null 表示不在麦 */
+type MediaSeat = { micId?: string; muted?: boolean } | null;
 
 /** 融云消息 user 字段携带的发送人信息，接收端靠它展示昵称头像 */
 function chatSender(user: { id?: string | number; nickname?: string; headImage?: string } | null | undefined) {
@@ -81,15 +112,105 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   const previousSeatMutedRef = useRef<boolean | null>(null);
   const activeRef = useRef(true);
   const operationRef = useRef(false);
+  // ---- 语音连接协调状态：SDK 回调与恢复任务会在异步等待点之后读取，统一放 ref；
+  // 退出意图与调度器登记在 channel-media-exit（会话级），悬浮窗、邀请卡等入口共用 ----
+  /** 本人当前席位，提交阶段写入最新值 */
+  const selfSeatRef = useRef<MediaSeat>(null);
+  /** 用户主动闭麦后不自动重新打开发送，直到再次主动开麦 */
+  const micClosedByUserRef = useRef(true);
+  /** 最近一次成功应用到连接的「房间 + 麦位 + 意愿」标识，用于不发请求的健康判断 */
+  const appliedMediaKeyRef = useRef<string | null>(null);
+  /** 角色或凭证未能在原连接上生效：下一次恢复按重入频道处理 */
+  const forceRejoinRef = useRef(false);
+  const reconnectingSinceRef = useRef<number | null>(null);
+  /** 等待 SDK 确认发布成功的开麦请求 */
+  const micPublishWaiterRef = useRef<((published: boolean) => void) | null>(null);
+  /** 最近一次恢复流程成功发起本地音频发布的时间与累计序号（序号只增不减，用于判定某次操作期间是否发起过发布） */
+  const publishRequestedRef = useRef({ at: 0, seq: 0 });
+  /** 本地已闭麦但服务端席位尚未确认闭麦：界面保持闭麦显示 */
+  const [micSuppressed, setMicSuppressed] = useState(false);
   // 麦位状态手动刷新入口：弹窗（连麦管理/排队列表）打开时补拉一次最新快照（对齐 PC 端打开即 refresh）；
   // 返回本次补拉是否成功，弹窗据此展示失败重试态
   const refreshMicRef = useRef<(() => Promise<boolean>) | null>(null);
   const memberRolesRef = useRef<{ chatroomId: string; roles: Awaited<ReturnType<typeof fetchChannelMemberRoles>> } | null>(null);
 
+  /** 结束等待中的开麦确认；没有等待中的请求时不做任何事 */
+  const settleMicPublish = useCallback((published: boolean) => {
+    const waiter = micPublishWaiterRef.current;
+    micPublishWaiterRef.current = null;
+    if (waiter) {
+      waiter(published);
+    }
+  }, []);
+
+  // 声网回调只做两件事：上报连接事实、唤醒恢复调度；重连、续期、切角色的顺序统一由调度流程决定。
+  // 对象只创建一次（只引用稳定的 setter 与 ref），进房与重入都复用同一份。
+  const [rtcCallbacks] = useState<VoiceRtcCallbacks>(() => ({
+    // 凭证将过期：静默续期，不打断现有连接
+    onTokenWillExpire: () => {
+      requestChannelMediaSync({ renew: true });
+    },
+    // 凭证已失效：重新准入后续期，连接已断则重入
+    onTokenExpired: () => {
+      requestChannelMediaSync({ renew: true });
+    },
+    onConnectionStateChanged: (state) => {
+      if (isChannelMediaExiting()) {
+        return;
+      }
+      setVoiceConnection((previous) => (previous === state ? previous : state));
+      requestChannelMediaSync(state === "connected" ? { inspect: true } : {});
+    },
+    onConnectionRejected: (reason) => {
+      // 同账号在其它设备进入语音：核对归属，已交出归属的设备只做本地清理。
+      // 被服务端封禁（踢出、拉黑）由准入状态判定为终止，不按设备切换处理
+      if (reason === "same-uid") {
+        const accessToken = useAuthStore.getState().accessToken;
+        if (accessToken) {
+          checkVoiceDeviceRelease(accessToken, true).catch((cause) => {
+            logger.warn("channel.device_release_failed", { error: String(cause) });
+          });
+        }
+      }
+      requestChannelMediaSync();
+    },
+    onAudioPublishStateChanged: (state) => {
+      if (state === PUBLISH_STATE_PUBLISHED) {
+        settleMicPublish(true);
+        return;
+      }
+      // 发布状态回落：若当前本应发布，由后台复核重新应用（不需要发布时复核会直接返回）
+      void requestChannelMediaSync({}, true);
+    },
+    onSpeakingChanged: (ids) => {
+      // 音量回调每 200ms 都会带新数组进来：内容没变时返回原引用，避免无意义的重渲染累积触发 Maximum update depth
+      setSpeaking((previous) => {
+        const next = ids.map((id) => (id === "0" ? String(useAuthStore.getState().user?.id ?? "") : id)).sort();
+        return sameUidList(previous, next) ? previous : next;
+      });
+    },
+  }));
+
+  /** 等待 SDK 上报本地音频发布成功；已在发布中则立即成功，超时返回 false */
+  const waitForMicPublish = useCallback(() => new Promise<boolean>((resolve) => {
+    if (isVoiceRtcPublishing()) {
+      resolve(true);
+      return;
+    }
+    // 新的开麦请求取代尚未结束的等待
+    settleMicPublish(false);
+    const timer = setTimeout(() => settleMicPublish(false), MIC_PUBLISH_TIMEOUT_MS);
+    micPublishWaiterRef.current = (published) => {
+      clearTimeout(timer);
+      resolve(published);
+    };
+  }), [settleMicPublish]);
+
   useEffect(() => {
     let cancelled = false;
     activeRef.current = true;
     async function enter() {
+      resetChannelMediaExit();
       setPermissions(null);
       setPermissionsReady(false);
       if (!clubId || !channelId || !token || !user?.id) {
@@ -216,6 +337,8 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           throw new Error("入房已取消，请重试");
         }
         const roomId = String(prepared.id);
+        // 旧房的退出（邀请卡切房等）可能已置位退出意图，接入新房前复位
+        resetChannelMediaExit();
         session = { roomId, roomType: "CHANNEL", clubId, channelId, roomVersion: String(prepared.roomVersion), rongChatroomId: prepared.rongChatroomId, roomName: prepared.roomName || "频道大厅", creatorUserId: String(prepared.creatorUserId || ""), ownerName: "房间成员" };
         useVoiceRoomSessionStore.getState().beginRoomJoin(session);
         await joinVoiceChatRoom(token, prepared.rongChatroomId);
@@ -224,8 +347,14 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           throw new Error("入房已取消");
         }
         const rtc = await voiceRoomApi.getRtcToken(roomId, prepared.roomVersion, token);
+        if (!valid() || useVoiceRoomSessionStore.getState().joiningRoom !== session) {
+          throw new Error("入房已取消");
+        }
         if (rtc.accessStatus && rtc.accessStatus !== "READY") {
-          throw new Error("语音频道当前不可加入");
+          // 关房、实例变更、封禁属于终止状态，直接展示原因；其余状态可重试
+          throw new Error(classifyRtcAccess(rtc) === "terminal"
+            ? rtcAccessTerminalMessage(rtc)
+            : (rtc.accessMessage || "语音频道暂未就绪，请稍后重试"));
         }
         const rtcToken = rtc.token || rtc.rtcToken;
         const rtcChannel = rtc.channelName || rtc.rtcChannelName || prepared.rtcChannelName;
@@ -235,18 +364,22 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         if (!valid() || useVoiceRoomSessionStore.getState().joiningRoom !== session) {
           throw new Error("入房已取消");
         }
-        const rtcJoined = await joinVoiceRtc({ appId: rtc.appId, token: rtcToken, channelName: rtcChannel, uid: Number(rtc.uid || rtc.agoraUid || user.id), callbacks: { onConnectionStateChanged: (state) => { if (!cancelled) { setVoiceConnection(state); } }, onSpeakingChanged: (ids) => {
-          if (!cancelled) {
-            // 音量回调每 200ms 都会带新数组进来：内容没变时返回原引用，避免无意义的重渲染累积触发 Maximum update depth
-            setSpeaking((previous) => {
-              const next = ids.map((id) => id === "0" ? String(user.id) : id).sort();
-              return sameUidList(previous, next) ? previous : next;
-            });
-          }
-        } } });
+        // 频道房使用直播场景，主播/观众只信服务端按麦位签发的资格（对齐 PC 端频道 live 模式）
+        const rtcRole: VoiceRtcPublishRole = rtc.role === "BROADCASTER" ? "BROADCASTER" : "AUDIENCE";
+        const rtcJoined = await joinVoiceRtc({
+          appId: rtc.appId,
+          token: rtcToken,
+          channelName: rtcChannel,
+          uid: Number(rtc.uid || rtc.agoraUid || user.id),
+          live: true,
+          role: rtcRole,
+          callbacks: rtcCallbacks,
+        });
         if (!rtcJoined || !valid() || !useVoiceRoomSessionStore.getState().completeRoomJoin(session)) {
           throw new Error("语音频道连接失败");
         }
+        // 接入后确认设备归属（对齐 PC 端 session/confirm）；失败不阻断进房，由后续恢复补确认
+        void confirmVoiceDevice(token, roomId, prepared.roomVersion).catch(() => {});
         setVoiceConnection("connected");
         // 切房进入新房间：清掉上一房间的消息/麦位/在房等，避免旧数据串房，等待新房间数据刷新
         setMessages([]);
@@ -291,6 +424,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   const roomSessionKey = room?.id != null ? String(room.id) : "";
   useEffect(() => {
     setMicOpenPreference(false);
+    micClosedByUserRef.current = true;
     alignedMicIdRef.current = null;
     previousSeatMutedRef.current = null;
     if (roomSessionKey) {
@@ -570,24 +704,56 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     return refresh();
   }, []);
 
-  // 麦克风开关（对齐 PC 端 useChannelMic.setMicOpen）：先记偏好并立即切本地 RTC 静音，
-  // 在麦时若服务端席位闭麦状态与目标相悖，再发 MUTE 操作同步给全房；返回本地 RTC 是否切换成功
-  const setMicOpen = useCallback(async (open: boolean) => {
+  // 麦克风开关（对齐 PC 端 useChannelMic.setMicOpen）：未上麦只记录偏好；在麦时同步服务端席位闭麦状态。
+  // 开麦须等恢复流程完成凭证与角色切换、并由 SDK 确认发布成功后才算生效，不提前提示成功。
+  const setMicOpen = useCallback(async (open: boolean): Promise<ChannelMicSwitchResult> => {
     const seat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
     const previousOpen = seat ? !seat.muted : micOpenPreference;
-    if (!open && muteVoiceRtc(true) !== 0) {
-      return false;
+    const publishSeqBefore = publishRequestedRef.current.seq;
+    micClosedByUserRef.current = !open;
+    setMicSuppressed(!open);
+    if (!open) {
+      // 闭麦立即停止发送，不等待网络；断线时也要能让用户关掉麦克风
+      muteVoiceRtc(true);
+      settleMicPublish(false);
     }
     setMicOpenPreference(open);
     if (seat && seat.muted === open) {
       const result = await operate({ type: "MUTE", micId: seat.micId, muted: !open });
       if (!result) {
-        setMicOpenPreference(previousOpen);
-        return false;
+        if (open) {
+          micClosedByUserRef.current = true;
+          setMicSuppressed(false);
+          setMicOpenPreference(previousOpen);
+          return "failed";
+        }
+        // 本地已闭麦但服务端席位仍是开麦：保持本地闭麦，并明确告知同步失败
+        return "closed-unsynced";
       }
     }
-    return true;
-  }, [mic, micOpenPreference, user?.id, operate]);
+    if (!seat) {
+      return "preferred";
+    }
+    if (!open) {
+      return "applied";
+    }
+    // 服务端已接受开麦：带着「立即开麦」意图唤醒恢复流程，等它完成凭证、角色切换并发起发布后再反馈
+    await requestChannelMediaSync({ inspect: true, openMic: true });
+    if (isVoiceRtcPublishing()) {
+      return "applied";
+    }
+    if (publishRequestedRef.current.seq === publishSeqBefore) {
+      // 恢复流程未能发起发布（未连上、资格未就绪或已安排重试）
+      return "failed";
+    }
+    // 发布请求已被 SDK 接受，但尚未上报发布状态：再等一小会儿，到时仍未上报按已开麦处理，
+    // 避免把正常的通话误报为失败
+    const reported = await Promise.race([
+      waitForMicPublish(),
+      new Promise<"unreported">((resolve) => setTimeout(() => resolve("unreported"), MIC_PUBLISH_REPORT_WAIT_MS)),
+    ]);
+    return reported === false ? "failed" : "applied";
+  }, [mic, micOpenPreference, user?.id, operate, waitForMicPublish, settleMicPublish]);
 
   // 上麦后自动对齐（对齐 PC 端 alignedMicId watcher）：服务端席位默认闭麦，
   // 上麦前预设了开麦偏好时，上新席位后自动发 MUTE 把闭麦状态对齐成偏好；每个席位只同步一次
@@ -621,56 +787,255 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   const selfMediaSeat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
   const selfMediaMicId = selfMediaSeat?.micId;
   const selfMediaMuted = selfMediaSeat?.muted;
+  const mediaUserId = user?.id;
+  const activeRongChatroomId = room?.rongChatroomId;
+
   useEffect(() => {
-    if (!currentRoomId || !currentRoomVersion || !token || !user?.id || !mic) {
+    selfSeatRef.current = selfMediaSeat ? { micId: selfMediaSeat.micId, muted: selfMediaSeat.muted } : null;
+  }, [selfMediaMicId, selfMediaMuted]);
+
+  // 服务端席位确认闭麦或本人已下麦后，本地闭麦的覆盖标记失效：渲染期按最新席位复位，不额外触发一次 effect 更新
+  if (micSuppressed && (!selfMediaMicId || selfMediaMuted)) {
+    setMicSuppressed(false);
+  }
+
+  /** 大厅回到未在房：清掉上一房间的界面状态，下一次进入流程会重新加载 */
+  const resetRoomView = useCallback(() => {
+    setRoom(null);
+    setMic(null);
+    setMembers([]);
+    setSpeaking([]);
+  }, []);
+
+  // ===================== 语音连接协调 =====================
+  // 首次接入之后的续期、断线恢复、上下麦资格复核共用一条流程（对齐 PC 端 useRtcRecovery 与 useChannelMic.syncMedia）：
+  // 先看本地连接是否已满足当前麦位，需要时才向后端重新准入；已连接只换凭证、切角色，断开才重入。
+  useEffect(() => {
+    if (!currentRoomId || !currentRoomVersion || !token || !mediaUserId || !activeRongChatroomId) {
       return;
     }
-    let cancelled = false;
     const session = useVoiceRoomSessionStore.getState().activeRoom;
-    const isCurrent = () => {
+    // 进房流程尚未写入会话、或会话已被清理：没有可恢复的连接
+    if (!session || session.roomId !== currentRoomId || session.roomVersion !== currentRoomVersion) {
+      return;
+    }
+    const roomId = currentRoomId;
+    const roomVersion = currentRoomVersion;
+    const accessToken = token;
+    const rongChatroomId = activeRongChatroomId;
+    // 会话有效性按房间实例与登录态判断：会话对象会被多端同步整体替换，不能比较引用
+    const valid = () => {
       const active = useVoiceRoomSessionStore.getState().activeRoom;
-      return !cancelled && active === session && active?.roomId === currentRoomId
-        && active.roomVersion === currentRoomVersion && useAuthStore.getState().accessToken === token;
+      return !isChannelMediaExiting() && Boolean(active) && active?.roomId === roomId
+        && active.roomVersion === roomVersion && useAuthStore.getState().accessToken === accessToken;
     };
-    // 下麦或闭麦立即停止发送，等待网络期间不能继续发布。
+    appliedMediaKeyRef.current = null;
+    forceRejoinRef.current = false;
+    reconnectingSinceRef.current = null;
+    publishRequestedRef.current.at = 0;
+
+    /** 「房间实例 + 本人席位 + 开麦意愿」标识：相同标识且连接健康时不重复请求准入 */
+    const mediaKey = (seat: MediaSeat) => JSON.stringify([roomId, roomVersion, seat?.micId ?? null, seat?.muted ?? null, micClosedByUserRef.current]);
+    /** 在麦、席位开麦且用户没有主动闭麦时才应该发布本地音频 */
+    const isPublishWanted = (seat: MediaSeat) => Boolean(seat?.micId) && seat?.muted === false && !micClosedByUserRef.current;
+    /**
+     * 发布是否符合预期（仅在本应发布时才有要求）：
+     * - SDK 上报发布成功：符合；
+     * - SDK 从未上报过发布状态，或刚发起发布仍在观察窗口内：不重复请求准入；
+     * - 其余情况说明发布没有生效（例如被服务端收回发布资格），需要重新应用。
+     */
+    const isPublishSettled = (publishState: number | null) => {
+      if (publishState === PUBLISH_STATE_PUBLISHED || publishState === null) {
+        return true;
+      }
+      return Date.now() - publishRequestedRef.current.at < PUBLISH_SETTLE_GRACE_MS;
+    };
+
+    /** 终止状态（关房、实例变更、封禁）：不再自动恢复，清理连接并回到未在房 */
+    async function terminate(message: string) {
+      beginChannelMediaExit();
+      muteVoiceRtc(true);
+      setVoiceConnection("failed");
+      setError(message);
+      resetRoomView();
+      useVoiceRoomSessionStore.getState().clearActiveRoom(roomId);
+      await Promise.allSettled([leaveVoiceRtc(), leaveVoiceChatRoom(rongChatroomId)]);
+    }
+
+    async function run(intent: ChannelMediaIntent) {
+      if (!valid()) {
+        return;
+      }
+      const seat = selfSeatRef.current;
+      // 等待网络期间不误发声：不在麦或席位闭麦时立即停止发送
+      if (!seat?.micId || seat.muted) {
+        muteVoiceRtc(true);
+      }
+      const snapshot = getVoiceRtcSnapshot();
+      // 连接、角色与发布都已满足当前麦位，且没有续期或重新核对的要求：不发请求
+      if (!intent.renew && !intent.inspect && !forceRejoinRef.current && snapshot.connected
+          && appliedMediaKeyRef.current === mediaKey(seat)
+          && (!isPublishWanted(seat) || isPublishSettled(snapshot.publishState))) {
+        return;
+      }
+      if (snapshot.connected) {
+        reconnectingSinceRef.current = null;
+      } else if (!intent.renew && !forceRejoinRef.current && snapshot.connection === "connecting") {
+        // SDK 自行重连期间不打断；超出观察窗口才主动重入
+        reconnectingSinceRef.current ??= Date.now();
+        if (Date.now() - reconnectingSinceRef.current < RTC_RECONNECT_GRACE_MS) {
+          return;
+        }
+        forceRejoinRef.current = true;
+      } else {
+        // 已断开，或凭证问题使 SDK 无法自行恢复：用新凭证重入
+        forceRejoinRef.current = true;
+      }
+
+      // 发布资格只信服务端：每次准入都由后端按实时麦位重新签发凭证与角色
+      const access = await voiceRoomApi.getRtcToken(roomId, roomVersion, accessToken);
+      if (!valid()) {
+        return;
+      }
+      const accessKind = classifyRtcAccess(access);
+      if (accessKind === "terminal") {
+        scheduler.stop();
+        await terminate(rtcAccessTerminalMessage(access));
+        return;
+      }
+      // 暂时不在融云聊天室：等待 SDK 自动重入后由退避重试恢复，不按退房处理
+      if (accessKind !== "ready") {
+        throw new Error(access.accessMessage || "聊天室连接恢复中，请稍候");
+      }
+      const rtcToken = access.token || access.rtcToken;
+      const rtcChannel = access.channelName || access.rtcChannelName;
+      if (!rtcToken || !rtcChannel || (access.role !== "BROADCASTER" && access.role !== "AUDIENCE")) {
+        throw new Error("获取语音资格失败，请稍后重试");
+      }
+      const role = access.role;
+      // 服务端资格与本地席位不一致说明麦位快照已过期：以后端为准应用，同时补拉快照让界面收敛
+      if ((role === "BROADCASTER") !== Boolean(seat?.micId)) {
+        const refreshMic = refreshMicRef.current;
+        if (refreshMic) {
+          void refreshMic().catch(() => {});
+        }
+      }
+      if (forceRejoinRef.current) {
+        // 断线或凭证失效后重入：使用本次新签发的凭证与角色
+        const joined = await joinVoiceRtc({ appId: access.appId, token: rtcToken, channelName: rtcChannel, uid: Number(access.uid || access.agoraUid || mediaUserId), live: true, role, callbacks: rtcCallbacks });
+        if (!joined) {
+          throw new Error("语音连接恢复失败，请稍后重试");
+        }
+        if (!valid()) {
+          return;
+        }
+        forceRejoinRef.current = false;
+        // 重入成功后重新计时：之后若再次观测到「连接中」，从新的时刻开始计算观察窗口
+        reconnectingSinceRef.current = null;
+        setVoiceConnection("connected");
+      } else if (!(await applyVoiceRtcRole(rtcChannel, rtcToken, role))) {
+        // 角色或凭证未能在原连接上生效：下一次按重入恢复，不在原连接上反复尝试
+        forceRejoinRef.current = true;
+        throw new Error("更新语音资格失败，请稍后重试");
+      }
+      if (!valid()) {
+        return;
+      }
+      // 按服务端资格与用户此刻的意愿收口本地发送：只有主播、席位开麦且用户未主动闭麦时才发布。
+      // 意愿必须在等待之后重新读取，期间用户可能已经闭麦
+      const shouldPublish = role === "BROADCASTER" && (intent.openMic || isPublishWanted(selfSeatRef.current));
+      const muteResult = muteVoiceRtc(!shouldPublish);
+      if (shouldPublish && muteResult !== 0) {
+        throw new Error("开启语音发送失败，请稍后重试");
+      }
+      if (!valid()) {
+        return;
+      }
+      if (shouldPublish) {
+        publishRequestedRef.current = { at: Date.now(), seq: publishRequestedRef.current.seq + 1 };
+      }
+      appliedMediaKeyRef.current = mediaKey(selfSeatRef.current);
+      // 每次准入成功后确认设备归属（对齐 PC 端 session/confirm）；失败不阻断，由后续恢复补确认
+      void confirmVoiceDevice(accessToken, roomId, roomVersion).catch(() => {});
+      if (shouldPublish && isVoiceRtcPublishing()) {
+        settleMicPublish(true);
+      }
+    }
+
+    const scheduler = createChannelMediaScheduler({ run: (intent) => run(intent) });
+    bindChannelMediaScheduler(scheduler);
+    scheduler.request({ inspect: true });
+    // 后台巡检：只读本地快照，健康时直接返回；退避等待期间不抢占
+    const watchdog = setInterval(() => {
+      scheduler.request({}, true);
+    }, RTC_WATCHDOG_INTERVAL_MS);
+    // 回到前台：网络可能已恢复或凭证已过期，立即核对一次
+    const appStateSubscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        scheduler.request({ inspect: true });
+      }
+    });
+    return () => {
+      scheduler.stop();
+      bindChannelMediaScheduler(null);
+      clearInterval(watchdog);
+      appStateSubscription.remove();
+    };
+  }, [currentRoomId, currentRoomVersion, token, mediaUserId, activeRongChatroomId, rtcCallbacks, settleMicPublish, resetRoomView]);
+
+  // 麦位变化（上下麦、开闭麦、被踢下麦、被管理员下麦）：先立即停止不该有的发送，再复核资格
+  useEffect(() => {
+    if (!currentRoomId) {
+      return;
+    }
     if (!selfMediaMicId || selfMediaMuted) {
       muteVoiceRtc(true);
     }
-    async function syncMedia() {
-      try {
-        const access = await voiceRoomApi.getRtcToken(currentRoomId!, currentRoomVersion!, token!);
-        if (!isCurrent()) {
-          return;
-        }
-        const expectedRole = selfMediaMicId ? "BROADCASTER" : "AUDIENCE";
-        const rtcToken = access.token || access.rtcToken;
-        const channelName = access.channelName || access.rtcChannelName;
-        if ((access.accessStatus && access.accessStatus !== "READY") || !rtcToken || !channelName || access.role !== expectedRole) {
-          throw new Error("获取频道语音资格失败，请重试");
-        }
-        const result = renewVoiceRtcToken(channelName, rtcToken);
-        if (result !== 0) {
-          throw new Error(`更新语音凭证失败（${result}）`);
-        }
-        if (selfMediaMicId && !selfMediaMuted && muteVoiceRtc(false) !== 0) {
-          throw new Error("开启语音发送失败，请重试");
-        }
-      } catch (cause) {
-        if (isCurrent()) {
-          muteVoiceRtc(true);
-          console.warn("[channel] 同步语音资格失败", cause);
-          showToast(cause instanceof Error ? cause.message : "同步语音资格失败，请重试");
-        }
-      }
+    if (!selfMediaMicId) {
+      settleMicPublish(false);
     }
-    syncMedia();
-    return () => { cancelled = true; };
-  }, [currentRoomId, currentRoomVersion, token, user?.id, Boolean(mic), selfMediaMicId, selfMediaMuted]);
+    requestChannelMediaSync({ inspect: true });
+  }, [currentRoomId, selfMediaMicId, selfMediaMuted, settleMicPublish]);
+
+  // 会话被外部结束（被踢、被拉黑、多端同步校正、其它设备接管）：停止恢复并清理两个 SDK，大厅回到未在房状态。
+  // 主动退出、切房与终止状态会先置位退出意图并自行收尾，这里不重复处理。
+  useEffect(() => {
+    if (!room) {
+      return;
+    }
+    const roomId = String(room.id);
+    const roomVersion = String(room.roomVersion);
+    const kickedRongChatroomId = room.rongChatroomId;
+    return useVoiceRoomSessionStore.subscribe((state) => {
+      const active = state.activeRoom;
+      if (isChannelMediaExiting() || (active && active.roomId === roomId && active.roomVersion === roomVersion)) {
+        return;
+      }
+      // 先置位退出意图再清理：在途的进房、续期、切角色立即失效
+      beginChannelMediaExit();
+      stopChannelMediaScheduler();
+      muteVoiceRtc(true);
+      setVoiceConnection("failed");
+      setMicSuppressed(false);
+      settleMicPublish(false);
+      const kicked = useVoiceRoomSessionStore.getState().lastKickedRoom;
+      setError((current) => current || (kicked?.roomId === roomId ? "你已被移出房间" : "已退出房间"));
+      resetRoomView();
+      void Promise.allSettled([
+        leaveVoiceRtc(),
+        kickedRongChatroomId ? leaveVoiceChatRoom(kickedRongChatroomId) : Promise.resolve(),
+      ]);
+    });
+  }, [room, settleMicPublish, resetRoomView]);
 
   const leave = useCallback(async () => {
     if (!room || !token) {
       return;
     }
+    // 退出意图先行：在途的进房、续期、切角色与重连立即失效，不等待服务端退房
+    beginChannelMediaExit();
+    micClosedByUserRef.current = true;
+    settleMicPublish(false);
     const isCurrent = () => {
       const active = useVoiceRoomSessionStore.getState().activeRoom;
       return useAuthStore.getState().accessToken === token && active?.roomId === String(room.id) && active.roomVersion === String(room.roomVersion);
@@ -678,14 +1043,20 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     if (isCurrent()) {
       muteVoiceRtc(true);
     }
-    await voiceRoomApi.leave(String(room.id), room.roomVersion, token);
+    try {
+      await voiceRoomApi.leave(String(room.id), room.roomVersion, token);
+    } catch (error) {
+      // 服务端退房失败：用户仍在房内，恢复调度后由调用方提示重试
+      resumeChannelMedia();
+      throw error;
+    }
     if (isCurrent()) {
       await Promise.allSettled([leaveVoiceRtc(), room.rongChatroomId ? leaveVoiceChatRoom(room.rongChatroomId) : Promise.resolve()]);
       if (isCurrent()) {
         useVoiceRoomSessionStore.getState().clearActiveRoom(String(room.id));
       }
     }
-  }, [room, token]);
+  }, [room, token, settleMicPublish]);
 
   // 房间列表切房：预检目标房通过后才退当前房（对齐 PC 端「预检不退出原房」，密码错/需密码不打断在房状态以外的本地状态）；
   // 密码房由屏幕的输密弹窗先行校验后带密码调用（password 非空），此处预检失败若仍是密码类（如密码刚被改）
@@ -714,7 +1085,10 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       }
     }
     if (room) {
+      // 切房先让旧房的恢复任务失效，再清理连接；
       // 服务端退房失败不阻断切房：本地连接必须清干净，残留的在房由进入流程重试退出
+      beginChannelMediaExit();
+      settleMicPublish(false);
       muteVoiceRtc(true);
       await Promise.allSettled([
         voiceRoomApi.leave(String(room.id), room.roomVersion, token),
@@ -731,7 +1105,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     setBusy(true);
     setRevision((value) => value + 1);
     return true;
-  }, [busy, clubId, channelId, room, token]);
+  }, [busy, clubId, channelId, room, token, settleMicPublish]);
 
   // 发送文字消息：与语聊房同链路——先本地回显，再融云聊天室直发（PC 端 sendRoomMessage 同一通道）
   const sendMessage = useCallback(async (text: string) => {
@@ -782,7 +1156,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
 
   // 麦克风开关状态（对齐 PC 端 micOpen）：在麦以席位闭麦状态为准，未在麦看开麦偏好
   const selfSeat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
-  const micOpen = selfSeat ? !selfSeat.muted : micOpenPreference;
+  const micOpen = selfSeat ? (!selfSeat.muted && !micSuppressed) : micOpenPreference;
   return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, voiceConnection, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword: (value: string, blockedRoomId?: string) => { if (blockedRoomId) { setTargetRoomId(blockedRoomId); } setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1), targetRoomId, passwordBlockedRoom };
 }
 

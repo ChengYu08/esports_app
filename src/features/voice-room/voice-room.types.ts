@@ -57,6 +57,8 @@ export type VoiceRoomMembersSnapshot = {
 
 export type VoiceRoomRtcToken = {
   accessStatus?: 'READY' | 'ROOM_CLOSED' | 'ROOM_VERSION_CHANGED' | 'NOT_IN_CHATROOM' | 'KICKED_BANNED' | string;
+  /** 准入被拒时服务端给出的原因文案 */
+  accessMessage?: string;
   appId?: string;
   token?: string;
   rtcToken?: string;
