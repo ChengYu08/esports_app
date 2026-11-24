@@ -6,7 +6,11 @@ import type { OrderFilter, OrderItemModel } from "./order.types";
 export function orderDetailQueryKey(
   orderId: string | number,
   scope?: "accept" | "place",
+  viewerId?: string,
 ) {
+  if (scope && viewerId) {
+    return ["order-detail", String(orderId), scope, viewerId] as const;
+  }
   return scope
     ? (["order-detail", String(orderId), scope] as const)
     : (["order-detail", String(orderId)] as const);
@@ -37,20 +41,18 @@ export async function invalidateOrderQueries(orderId?: string | number) {
 export async function refreshOrdersForRemoteChange(
   orderIds: readonly (string | number)[] = [],
 ) {
-  await queryClient.invalidateQueries({
-    queryKey: ["orders"],
-    refetchType: "active",
-  });
-  const seen = new Set<string>();
-  for (const orderId of orderIds) {
-    const key = String(orderId);
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    await queryClient.invalidateQueries({
-      queryKey: orderDetailQueryKey(key),
+  const targets = new Set(orderIds.map(String).filter(Boolean));
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["orders"], refetchType: "active" }),
+    queryClient.invalidateQueries({
+      queryKey: ["order-detail"],
+      predicate: (query) => {
+        const order = query.state.data as OrderItemModel | undefined;
+        return targets.has(String(query.queryKey[1])) || Boolean(order?.orderNo && targets.has(order.orderNo));
+      },
       refetchType: "active",
-    });
-  }
+    }),
+  ]);
 }
 
 /**
@@ -125,7 +127,7 @@ export async function refreshOrderAfterAction(
     const [, scope, filter, accountId] = queryKey;
     if (accountId !== userId || (scope !== "accept" && scope !== "place"))
       continue;
-    const updated = mapOrder(raw, 0, scope);
+    const updated = mapOrder(raw, 0, scope, userId);
     const statusFilter = statusFilterOf(updated.status);
     queryClient.setQueryData<
       InfiniteData<{ items: OrderItemModel[]; hasMore: boolean }>
@@ -140,7 +142,11 @@ export async function refreshOrderAfterAction(
               if (item.id !== orderId) return true;
               return filter === "all" || statusFilter === filter;
             })
-            .map((item) => (item.id === orderId ? updated : item)),
+            .map((item) => (item.id === orderId ? {
+              ...updated,
+              // 买家列表单独返回转单进度，详情回包不足以覆盖它。
+              buyerTransferHint: item.buyerTransferHint,
+            } : item)),
         })),
       };
     });

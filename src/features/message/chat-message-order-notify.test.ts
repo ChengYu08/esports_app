@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { mapRongMessage, messagePreview, type RongSdkMessage } from "./chat-message";
+import { parseOrderNotifyPopup } from "./rongcloud-commands";
 
 const enums = { image: 4, send: 0 };
 
@@ -88,6 +89,38 @@ describe("server system notifications", () => {
 });
 
 describe("order assistant history messages", () => {
+  it("preserves transfer routing metadata and excludes it from payment reminders", () => {
+    const payload = {
+      title: "收到一笔转单派单", orderId: "42", orderNo: "DJ42",
+      extra: JSON.stringify({ transferNotifyType: "PUBLISHED", transferId: "2140000000000000123" }),
+    };
+    const message = mapRongMessage({ name: "ORDER_NOTIFY", data: payload }, enums);
+    expect(message).toMatchObject({ kind: "orderNotify", transferNotifyType: "PUBLISHED", transferId: "2140000000000000123" });
+    expect(parseOrderNotifyPopup(payload)).toBeNull();
+  });
+
+  it("keeps buyer handoff messages as text while carrying their order number for refresh", () => {
+    const content = "### 订单服务人员变更\n\n您的订单DJ42已成功转给新陪玩接单，祝您游戏愉快～";
+    expect(mapRongMessage({ name: "TEXT_NOTIFY_MSG", data: { content } }, enums)).toMatchObject({
+      kind: "markdown", text: content, transferOrder: { orderNo: "DJ42" },
+    });
+  });
+
+  it("reads original large IDs from the serialized RongCloud payload", () => {
+    const message = mapRongMessage({
+      name: "ORDER_NOTIFY",
+      data: '{"transferNotifyType":"PUBLISHED","orderId":2140000000000000123,"transferId":2140000000000000124,"orderNo":"DJ42"}',
+    }, enums);
+    expect(message).toMatchObject({ kind: "orderNotify", orderId: "2140000000000000123", transferId: "2140000000000000124", orderNo: "DJ42" });
+  });
+
+  it("falls back to the order number for unsafe IDs already decoded by the SDK", () => {
+    const message = mapRongMessage({
+      name: "ORDER_NOTIFY",
+      data: { transferNotifyType: "PUBLISHED", orderId: Number.MAX_SAFE_INTEGER + 1, orderNo: "DJ42" },
+    }, enums);
+    expect(message).toMatchObject({ kind: "orderNotify", orderId: undefined, orderNo: "DJ42" });
+  });
   it("maps a persisted RongCloud custom order notification", () => {
     const message = mapRongMessage({
       messageType: 13,

@@ -10,6 +10,7 @@ const fallbackGameIcon = require("../../../../assets/svgs/game.svg");
 type OrderNotifyCardProps = {
   item: OrderNotifyCardMessage;
   onOpenOrder?: (orderId: string) => void;
+  onOpenTransferTask?: (item: OrderNotifyCardMessage) => void;
 };
 
 function formatOrderNotifyDate(value?: string) {
@@ -27,7 +28,30 @@ function formatNumDesc(value?: string) {
 export const OrderNotifyCard = memo(function OrderNotifyCard({
   item,
   onOpenOrder,
+  onOpenTransferTask,
 }: OrderNotifyCardProps) {
+  if (item.transferNotifyType) {
+    const canOpenTask = item.transferNotifyType === "PUBLISHED" && onOpenTransferTask
+      && Boolean(item.transferId || item.orderId || item.orderNo);
+    return (
+      <View style={styles.card}>
+        <Text style={styles.title}>{item.title}</Text>
+        {item.orderNo ? <Text style={styles.desc}>订单号 {item.orderNo}</Text> : null}
+        {[item.gameName, item.levelName].some(Boolean) ? (
+          <Text style={styles.desc}>{[item.gameName, item.levelName].filter(Boolean).join(" · ")}</Text>
+        ) : null}
+        {item.transferStatusLabel ? <Text style={styles.desc}>{item.transferStatusLabel}</Text> : null}
+        {item.transferApplicantName ? <Text style={styles.desc}>申请陪玩 · {item.transferApplicantName}</Text> : null}
+        {item.transferReason ? <Text style={styles.desc}>{item.transferReason}</Text> : null}
+        {item.desc ? <Text style={styles.desc}>{item.desc}</Text> : null}
+        {canOpenTask ? (
+          <Pressable accessibilityRole="button" onPress={() => onOpenTransferTask(item)} style={styles.transferAction}>
+            <Text style={styles.transferActionText}>查看任务</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  }
   const canOpenOrder = Boolean(item.orderId && onOpenOrder);
   // 考核取消等详情卡（后端带 cardTitle/desc）：灰块是表头 + 游戏/价格/考核人数信息行
   const isDetailCard = Boolean(item.cardTitle || item.desc);
@@ -133,6 +157,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   cardPressed: { opacity: 0.78 },
+  transferAction: { alignSelf: "flex-start", minHeight: 40, justifyContent: "center" },
+  transferActionText: { color: "#DF1744", fontSize: 14, fontWeight: "600" },
   title: {
     color: "#0A0A0A",
     fontSize: 14,
