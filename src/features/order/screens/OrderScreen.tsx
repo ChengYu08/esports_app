@@ -47,6 +47,7 @@ import {
 import {
   afterOrderPaidOpenChat,
   afterQuickMatchPaidOpenRoom,
+  afterProxyMatchPaidInviteChannel,
 } from "../notify-order-paid";
 import {
   invalidateOrderQueries,
@@ -767,6 +768,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
             if (paid.requestNo && token) {
               fetchDispatchDetail(paid.requestNo, token)
                 .then((detail) => {
+                  if (detail.publishType === "RECEPTION") {
+                    return afterProxyMatchPaidInviteChannel({ companionUserIds: [companionUserId], token });
+                  }
                   if (detail.needVoice === false) {
                     return afterQuickMatchPaidOpenRoom({
                       companionUserIds: [companionUserId],

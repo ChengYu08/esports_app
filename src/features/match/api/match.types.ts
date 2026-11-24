@@ -64,6 +64,7 @@ export type PublishQuickMatchPayload = {
 
 export type QuickMatchPublishResult = {
   requestNo: string;
+  inviteId?: string | number | null;
   roomId?: number | string | null;
   roomVersion?: number | string | null;
   expireTime?: string;

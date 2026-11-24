@@ -15,6 +15,7 @@ import { fetchClubDetail } from "@/features/home/api/home.api";
 import { createImagePreviewParams } from "@/features/mine/image-preview.params";
 import { isRongCloudConnected, subscribeRongCommands, subscribeRongConnectionStatus } from "@/features/message/rongcloud-im";
 import { Skeleton } from "@/shared/ui/Skeleton";
+import { subscribeCachedVoiceChatAppends } from "@/features/voice-room/voice-room-message-cache";
 import { ensureRecordingPermission } from "@/features/voice-room/voice-room-permission";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
 import { RoomCommentPanel } from "@/shared/ui/RoomCommentPanel";
@@ -115,10 +116,21 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
     queryFn: ({ signal }) => fetchClubDetail(String(clubId), signal),
     enabled: Boolean(clubId),
   });
-  const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, voiceConnection, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId);
+  const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId);
   const [tab, setTab] = useState<"chat" | "orders">("chat");
   // 消息/发单通知双页 pager：tab 点击与手势滑动双向联动（同 ChannelDispatchScreen 模式）
   const tabPagerRef = useRef<PagerView>(null);
+  useEffect(() => {
+    if (!room?.rongChatroomId || !user?.id) {
+      return;
+    }
+    return subscribeCachedVoiceChatAppends(room.rongChatroomId, (message) => {
+      if (message.id.startsWith("room-order-created:") && String(message.userId) === String(user.id)) {
+        setTab("orders");
+        tabPagerRef.current?.setPage(1);
+      }
+    });
+  }, [room?.rongChatroomId, user?.id]);
   // pager 滑动进度（position + offset），驱动红色下划线在两个 tab 之间跟手移动
   const tabPagerProgress = useSharedValue(0);
   const onTabPagerScroll = useEvent<{ eventName: string; position: number; offset: number }>((event) => {
@@ -240,6 +252,16 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
   const lastMessageId = messages.at(-1)?.id;
   const previousMessageId = useRef(lastMessageId);
   const [messageConnection, setMessageConnection] = useState<"connected" | "connecting" | "timeout" | "terminal">(() => isRongCloudConnected() ? "connected" : "connecting");
+  // 上一帧消息连接状态：仅在状态迁移时弹 Toast，跳过首帧（首帧 connecting 是建立连接，不是重连）
+  const prevMessageConnectionRef = useRef<"connected" | "connecting" | "timeout" | "terminal" | null>(null);
+  useEffect(() => {
+    const previous = prevMessageConnectionRef.current;
+    prevMessageConnectionRef.current = messageConnection;
+    if (previous == null || messageConnection === previous || messageConnection === "connected") {
+      return;
+    }
+    showToast(messageConnection === "terminal" ? "消息连接已断开" : "消息连接中，请稍候…");
+  }, [messageConnection]);
   const [micPending, setMicPending] = useState(false);
   const [seatPending, setSeatPending] = useState(false);
   const seatPendingRef = useRef(false);
@@ -659,8 +681,6 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
         )
       ) : (
         <>
-          {voiceConnection !== "connected" ? <Text accessibilityLiveRegion="polite" style={styles.connectionNotice}>{voiceConnection === "failed" ? "语音连接已断开，请检查网络" : "语音正在重连…"}</Text> : null}
-          {messageConnection !== "connected" ? <Text accessibilityLiveRegion="polite" style={styles.connectionNotice}>{messageConnection === "terminal" ? "消息连接已断开" : "消息连接中，请稍候…"}</Text> : null}
           <ScrollView style={styles.seatsScroll} contentContainerStyle={styles.seatsContent}>{mic ? <ChannelSeats state={mic} members={members} speaking={speaking} onSeatPress={pressSeat} onMemberPress={setProfileMember} /> : error ? <Pressable onPress={retry}><Text style={styles.retry}>麦位加载失败，点击重试</Text></Pressable> : <ActivityIndicator color="#fff" />}</ScrollView>
           <View style={styles.tabs}>
             <Pressable onLayout={(event) => onTabLayout("chat", event)} onPress={() => { setTab("chat"); tabPagerRef.current?.setPage(0); }} style={styles.tab}><Text style={[styles.tabText, tab === "chat" && styles.selected]}>消息</Text></Pressable>
@@ -807,7 +827,6 @@ const styles = StyleSheet.create({
   loadingMessageBody: { flex: 1, gap: 6, paddingTop: 2 },
   loadingComposer: { flex: 1 },
   loadingToolbar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, paddingHorizontal: 12, paddingTop: 8 },
-  connectionNotice: { color: "#fff", textAlign: "center", backgroundColor: "rgba(0,0,0,0.45)", paddingVertical: 6 },
   newMessages: { position: "absolute", bottom: 12, alignSelf: "center", backgroundColor: "#FE1F4C", borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8 },
   newMessagesText: { color: "#fff", fontSize: 12 },
   header: { height: undefined, flexDirection: "row", alignItems: "center", paddingHorizontal: 16, minHeight: 44 },

@@ -11,7 +11,7 @@ import { uploadChatImage } from "@/features/message/chat-image-upload";
 import { initializeRongCloud, subscribeRongChatRoomEntries } from "@/features/message/rongcloud-im";
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
 import { checkVoiceDeviceRelease, confirmVoiceDevice } from "@/features/voice-room/voice-room-device";
-import { getCachedVoiceChatMessages, setCachedVoiceChatMessages } from "@/features/voice-room/voice-room-message-cache";
+import { getCachedVoiceChatMessages, setCachedVoiceChatMessages, subscribeCachedVoiceChatAppends } from "@/features/voice-room/voice-room-message-cache";
 import { joinVoiceChatRoom, leaveVoiceChatRoom, sendVoiceChatImage, sendVoiceChatMessage, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
 import { applyVoiceRtcRole, getVoiceRtcSnapshot, isVoiceRtcPublishing, joinVoiceRtc, leaveVoiceRtc, muteVoiceRtc, type VoiceRtcCallbacks, type VoiceRtcPublishRole } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from "@/features/voice-room/voice-room-session";
@@ -123,6 +123,16 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   /** 角色或凭证未能在原连接上生效：下一次恢复按重入频道处理 */
   const forceRejoinRef = useRef(false);
   const reconnectingSinceRef = useRef<number | null>(null);
+  /** 上一帧语音连接状态：仅在状态迁移时弹 Toast，跳过首帧（首帧 connecting 是建立连接，不是重连） */
+  const prevVoiceConnectionRef = useRef<"connected" | "connecting" | "failed" | null>(null);
+  useEffect(() => {
+    const previous = prevVoiceConnectionRef.current;
+    prevVoiceConnectionRef.current = voiceConnection;
+    if (previous == null || voiceConnection === previous || voiceConnection === "connected") {
+      return;
+    }
+    showToast(voiceConnection === "failed" ? "语音连接已断开，请检查网络" : "语音正在重连…");
+  }, [voiceConnection]);
   /** 等待 SDK 确认发布成功的开麦请求 */
   const micPublishWaiterRef = useRef<((published: boolean) => void) | null>(null);
   /** 最近一次恢复流程成功发起本地音频发布的时间与累计序号（序号只增不减，用于判定某次操作期间是否发起过发布） */
@@ -483,6 +493,9 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     messagesRoomRef.current = chatroomId;
     // 进房不拉云端历史（对齐 PC 端 CHANNEL 房跳过 fetchRoomMessages）；会话内重进
     // 同房从模块缓存整体恢复，首进/切到新缓存为空时只展示进房后的实时消息
+    const stopCachedAppends = subscribeCachedVoiceChatAppends(chatroomId, (message) => {
+      setMessages((items) => [...items.filter((item) => item.id !== message.id && !(message.orderInviteId && item.orderInviteId === message.orderInviteId)), message].slice(-500));
+    });
     const cachedMessages = getCachedVoiceChatMessages(chatroomId);
     if (cachedMessages.length > 0) {
       setMessages(cachedMessages);
@@ -597,7 +610,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         setMessages((items) => [...items.filter((item) => item.id !== message.id && item.id !== message.localId && !(message.orderInviteId && item.orderInviteId === message.orderInviteId)), { ...message, kind: "chat" as const }].slice(-500));
       }
     });
-    return () => { active = false; messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopEntries(); stopMembers(); unsubscribe(); };
+    return () => { active = false; messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopCachedAppends(); stopEntries(); stopMembers(); unsubscribe(); };
   }, [currentRoomId, currentRoomVersion, room?.rongChatroomId, token, clubId, queryClient, user?.id, setMessages, refreshRoomConfig]);
 
   const orderMessageIds = JSON.stringify([...new Set(messages.flatMap((message) => message.orderInviteId ? [message.orderInviteId] : []))].sort());

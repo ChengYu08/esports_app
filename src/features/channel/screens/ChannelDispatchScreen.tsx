@@ -100,7 +100,8 @@ export default function ChannelDispatchScreen() {
   }, ["onPageScroll"]);
   const [picker, setPicker] = useState<Picker>(null);
   const [createdPaymentId, setCreatedPaymentId] = useState<string | null>(null);
-  const [agreed, setAgreed] = useState(false);
+  // 协议默认勾选（对齐 PC 端 RoomOrderCreateModal agreed = ref(true)）
+  const [agreed, setAgreed] = useState(true);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<PendingDispatch | null>(null);
   // 下单须知查看中：防重复点击（对齐 PC 端 OrderNoticePrompt 的 noticeLoading）
@@ -248,10 +249,14 @@ export default function ChannelDispatchScreen() {
         if (useAuthStore.getState().accessToken !== token || useAuthStore.getState().user?.id !== ownerId || activeRoom?.roomId !== currentRoom?.roomId || activeRoom?.roomVersion !== currentRoom?.roomVersion) {
           return;
         }
-        await publishQuickMatch({ clubId: Number(context.data.clubId), buyerUserId: Number(matchForm.buyer.userId), roomId: Number(roomId), publishType: "RECEPTION", gameId: Number(matchForm.game), gameModeId: Number(matchForm.match.gameModeId), gameLevelId: Number(matchForm.match.gameLevelId), gameServiceId: Number(matchForm.match.gameServiceId), genderRequirement: matchForm.match.genderRequirement, quantity: matchForm.match.quantity, needVoice: false, voiceRequirement: "NONE", companionPreference: matchForm.match.companionPreference, remark: matchForm.remark.trim() || undefined }, token);
+        const published = await publishQuickMatch({ clubId: Number(context.data.clubId), buyerUserId: Number(matchForm.buyer.userId), roomId: Number(roomId), publishType: "RECEPTION", gameId: Number(matchForm.game), gameModeId: Number(matchForm.match.gameModeId), gameLevelId: Number(matchForm.match.gameLevelId), gameServiceId: Number(matchForm.match.gameServiceId), genderRequirement: matchForm.match.genderRequirement, quantity: matchForm.match.quantity, needVoice: false, voiceRequirement: "NONE", companionPreference: matchForm.match.companionPreference, remark: matchForm.remark.trim() || undefined }, token);
         const nextRoom = useVoiceRoomSessionStore.getState().activeRoom;
         if (useAuthStore.getState().accessToken !== token || useAuthStore.getState().user?.id !== ownerId || activeRoom?.roomId !== nextRoom?.roomId || activeRoom?.roomVersion !== nextRoom?.roomVersion) {
           return;
+        }
+        if (published.inviteId && nextRoom?.rongChatroomId) {
+          const user = useAuthStore.getState().user;
+          appendCachedVoiceChatMessage(nextRoom.rongChatroomId, { id: `room-order-created:${published.inviteId}`, userId: String(ownerId), nickname: user?.nickname, avatar: user?.headImage, text: "代客下单邀请", orderInviteId: String(published.inviteId), kind: "chat", sentAt: Date.now() });
         }
         // 代客派单发布成功：不进匹配页，关页回频道房间（进度可从派单中心/房间通知卡查看）
         allowLeave.current = true;

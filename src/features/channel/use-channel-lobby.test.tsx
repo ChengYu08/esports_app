@@ -83,6 +83,7 @@ vi.mock("@/features/voice-room/voice-room-device", () => ({
 vi.mock("@/features/voice-room/voice-room-message-cache", () => ({
   getCachedVoiceChatMessages: vi.fn(() => []),
   setCachedVoiceChatMessages: vi.fn(),
+  subscribeCachedVoiceChatAppends: vi.fn(() => () => {}),
 }));
 vi.mock("@/features/voice-room/voice-room-rongcloud", () => ({
   joinVoiceChatRoom: vi.fn(async () => undefined),

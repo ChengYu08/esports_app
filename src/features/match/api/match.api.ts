@@ -390,6 +390,7 @@ export async function publishQuickMatch(
   const data = requireSuccess(response, "发布失败，请重试");
   return {
     requestNo: String(data.requestNo),
+    inviteId: data.inviteId,
     roomId: data.roomId,
     roomVersion: data.roomVersion,
     expireTime: data.expireTime,

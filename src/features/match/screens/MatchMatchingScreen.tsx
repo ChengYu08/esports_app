@@ -36,7 +36,7 @@ import { MatchingGrabListView } from "@/features/match/components/MatchingGrabLi
 import { MatchingWaitingView } from "@/features/match/components/MatchingWaitingView";
 import { useQuickMatchSession } from "@/features/match/hooks/use-quick-match-session";
 import { filterSurchargeInput, isValidSurcharge } from "@/features/order/surcharge";
-import { afterOrderPaidOpenChat, afterQuickMatchPaidOpenRoom } from "@/features/order/notify-order-paid";
+import { afterOrderPaidOpenChat, afterProxyMatchPaidInviteChannel, afterQuickMatchPaidOpenRoom } from "@/features/order/notify-order-paid";
 import { parseServerDateTime } from "@/shared/time/server-date";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { showToast } from "@/shared/ui/app-toast";
@@ -307,6 +307,10 @@ export default function MatchMatchingScreen({
           continue;
         }
         companionUserIds.push(uid);
+      }
+      if (token && session.detail?.publishType === "RECEPTION") {
+        afterProxyMatchPaidInviteChannel({ companionUserIds, token, returnToOrders: true });
+        return;
       }
       if (token && session.detail?.needVoice === false) {
         afterQuickMatchPaidOpenRoom({
