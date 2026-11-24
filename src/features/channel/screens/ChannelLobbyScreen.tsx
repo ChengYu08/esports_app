@@ -12,6 +12,7 @@ import PagerView from "react-native-pager-view";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fetchClubDetail } from "@/features/home/api/home.api";
+import { createImagePreviewParams } from "@/features/mine/image-preview.params";
 import { isRongCloudConnected, subscribeRongCommands, subscribeRongConnectionStatus } from "@/features/message/rongcloud-im";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { ensureRecordingPermission } from "@/features/voice-room/voice-room-permission";
@@ -23,7 +24,7 @@ import { channelRoomApi, type ChannelRoom } from "../api/channel.api";
 import { useChannelWindow, type ChannelWindowParams } from "../channel-window";
 import { buildChannelRoomInviteLink } from "../channel-invite";
 import { ROLE_TAG_COLORS } from "../channel-member-roles";
-import { parseChannelPasswordRejection, type ChannelPasswordRejection } from "../channel-password";
+import { channelPasswordLockRemaining, parseChannelPasswordRejection, rememberChannelPasswordLock, type ChannelPasswordRejection } from "../channel-password";
 import { ChannelMicOfferDialog } from "../components/ChannelMicOfferDialog";
 import { ChannelMoveInviteDialog } from "../components/ChannelMoveInviteDialog";
 import { ChannelQueueSheet } from "../components/ChannelQueueSheet";
@@ -114,7 +115,7 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
     queryFn: ({ signal }) => fetchClubDetail(String(clubId), signal),
     enabled: Boolean(clubId),
   });
-  const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, voiceConnection, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId);
+  const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, voiceConnection, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId);
   const [tab, setTab] = useState<"chat" | "orders">("chat");
   // 消息/发单通知双页 pager：tab 点击与手势滑动双向联动（同 ChannelDispatchScreen 模式）
   const tabPagerRef = useRef<PagerView>(null);
@@ -144,6 +145,14 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
     };
   }, [tabLayouts]);
   const [membersSheetVisible, setMembersSheetVisible] = useState(false);
+  // 在房人员弹层打开时全量补拉房间状态：标题人数与列表成员来自两个接口，平时只靠事件驱动刷新，
+  // 打开瞬间用同一批请求落地最新值，缩短两边错位的窗口
+  useEffect(() => {
+    if (!membersSheetVisible) {
+      return;
+    }
+    refreshRoom();
+  }, [membersSheetVisible, refreshRoom]);
   // 房间列表弹层：底部「房间列表」胶囊拉起，支持分组折叠浏览与切房
   const [roomListVisible, setRoomListVisible] = useState(false);
   // 连麦管理弹层：管理角色（会长/语聊接待）点底部「连麦管理」胶囊拉起，承载麦序审批
@@ -162,8 +171,12 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
   // 点了房间列表里的密码房：列表收场后弹输密框，密码校验通过才切房（3308-140560/140567/140574）
   const [passwordRoom, setPasswordRoom] = useState<ChannelRoom | null>(null);
   const [passwordDialogVisible, setPasswordDialogVisible] = useState(false);
+  // 密码房输密框打开时的锁定剩余秒数（锁定登记跨弹窗开关保持，锁内直接以锁定态打开）
+  const [passwordDialogLockSeconds, setPasswordDialogLockSeconds] = useState(0);
   // 进房密码拦截（初始进入/切房被服务端密码拦下）：自动弹输密框，取消后由中央「输入密码」入口重新拉起（3231-122113）
   const [entryPasswordVisible, setEntryPasswordVisible] = useState(false);
+  // 进房输密框打开时的锁定剩余秒数（同上）
+  const [entryPasswordLockSeconds, setEntryPasswordLockSeconds] = useState(0);
   // 输密框取消竞态防护：校验请求在途中被取消时，用 ref 判定结果是否还有效
   const passwordRoomRef = useRef<ChannelRoom | null>(null);
   // 底部聊天面板：与语聊房一致，点击「聊聊」拉起；草稿由屏幕层持有，键盘收起面板卸载后不丢失
@@ -214,9 +227,12 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
       return;
     }
     if (error.includes("密码")) {
+      const entryRoomId = targetRoomId ?? passwordBlockedRoom?.id ?? roomId;
+      // 锁定中的房间：弹窗直接以锁定态打开，锁内不再放行输密（后端锁定期连正确密码也拒绝）
+      setEntryPasswordLockSeconds(entryRoomId ? channelPasswordLockRemaining(String(entryRoomId)) : 0);
       setEntryPasswordVisible(true);
     }
-  }, [busy, room, error]);
+  }, [busy, room, error, targetRoomId, passwordBlockedRoom, roomId]);
   const listRef = useRef<FlatList<VoiceRoomMessage>>(null);
   const nearBottom = useRef(true);
   const [hasNewMessages, setHasNewMessages] = useState(false);
@@ -435,6 +451,8 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
     if (target.accessType === "PASSWORD" && !isAdminRole) {
       passwordRoomRef.current = target;
       setPasswordRoom(target);
+      // 锁定中的房间：弹窗直接以锁定态打开（输入禁用+倒计时），不再放行输密
+      setPasswordDialogLockSeconds(channelPasswordLockRemaining(String(target.id)));
       return;
     }
     setPendingRoom(target);
@@ -501,7 +519,10 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
     try {
       await channelRoomApi.preflight(String(target.id), randomUUID(), token, value);
     } catch (cause) {
-      return parseChannelPasswordRejection(cause instanceof Error ? cause.message : "进入房间失败，请稍后重试");
+      const rejection = parseChannelPasswordRejection(cause instanceof Error ? cause.message : "进入房间失败，请稍后重试");
+      // 锁定跨弹窗登记：关掉再点同一房间直接以锁定态打开，锁内不再放行输密
+      if (rejection.kind === "locked") { rememberChannelPasswordLock(String(target.id), rejection.secondsLeft); }
+      return rejection;
     }
     // 校验请求在途中被取消（用户已关弹窗）：结果作废，不切房
     if (passwordRoomRef.current !== target) {
@@ -525,11 +546,23 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
     try {
       await channelRoomApi.preflight(String(entryRoomId), randomUUID(), token, value);
     } catch (cause) {
-      return parseChannelPasswordRejection(cause instanceof Error ? cause.message : "进入房间失败，请稍后重试");
+      const rejection = parseChannelPasswordRejection(cause instanceof Error ? cause.message : "进入房间失败，请稍后重试");
+      // 锁定跨弹窗登记：关掉再触发同一房间的输密框直接以锁定态打开，锁内不再放行输密
+      if (rejection.kind === "locked") { rememberChannelPasswordLock(String(entryRoomId), rejection.secondsLeft); }
+      return rejection;
     }
     // 预检通过：锁定到该房间带密码重进，不再从头逐个尝试候选房
     submitPassword(value, String(entryRoomId));
     return null;
+  }
+
+  // 点击聊天图片：把当前已加载的图片消息按时间序组成列表带进大图预览，左右滑动可翻看聊天里
+  // 上下的图片（对齐私聊消息的预览体验；频道房图片是 OSS 直链，走 ImagePreview 参数即可，
+  // 无需私聊那套融云下载会话）
+  function openMessageImage(imageUrl: string) {
+    const imageUrls = messages.filter((message) => message.imageUrl).map((message) => String(message.imageUrl));
+    const index = Math.max(0, imageUrls.indexOf(imageUrl));
+    router.push({ pathname: "/image-preview", params: createImagePreviewParams(imageUrls, index) });
   }
 
   // 取消输密视为放弃进房：退出频道大厅回俱乐部首页。进房失败后流程已自行清理连接，无需 leave 退房
@@ -636,7 +669,7 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
           </View>
           <AnimatedPagerView ref={tabPagerRef} style={styles.pager} initialPage={0} onPageScroll={onTabPagerScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>} onPageSelected={(event) => setTab(event.nativeEvent.position === 1 ? "orders" : "chat")}>
             <View style={styles.pagerPage} collapsable={false}>
-              <FlatList ref={listRef} onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; if (nearBottom.current && hasNewMessages) { setHasNewMessages(false); } }} onContentSizeChange={() => { if (nearBottom.current) { listRef.current?.scrollToEnd({ animated: false }); } }} style={styles.messages} data={messages} keyExtractor={(item) => item.id} ListHeaderComponent={<><View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>官方不会以任何名义引导线下交易、索要账号密码或验证码，请仅在平台内完成支付。</Text></View>{room.notice?.trim() ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: item.nickname, avatar: item.avatar })}><Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><Text style={styles.messageName}>{(() => { const role = memberById.get(String(item.userId)); const color = role?.roleCode ? ROLE_TAG_COLORS[role.roleCode] : undefined; return role?.roleName && color ? <Text style={{ color: color.text, backgroundColor: color.bg, fontSize: 10, fontWeight: "600" }}>{` ${role.roleName} `}</Text> : null; })()} {" "}{item.nickname || (item.userId ? `用户${item.userId}` : "房间消息")}</Text><View style={[styles.bubble, !item.orderInviteId && styles.bubbleHug]}>{item.orderInviteId && orderById.get(String(item.orderInviteId)) ? <RoomOrderNoticeCard invite={orderById.get(String(item.orderInviteId))!} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} /> : item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>} />
+              <FlatList ref={listRef} onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; if (nearBottom.current && hasNewMessages) { setHasNewMessages(false); } }} onContentSizeChange={() => { if (nearBottom.current) { listRef.current?.scrollToEnd({ animated: false }); } }} style={styles.messages} data={messages} keyExtractor={(item) => item.id} ListHeaderComponent={<><View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>官方不会以任何名义引导线下交易、索要账号密码或验证码，请仅在平台内完成支付。</Text></View>{room.notice?.trim() ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: item.nickname, avatar: item.avatar, roleCode: memberById.get(String(item.userId))?.roleCode })}><Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={item.avatar ? { uri: item.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><Text style={styles.messageName}>{(() => { const role = memberById.get(String(item.userId)); const color = role?.roleCode ? ROLE_TAG_COLORS[role.roleCode] : undefined; return role?.roleName && color ? <Text style={{ color: color.text, backgroundColor: color.bg, fontSize: 10, fontWeight: "600" }}>{` ${role.roleName} `}</Text> : null; })()} {" "}{item.nickname || (item.userId ? `用户${item.userId}` : "房间消息")}</Text><View style={[styles.bubble, !item.orderInviteId && styles.bubbleHug]}>{item.orderInviteId && orderById.get(String(item.orderInviteId)) ? <RoomOrderNoticeCard invite={orderById.get(String(item.orderInviteId))!} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} /> : item.imageUrl ? <Pressable accessibilityLabel="查看图片" onPress={() => openMessageImage(String(item.imageUrl))}><Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /></Pressable> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>} />
               {hasNewMessages ? <Pressable accessibilityLabel="查看新消息" onPress={() => { nearBottom.current = true; setHasNewMessages(false); listRef.current?.scrollToEnd({ animated: true }); }} style={styles.newMessages}><Text style={styles.newMessagesText}>查看新消息 ↓</Text></Pressable> : null}
             </View>
             <View style={styles.pagerPage} collapsable={false}>
@@ -684,7 +717,7 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
             members={members}
             onMemberPress={(member) => {
               setMembersSheetVisible(false);
-              setPendingMember({ userId: member.userId, nickname: member.nickname, avatar: member.headImage });
+              setPendingMember({ userId: member.userId, nickname: member.nickname, avatar: member.headImage, roleCode: memberById.get(String(member.userId))?.roleCode });
             }}
             onExited={handleMembersSheetExited}
             onClose={() => setMembersSheetVisible(false)}
@@ -724,6 +757,7 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
       {/* 密码房输密弹窗挂在根节点：校验通过后带密码切房，密码错误/锁定在弹窗内展示（3231-122113 常态/140567/140574） */}
       <ChannelRoomPasswordDialog
         visible={passwordDialogVisible}
+        initialLockSeconds={passwordDialogLockSeconds}
         onSubmit={handleRoomPasswordSubmit}
         onClose={() => {
           passwordRoomRef.current = null;
@@ -732,7 +766,7 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
         }}
       />
       {/* 进房密码拦截输密弹窗：初始进入/切房被服务端密码拦下时自动弹出，预检通过后带密码重进（3231-122113） */}
-      <ChannelRoomPasswordDialog visible={entryPasswordVisible} onSubmit={handleEntryPasswordSubmit} onClose={closeEntryPassword} />
+      <ChannelRoomPasswordDialog visible={entryPasswordVisible} initialLockSeconds={entryPasswordLockSeconds} onSubmit={handleEntryPasswordSubmit} onClose={closeEntryPassword} />
       {/* 被移动成员确认弹窗挂在根节点：同意后带令牌切入目标房，拒绝原地不动（3329-22881） */}
       <ChannelMoveInviteDialog invite={moveInvite} busy={moveInviteBusy} onAccept={acceptMoveInvite} onReject={rejectMoveInvite} />
       {/* 排队上麦确认弹窗挂在根节点：管理员同意后自动弹出，确认占位上麦、拒绝顺延退出（3231-121160） */}

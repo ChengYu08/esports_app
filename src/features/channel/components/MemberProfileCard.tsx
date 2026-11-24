@@ -26,6 +26,7 @@ import {
   unfollowUser,
 } from "@/features/mine/api/user-follow.api";
 import { calculateAge } from "@/features/mine/profile-utils";
+import { RoomCompanionOrderFlow, type RoomCompanionOrderData } from "@/features/mine/room-companion-order-flow";
 import { showToast } from "@/shared/ui/app-toast";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { useAuthStore } from "@esports/auth";
@@ -61,6 +62,8 @@ export type MemberProfileCardMember = {
   nickname?: string;
   avatar?: string;
   micId?: string;
+  /** 房内岗位码（COMPANION=陪玩师 等）：下单入口只认陪玩师岗位 */
+  roleCode?: string;
 };
 
 type MemberProfileCardProps = {
@@ -92,15 +95,18 @@ function AdminActionButton({ label, onPress, disabled }: { label: string; onPres
 }
 
 /**
- * 频道大厅成员信息卡（Figma 3308-142922 / 3308-143241 / 3308-143146）。
- * 屏幕居中弹窗；按视角出四种形态：
+ * 频道大厅成员信息卡（Figma 3308-142922 / 3308-143241 / 3308-143146、陪玩师卡 3262-124976）。
+ * 屏幕居中弹窗；按视角出形态：
  * - 自己（坐位/在房人员点自己头像）：仅资料头部 + 主页，不出任何操作按钮
- * - 管理员看成员：主页+下单 + 踢出/移动/强制下麦
- * - 普通用户看陪玩师（有在售服务）：主页+下单（下单走主页内正常下单流程）
- * - 普通用户看非陪玩师：仅主页
+ * - 语聊接待（CLUB_SERVICE）：仅资料头部 + 主页，不出游戏列表与下单（接待不下单）
+ * - 外部俱乐部陪玩（资料 clubId ≠ 房间 clubId）：仅资料头部 + 主页，其服务报价归属外部俱乐部，本房不可下单
+ * - 有在售服务的成员（陪玩师/普通陪玩）：游戏列表 + 主页+下单（从房间选择游戏与服务）
+ * - 管理员看成员：另出踢出/移动/强制下麦
  */
 export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, micState, operate, onMove, onExited, onClose }: MemberProfileCardProps) {
   const [cardEntrance] = useState(() => new Animated.Value(0));
+  const [orderData, setOrderData] = useState<RoomCompanionOrderData | null>(null);
+  const pendingOrder = useRef<RoomCompanionOrderData | null>(null);
   const user = useAuthStore((state) => state.user);
   const [lastMember, setLastMember] = useState(member);
   // 渲染期同步：关闭退场/重新打开期间保留最后一次内容
@@ -118,11 +124,15 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
     if (Platform.OS === "ios" || member) {
       return;
     }
-    const raf = requestAnimationFrame(() => onExitedRef.current?.());
+    const raf = requestAnimationFrame(handleCardDismissed);
     return () => cancelAnimationFrame(raf);
   }, [member]);
   // iOS 淡出完成后由 Modal onDismiss 触发本回调
   function handleCardDismissed() {
+    if (pendingOrder.current) {
+      setOrderData(pendingOrder.current);
+      pendingOrder.current = null;
+    }
     onExitedRef.current?.();
   }
 
@@ -149,15 +159,23 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   });
   const detail: ProfileDetail | undefined = detailQuery.data;
 
+  // 语聊接待不出游戏列表与下单：接待可能同时有陪玩资料与在售服务（资料接口照常返回 games），
+  // 但产品上接待不下单，按房内岗位（CLUB_SERVICE）整段隐藏；其余成员按「有在售服务」出
+  // 游戏列表+下单（对齐 Figma 陪玩师卡），不能用岗位判定陪玩师——陪玩师未必有 COMPANION 岗位条目
+  const isReceptionist = current?.roleCode === "CLUB_SERVICE";
+  // 外部俱乐部陪玩串房进来的：其服务报价归属他自己所在的俱乐部，本房间语境不可下单，
+  // 游戏列表一并隐藏（等同普通成员仅主页）；profile 接口返回的 clubId 即陪玩所属俱乐部
+  const isExternalCompanion = Boolean(detail?.clubId && clubId && String(detail.clubId) !== String(clubId));
   // 陪玩师判定：有在售游戏即视为陪玩师（PC 端 companion 标志的等价数据）
-  const isCompanion = Boolean(detail && detail.games.length > 0);
+  const isCompanion = !isReceptionist && !isExternalCompanion && Boolean(detail && detail.games.length > 0);
   // 全部游戏的服务卡并发拉取（对齐 PC 端：汇总所有游戏技能卡，按价格升序，默认两列横滑看更多）
   const memberGames = detail?.games ?? [];
   const gameDetailQueries = useQueries({
     queries: memberGames.map((game) => ({
       queryKey: ["member-profile-game", clubId, targetUserId, game.gameId],
       queryFn: ({ signal }: { signal: AbortSignal }) => fetchProfileGameDetail({ clubId: String(clubId ?? ""), userId: targetUserId, gameId: String(game.gameId) }, signal),
-      enabled: Boolean(clubId && targetUserId && game.gameId),
+      // 语聊接待/外部俱乐部陪玩不出服务卡，技能卡请求一并跳过
+      enabled: Boolean(clubId && targetUserId && game.gameId) && !isReceptionist && !isExternalCompanion,
       staleTime: 30_000,
     })),
   });
@@ -168,6 +186,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
         return (query.data?.skillCards ?? []).map((card) => ({
           ...card,
           gameName: game?.gameName || "",
+          orderGameId: game?.gameId ?? Number(card.gameId),
           iconUrl: game?.iconUrl || "",
         }));
       })
@@ -224,8 +243,26 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   }
 
   function goOrder() {
-    // 下单统一走主页内的正常下单流程（游戏/服务卡选择 + OrderCard）
-    goProfile();
+    if (!token) {
+      onClose();
+      router.push("/login");
+      return;
+    }
+    if (gameDetailQueries.some((query) => query.isLoading)) {
+      showToast("服务加载中，请稍后再试");
+      return;
+    }
+    if (!detail || gameDetailQueries.some((query) => query.isError)) {
+      showToast("服务加载失败，请稍后重试");
+      return;
+    }
+    const choices = serviceCards.map((card) => ({ gameId: card.orderGameId, gameName: card.gameName, card }));
+    if (!choices.length) {
+      showToast("该陪玩师暂无可下单服务");
+      return;
+    }
+    pendingOrder.current = { profile: detail, choices };
+    onClose();
   }
 
   function goChat() {
@@ -318,6 +355,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   const avatar = detail?.headImage || current?.avatar;
 
   return (
+    <>
     <Modal transparent visible={visible} animationType="fade" statusBarTranslucent onRequestClose={onClose} onDismiss={handleCardDismissed} onShow={() => { cardEntrance.setValue(0); Animated.timing(cardEntrance, { toValue: 1, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }}>
       <RootSiblingParent>
         <View style={styles.backdrop}>
@@ -357,8 +395,8 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                 ) : null}
               </View>
 
-              {/* 服务卡区：全部游戏的技能卡按价格升序，默认两列、可右滑查看更多；单卡时单列铺满；自己视角不展示 */}
-              {!selfView && serviceCards.length > 0 ? (
+              {/* 服务卡区：全部游戏的技能卡按价格升序，默认两列、可右滑查看更多；单卡时单列铺满；自己/语聊接待/外部陪玩视角不展示 */}
+              {!selfView && !isReceptionist && !isExternalCompanion && serviceCards.length > 0 ? (
                 <View style={styles.servicesRow}>
                   <ScrollView
                     key={targetUserId}
@@ -396,12 +434,12 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                 </View>
               ) : null}
 
-              {/* 主操作区：管理员看人 / 普通看陪玩师显示下单；自己/非陪玩师仅主页 */}
+              {/* 主操作区：有在售服务（陪玩师/普通陪玩）显示主页+下单；自己/语聊接待/其他仅主页 */}
               <View style={styles.actionRow}>
                 <Pressable accessibilityRole="button" accessibilityLabel="主页" onPress={goProfile} style={[styles.actionButton, styles.homeButton]}>
                   <Text style={styles.homeButtonText}>主页</Text>
                 </Pressable>
-                {!selfView && (isAdmin || isCompanion) ? (
+                {!selfView && isCompanion ? (
                   <Pressable accessibilityRole="button" accessibilityLabel="下单" onPress={goOrder} style={[styles.actionButton, styles.orderButton]}>
                     <Text style={styles.orderButtonText}>下单</Text>
                   </Pressable>
@@ -430,6 +468,8 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
         </View>
       </RootSiblingParent>
     </Modal>
+    {orderData ? <RoomCompanionOrderFlow data={orderData} token={token} buyerUserId={Number(user?.id) || 0} onClose={() => setOrderData(null)} /> : null}
+    </>
   );
 }
 

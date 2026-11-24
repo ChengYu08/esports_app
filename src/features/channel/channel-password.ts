@@ -37,3 +37,26 @@ export function parseChannelPasswordRejection(rawMessage: string): ChannelPasswo
   }
   return { kind: "wrong", message: rawMessage };
 }
+
+/** 密码锁定登记表：roomId → 解锁时间戳（毫秒）。跨弹窗开关保持，锁定期间重开弹窗直接进锁定态 */
+const lockUntilByRoomId = new Map<string, number>();
+
+/** 登记密码锁定：secondsLeft 为服务端下发剩余秒数；0（未下发时长）按后端固定锁长 10 分钟兜底 */
+export function rememberChannelPasswordLock(roomId: string, secondsLeft: number): void {
+  const seconds = secondsLeft > 0 ? secondsLeft : LOCK_MINUTES * 60;
+  lockUntilByRoomId.set(roomId, Date.now() + seconds * 1000);
+}
+
+/** 查询房间剩余锁定秒数：未锁定或已到点返回 0（到点顺带清掉登记） */
+export function channelPasswordLockRemaining(roomId: string): number {
+  const unlockAt = lockUntilByRoomId.get(roomId);
+  if (!unlockAt) {
+    return 0;
+  }
+  const remaining = Math.ceil((unlockAt - Date.now()) / 1000);
+  if (remaining <= 0) {
+    lockUntilByRoomId.delete(roomId);
+    return 0;
+  }
+  return remaining;
+}

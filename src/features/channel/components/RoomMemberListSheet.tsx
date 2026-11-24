@@ -36,7 +36,7 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onM
   const insets = useSafeAreaInsets();
   const viewerId = useAuthStore((state) => state.user?.id);
   const token = useAuthStore((state) => state.accessToken);
-  // 弹层打开时拉取成员快照（含 sex，对齐 PC 端在房列表数据源），与带角色的 members 合并
+  // 弹层打开时拉取成员快照：仅取 sex/birth 补充性别与年龄展示，名单本身仍以父级传入的 members 为准
   const snapshotQuery = useQuery({
     queryKey: ["channel", "room-members", roomId],
     queryFn: ({ signal }) => channelRoomApi.members(String(roomId), token as string),

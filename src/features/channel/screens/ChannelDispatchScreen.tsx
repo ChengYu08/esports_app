@@ -8,8 +8,8 @@ import PagerView from "react-native-pager-view";
 import Animated, { useEvent, useSharedValue } from "react-native-reanimated";
 import { Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { APP_LINKS } from "@/core/config/links";
-import { openInAppWebView } from "@/shared/navigation/open-web-view";
+import { fetchClubDetail } from "@/features/home/api/home.api";
+import { extractGroupIdFromPageUrl } from "@/features/home/page-config-link";
 import { fetchDispatchActiveQuickMatch, fetchQuickMatchGames, publishQuickMatch } from "@/features/match/api/match.api";
 import { isQuickMatchActive, type MatchGame } from "@/features/match/api/match.types";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
@@ -103,6 +103,8 @@ export default function ChannelDispatchScreen() {
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<PendingDispatch | null>(null);
+  // 下单须知查看中：防重复点击（对齐 PC 端 OrderNoticePrompt 的 noticeLoading）
+  const [noticeLoading, setNoticeLoading] = useState(false);
   // 软键盘可见性：弹出期间隐藏底部按钮区（对齐 MatchPublishScreen），收起后恢复
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   useEffect(() => {
@@ -141,6 +143,24 @@ export default function ChannelDispatchScreen() {
   function close() {
     if (busy || pending) { Alert.alert("结果待确认", "请保持页面并重试原请求"); return; }
     router.back();
+  }
+  // 查看《下单须知》：与 PC 端 OrderNoticePrompt 同链路——俱乐部详情 orderNoticeUrl 解析 groupId，
+  // 跳价目表同款页面配置查看页（标题传"下单须知"）；未配置/已失效时按 PC 文案提示
+  async function openOrderNotice() {
+    if (noticeLoading || busy) { return; }
+    setNoticeLoading(true);
+    try {
+      const clubId = context.data?.clubId;
+      if (!clubId) { Alert.alert("提示", "暂未获取到下单须知，请稍后重试"); return; }
+      const club = await fetchClubDetail(clubId);
+      const groupId = extractGroupIdFromPageUrl(club.orderNoticeUrl);
+      if (!groupId) { Alert.alert("提示", "暂未获取到下单须知，请稍后重试"); return; }
+      router.push({ pathname: "/club/price-list", params: { groupId, title: "下单须知" } });
+    } catch {
+      Alert.alert("提示", "下单须知已失效，请稍后重试");
+    } finally {
+      setNoticeLoading(false);
+    }
   }
   // 下单用户选择弹框：选中的用户写入当前所在 tab 的独立表单
   async function chooseBuyer() {
@@ -318,12 +338,12 @@ export default function ChannelDispatchScreen() {
           <Pressable onPress={() => { if (!pending && !busy) { setAgreed(!agreed); } }} hitSlop={8}>
             {agreed ? <View style={styles.checkboxChecked}><Checkmark16Regular color="white" width={12} height={12} /></View> : <View style={styles.checkbox} />}
           </Pressable>
-          {/* 单条 Text 内嵌链接：链接自动继承正文字号行高（一致），JSX 相邻无空白（无空格）；内层链接 onPress 优先于外层文字 */}
+          {/* 单条 Text 内嵌链接：链接自动继承正文字号行高（一致），空格保留 PC 端文案间隔；内层链接 onPress 优先于外层文字。
+              文案与 PC 端代客下单（OrderNoticePrompt）逐字对齐，《下单须知》展示俱乐部配置的须知页 */}
           <Text style={styles.agreementText} onPress={() => { if (!pending && !busy) { setAgreed(!agreed); } }}>
-            已阅读并同意
-            <Text style={styles.agreementLink} onPress={() => openInAppWebView(APP_LINKS.withdrawAgreement, "提现协议")}>《提现协议》</Text>
-            和
-            <Text style={styles.agreementLink} onPress={() => openInAppWebView(APP_LINKS.companionWithdrawRule, "陪玩提现规则")}>《陪玩提现规则》</Text>
+            我已仔细阅读
+            <Text style={styles.agreementLink} onPress={openOrderNotice}> 《下单须知》 </Text>
+            并完全知悉、同意其规则
           </Text>
         </View>
         <View style={styles.footer}>
@@ -345,9 +365,9 @@ export default function ChannelDispatchScreen() {
   </View>;
 }
 
-/** 字段标题列：标签 + 紧跟的红色必填星号（同基线、gap 2，避免星号被挤到第二行）；centered 用于与步进器等矮控件垂直居中 */
-function FieldTitle({ label, centered }: { label: string; centered?: boolean }) {
-  return <View style={[styles.fieldTitle, centered && styles.fieldTitleCenter]}><Text style={styles.label}>{label}</Text><Text style={styles.required}>*</Text></View>;
+/** 字段标题列：标签 + 紧跟的红色必填星号（同基线、gap 2，避免星号被挤到第二行）；centered 用于与步进器等矮控件垂直居中；required 控制是否显示星号（备注等非必填项不显示） */
+function FieldTitle({ label, centered, required = true }: { label: string; centered?: boolean; required?: boolean }) {
+  return <View style={[styles.fieldTitle, centered && styles.fieldTitleCenter]}><Text style={styles.label}>{label}</Text>{required ? <Text style={styles.required}>*</Text> : null}</View>;
 }
 
 /** 下拉选择行：左侧 65 宽标题，右侧灰底选择框（可带头像）+ 下箭头 */
@@ -374,10 +394,10 @@ function GameField({ games, game, disabled, onChange }: { games: MatchGame[]; ga
   </View>;
 }
 
-/** 备注输入：标签 + 灰底圆角输入框（外层 View 供键盘弹出时测量滚动位置） */
+/** 备注输入：标签（非必填，无星号）+ 灰底圆角输入框（外层 View 供键盘弹出时测量滚动位置） */
 function RemarkField({ value, disabled, onChange, fieldRef, onFocus, onBlur }: { value: string; disabled: boolean; onChange: (value: string) => void; fieldRef?: React.Ref<View>; onFocus?: () => void; onBlur?: () => void }) {
   return <View ref={fieldRef} style={styles.field}>
-    <FieldTitle label="备注" />
+    <FieldTitle label="备注" required={false} />
     <TextInput style={styles.remark} value={value} onChangeText={onChange} maxLength={50} placeholder="填写要求" placeholderTextColor="#CACACC" editable={!disabled} onFocus={onFocus} onBlur={onBlur} />
   </View>;
 }

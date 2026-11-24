@@ -1,5 +1,5 @@
 import { usePathname } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Animated, Easing, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { useChannelWindow, type ChannelWindowParams } from "../channel-window";
@@ -8,6 +8,9 @@ import ChannelLobbyScreen from "../screens/ChannelLobbyScreen";
 // 打开时先快速响应，再在终点平稳减速；关闭时由慢到快离场。
 const OPEN_EASING = Easing.bezier(0.16, 1, 0.3, 1);
 const CLOSE_EASING = Easing.bezier(0.4, 0, 1, 1);
+// 二级页让位延迟：新页面压在窗口下面做原生转场（push 约 300-400ms），必须等它盖满屏幕后
+// 再隐藏窗口，否则转场期间会露出窗口底下的原页面
+const SECONDARY_COVER_DELAY_MS = 400;
 
 export function ChannelWindowHost() {
   const { mode, params, origin, point } = useChannelWindow();
@@ -15,7 +18,36 @@ export function ChannelWindowHost() {
   const { width, height } = useWindowDimensions();
   const [mounted, setMounted] = useState<ChannelWindowParams | null>(null);
   const [progress] = useState(() => new Animated.Value(0));
-  const secondary = pathname.startsWith("/club/channel-room-management") || pathname.startsWith("/club/channel-dispatch");
+  // 大厅窗口压在路由栈之上（zIndex 90），打开期间全屏接管点击，路由栈只会被房间自身的跳转
+  // 改变（相册 /media-picker、成员主页/私信、派单进度 /match/matching、订单页、房管理/代客
+  // 派单二级页、App 内 WebView 等）。栈顶一旦偏离打开时所在的页面，必须隐藏窗口让位给新页面，
+  // 否则新页面会被盖在窗口下面（如点发送图片后相册打开在房间下一层）；返回原页面时窗口自动恢复。
+  // 注意不能用路由白名单判断：房间还能从私信页等页面打开/恢复，白名单会把这些底页误判成二级页
+  const basePathnameRef = useRef<string | null>(null);
+  const prevModeRef = useRef(mode);
+  useEffect(() => {
+    // 只在进入 open 的瞬间记录锚点页（含从最小化恢复）；打开期间的路由变化只用于对比，不重录锚点
+    if (mode === "open" && prevModeRef.current !== "open") {
+      basePathnameRef.current = pathname;
+    }
+    // 关闭/最小化时清掉锚点：下次在其他页面打开时第一帧不会被旧锚点误判成二级页
+    if (mode !== "open") {
+      basePathnameRef.current = null;
+    }
+    prevModeRef.current = mode;
+  }, [mode, pathname]);
+  // 栈顶偏离锚点 = 房间内发起了跳转：立即停掉窗口交互（转场期间不可再点房间），
+  // 但窗口本身延迟 SECONDARY_COVER_DELAY_MS 再隐藏，让新页面先在窗口下面完成转场
+  const routeDiverged = mode === "open" && basePathnameRef.current != null && pathname !== basePathnameRef.current;
+  const [secondary, setSecondary] = useState(false);
+  useEffect(() => {
+    if (!routeDiverged) {
+      setSecondary(false);
+      return;
+    }
+    const timer = setTimeout(() => { setSecondary(true); }, SECONDARY_COVER_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [routeDiverged]);
 
   useEffect(() => {
     if (mode === "open" && params) {
@@ -51,7 +83,7 @@ export function ChannelWindowHost() {
   ] : [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }) }];
 
   return (
-    <View pointerEvents={secondary || mode !== "open" ? "none" : "auto"} style={[StyleSheet.absoluteFill, { zIndex: 90, display: secondary ? "none" : "flex" }]}>
+    <View pointerEvents={routeDiverged || secondary || mode !== "open" ? "none" : "auto"} style={[StyleSheet.absoluteFill, { zIndex: 90, display: secondary ? "none" : "flex" }]}>
       <Animated.View style={{ flex: 1, opacity: progress, transform }}>
         <ChannelLobbyScreen key={`${mounted.clubId}:${mounted.channelId}:${mounted.roomId ?? ""}`} windowParams={mounted} />
       </Animated.View>
