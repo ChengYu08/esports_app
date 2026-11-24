@@ -9,7 +9,12 @@ import { RankingAvatar } from "./RankingAvatar";
 
 const ART_WIDTH = 382;
 const ART_HEIGHT = 130;
+const CARD_HEIGHT = 166;
+const PODIUM_BASE_TOP = 101;
+// 只拉长头像下方的底图，给两行指标留空间。
+const PODIUM_BASE_SCALE = (CARD_HEIGHT - PODIUM_BASE_TOP) / (ART_HEIGHT - PODIUM_BASE_TOP);
 const PLACE_WIDTH = 118;
+const METRIC_WIDTH = 100;
 const NUMBER_FONT = "Rank-Podium-Numbers";
 const numberFonts = {
   [NUMBER_FONT]: require("../../../../assets/fonts/ranking-podium-numbers.ttf"),
@@ -80,6 +85,8 @@ export function LastWeekPodium({
   const scale = width / ART_WIDTH;
   const theme = podiumThemes[board];
   const winners = data?.boards[board] ?? [];
+  const hasWinners = winners.length > 0;
+  const labelSize = Math.max(9.5, 10 * scale);
   const period = data?.weekStart && data?.weekEnd
     ? `${data.weekStart.replaceAll("-", ".")}–${data.weekEnd.replaceAll("-", ".")}`
     : "";
@@ -91,7 +98,7 @@ export function LastWeekPodium({
         {period ? <Text style={styles.date}>{period}</Text> : null}
       </View>
       <View
-        style={styles.art}
+        style={[styles.art, { aspectRatio: ART_WIDTH / (hasWinners ? CARD_HEIGHT : ART_HEIGHT) }]}
         onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
       >
         <Image
@@ -99,9 +106,23 @@ export function LastWeekPodium({
           source={theme.image}
           recyclingKey={board}
           contentFit="fill"
-          style={StyleSheet.absoluteFill}
+          style={styles.artwork}
         />
-        {winners.length === 0 ? (
+        {hasWinners && scale > 0 ? (
+          <View style={[styles.podiumBase, { height: (CARD_HEIGHT - PODIUM_BASE_TOP) * scale }]}>
+            <Image
+              accessible={false}
+              source={theme.image}
+              recyclingKey={board}
+              contentFit="fill"
+              style={[
+                styles.artwork,
+                { top: -PODIUM_BASE_TOP * PODIUM_BASE_SCALE * scale, height: ART_HEIGHT * PODIUM_BASE_SCALE * scale },
+              ]}
+            />
+          </View>
+        ) : null}
+        {!hasWinners ? (
           <View style={styles.status}>
             {error ? (
               <Pressable accessibilityRole="button" onPress={onRetry}>
@@ -122,7 +143,10 @@ export function LastWeekPodium({
           const score = Number.isFinite(winner.metricValue)
             ? metricFormatter.format(winner.metricValue)
             : "--";
-          const scoreSize = Math.min(rank === 1 ? 15 : 10, 98 / score.length) * scale;
+          // 数字比逗号和小数点宽，按数字字体的字宽上限估算一行需要的空间。
+          const digits = score.replace(/[,.]/g, "").length;
+          const scoreWidth = digits * 0.93 + (score.length - digits) * 0.3;
+          const scoreSize = Math.min(rank === 1 ? 16 : 14, (METRIC_WIDTH - 4) / scoreWidth) * scale;
           const avatar = <RankingAvatar uri={winner.avatar} size={place.diameter * scale} />;
 
           return (
@@ -151,17 +175,18 @@ export function LastWeekPodium({
                 numberOfLines={1}
                 style={[
                   styles.name,
-                  { fontSize: nameSize, lineHeight: nameSize * 1.2, marginTop: scale, maxWidth: 100 * scale },
+                  { fontSize: nameSize, lineHeight: nameSize * 1.2, marginTop: 8 * scale, maxWidth: 100 * scale },
                 ]}
               >
                 {winner.nickname}
               </Text>
-              <View style={[styles.metric, { marginTop: 2 * scale }]}>
+              <View style={[styles.metric, { marginTop: 7 * scale, rowGap: 3 * scale, maxWidth: METRIC_WIDTH * scale }]}>
                 <Text
                   allowFontScaling={false}
-                  style={[styles.metricLabel, { fontSize: 9 * scale, lineHeight: 10 * scale }]}
+                  numberOfLines={1}
+                  style={[styles.metricLabel, { fontSize: labelSize, lineHeight: labelSize * 1.2 }]}
                 >
-                  {theme.metricLabel}：
+                  {theme.metricLabel}
                 </Text>
                 <Text
                   allowFontScaling={false}
@@ -196,13 +221,16 @@ const styles = StyleSheet.create({
   },
   title: { fontFamily: SYSTEM_FONT, fontSize: 12, lineHeight: 18, fontWeight: "600", color: "#211523" },
   date: { fontFamily: SYSTEM_FONT, fontSize: 10, lineHeight: 14, color: "#656566" },
-  art: { aspectRatio: ART_WIDTH / ART_HEIGHT, borderRadius: 12, overflow: "hidden", backgroundColor: "#F3F3F5" },
+  art: { borderRadius: 12, overflow: "hidden", backgroundColor: "#F3F3F5" },
+  artwork: { position: "absolute", top: 0, width: "100%", aspectRatio: ART_WIDTH / ART_HEIGHT },
+  podiumBase: { position: "absolute", bottom: 0, width: "100%", overflow: "hidden" },
   place: { position: "absolute", alignItems: "center" },
   name: { fontFamily: SYSTEM_FONT, fontWeight: "700", color: "#211523", includeFontPadding: false },
-  metric: { flexDirection: "row", alignItems: "baseline", maxWidth: "100%" },
-  metricLabel: { fontFamily: SYSTEM_FONT, fontWeight: "700", color: "#211523", includeFontPadding: false },
+  metric: { alignItems: "center" },
+  metricLabel: { fontFamily: SYSTEM_FONT, fontWeight: "600", color: "#211523", includeFontPadding: false },
   score: {
-    flexShrink: 1,
+    maxWidth: "100%",
+    textAlign: "center",
     includeFontPadding: false,
     textShadowOffset: { width: 0, height: 0 },
     textShadowRadius: 1,
