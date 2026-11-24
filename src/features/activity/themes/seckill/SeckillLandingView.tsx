@@ -129,7 +129,9 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
     [queryClient],
   );
 
-  const showCountdown = computed.status === "ACTIVE" || computed.status === "NOT_STARTED";
+  const showCountdown =
+    !showGoUse &&
+    (computed.status === "ACTIVE" || computed.status === "NOT_STARTED");
   const countdownLabel =
     computed.status === "NOT_STARTED"
       ? `距开抢：${formatCountdown(countdownMs)}`
@@ -194,7 +196,16 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + FOOTER_CONTENT_BOTTOM }]}>
         <View style={styles.ctaWrap}>
-          {showCountdown ? (
+          {showGoUse ? (
+            <View style={styles.grabbedBadgeWrap} pointerEvents="none">
+              <Image
+                source={{ uri: ACTIVITY_SECKILL_ASSETS.grabbedBadge }}
+                style={styles.grabbedBadgeImage}
+                contentFit="contain"
+                accessibilityLabel="已抢到"
+              />
+            </View>
+          ) : showCountdown ? (
             <View style={styles.countdownWrap}>
               <Image
                 source={{ uri: ACTIVITY_SECKILL_ASSETS.countdownBg }}
@@ -243,7 +254,6 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
                 style={styles.joinBg}
                 contentFit="fill"
               />
-              {stockText(STOCK_COLOR_JOIN)}
             </Pressable>
           ) : computed.status === "SOLD_OUT" ? (
             <Pressable
@@ -429,10 +439,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     alignItems: "center",
     justifyContent: "center",
-    transform: [{ translateX: 75 }, { translateY: -2 }],
+    transform: [{ translateX: 70 }, { translateY: 0 }],
   },
   countdownBg: {
     ...StyleSheet.absoluteFill,
+  },
+  grabbedBadgeWrap: {
+    zIndex: 1,
+    marginBottom: -COUNTDOWN_OVERLAP,
+    // 资源 550×159 @3x，再缩放到 95%
+    width: (550 / 3) * 0.9,
+    height: (159 / 3) * 0.9,
+    alignItems: "center",
+    justifyContent: "center",
+    transform: [{ translateX: 70 }, { translateY: 0 }],
+  },
+  grabbedBadgeImage: {
+    width: "100%",
+    height: "100%",
   },
   countdownText: {
     width: "100%",

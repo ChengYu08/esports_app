@@ -11,6 +11,7 @@ export const ACTIVITY_SECKILL_ASSETS = {
   joinBtn: `${OSS_BASE}/activity_seckill_join.png`,
   grabCouponBtn: `${OSS_BASE}/activity_seckill_grab_coupon.png`,
   goUseBtn: `${OSS_BASE}/activity_seckill_go_use.png`,
+  grabbedBadge: `${OSS_BASE}/activity_seckill_coupon_grabed_badge.png`,
   matchingBtn: `${OSS_BASE}/activity_seckill_matching.png`,
   soldOutBtn: `${OSS_BASE}/activity_seckill_sold_out.png`,
   incomingBtn: `${OSS_BASE}/activity_seckill_incoming.png`,
