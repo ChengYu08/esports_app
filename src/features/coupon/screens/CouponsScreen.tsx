@@ -66,17 +66,18 @@ export default function CouponsScreen() {
 
   const onEndReached = useCallback(() => {
     if (
-      listQuery.hasNextPage &&
-      !listQuery.isFetching &&
-      !listQuery.isError
+      !listQuery.hasNextPage ||
+      listQuery.isFetchingNextPage ||
+      listQuery.isError
     ) {
-      void listQuery.fetchNextPage();
+      return;
     }
+    void listQuery.fetchNextPage();
   }, [
     listQuery.fetchNextPage,
     listQuery.hasNextPage,
     listQuery.isError,
-    listQuery.isFetching,
+    listQuery.isFetchingNextPage,
   ]);
 
   const renderItem = useCallback<ListRenderItem<MyActivityCoupon>>(
@@ -138,8 +139,10 @@ export default function CouponsScreen() {
         loading={listQuery.isFetchingNextPage}
         hasMore={Boolean(listQuery.hasNextPage)}
         pageCount={listQuery.data?.pages.length}
+        showEndOnFirstPage
         failed={listQuery.isFetchNextPageError}
         onRetry={listQuery.fetchNextPage}
+        style={styles.loadMoreFooter}
       />
     );
   }, [
@@ -215,6 +218,10 @@ const styles = StyleSheet.create({
   },
   separator: {
     height: 16,
+  },
+  // 对齐 Figma LoadMore：py 12、文案「没有更多啦～」
+  loadMoreFooter: {
+    paddingVertical: 12,
   },
   emptyWrap: {
     flexGrow: 1,
