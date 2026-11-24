@@ -1,5 +1,5 @@
 import { useAuthStore } from "@esports/auth";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useIsFocused } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import {
@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { openActivityCouponUse } from "@/features/activity/open-activity-coupon-use";
 import {
   COUPON_PAGE_SIZE,
   couponTabToStatus,
@@ -33,6 +34,7 @@ const keyExtractor = (item: MyActivityCoupon) => String(item.userCouponId);
 export default function CouponsScreen() {
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
+  const queryClient = useQueryClient();
   const accessToken = useAuthStore((state) => state.accessToken);
   const [tab, setTab] = useState<CouponListTab>("ALL");
   const enabled = Boolean(accessToken) && focused;
@@ -80,9 +82,16 @@ export default function CouponsScreen() {
     listQuery.isFetchingNextPage,
   ]);
 
+  const handleUseCoupon = useCallback(
+    (coupon: MyActivityCoupon) => {
+      void openActivityCouponUse(coupon.userCouponId, queryClient);
+    },
+    [queryClient],
+  );
+
   const renderItem = useCallback<ListRenderItem<MyActivityCoupon>>(
-    ({ item }) => <CouponCard coupon={item} />,
-    [],
+    ({ item }) => <CouponCard coupon={item} onUse={handleUseCoupon} />,
+    [handleUseCoupon],
   );
 
   const listEmpty = useMemo(() => {

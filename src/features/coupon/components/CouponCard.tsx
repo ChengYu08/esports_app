@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { useId } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, {
   ClipPath,
   Defs,
@@ -28,6 +28,8 @@ type CouponCardProps = {
   coupon: MyActivityCoupon;
   /** 是否展示右侧状态按钮，默认 true；成功弹窗等场景可隐藏 */
   showAction?: boolean;
+  /** 可用券点击「去使用」 */
+  onUse?: (coupon: MyActivityCoupon) => void;
 };
 
 /** Figma 票券外形：含左右外圆角、中间上下弧线缺口、中缝穿孔点 */
@@ -139,8 +141,12 @@ function CouponCardBackground() {
   );
 }
 
-/** 活动优惠券票券卡片（只展示，按钮无点击） */
-export function CouponCard({ coupon, showAction = true }: CouponCardProps) {
+/** 活动优惠券票券卡片；可用券可点右侧「去使用」。 */
+export function CouponCard({
+  coupon,
+  showAction = true,
+  onUse,
+}: CouponCardProps) {
   const usable = coupon.usable;
   const amount = couponDiscountAmount(coupon);
   const unit = couponDiscountUnit(coupon);
@@ -148,6 +154,7 @@ export function CouponCard({ coupon, showAction = true }: CouponCardProps) {
   const action = couponActionText(coupon);
   const expiry = formatCouponExpiry(coupon.validEndTime);
   const isPercentage = coupon.discountType === "PERCENTAGE";
+  const canUse = Boolean(showAction && usable && onUse);
 
   return (
     <View style={styles.card}>
@@ -207,12 +214,19 @@ export function CouponCard({ coupon, showAction = true }: CouponCardProps) {
         </View>
 
         {showAction ? (
-          <View
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={action}
+            disabled={!canUse}
+            onPress={() => {
+              if (canUse) {
+                onUse?.(coupon);
+              }
+            }}
             style={[
               styles.action,
               usable ? styles.actionUsable : styles.actionDisabled,
             ]}
-            pointerEvents="none"
           >
             <Text
               style={[
@@ -222,7 +236,7 @@ export function CouponCard({ coupon, showAction = true }: CouponCardProps) {
             >
               {action}
             </Text>
-          </View>
+          </Pressable>
         ) : null}
 
         {expiry ? (

@@ -1,7 +1,12 @@
 import { apiClient } from "@/core/network/api-client";
 import type { MyActivityCoupon, UserCouponStatus } from "@/features/coupon/api/coupon.types";
 
-import type { ActivityButtonStatus, ActivityDetail, ActivityPublishResult } from "./activity.types";
+import type {
+  ActivityButtonStatus,
+  ActivityDetail,
+  ActivityMatchPreview,
+  ActivityPublishResult,
+} from "./activity.types";
 
 type ApiEnvelope<T> = { success?: boolean; code?: string; info?: string; data?: T };
 
@@ -58,6 +63,36 @@ type ApiActivityPublishResult = {
   expireTime?: string;
 };
 
+type ApiActivityMatchPreview = {
+  activityId?: number | string;
+  activityType?: string | null;
+  activityCode?: string | null;
+  activityName?: string | null;
+  userCouponId?: number | string | null;
+  couponName?: string | null;
+  gameId?: number | string | null;
+  gameName?: string | null;
+  gameIconUrl?: string | null;
+  gameModeId?: number | string | null;
+  modeName?: string | null;
+  gameLevelId?: number | string | null;
+  levelName?: string | null;
+  gameServiceId?: number | string | null;
+  clubId?: number | string | null;
+  clubName?: string | null;
+  clubLogoUrl?: string | null;
+  clubMemberCount?: number | string | null;
+  serviceName?: string | null;
+  billingUnitCode?: string | null;
+  billingUnitName?: string | null;
+  unitDurationMinutes?: number | string | null;
+  quantity?: number | string | null;
+  needVoice?: boolean | null;
+  originalPrice?: number | string | null;
+  discountAmount?: number | string | null;
+  realPayAmount?: number | string | null;
+};
+
 const BUTTON_STATUSES: readonly ActivityButtonStatus[] = [
   "NOT_STARTED",
   "ACTIVE",
@@ -105,6 +140,61 @@ function readOptionalId(value: unknown): string | null {
   }
   const text = String(value).trim();
   return text || null;
+}
+
+function readOptionalNumber(value: unknown): number | null {
+  if (value == null || value === "") {
+    return null;
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) {
+    return null;
+  }
+  return parsed;
+}
+
+function mapActivityPublishResult(data: ApiActivityPublishResult, fallback: string): ActivityPublishResult {
+  if (!(data.requestNo || "").trim()) {
+    throw new Error(fallback);
+  }
+  return {
+    requestNo: String(data.requestNo).trim(),
+    roomId: data.roomId == null || data.roomId === "" ? null : String(data.roomId),
+    roomVersion: data.roomVersion == null ? null : Number(data.roomVersion),
+    expireTime: (data.expireTime || "").trim(),
+  };
+}
+
+function mapActivityMatchPreview(data: ApiActivityMatchPreview): ActivityMatchPreview {
+  return {
+    activityId: Math.trunc(toNumber(data.activityId)),
+    activityType: (data.activityType || "").trim(),
+    activityCode: (data.activityCode || "").trim(),
+    activityName: (data.activityName || "").trim(),
+    userCouponId: readOptionalNumber(data.userCouponId),
+    couponName: data.couponName ?? null,
+    gameId: readOptionalNumber(data.gameId),
+    gameName: data.gameName ?? null,
+    gameIconUrl: data.gameIconUrl ?? null,
+    gameModeId: readOptionalNumber(data.gameModeId),
+    modeName: data.modeName ?? null,
+    gameLevelId: readOptionalNumber(data.gameLevelId),
+    levelName: data.levelName ?? null,
+    gameServiceId: readOptionalNumber(data.gameServiceId),
+    clubId: readOptionalNumber(data.clubId),
+    clubName: data.clubName ?? null,
+    clubLogoUrl: data.clubLogoUrl ?? null,
+    clubMemberCount: readOptionalNumber(data.clubMemberCount),
+    serviceName: (data.serviceName || "").trim(),
+    billingUnitCode: data.billingUnitCode ?? null,
+    billingUnitName: data.billingUnitName ?? null,
+    unitDurationMinutes: readOptionalNumber(data.unitDurationMinutes),
+    quantity: Math.max(1, Math.trunc(toNumber(data.quantity) || 1)),
+    needVoice: data.needVoice !== false,
+    originalPrice: toNumber(data.originalPrice),
+    discountAmount: toNumber(data.discountAmount),
+    realPayAmount: toNumber(data.realPayAmount),
+  };
 }
 
 function mapMyActivityCoupon(data: ApiMyActivityCoupon): MyActivityCoupon {
@@ -207,13 +297,48 @@ export async function publishActivity(
     suppressRealNameRedirect: true,
   });
   const data = requireSuccess(response, "参与活动失败");
-  if (!(data.requestNo || "").trim()) {
-    throw new Error("参与活动失败");
+  return mapActivityPublishResult(data, "参与活动失败");
+}
+
+/** 活动需求确认页预览；用券场景优先只传 userCouponId。 */
+export async function previewActivityMatch(
+  payload: { userCouponId?: number; activityId?: number },
+  token: string,
+  signal?: AbortSignal,
+): Promise<ActivityMatchPreview> {
+  if (payload.userCouponId == null && payload.activityId == null) {
+    throw new Error("活动ID和用户优惠券ID不能同时为空");
   }
-  return {
-    requestNo: String(data.requestNo).trim(),
-    roomId: data.roomId == null || data.roomId === "" ? null : String(data.roomId),
-    roomVersion: data.roomVersion == null ? null : Number(data.roomVersion),
-    expireTime: (data.expireTime || "").trim(),
-  };
+  const response = await apiClient<ApiEnvelope<ApiActivityMatchPreview>>(
+    "/client/v1/activity/match/preview",
+    {
+      method: "POST",
+      token,
+      body: { action: payload },
+      signal,
+    },
+  );
+  const data = requireSuccess(response, "活动需求加载失败");
+  return mapActivityMatchPreview(data);
+}
+
+/** 使用活动优惠券创建匹配需求。 */
+export async function useActivityCoupon(
+  userCouponId: number,
+  needVoice: boolean,
+  token: string,
+  signal?: AbortSignal,
+): Promise<ActivityPublishResult> {
+  const response = await apiClient<ApiEnvelope<ApiActivityPublishResult>>(
+    "/client/v1/activity/coupon/use",
+    {
+      method: "POST",
+      token,
+      body: { action: { userCouponId, needVoice } },
+      signal,
+      suppressRealNameRedirect: true,
+    },
+  );
+  const data = requireSuccess(response, "用券失败，请稍后重试");
+  return mapActivityPublishResult(data, "用券失败，请稍后重试");
 }

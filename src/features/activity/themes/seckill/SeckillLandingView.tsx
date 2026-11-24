@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { router, type Href } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
@@ -16,7 +17,9 @@ import {
   formatCountdown,
   useActivityCountdown,
 } from "@/features/activity/hooks/use-activity-detail";
+import { openActivityCouponUse } from "@/features/activity/open-activity-coupon-use";
 import type { ActivityThemeProps } from "@/features/activity/themes/types";
+import type { MyActivityCoupon } from "@/features/coupon/api/coupon.types";
 import { fitContainSize } from "@/features/home/home-popup-layout";
 
 import { ACTIVITY_SECKILL_ASSETS } from "./assets";
@@ -35,6 +38,7 @@ const DIALOG_VERTICAL_INSET = 48;
 
 /** 秒杀活动 Theme：UI + 状态机 + 倒计时 + 预约/进试音房交互。 */
 export default function SeckillLandingView({ detail, insets, headerOffset }: ActivityThemeProps) {
+  const queryClient = useQueryClient();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { nowMs, offsetMs } = useActivityCountdown(detail.serverTime);
 
@@ -110,6 +114,20 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
     // typedRoutes 生成滞后时 /activity/rules 可能尚未入库，运行时路由文件已存在
     router.push("/activity/rules" as Href);
   }, [detail.rules]);
+
+  const handleGoUse = useCallback(() => {
+    if (!detail.usableUserCouponId) {
+      return;
+    }
+    void openActivityCouponUse(detail.usableUserCouponId, queryClient);
+  }, [detail.usableUserCouponId, queryClient]);
+
+  const handleClaimedUse = useCallback(
+    (coupon: MyActivityCoupon) => {
+      void openActivityCouponUse(coupon.userCouponId, queryClient);
+    },
+    [queryClient],
+  );
 
   const showCountdown = computed.status === "ACTIVE" || computed.status === "NOT_STARTED";
   const countdownLabel =
@@ -214,7 +232,11 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="去使用"
-              style={styles.joinButton}
+              onPress={handleGoUse}
+              style={({ pressed }) => [
+                styles.joinButton,
+                pressed && styles.joinPressed,
+              ]}
             >
               <Image
                 source={{ uri: ACTIVITY_SECKILL_ASSETS.goUseBtn }}
@@ -347,6 +369,7 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
         visible={claimSuccessVisible}
         coupon={claimedCoupon}
         onClose={closeClaimSuccessDialog}
+        onUse={handleClaimedUse}
       />
     </View>
   );

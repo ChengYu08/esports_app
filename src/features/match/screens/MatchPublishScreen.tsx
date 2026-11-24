@@ -2,9 +2,9 @@ import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
 import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
-import { Stack, router } from "expo-router";
+import { Stack, router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Keyboard,
@@ -20,10 +20,18 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
+  previewActivityMatch,
+  useActivityCoupon,
+} from "@/features/activity/api/activity.api";
+import type { ActivityMatchPreview } from "@/features/activity/api/activity.types";
+import {
   fetchActiveQuickMatch,
   publishQuickMatch,
 } from "@/features/match/api/match.api";
-import { isQuickMatchActive } from "@/features/match/api/match.types";
+import {
+  isQuickMatchActive,
+  type MatchVoiceOption,
+} from "@/features/match/api/match.types";
 import { ClubSelectSheet } from "@/features/match/components/ClubSelectSheet";
 import { FieldLabel } from "@/features/match/components/FieldLabel";
 import { MatchClubSelectChip } from "@/features/match/components/MatchClubSelectChip";
@@ -64,8 +72,31 @@ function HintText({ text }: { text: string }) {
   return <Text style={styles.hintText}>{text}</Text>;
 }
 
+function formatPreviewPrice(value: number): string {
+  if (!Number.isFinite(value)) return "0";
+  return Number(value.toFixed(2)).toString();
+}
+
+/** 用券预览字段：无有效 id 或名称为空则不展示该区域。 */
+function hasPreviewOption(
+  id: number | null | undefined,
+  name: string | null | undefined,
+): boolean {
+  return id != null && id > 0 && Boolean((name || "").trim());
+}
+
 export default function MatchPublishScreen() {
   const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ userCouponId?: string | string[] }>();
+  const rawUserCouponId = Array.isArray(params.userCouponId)
+    ? params.userCouponId[0]
+    : params.userCouponId;
+  const userCouponId = useMemo(() => {
+    const parsed = Number(rawUserCouponId);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : null;
+  }, [rawUserCouponId]);
+  const isCouponUse = userCouponId != null;
+
   const scrollRef = useRef<ScrollView>(null);
   const scrollAreaRef = useRef<View>(null);
   const remarkFieldRef = useRef<View>(null);
@@ -75,13 +106,57 @@ export default function MatchPublishScreen() {
   const [clubSheetVisible, setClubSheetVisible] = useState(false);
   const [exitRoomPromptVisible, setExitRoomPromptVisible] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [couponPreview, setCouponPreview] = useState<ActivityMatchPreview | null>(
+    null,
+  );
+  const [couponPreviewLoading, setCouponPreviewLoading] = useState(isCouponUse);
+  const [couponVoice, setCouponVoice] = useState<MatchVoiceOption>("需试音");
   const pendingPublishRef = useRef<(() => Promise<void>) | null>(null);
   const joinedRoomRef = useRef<VoiceRoomDetail | null>(null);
   const checkingJoinedRoomRef = useRef(false);
 
   const user = useAuthStore((state) => state.user);
-  const form = useMatchForm();
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const form = useMatchForm({ enabled: !isCouponUse });
   const { restoring } = useRestoreActiveMatch();
+
+  useEffect(() => {
+    if (!isCouponUse || userCouponId == null) {
+      setCouponPreview(null);
+      setCouponPreviewLoading(false);
+      return;
+    }
+    if (!accessToken) {
+      setCouponPreviewLoading(false);
+      showToast("请先登录");
+      if (router.canGoBack()) router.back();
+      else router.replace("/");
+      return;
+    }
+    let cancelled = false;
+    setCouponPreviewLoading(true);
+    void (async () => {
+      try {
+        const preview = await previewActivityMatch(
+          { userCouponId },
+          accessToken,
+        );
+        if (cancelled) return;
+        setCouponPreview(preview);
+        setCouponVoice(preview.needVoice ? "需试音" : "不试音");
+      } catch (error) {
+        if (cancelled) return;
+        showToast(error instanceof Error ? error.message : "活动需求加载失败");
+        if (router.canGoBack()) router.back();
+        else router.replace("/");
+      } finally {
+        if (!cancelled) setCouponPreviewLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, isCouponUse, userCouponId]);
 
   const ensureRemarkAboveKeyboard = useCallback(() => {
     const scrollView = scrollRef.current;
@@ -159,6 +234,125 @@ export default function MatchPublishScreen() {
     [],
   );
 
+  const resolvePublishToken = useCallback(() => {
+    return (isCouponUse ? accessToken : form.token) || null;
+  }, [accessToken, form.token, isCouponUse]);
+
+  const handleAfterPublishSuccess = useCallback(
+    async (
+      result: { requestNo: string; expireTime?: string | null },
+      needVoice: boolean,
+      token: string,
+      game?: { id: string; name: string; iconUrl?: string } | null,
+    ) => {
+      const expireTime = result.expireTime || undefined;
+      if (needVoice) {
+        await openAuditionRoom(result.requestNo, token, {
+          expireTime,
+          game: game ?? null,
+        });
+        return;
+      }
+      goMatching(result.requestNo, expireTime, game ?? null);
+    },
+    [goMatching],
+  );
+
+  const handlePublishError = useCallback(
+    async (message: string, token: string) => {
+      if (await promptSelfRealNameIfNeeded(message)) {
+        return;
+      }
+      if (isExistingDispatchConflictMessage(message)) {
+        try {
+          const active = await fetchActiveQuickMatch(token);
+          if (active && isQuickMatchActive(active)) {
+            const activeGame =
+              active.gameId && active.gameName
+                ? { id: active.gameId, name: active.gameName }
+                : null;
+            if (active.needVoice === false) {
+              goMatching(active.requestNo, active.expireTime, activeGame);
+              return;
+            }
+            const entered = await openAuditionRoom(active.requestNo, token, {
+              expireTime: active.expireTime,
+              game: activeGame,
+            });
+            if (!entered) {
+              goMatching(active.requestNo, active.expireTime, activeGame);
+            }
+            return;
+          }
+        } catch {
+          // ignore
+        }
+      }
+      showToast(message);
+    },
+    [goMatching],
+  );
+
+  const runCouponPublish = useCallback(async () => {
+    const token = resolvePublishToken();
+    if (!token || userCouponId == null) {
+      showToast("请先登录");
+      return;
+    }
+    if (submitting) return;
+
+    const needVoice = couponVoice === "需试音";
+    if (needVoice && !(await ensureRealNameBeforeVoiceRoomEnter())) {
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const joinedRoom = joinedRoomRef.current;
+      joinedRoomRef.current = null;
+      const joinedRoomId = joinedRoom ? resolveVoiceRoomId(joinedRoom) : null;
+      if (needVoice && joinedRoom && joinedRoomId && user?.id) {
+        await exitOccupiedVoiceRoom(
+          {
+            roomId: joinedRoomId,
+            roomVersion: joinedRoom.roomVersion ?? "1",
+            creatorUserId: joinedRoom.creatorUserId,
+            rongChatroomId: joinedRoom.rongChatroomId,
+          },
+          String(user.id),
+          token,
+        );
+      }
+
+      const result = await useActivityCoupon(userCouponId, needVoice, token);
+      const game =
+        couponPreview?.gameId && couponPreview.gameName
+          ? {
+              id: String(couponPreview.gameId),
+              name: couponPreview.gameName,
+              ...(couponPreview.gameIconUrl
+                ? { iconUrl: couponPreview.gameIconUrl }
+                : {}),
+            }
+          : null;
+      await handleAfterPublishSuccess(result, needVoice, token, game);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "用券失败，请稍后重试";
+      await handlePublishError(message, token);
+    } finally {
+      setSubmitting(false);
+    }
+  }, [
+    couponPreview,
+    couponVoice,
+    handleAfterPublishSuccess,
+    handlePublishError,
+    resolvePublishToken,
+    submitting,
+    user?.id,
+    userCouponId,
+  ]);
+
   const runPublish = useCallback(async () => {
     if (!form.token) {
       showToast("请先登录");
@@ -224,65 +418,64 @@ export default function MatchPublishScreen() {
       );
 
       const selectedGame = form.games.find((item) => item.id === form.gameId);
-      if (needVoice) {
-        // 需试音：直接进试音房，不落匹配等待页；选人由房内「选择陪玩」再 push
-        // replace：替换发布页，避免语聊房返回又回到发布表单（与不试音 goMatching 一致）
-        await openAuditionRoom(result.requestNo, form.token, {
-          expireTime: result.expireTime,
-          game: selectedGame ?? null,
-        });
-      } else {
-        goMatching(result.requestNo, result.expireTime, selectedGame ?? null);
-      }
+      await handleAfterPublishSuccess(
+        result,
+        needVoice,
+        form.token,
+        selectedGame ?? null,
+      );
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "发布失败，请重试";
-      // publish 返回未实名：需试音/不试音都弹「去实名」
-      if (await promptSelfRealNameIfNeeded(message)) {
-        return;
-      }
-      // 已有未过期派单：查 active → ensure 进试音房；进房失败再回退匹配中页。
-      if (isExistingDispatchConflictMessage(message)) {
-        try {
-          const active = await fetchActiveQuickMatch(form.token);
-          if (active && isQuickMatchActive(active)) {
-            const activeGame =
-              active.gameId && active.gameName
-                ? { id: active.gameId, name: active.gameName }
-                : null;
-            if (active.needVoice === false) {
-              goMatching(active.requestNo, active.expireTime, activeGame);
-              return;
-            }
-            const entered = await openAuditionRoom(
-              active.requestNo,
-              form.token,
-              {
-                expireTime: active.expireTime,
-                game: activeGame,
-              },
-            );
-            if (!entered) {
-              goMatching(active.requestNo, active.expireTime, activeGame);
-            }
-            return;
-          }
-        } catch {
-          // 恢复查询失败则落回原错误文案
-        }
-      }
-      showToast(message);
+      await handlePublishError(message, form.token);
     } finally {
       setSubmitting(false);
     }
-  }, [form, goMatching, submitting, user]);
+  }, [
+    form,
+    handleAfterPublishSuccess,
+    handlePublishError,
+    submitting,
+    user?.id,
+  ]);
 
   const handlePublish = useCallback(async () => {
-    // 先完成表单必填校验，再查语聊房，避免未选俱乐部等就弹退房提示
-    if (!form.token) {
+    const token = resolvePublishToken();
+    if (!token) {
       showToast("请先登录");
       return;
     }
+
+    if (isCouponUse) {
+      if (couponVoice !== "需试音") {
+        joinedRoomRef.current = null;
+        void runCouponPublish();
+        return;
+      }
+      if (checkingJoinedRoomRef.current || submitting) return;
+      checkingJoinedRoomRef.current = true;
+      try {
+        const joined = await getOccupiedVoiceRoom(token);
+        const joinedId = resolveVoiceRoomId(joined);
+        if (joined && joinedId) {
+          joinedRoomRef.current = joined;
+          pendingPublishRef.current = runCouponPublish;
+          setExitRoomPromptVisible(true);
+          return;
+        }
+        joinedRoomRef.current = null;
+        void runCouponPublish();
+      } catch (error) {
+        showToast(
+          error instanceof Error ? error.message : "查询语聊房状态失败，请重试",
+        );
+      } finally {
+        checkingJoinedRoomRef.current = false;
+      }
+      return;
+    }
+
+    // 先完成表单必填校验，再查语聊房，避免未选俱乐部等就弹退房提示
     if (!form.club?.id) {
       showToast("请先选择俱乐部");
       return;
@@ -308,7 +501,7 @@ export default function MatchPublishScreen() {
     if (checkingJoinedRoomRef.current || submitting) return;
     checkingJoinedRoomRef.current = true;
     try {
-      const joined = await getOccupiedVoiceRoom(form.token);
+      const joined = await getOccupiedVoiceRoom(token);
       const joinedId = resolveVoiceRoomId(joined);
       if (joined && joinedId) {
         joinedRoomRef.current = joined;
@@ -325,7 +518,15 @@ export default function MatchPublishScreen() {
     } finally {
       checkingJoinedRoomRef.current = false;
     }
-  }, [form, runPublish, submitting]);
+  }, [
+    couponVoice,
+    form,
+    isCouponUse,
+    resolvePublishToken,
+    runCouponPublish,
+    runPublish,
+    submitting,
+  ]);
 
   return (
     <View style={styles.root}>
@@ -358,12 +559,14 @@ export default function MatchPublishScreen() {
                 style={styles.backIcon}
               />
             </Pressable>
-            <Text style={styles.navTitle}>一键匹配</Text>
+            <Text style={styles.navTitle}>
+              {isCouponUse ? "秒杀下单" : "一键匹配"}
+            </Text>
             <View style={styles.navRight} />
           </View>
         </View>
 
-        {restoring ? (
+        {restoring || couponPreviewLoading ? (
           <View style={styles.restoring}>
             <ActivityIndicator color="#FE4267" />
           </View>
@@ -385,6 +588,114 @@ export default function MatchPublishScreen() {
                 }}
                 scrollEventThrottle={16}
               >
+                {isCouponUse && couponPreview ? (
+                  <>
+                    {hasPreviewOption(couponPreview.gameId, couponPreview.gameName) ? (
+                      <View style={styles.field}>
+                        <FieldLabel label="游戏" required />
+                        <View style={styles.gameOptions}>
+                          <MatchGameOptionChip
+                            label={(couponPreview.gameName || "").trim()}
+                            icon={
+                              couponPreview.gameIconUrl
+                                ? { uri: couponPreview.gameIconUrl }
+                                : undefined
+                            }
+                            iconFallback
+                            selected
+                            disabled
+                          />
+                        </View>
+                      </View>
+                    ) : null}
+
+                    {hasPreviewOption(couponPreview.clubId, couponPreview.clubName) ? (
+                      <View style={styles.field}>
+                        <FieldLabel label="俱乐部" required />
+                        <View style={styles.options}>
+                          <MatchClubSelectChip
+                            label={(couponPreview.clubName || "").trim()}
+                            selected
+                            disabled
+                          />
+                        </View>
+                      </View>
+                    ) : null}
+
+                    {hasPreviewOption(couponPreview.gameModeId, couponPreview.modeName) ? (
+                      <View style={styles.field}>
+                        <FieldLabel label="模式" required />
+                        <View style={styles.options}>
+                          <MatchOptionChip
+                            label={(couponPreview.modeName || "").trim()}
+                            selected
+                            disabled
+                          />
+                        </View>
+                      </View>
+                    ) : null}
+
+                    {hasPreviewOption(couponPreview.gameLevelId, couponPreview.levelName) ? (
+                      <View style={styles.field}>
+                        <FieldLabel label="等级" required />
+                        <View style={styles.options}>
+                          <MatchOptionChip
+                            label={(couponPreview.levelName || "").trim()}
+                            selected
+                            disabled
+                          />
+                        </View>
+                      </View>
+                    ) : null}
+
+                    {(couponPreview.serviceName || "").trim() ? (
+                      <View style={styles.field}>
+                        <FieldLabel label="服务" required />
+                        <View style={styles.options}>
+                          <MatchOptionChip
+                            label={(couponPreview.serviceName || "").trim()}
+                            selected
+                            disabled
+                          />
+                        </View>
+                      </View>
+                    ) : null}
+
+                    <View style={[styles.field, styles.fieldCenter]}>
+                      <FieldLabel label="数量" required />
+                      <MatchStepper
+                        value={couponPreview.quantity}
+                        disabled
+                        onChange={() => undefined}
+                      />
+                    </View>
+
+                    <View style={styles.field}>
+                      <FieldLabel label="试音" required />
+                      <View style={styles.options}>
+                        {MATCH_VOICE_OPTIONS.map((option) => (
+                          <MatchOptionChip
+                            key={option}
+                            label={option}
+                            selected={couponVoice === option}
+                            onPress={() => setCouponVoice(option)}
+                          />
+                        ))}
+                      </View>
+                    </View>
+
+                    <View style={[styles.field, styles.fieldCenter]}>
+                      <FieldLabel label="预估价格" required />
+                      <View style={styles.priceRow}>
+                        <Text style={styles.priceText}>
+                          {formatPreviewPrice(couponPreview.realPayAmount)}
+                        </Text>
+                        <Text style={styles.diamondUnit}>钻石</Text>
+                      </View>
+                    </View>
+                  </>
+                ) : (
+                  <>
                 <View style={styles.field}>
                   <FieldLabel label="游戏" required />
                   <View style={styles.gameOptions}>
@@ -593,6 +904,8 @@ export default function MatchPublishScreen() {
                     <Text style={styles.diamondUnit}>钻石</Text>
                   </View>
                 </View>
+                  </>
+                )}
               </ScrollView>
             </View>
 
@@ -606,7 +919,11 @@ export default function MatchPublishScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="立即发布，匹配陪玩"
-                  disabled={submitting || form.remarkOverLimit}
+                  disabled={
+                    submitting ||
+                    (!isCouponUse && form.remarkOverLimit) ||
+                    (isCouponUse && !couponPreview)
+                  }
                   onPress={handlePublish}
                   style={({ pressed }) => [
                     styles.publishWrap,
@@ -619,7 +936,9 @@ export default function MatchPublishScreen() {
                     end={{ x: 1, y: 1 }}
                     style={[
                       styles.publishButton,
-                      (submitting || form.remarkOverLimit) &&
+                      (submitting ||
+                        (!isCouponUse && form.remarkOverLimit) ||
+                        (isCouponUse && !couponPreview)) &&
                         styles.publishDisabled,
                     ]}
                   >
@@ -634,17 +953,19 @@ export default function MatchPublishScreen() {
         )}
       </KeyboardAvoidingView>
 
-      <ClubSelectSheet
-        visible={clubSheetVisible}
-        clubs={form.clubs}
-        selectedClubId={form.club?.id ?? null}
-        loading={form.clubsLoading}
-        onClose={() => setClubSheetVisible(false)}
-        onConfirm={(nextClub) => {
-          form.selectClub(nextClub);
-          setClubSheetVisible(false);
-        }}
-      />
+      {isCouponUse ? null : (
+        <ClubSelectSheet
+          visible={clubSheetVisible}
+          clubs={form.clubs}
+          selectedClubId={form.club?.id ?? null}
+          loading={form.clubsLoading}
+          onClose={() => setClubSheetVisible(false)}
+          onConfirm={(nextClub) => {
+            form.selectClub(nextClub);
+            setClubSheetVisible(false);
+          }}
+        />
+      )}
 
       <AppPrompt
         visible={exitRoomPromptVisible}

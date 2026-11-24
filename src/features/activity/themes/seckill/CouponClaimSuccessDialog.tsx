@@ -8,6 +8,8 @@ type CouponClaimSuccessDialogProps = {
   visible: boolean;
   coupon: MyActivityCoupon | null;
   onClose: () => void;
+  /** 「立即使用」：关弹窗后进入用券发布流 */
+  onUse?: (coupon: MyActivityCoupon) => void;
 };
 
 const DIALOG_WIDTH = 327;
@@ -15,12 +17,13 @@ const BUTTON_GRADIENT = ["#FFEE56", "#FFD771"] as const;
 
 /**
  * 抢券成功弹窗（对齐 Figma 3630:140555）。
- * 「立即使用」与右上角关闭均只关闭弹窗，不做用券跳转。
+ * 「立即使用」进入用券流；右上角关闭仅关弹窗。
  */
 export function CouponClaimSuccessDialog({
   visible,
   coupon,
   onClose,
+  onUse,
 }: CouponClaimSuccessDialogProps) {
   return (
     <Modal
@@ -63,7 +66,14 @@ export function CouponClaimSuccessDialog({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="立即使用"
-            onPress={onClose}
+            onPress={() => {
+              if (coupon && onUse) {
+                onClose();
+                onUse(coupon);
+                return;
+              }
+              onClose();
+            }}
             style={({ pressed }) => [styles.useButton, pressed && styles.usePressed]}
           >
             <LinearGradient

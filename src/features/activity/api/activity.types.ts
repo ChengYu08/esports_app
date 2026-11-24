@@ -53,3 +53,34 @@ export type ActivityPublishResult = {
   roomVersion: number | null;
   expireTime: string;
 };
+
+/** 活动需求确认页预览（对齐 /client/v1/activity/match/preview）。 */
+export type ActivityMatchPreview = {
+  activityId: number;
+  activityType: string;
+  activityCode: string;
+  activityName: string;
+  userCouponId: number | null;
+  couponName: string | null;
+  gameId: number | null;
+  gameName: string | null;
+  gameIconUrl: string | null;
+  gameModeId: number | null;
+  modeName: string | null;
+  gameLevelId: number | null;
+  levelName: string | null;
+  gameServiceId: number | null;
+  clubId: number | null;
+  clubName: string | null;
+  clubLogoUrl: string | null;
+  clubMemberCount: number | null;
+  serviceName: string;
+  billingUnitCode: string | null;
+  billingUnitName: string | null;
+  unitDurationMinutes: number | null;
+  quantity: number;
+  needVoice: boolean;
+  originalPrice: number;
+  discountAmount: number;
+  realPayAmount: number;
+};
