@@ -132,6 +132,9 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   // 麦位状态手动刷新入口：弹窗（连麦管理/排队列表）打开时补拉一次最新快照（对齐 PC 端打开即 refresh）；
   // 返回本次补拉是否成功，弹窗据此展示失败重试态
   const refreshMicRef = useRef<(() => Promise<boolean>) | null>(null);
+  // 房间状态全量手动刷新入口：在房人员弹窗打开时补拉（成员/人数/麦位同批落地，避免标题与列表错位）；
+  // 实际逻辑由房间 effect 注入，引用稳定供弹窗 effect 依赖
+  const refreshRoomRef = useRef<(() => Promise<boolean>) | null>(null);
   const memberRolesRef = useRef<{ chatroomId: string; roles: Awaited<ReturnType<typeof fetchChannelMemberRoles>> } | null>(null);
 
   /** 结束等待中的开麦确认；没有等待中的请求时不做任何事 */
@@ -516,7 +519,8 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           channelRoomApi.permissions(roomId, accessToken).catch(() => null),
         ]);
         const roomMembers = Array.isArray(memberSnapshot?.members) ? memberSnapshot.members.filter((member) => member && typeof member === "object") : [];
-        const ids = [...new Set([...roomMembers.map((member) => String(member.userId)), ...snapshot.seats.map((seat) => String(seat.userId))])];
+        // 过滤空 userId：空麦位若带回 null/undefined 会被 String() 变成幽灵成员行
+        const ids = [...new Set([...roomMembers.map((member) => String(member.userId)), ...snapshot.seats.map((seat) => String(seat.userId))])].filter((id) => id && id !== "null" && id !== "undefined");
         await useUserProfileStore.getState().hydrateProfiles(ids, accessToken);
         if (!active) {
           return false;
@@ -566,6 +570,17 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         return false;
       }
     };
+    // 供在房人员弹窗打开时全量补拉（effect 重挂后指向最新 refresh 实例）
+    refreshRoomRef.current = async () => {
+      try {
+        return await refresh();
+      } catch {
+        return false;
+      }
+    };
+    // 30s 周期对账（对齐 voice-room 的 useVoiceRoomMembersReconcile watchdog）：融云聊天室成员
+    // 事件不存离线，断网/重连期间漏掉的进出事件没有别的推送来源，周期重拉快照是最终兜底
+    const watchdog = setInterval(() => { refresh(); }, 30_000);
     const stopEntries = subscribeRongChatRoomEntries((id) => {
       if (id === chatroomId) {
         refresh();
@@ -582,7 +597,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         setMessages((items) => [...items.filter((item) => item.id !== message.id && item.id !== message.localId && !(message.orderInviteId && item.orderInviteId === message.orderInviteId)), { ...message, kind: "chat" as const }].slice(-500));
       }
     });
-    return () => { active = false; messagesRoomRef.current = undefined; refreshMicRef.current = null; stopEntries(); stopMembers(); unsubscribe(); };
+    return () => { active = false; messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopEntries(); stopMembers(); unsubscribe(); };
   }, [currentRoomId, currentRoomVersion, room?.rongChatroomId, token, clubId, queryClient, user?.id, setMessages, refreshRoomConfig]);
 
   const orderMessageIds = JSON.stringify([...new Set(messages.flatMap((message) => message.orderInviteId ? [message.orderInviteId] : []))].sort());
@@ -698,6 +713,16 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   // 返回本次补拉是否成功，弹窗据此展示失败重试态
   const refreshMic = useCallback(async (): Promise<boolean> => {
     const refresh = refreshMicRef.current;
+    if (!refresh) {
+      return false;
+    }
+    return refresh();
+  }, []);
+
+  // 房间状态全量手动刷新（引用稳定），实际逻辑由房间 effect 注入 refreshRoomRef；
+  // 在房人员弹窗打开时调用，让标题人数与列表成员同批刷新
+  const refreshRoom = useCallback(async (): Promise<boolean> => {
+    const refresh = refreshRoomRef.current;
     if (!refresh) {
       return false;
     }
@@ -921,8 +946,9 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         }
       }
       if (forceRejoinRef.current) {
-        // 断线或凭证失效后重入：使用本次新签发的凭证与角色
-        const joined = await joinVoiceRtc({ appId: access.appId, token: rtcToken, channelName: rtcChannel, uid: Number(access.uid || access.agoraUid || mediaUserId), live: true, role, callbacks: rtcCallbacks });
+        // 断线、凭证失效或角色切换未获 SDK 确认后的重入：必须重建连接，
+        // 否则幂等分支会一直留在观众连接上，出现"已上麦但没有声音"
+        const joined = await joinVoiceRtc({ appId: access.appId, token: rtcToken, channelName: rtcChannel, uid: Number(access.uid || access.agoraUid || mediaUserId), live: true, role, callbacks: rtcCallbacks, force: true });
         if (!joined) {
           throw new Error("语音连接恢复失败，请稍后重试");
         }
@@ -1157,7 +1183,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   // 麦克风开关状态（对齐 PC 端 micOpen）：在麦以席位闭麦状态为准，未在麦看开麦偏好
   const selfSeat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
   const micOpen = selfSeat ? (!selfSeat.muted && !micSuppressed) : micOpenPreference;
-  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, voiceConnection, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword: (value: string, blockedRoomId?: string) => { if (blockedRoomId) { setTargetRoomId(blockedRoomId); } setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1), targetRoomId, passwordBlockedRoom };
+  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, voiceConnection, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword: (value: string, blockedRoomId?: string) => { if (blockedRoomId) { setTargetRoomId(blockedRoomId); } setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1), targetRoomId, passwordBlockedRoom };
 }
 
 function joinedIdSafe(room: ChannelRoom, activeRoom: ActiveVoiceRoom | null) {

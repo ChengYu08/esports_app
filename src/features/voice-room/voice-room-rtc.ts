@@ -62,6 +62,11 @@ type JoinOptions = {
   live?: boolean;
   /** 服务端签发的发布资格，仅 live 时生效；缺省按观众处理，发布资格只信服务端 */
   role?: VoiceRtcPublishRole;
+  /**
+   * 强制重建连接：观众连接上角色切换未获 SDK 确认、或凭证续签失败时，
+   * 必须退房重进才能以主播身份发布；跳过同频道幂等分支。
+   */
+  force?: boolean;
 };
 
 type VoiceRtcSession = {
@@ -214,6 +219,21 @@ export async function applyVoiceAudioPrefs(): Promise<VoiceAudioPrefs | null> {
 
 export async function joinVoiceRtc(options: JoinOptions) {
   return rtcLifecycle.exclusive(async (isCurrent) => {
+    if (options.force) {
+      // 重建：连接还挂在频道上时也必须先完整退出，否则幂等分支会再次跳过重入
+      await leaveVoiceRtcLocked();
+      if (!isCurrent()) {
+        return false;
+      }
+      const joined = await createEngineAndJoin(loadAgoraModule(options.appId || env.agoraAppId) as AgoraModule, options.appId || env.agoraAppId, options, true, isCurrent);
+      if (!isCurrent()) {
+        if (joined) {
+          await leaveVoiceRtcLocked();
+        }
+        return false;
+      }
+      return joined;
+    }
     const joined = await joinVoiceRtcLocked(options, isCurrent);
     if (!isCurrent()) {
       if (joined) {

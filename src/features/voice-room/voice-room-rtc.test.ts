@@ -338,6 +338,27 @@ describe("声网连接（频道直播场景）", () => {
     expect(afterJoin(engine)).toEqual(["renewToken", "setClientRole:1"]);
   });
 
+  it("force 重入绕过幂等分支：观众连接上角色切换未确认时必须重建频道", async () => {
+    const engine = await joinAndConnect({ live: true, role: "AUDIENCE" });
+    // 模拟角色切换未获确认：SDK 侧仍是观众，协调器未确认主播
+    const rejoining = joinVoiceRtc({ token: "publisher-token", channelName: CHANNEL, uid: UID, live: true, role: "BROADCASTER", force: true });
+    await settle();
+    // force 必须先离开旧频道再重建，不能留在观众连接上反复切角色
+    // force 必须先完整退出旧频道（leave → 注销事件 → release）再以主播身份重建
+    expect(engine.calls.slice(engine.calls.indexOf("joinChannel") + 1)).toEqual([
+      "leaveChannel",
+      "unregisterEventHandler",
+      "release",
+    ]);
+    engine.setConnectionState(3);
+    const rebuilt = agoraMocks.current;
+    expect(rebuilt).not.toBe(engine);
+    expect(rebuilt?.calls).toEqual(["setChannelProfile:1", "setClientRole:1", "joinChannel"]);
+    rebuilt?.emit("onJoinChannelSuccess", { channelId: CHANNEL, localUid: UID });
+    await expect(rejoining).resolves.toBe(true);
+    expect(rebuilt?.joinOptions).toEqual({ autoSubscribeAudio: true, publishMicrophoneTrack: false, clientRoleType: 1 });
+  });
+
   it("续签结果以 SDK 回调为准", async () => {
     const engine = await joinAndConnect({ live: true, role: "AUDIENCE" });
     const failed = renewVoiceRtcToken(CHANNEL, "expired-token");
