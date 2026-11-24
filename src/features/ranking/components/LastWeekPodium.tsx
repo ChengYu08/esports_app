@@ -1,74 +1,219 @@
-import { SYSTEM_FONT } from "@/shared/theme/typography";
-import { RankingAvatar } from "./RankingAvatar";
+import { getDDinProStyle, SYSTEM_FONT } from "@/shared/theme/typography";
+import { useFonts } from "expo-font";
+import { Image } from "expo-image";
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { getRankingProfileParams } from "../api/ranking.contract";
 import type { LastWeekRanking, RankingBoard, RankingItem } from "../api/ranking.types";
-import { LinearGradient } from "expo-linear-gradient";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from "react-native-svg";
+import { RankingAvatar } from "./RankingAvatar";
 
-export function LastWeekPodium({ data, board, loading, error, onRetry, onViewProfile }: {
-  data?: LastWeekRanking; board: RankingBoard; loading: boolean; error: boolean; onRetry: () => unknown; onViewProfile: (item: RankingItem) => void;
+const ART_WIDTH = 382;
+const ART_HEIGHT = 130;
+const PLACE_WIDTH = 118;
+const NUMBER_FONT = "Rank-Podium-Numbers";
+const numberFonts = {
+  [NUMBER_FONT]: require("../../../../assets/fonts/ranking-podium-numbers.ttf"),
+};
+const metricFormatter = new Intl.NumberFormat("en-US");
+
+type PodiumPlace = {
+  centerX: number;
+  top: number;
+  diameter: number;
+  scoreColor: string;
+};
+
+type PodiumTheme = {
+  image: number;
+  metricLabel: string;
+  places: Record<1 | 2 | 3, PodiumPlace>;
+};
+
+// 坐标以 PC 切图的三分之一尺寸为基准，头像与文字随卡片等比缩放。
+const podiumThemes: Record<RankingBoard, PodiumTheme> = {
+  GOD: {
+    image: require("../../../../assets/images/ranking-announcement-god.png"),
+    metricLabel: "神豪值",
+    places: {
+      1: { centerX: 193.7, top: 28.3, diameter: 58.7, scoreColor: "#B53918" },
+      2: { centerX: 70.3, top: 54.3, diameter: 45.3, scoreColor: "#CDFF61" },
+      3: { centerX: 315, top: 54, diameter: 45.3, scoreColor: "#FFF59B" },
+    },
+  },
+  ORDER_RECEIVE: {
+    image: require("../../../../assets/images/ranking-announcement-order-receive.png"),
+    metricLabel: "接单数",
+    places: {
+      1: { centerX: 193.7, top: 28.7, diameter: 58.7, scoreColor: "#FFF46C" },
+      2: { centerX: 69.2, top: 53, diameter: 46.3, scoreColor: "#A04C12" },
+      3: { centerX: 312.2, top: 52.3, diameter: 46.3, scoreColor: "#FFF59B" },
+    },
+  },
+  TURNOVER: {
+    image: require("../../../../assets/images/ranking-announcement-turnover.png"),
+    metricLabel: "流水值",
+    places: {
+      1: { centerX: 193.7, top: 31, diameter: 58.7, scoreColor: "#FFF46C" },
+      2: { centerX: 70.3, top: 53, diameter: 44.7, scoreColor: "#B53918" },
+      3: { centerX: 314.3, top: 54.3, diameter: 44.7, scoreColor: "#FFF59B" },
+    },
+  },
+};
+
+export function LastWeekPodium({
+  data,
+  board,
+  loading,
+  error,
+  onRetry,
+  onViewProfile,
+}: {
+  data?: LastWeekRanking;
+  board: RankingBoard;
+  loading: boolean;
+  error: boolean;
+  onRetry: () => unknown;
+  onViewProfile: (item: RankingItem) => void;
 }) {
+  const [width, setWidth] = useState(0);
+  const [fontLoaded] = useFonts(numberFonts);
+  const scale = width / ART_WIDTH;
+  const theme = podiumThemes[board];
   const winners = data?.boards[board] ?? [];
   const period = data?.weekStart && data?.weekEnd
-    ? `${data.weekStart.replaceAll("-", ".")}–${data.weekEnd.replaceAll("-", ".")}` : "";
-  return (
-    <LinearGradient colors={["#FFE6A1", "#FFF9E8"]} style={styles.container} accessibilityLabel="上周榜单">
-      <View style={styles.heading}>
-        <Text style={styles.title}>上周榜单</Text>
-        <Text style={styles.date}>{period}</Text>
-      </View>
-      <View style={styles.podium}>
-        {winners.length ? [2, 1, 3].map((rank) => {
-          const winner = winners.find((item) => item.rankNo === rank);
-          return (
-          <LinearGradient
-            key={rank}
-            colors={rank === 1 ? ["#FFCE64", "#FFF58D"] : rank === 2 ? ["#8692A2", "#D3DEEC"] : ["#FFAD64", "#FFD78D"]}
-            style={[styles.place, rank === 1 ? styles.first : rank === 2 ? styles.second : styles.third]}
-          >
-            {winner ? <><View style={styles.crown}>
-              <PodiumCrown rank={rank} />
-              <Text style={styles.crownRank}>{rank}</Text>
-            </View>
-            <Pressable accessibilityRole="button" accessibilityLabel={`查看${winner.nickname}的主页`} disabled={!getRankingProfileParams(winner)} onPress={() => onViewProfile(winner)}><RankingAvatar uri={winner.avatar} size={38} /></Pressable>
-            <Text style={styles.name} numberOfLines={1}>{winner.nickname}</Text></> : null}
-          </LinearGradient>
-          );
-        }) : <Pressable onPress={error ? onRetry : undefined} style={styles.status}><Text style={styles.statusText}>{error ? "加载失败，点击重试" : loading ? "加载中…" : "暂无上榜数据"}</Text></Pressable>}
-      </View>
-    </LinearGradient>
-  );
-}
+    ? `${data.weekStart.replaceAll("-", ".")}–${data.weekEnd.replaceAll("-", ".")}`
+    : "";
 
-function PodiumCrown({ rank }: { rank: number }) {
-  const colors = rank === 1 ? ["#FFF68D", "#FFCE64"] : rank === 2 ? ["#F4F8FF", "#C4D2E2"] : ["#FFE6C6", "#FFB66F"];
   return (
-    <Svg width={23} height={17} viewBox="0 0 23 17">
-      <Defs>
-        <SvgGradient id="crown" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor={colors[0]} />
-          <Stop offset="1" stopColor={colors[1]} />
-        </SvgGradient>
-      </Defs>
-      <Path d="M21.3295 5.06824C20.6467 5.06824 20.0929 5.6354 20.0929 6.3353C20.0929 6.51864 20.1327 6.69192 20.2012 6.84907L15.7653 8.86916L12.0581 2.35707C12.4248 2.1372 12.6741 1.73399 12.6741 1.26706C12.6741 0.567167 12.1205 0 11.4375 0C10.7545 0 10.2009 0.567167 10.2009 1.26706C10.2009 1.72014 10.4349 2.11479 10.784 2.33868L6.80071 8.86916L2.36487 6.84907C2.43313 6.69166 2.47317 6.51864 2.47317 6.3353C2.47317 5.63566 1.9196 5.06824 1.23659 5.06824C0.553567 5.06824 0 5.6354 0 6.3353C0 7.03494 0.553567 7.60235 1.23659 7.60235C1.33707 7.60235 1.43353 7.58674 1.52697 7.56357L3.33354 15.2002C3.55373 16.1309 4.3848 16.7883 5.34128 16.7883H17.2243C18.1807 16.7883 19.0118 16.1309 19.232 15.2002L21.0386 7.56357C21.132 7.58674 21.2285 7.60235 21.329 7.60235C22.012 7.60235 22.5655 7.03519 22.5655 6.3353C22.5658 5.63566 22.0122 5.06824 21.3295 5.06824Z" fill="url(#crown)" />
-    </Svg>
+    <View style={styles.container}>
+      <View style={styles.heading}>
+        <Text accessibilityRole="header" style={styles.title}>上周榜单</Text>
+        {period ? <Text style={styles.date}>{period}</Text> : null}
+      </View>
+      <View
+        style={styles.art}
+        onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+      >
+        <Image
+          accessible={false}
+          source={theme.image}
+          recyclingKey={board}
+          contentFit="fill"
+          style={StyleSheet.absoluteFill}
+        />
+        {winners.length === 0 ? (
+          <View style={styles.status}>
+            {error ? (
+              <Pressable accessibilityRole="button" onPress={onRetry}>
+                <Text style={styles.statusText}>加载失败，点击重试</Text>
+              </Pressable>
+            ) : (
+              <Text style={styles.statusText}>{loading ? "加载中…" : "暂无上榜数据"}</Text>
+            )}
+          </View>
+        ) : scale > 0 && ([2, 1, 3] as const).map((rank) => {
+          const winner = winners.find((item) => item.rankNo === rank);
+          if (!winner) {
+            return null;
+          }
+
+          const place = theme.places[rank];
+          const nameSize = (rank === 1 ? 12 : 9) * scale;
+          const score = Number.isFinite(winner.metricValue)
+            ? metricFormatter.format(winner.metricValue)
+            : "--";
+          const scoreSize = Math.min(rank === 1 ? 15 : 10, 98 / score.length) * scale;
+          const avatar = <RankingAvatar uri={winner.avatar} size={place.diameter * scale} />;
+
+          return (
+            <View
+              key={rank}
+              style={[
+                styles.place,
+                {
+                  left: (place.centerX - PLACE_WIDTH / 2) * scale,
+                  top: place.top * scale,
+                  width: PLACE_WIDTH * scale,
+                },
+              ]}
+            >
+              {getRankingProfileParams(winner) ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`查看${winner.nickname}的主页`}
+                  onPress={() => onViewProfile(winner)}
+                >
+                  {avatar}
+                </Pressable>
+              ) : avatar}
+              <Text
+                allowFontScaling={false}
+                numberOfLines={1}
+                style={[
+                  styles.name,
+                  { fontSize: nameSize, lineHeight: nameSize * 1.2, marginTop: scale, maxWidth: 100 * scale },
+                ]}
+              >
+                {winner.nickname}
+              </Text>
+              <View style={[styles.metric, { marginTop: 2 * scale }]}>
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.metricLabel, { fontSize: 9 * scale, lineHeight: 10 * scale }]}
+                >
+                  {theme.metricLabel}：
+                </Text>
+                <Text
+                  allowFontScaling={false}
+                  adjustsFontSizeToFit
+                  numberOfLines={1}
+                  style={[
+                    styles.score,
+                    fontLoaded ? { fontFamily: NUMBER_FONT } : getDDinProStyle(700),
+                    { color: place.scoreColor, fontSize: scoreSize, lineHeight: scoreSize * 1.15 },
+                  ]}
+                >
+                  {score}
+                </Text>
+              </View>
+            </View>
+          );
+        })}
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { height: 134, marginHorizontal: 16, borderRadius: 8, overflow: "hidden" },
-  heading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 16, paddingTop: 8 },
-  title: { fontFamily: SYSTEM_FONT, fontSize: 12, lineHeight: 18, fontWeight: "500", color: "#000000", textAlign: "center" },
-  date: { fontFamily: SYSTEM_FONT, fontSize: 10, lineHeight: 14, fontWeight: "400", color: "rgba(0,0,0,0.5)", textAlign: "center" },
-  podium: { flex: 1, flexDirection: "row", alignItems: "flex-end", justifyContent: "center", width: "100%", maxWidth: 300, alignSelf: "center" },
-  place: { flex: 1, height: 84, alignItems: "center", justifyContent: "center", paddingVertical: 6 },
-  first: { height: 108, borderTopLeftRadius: 12, borderTopRightRadius: 12, paddingBottom: 8 },
-  second: { height: 90, borderTopLeftRadius: 12, paddingVertical: 8 },
-  third: { borderTopRightRadius: 12 },
-  crown: { width: 26, height: 24, alignItems: "center", justifyContent: "center", marginBottom: -10, zIndex: 1 },
-  crownRank: { position: "absolute", bottom: 3, color: "#FFFFFF", fontSize: 10, lineHeight: 12, fontWeight: "700", textAlign: "center" },
-  status: { flex: 1, alignSelf: "center", alignItems: "center", justifyContent: "center" },
-  statusText: { fontFamily: SYSTEM_FONT, fontSize: 12, color: "#656566" },
-  name: { fontFamily: SYSTEM_FONT, fontSize: 12, lineHeight: 18, fontWeight: "500", color: "rgba(0,0,0,0.9)", marginTop: 2, paddingHorizontal: 4 },
+  container: { marginHorizontal: 16 },
+  heading: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    columnGap: 8,
+    marginBottom: 6,
+  },
+  title: { fontFamily: SYSTEM_FONT, fontSize: 12, lineHeight: 18, fontWeight: "600", color: "#211523" },
+  date: { fontFamily: SYSTEM_FONT, fontSize: 10, lineHeight: 14, color: "#656566" },
+  art: { aspectRatio: ART_WIDTH / ART_HEIGHT, borderRadius: 12, overflow: "hidden", backgroundColor: "#F3F3F5" },
+  place: { position: "absolute", alignItems: "center" },
+  name: { fontFamily: SYSTEM_FONT, fontWeight: "700", color: "#211523", includeFontPadding: false },
+  metric: { flexDirection: "row", alignItems: "baseline", maxWidth: "100%" },
+  metricLabel: { fontFamily: SYSTEM_FONT, fontWeight: "700", color: "#211523", includeFontPadding: false },
+  score: {
+    flexShrink: 1,
+    includeFontPadding: false,
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 1,
+    textShadowColor: "rgba(52,24,21,0.85)",
+  },
+  status: {
+    position: "absolute",
+    bottom: "5%",
+    alignSelf: "center",
+    borderRadius: 16,
+    backgroundColor: "rgba(25,16,30,0.85)",
+  },
+  statusText: { fontFamily: SYSTEM_FONT, fontSize: 12, color: "#FFFFFF", paddingHorizontal: 9, paddingVertical: 3 },
 });
