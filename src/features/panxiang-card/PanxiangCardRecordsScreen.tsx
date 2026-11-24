@@ -9,8 +9,8 @@ import { CARD_QUERY_KEY, nextCardPage, panxiangCardApi } from "./panxiang-card.a
 import { diamond } from "./panxiang-card";
 
 const recordLabels: Record<string, string> = {
-  PURCHASE: "购卡",
-  RECHARGE: "续充",
+  PURCHASE: "盼享卡购买",
+  RECHARGE: "盼享卡续充",
   ORDER_CONSUME: "订单消费",
   FREE_REFUND: "订单退款",
   CARD_REFUND: "退卡",
@@ -46,7 +46,7 @@ export default function PanxiangCardRecordsScreen() {
   }
 
   return (
-    <CardPage title="店存卡明细">
+    <CardPage title="盼享卡明细">
       <FlatList
         data={records}
         keyExtractor={(record) => String(record.id)}
@@ -57,7 +57,7 @@ export default function PanxiangCardRecordsScreen() {
         onEndReachedThreshold={0.35}
         ListHeaderComponent={enabled ? (
           <View style={styles.row}>
-            <Text style={styles.title}>{detail.data?.cardName || name || "店存卡"}</Text>
+            <Text style={styles.title}>{detail.data?.cardName || name || "盼享卡"}</Text>
             {detail.data?.cardNo ? <Text style={styles.body}>卡号 {detail.data.cardNo}</Text> : null}
             {detail.data ? <Text style={styles.body}>余额 {diamond(detail.data.balance)} 钻石</Text> : null}
           </View>
@@ -65,7 +65,7 @@ export default function PanxiangCardRecordsScreen() {
         ListEmptyComponent={
           query.isLoading ? <LoadingState /> :
             query.isError ? <ErrorState onRetry={refresh} /> :
-              <EmptyState message={enabled ? "暂无卡明细" : "店存卡不可用"} />
+              <EmptyState message={enabled ? "暂无卡明细" : "盼享卡不可用"} />
         }
         renderItem={({ item }) => {
           const amount = diamond(item.changeAmount);

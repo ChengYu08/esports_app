@@ -489,7 +489,7 @@ export function CompanionOrderSheet({
                 onSelect={setManualPaymentKey}
               />
               {paymentCard ? (
-                <OrderFieldRow label="优惠减免">
+                <OrderFieldRow label="盼享卡减免">
                   <View style={styles.orderPriceRow}>
                     <Text style={styles.orderPriceValue}>{Number((total - paymentCard.payableAmount).toFixed(2))}</Text>
                     <Text style={styles.diamondUnit}>钻石</Text>

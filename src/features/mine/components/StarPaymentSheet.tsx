@@ -64,7 +64,7 @@ export function StarPaymentSheet({
   });
   const balance = card ? diamond(cardDetail.data?.balance ?? card.balance) : starBalance;
   const insufficientTitle = card ? "卡内余额不足" : "余额不足";
-  const insufficientMessage = card ? "请续充店存卡后再支付" : "当前钻石余额不足，请充值后再支付";
+  const insufficientMessage = card ? "请续充盼享卡后再支付" : "当前钻石余额不足，请充值后再支付";
   const payDisabled = paying || balance === null;
 
   async function confirmPrompt() {
@@ -153,7 +153,7 @@ export function StarPaymentSheet({
       >
         <View style={styles.paymentModalHeader}>
           <View style={styles.paymentModalHeading}>
-            <Text style={styles.paymentModalTitle}>{card ? `店存卡支付 · ${card.cardName}` : "钻石支付"}</Text>
+            <Text style={styles.paymentModalTitle}>{card ? `盼享卡「${card.cardName}」支付` : "钻石支付"}</Text>
             <Text style={styles.paymentModalHint}>
               请在5分钟内支付，否则订单自动取消
             </Text>
@@ -178,7 +178,7 @@ export function StarPaymentSheet({
                 <Text style={styles.paymentBalanceValue}>{order.originalTotal} 钻石</Text>
               </View>
               <View style={styles.paymentRow}>
-                <Text style={styles.paymentRowLabel}>优惠减免</Text>
+                <Text style={styles.paymentRowLabel}>盼享卡减免</Text>
                 <Text style={styles.paymentBalanceValue}>{discount} 钻石</Text>
               </View>
             </>

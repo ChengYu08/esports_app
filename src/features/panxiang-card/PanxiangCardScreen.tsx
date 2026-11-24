@@ -70,7 +70,7 @@ export default function PanxiangCardScreen() {
   const cards = clubId
     ? showingSale ? saleCards : activeCards
     : mine.data?.pages.flatMap((page) => page.records) ?? [];
-  const title = clubId ? "店存卡" : "我的卡券";
+  const title = clubId ? "盼享卡" : "我的卡券";
 
   function loadMore() {
     if (!clubId && mine.hasNextPage && !mine.isFetching) {
@@ -131,7 +131,7 @@ export default function PanxiangCardScreen() {
           </View>
           <Pressable accessibilityRole="button" onPress={showRules} style={styles.rulesButton}>
             <Info16Regular width={16} height={16} color={colors.textSecondary} />
-            <Text style={styles.rulesText}>店存卡说明</Text>
+            <Text style={styles.rulesText}>盼享卡说明</Text>
           </Pressable>
         </View>
       ) : null}
@@ -164,7 +164,7 @@ export default function PanxiangCardScreen() {
                 />
                 <Text numberOfLines={2} style={[styles.cardTitle, { color }]}>{card.cardName}</Text>
                 <Text numberOfLines={2} style={[styles.discount, { color }]}>
-                  {card.discountText || (card.discountRate != null ? `订单享 ${card.discountRate} 折` : "店存卡")}
+                  {card.discountText || (card.discountRate != null ? `订单享 ${card.discountRate} 折` : "盼享卡")}
                 </Text>
               </View>
               <View style={styles.cardBody}>
@@ -228,13 +228,13 @@ export default function PanxiangCardScreen() {
         }}
         ListEmptyComponent={
           !token && !showingSale ? (
-            <EmptyState message="登录后查看卡券" actionLabel="去登录" onAction={requireLogin} />
+            <EmptyState message={clubId ? "登录后查看已购盼享卡" : "登录后查看卡券"} actionLabel="去登录" onAction={requireLogin} />
           ) : query.isError ? (
             <ErrorState onRetry={() => query.refetch()} />
           ) : query.isLoading ? (
             <LoadingState />
           ) : (
-            <EmptyState message={showingSale ? "暂无可购买的店存卡" : "暂无卡券"} />
+            <EmptyState message={showingSale ? "暂无可购买的盼享卡" : "还没有盼享卡"} />
           )
         }
         ListHeaderComponent={showingSale && owned.isError ? <ErrorState message="持卡状态加载失败" onRetry={() => owned.refetch()} /> : null}

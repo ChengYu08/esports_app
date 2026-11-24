@@ -163,7 +163,7 @@ export function OrderDetailInfoBlocks({
           ) : null}
           {cardPayment ? (
             <>
-              <OrderDetailInfoRow label="支付方式" value={order.cardName ? `店存卡 · ${order.cardName}` : "店存卡"} />
+              <OrderDetailInfoRow label="支付方式" value={order.cardName ? `盼享卡「${order.cardName}」` : "盼享卡"} />
               {order.cardDeductAmount != null ? (
                 <OrderDetailInfoRow label="卡内扣减" value={`${formatStar(order.cardDeductAmount)}钻石`} />
               ) : null}

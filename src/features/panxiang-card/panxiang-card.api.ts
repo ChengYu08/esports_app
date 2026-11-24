@@ -67,7 +67,7 @@ export const panxiangCardApi = {
   async onSale(clubId: CardId, token?: string, signal?: AbortSignal) {
     const cards = await request<PanxiangCard[] | null>(
       `${CARD_PATH}/onSaleList?clubId=${encodeURIComponent(clubId)}`,
-      "店存卡加载失败",
+      "盼享卡加载失败",
       { token, signal },
     );
     return cards ?? [];

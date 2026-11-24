@@ -28,7 +28,7 @@ export function CardTransactionSheet({ card, kind, token, visible, onClose }: {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const buying = kind === "purchase";
-  const title = buying ? "购买店存卡" : "店存卡续充";
+  const title = buying ? "购买盼享卡" : "续充盼享卡";
   const discount = card.discountText || (card.discountRate != null ? `订单享 ${card.discountRate} 折` : null);
   const userCardId = card.userCardId;
   const detail = useQuery({
@@ -91,7 +91,7 @@ export function CardTransactionSheet({ card, kind, token, visible, onClose }: {
       queryClient.invalidateQueries({ queryKey: ["pay", "starBalance"] });
       queryClient.invalidateQueries({ queryKey: ["pay", "chargeRecords"] });
       onClose();
-      showGlobalToast(buying ? "店存卡购买成功" : "店存卡续充成功");
+      showGlobalToast(buying ? "盼享卡购买成功！" : "续充成功！");
     } catch (error) {
       if (error instanceof ApiError && (error.code === "STAR_NOT_ENOUGH" || error.message.includes("钻石余额不足"))) {
         setPrompt("balance");
@@ -133,7 +133,7 @@ export function CardTransactionSheet({ card, kind, token, visible, onClose }: {
       } else if (currentCard && canRechargeCard(currentCard) && amount >= diamond(currentCard.rechargeMin)) {
         await submit(walletBalance, currentCard);
       } else {
-        showToast("店存卡续充条件已变更，请重新确认");
+        showToast("盼享卡续充条件已变更，请重新确认");
       }
     } catch {
       if (!signal.aborted) {

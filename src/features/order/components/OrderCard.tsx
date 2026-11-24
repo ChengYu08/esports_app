@@ -193,7 +193,7 @@ export const OrderCard = memo(function OrderCard({
               <>
                 <OrderDetailRow label="支付方式" labelWide>
                   <Text numberOfLines={2} style={styles.detailValue}>
-                    {item.cardName ? `店存卡 · ${item.cardName}` : "店存卡"}
+                    {item.cardName ? `盼享卡「${item.cardName}」` : "盼享卡"}
                   </Text>
                 </OrderDetailRow>
                 <OrderDetailRow label="优惠减免" labelWide>
@@ -241,7 +241,7 @@ export const OrderCard = memo(function OrderCard({
             </View>
             <View style={styles.totalValue}>
               <Text style={[styles.totalLabel, styles.totalCaption]}>
-                {freeSummary ? "免单后" : cardPayment ? "店存卡实付" : "合计"}
+                {freeSummary ? "免单后" : cardPayment ? "实付" : "合计"}
               </Text>
               {freeSummary ? (
                 <Text style={styles.originalTotal}>{item.totalPrice}</Text>

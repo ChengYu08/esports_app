@@ -1243,7 +1243,7 @@ export default function ClubDetailScreen() {
             params: { clubId: String(club.id) },
           })}
         >
-          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.bottomActionText}>店存卡</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.bottomActionText}>盼享卡</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"

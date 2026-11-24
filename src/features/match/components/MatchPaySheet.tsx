@@ -157,7 +157,7 @@ export function MatchPaySheet({
         onBalanceInsufficient: () => {
           setPrompt({
             title: cardPayment ? "卡内余额不足" : "余额不足",
-            message: cardPayment ? "请续充店存卡后再支付" : "当前钻石余额不足，请充值后再支付",
+            message: cardPayment ? "请续充盼享卡后再支付" : "当前钻石余额不足，请充值后再支付",
           });
         },
         onPaid: (orders) => {
@@ -219,7 +219,7 @@ export function MatchPaySheet({
       >
         <View style={styles.header}>
           <View style={styles.headerText}>
-            <Text style={styles.title}>{cardPayment ? "店存卡支付" : "钻石支付"}</Text>
+            <Text style={styles.title}>{cardPayment ? "盼享卡支付" : "钻石支付"}</Text>
             {state.ordersCreated ? (
               <Text style={styles.hint}>请在5分钟内支付，否则订单自动取消</Text>
             ) : null}
@@ -262,7 +262,7 @@ export function MatchPaySheet({
                 </View>
               </View>
               <View style={styles.row}>
-                <Text style={styles.rowLabel}>优惠减免</Text>
+                <Text style={styles.rowLabel}>{cardPayment ? "盼享卡减免" : "优惠减免"}</Text>
                 <View style={styles.rowValue}>
                   <Text style={styles.totalValue}>{discountAmount}</Text>
                   <Text style={styles.diamondUnit}>钻石</Text>

@@ -85,7 +85,7 @@ export function StarPaymentPrompt({
         // 服务端判定余额不足（本地余额过期）：弹内嵌余额不足提示，保留弹窗可充值后重试
         setPrompt({
           title: cardPayment ? "卡内余额不足" : "余额不足",
-          message: cardPayment ? "请续充店存卡后再支付" : "当前钻石余额不足，请充值后再支付",
+          message: cardPayment ? "请续充盼享卡后再支付" : "当前钻石余额不足，请充值后再支付",
         });
         return;
       }
@@ -144,18 +144,18 @@ export function StarPaymentPrompt({
           />
         }
       >
-        <Text style={styles.paymentTitle}>{cardPayment ? "店存卡支付" : "钻石支付"}</Text>
+        <Text style={styles.paymentTitle}>{cardPayment ? "盼享卡支付" : "钻石支付"}</Text>
         <Text style={styles.paymentAmount}>
           {cardPayment ? "实付" : "支付"} {(cardPayment ? cardTotal : item?.totalPrice) ?? 0} 钻石
         </Text>
         {cardDiscount > 0 ? (
           <Text style={styles.paymentBalance}>
-            订单原价 {item?.totalPrice} 钻石 · 优惠减免 {formatStar(cardDiscount)} 钻石
+            订单原价 {item?.totalPrice} 钻石 · 盼享卡减免 {formatStar(cardDiscount)} 钻石
           </Text>
         ) : null}
         <Text style={styles.paymentBalance}>
           {cardPayment
-            ? item?.cardName ?? "店存卡"
+            ? item?.cardName ?? "盼享卡"
             : `当前余额：${balance === null ? (balanceFailed ? "加载失败" : "加载中...") : `${balance} 钻石`}`}
         </Text>
         <View style={styles.paymentActions}>
