@@ -30,7 +30,7 @@ export function AppToastHost() {
         >
           {toast.icon === "success" ? (
             <View style={successStyles.row}>
-              <CheckmarkCircle20Filled size={20} color="#2FC273" style={successStyles.icon} />
+              <CheckmarkCircle20Filled width={20} height={20} color="#2FC273" style={successStyles.icon} />
               <Text style={successStyles.text}>{toast.message}</Text>
             </View>
           ) : (
