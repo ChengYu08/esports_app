@@ -1,10 +1,11 @@
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
 import {
+  ChevronLeft16Regular,
   ChevronLeft24Regular,
   ChevronRight16Regular,
 } from "@fluentui/react-native-icons";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -28,7 +29,9 @@ import {
   useActivityCoupon,
 } from "@/features/activity/api/activity.api";
 import type { ActivityMatchPreview } from "@/features/activity/api/activity.types";
+import { openActivityCouponUse } from "@/features/activity/open-activity-coupon-use";
 import { pageMyActivityCoupons } from "@/features/coupon/api/coupon.api";
+import { pickNearestExpiringUsableCoupon } from "@/features/coupon/utils/pick-nearest-expiring-usable-coupon";
 import {
   fetchActiveQuickMatch,
   publishQuickMatch,
@@ -72,6 +75,7 @@ const bgPublishDark = require("../../../../assets/images/bg_publish_dark.webp");
 const PUBLISH_GRADIENT = ["#FF1F2E", "#FF1F69"] as const;
 const FOOTER_CONTENT_BOTTOM = 22;
 const REMARK_KEYBOARD_GAP = 12;
+const USABLE_COUPON_PROBE_PAGE_SIZE = 20;
 
 function HintText({ text }: { text: string }) {
   return <Text style={styles.hintText}>{text}</Text>;
@@ -120,33 +124,55 @@ export default function MatchPublishScreen() {
   const joinedRoomRef = useRef<VoiceRoomDetail | null>(null);
   const checkingJoinedRoomRef = useRef(false);
 
+  const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
   const accessToken = useAuthStore((state) => state.accessToken);
   const form = useMatchForm({ enabled: !isCouponUse });
   const { restoring } = useRestoreActiveMatch();
 
-  /** 非用券：探测是否有 UNUSED 且 usable 的活动券，用于底部「去使用」入口。 */
+  /** 非用券：探测 UNUSED 可用券，取离过期最近一张，用于底部「去使用」入口。 */
   const usableCouponProbeQuery = useQuery({
-    queryKey: ["activity", "coupon", "usable-probe", accessToken ?? ""],
+    queryKey: [
+      "activity",
+      "coupon",
+      "usable-probe",
+      accessToken ?? "",
+      USABLE_COUPON_PROBE_PAGE_SIZE,
+    ],
     queryFn: ({ signal }) =>
-      pageMyActivityCoupons(accessToken!, 1, 5, "UNUSED", signal),
+      pageMyActivityCoupons(
+        accessToken!,
+        1,
+        USABLE_COUPON_PROBE_PAGE_SIZE,
+        "UNUSED",
+        signal,
+      ),
     enabled: Boolean(accessToken) && !isCouponUse,
     staleTime: 30_000,
     refetchOnMount: "always",
   });
-  const showUsableCouponEntry = useMemo(
+  const nearestUsableCoupon = useMemo(
     () =>
-      !isCouponUse &&
-      Boolean(
-        usableCouponProbeQuery.data?.records?.some(
-          (item) => item.status === "UNUSED" && item.usable,
-        ),
-      ),
+      isCouponUse
+        ? null
+        : pickNearestExpiringUsableCoupon(
+            usableCouponProbeQuery.data?.records,
+          ),
     [isCouponUse, usableCouponProbeQuery.data?.records],
   );
+  const showUsableCouponEntry = !isCouponUse && nearestUsableCoupon != null;
 
-  const openCouponsList = useCallback(() => {
-    router.push("/coupons");
+  const openNearestCouponUse = useCallback(() => {
+    if (nearestUsableCoupon == null) return;
+    void openActivityCouponUse(nearestUsableCoupon.userCouponId, queryClient);
+  }, [nearestUsableCoupon, queryClient]);
+
+  const backToOneClickMatch = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace("/match");
   }, []);
 
   useEffect(() => {
@@ -945,11 +971,24 @@ export default function MatchPublishScreen() {
                   { paddingBottom: insets.bottom + FOOTER_CONTENT_BOTTOM },
                 ]}
               >
-                {showUsableCouponEntry ? (
+                {isCouponUse ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="返回一键匹配"
+                    onPress={backToOneClickMatch}
+                    style={({ pressed }) => [
+                      styles.couponEntryRow,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.couponEntryAction}>返回一键匹配</Text>
+                    <ChevronRight16Regular color="#FE1F4C" />
+                  </Pressable>
+                ) : showUsableCouponEntry ? (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="您有可用秒杀优惠券，去使用"
-                    onPress={openCouponsList}
+                    onPress={openNearestCouponUse}
                     style={({ pressed }) => [
                       styles.couponEntryRow,
                       pressed && styles.pressed,
@@ -1163,22 +1202,25 @@ const styles = StyleSheet.create({
   footer: {
     paddingTop: 8,
     paddingHorizontal: 16,
-    gap: 12,
+    gap: 8,
   },
   couponEntryRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
+    gap: 0,
+    paddingVertical: 8,
   },
   couponEntryHint: {
     fontSize: 12,
     lineHeight: 18,
     color: "rgba(255,255,255,0.6)",
+    marginRight: 4,
   },
   couponEntryAction: {
     fontSize: 12,
     lineHeight: 18,
+    fontWeight: "500",
     color: "#FE1F4C",
   },
   publishWrap: {
