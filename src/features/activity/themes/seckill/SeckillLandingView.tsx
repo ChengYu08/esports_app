@@ -82,6 +82,7 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
   } = useSeckillReservation(detail, computed);
   const {
     showGoUse,
+    usableUserCouponId,
     showGrabCoupon,
     canClaim,
     claiming,
@@ -89,7 +90,7 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
     successVisible: claimSuccessVisible,
     closeSuccessDialog: closeClaimSuccessDialog,
     handleClaim,
-  } = useSeckillCouponClaim(detail, computed);
+  } = useSeckillCouponClaim(detail, computed, nowMs);
 
   const [dialogNatural, setDialogNatural] = useState<{ width: number; height: number } | null>(
     null,
@@ -117,11 +118,11 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
   }, [detail.rules]);
 
   const handleGoUse = useCallback(() => {
-    if (!detail.usableUserCouponId) {
+    if (!usableUserCouponId) {
       return;
     }
-    void openActivityCouponUse(detail.usableUserCouponId, queryClient);
-  }, [detail.usableUserCouponId, queryClient]);
+    void openActivityCouponUse(usableUserCouponId, queryClient);
+  }, [usableUserCouponId, queryClient]);
 
   const handleClaimedUse = useCallback(
     (coupon: MyActivityCoupon) => {

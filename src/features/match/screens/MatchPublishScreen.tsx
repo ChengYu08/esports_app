@@ -29,6 +29,7 @@ import {
   useActivityCoupon,
 } from "@/features/activity/api/activity.api";
 import type { ActivityMatchPreview } from "@/features/activity/api/activity.types";
+import { useClaimedCouponFallback } from "@/features/activity/claimed-coupon-fallback";
 import { openActivityCouponUse } from "@/features/activity/open-activity-coupon-use";
 import { pageMyActivityCoupons } from "@/features/coupon/api/coupon.api";
 import { pickNearestExpiringUsableCoupon } from "@/features/coupon/utils/pick-nearest-expiring-usable-coupon";
@@ -96,7 +97,7 @@ function hasPreviewOption(
 
 export default function MatchPublishScreen() {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ userCouponId?: string | string[] }>();
+  const params = useLocalSearchParams<{ userCouponId?: string | string[]; fromOneClickMatch?: string }>();
   const rawUserCouponId = Array.isArray(params.userCouponId)
     ? params.userCouponId[0]
     : params.userCouponId;
@@ -163,8 +164,10 @@ export default function MatchPublishScreen() {
   const showUsableCouponEntry = !isCouponUse && nearestUsableCoupon != null;
 
   const openNearestCouponUse = useCallback(() => {
-    if (nearestUsableCoupon == null) return;
-    void openActivityCouponUse(nearestUsableCoupon.userCouponId, queryClient);
+    if (nearestUsableCoupon == null) {
+      return;
+    }
+    openActivityCouponUse(nearestUsableCoupon.userCouponId, queryClient, true);
   }, [nearestUsableCoupon, queryClient]);
 
   const backToOneClickMatch = useCallback(() => {
@@ -379,6 +382,7 @@ export default function MatchPublishScreen() {
       }
 
       const result = await useActivityCoupon(userCouponId, needVoice, token);
+      useClaimedCouponFallback.getState().clearCoupon(userCouponId);
       const game =
         couponPreview?.gameId && couponPreview.gameName
           ? {
@@ -971,7 +975,7 @@ export default function MatchPublishScreen() {
                   { paddingBottom: insets.bottom + FOOTER_CONTENT_BOTTOM },
                 ]}
               >
-                {isCouponUse ? (
+                {isCouponUse && params.fromOneClickMatch === "1" ? (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="返回一键匹配"

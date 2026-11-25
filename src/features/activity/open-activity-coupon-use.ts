@@ -13,6 +13,7 @@ import { showToast } from "@/shared/ui/app-toast";
 export async function openActivityCouponUse(
   userCouponId: number | string,
   queryClient: QueryClient,
+  fromOneClickMatch = false,
 ): Promise<boolean> {
   if (!requireLogin()) {
     return false;
@@ -35,7 +36,10 @@ export async function openActivityCouponUse(
 
   router.push({
     pathname: "/match",
-    params: { userCouponId: String(Math.trunc(id)) },
+    params: {
+      userCouponId: String(Math.trunc(id)),
+      ...(fromOneClickMatch ? { fromOneClickMatch: "1" } : {}),
+    },
   } as Href);
   return true;
 }
