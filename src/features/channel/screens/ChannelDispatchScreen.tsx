@@ -99,6 +99,12 @@ export default function ChannelDispatchScreen() {
     }
   }, ["onPageScroll"]);
   const [picker, setPicker] = useState<Picker>(null);
+  const companionPickerRequest = useRef(0);
+  useEffect(() => () => { companionPickerRequest.current += 1; }, []);
+  function closePicker() {
+    companionPickerRequest.current += 1;
+    setPicker(null);
+  }
   const [createdPaymentId, setCreatedPaymentId] = useState<string | null>(null);
   // 协议默认勾选（对齐 PC 端 RoomOrderCreateModal agreed = ref(true)）
   const [agreed, setAgreed] = useState(true);
@@ -165,6 +171,7 @@ export default function ChannelDispatchScreen() {
   }
   // 下单用户选择弹框：选中的用户写入当前所在 tab 的独立表单
   async function chooseBuyer() {
+    companionPickerRequest.current += 1;
     const activeRoom = useVoiceRoomSessionStore.getState().activeRoom;
     const ownerId = useAuthStore.getState().user?.id;
     if (!activeRoom || activeRoom.roomId !== String(roomId) || !ownerId) {
@@ -203,40 +210,79 @@ export default function ChannelDispatchScreen() {
       },
     });
   }
-  // 指定派单选陪玩：未选游戏不可选；已选游戏时按「可售目录含该游戏服务」过滤出有对应技能的陪玩。
-  // 目录在弹层打开后分批（每批 6 个）并发拉取，前端闭环过滤，不依赖后端接口参数
+  // 指定派单只展示当前游戏有可售服务的陪玩，逐批读取目录以限制并发。
   async function chooseCompanion(card: Card) {
     const gameId = designatedForm.game;
-    if (!gameId) { Alert.alert("提示", "请先选择游戏"); return; }
-    const selectedIds = new Set(designatedForm.cards.flatMap((item) => item.member ? [String(item.member.userId)] : []));
-    if (designatedForm.buyer) {
-      selectedIds.add(String(designatedForm.buyer.userId));
+    if (!gameId) {
+      Alert.alert("提示", "请先选择游戏");
+      return;
     }
-    const candidates = (companions.data ?? []).filter((m) => !selectedIds.has(String(m.userId)));
-    setPicker({ title: "选择用户", selected: card.member?.userId, options: [], loading: true, choose: (id) => updateDesignatedCard(card.key, { member: candidates.find((m) => m.userId === id), service: undefined }) });
+    const activeRoom = useVoiceRoomSessionStore.getState().activeRoom;
+    const ownerId = useAuthStore.getState().user?.id;
+    if (!activeRoom || activeRoom.roomId !== String(roomId) || !ownerId) {
+      Alert.alert("无法选择陪玩", "当前频道房间已变化，请返回房间后重试");
+      return;
+    }
+    const requestId = ++companionPickerRequest.current;
+    const isCurrent = () => {
+      const currentRoom = useVoiceRoomSessionStore.getState().activeRoom;
+      return companionPickerRequest.current === requestId
+        && useAuthStore.getState().accessToken === token
+        && useAuthStore.getState().user?.id === ownerId
+        && currentRoom?.roomId === activeRoom.roomId
+        && currentRoom?.roomVersion === activeRoom.roomVersion;
+    };
+    setPicker({ title: "选择用户", selected: card.member?.userId, options: [], loading: true, choose: () => {} });
     try {
-      const catalogs: { member: DispatchMember; items: DispatchService[] }[] = [];
+      const result = await companions.refetch({ cancelRefetch: true });
+      if (!isCurrent()) {
+        return;
+      }
+      if (result.isError || !result.data) {
+        throw new Error("获取陪玩列表失败，请重试");
+      }
+      const selectedIds = new Set(designatedForm.cards.flatMap((item) => item.key !== card.key && item.member ? [String(item.member.userId)] : []));
+      if (designatedForm.buyer) {
+        selectedIds.add(String(designatedForm.buyer.userId));
+      }
+      const candidates = result.data.filter((member) => !selectedIds.has(String(member.userId)));
+      const eligible: DispatchMember[] = [];
       for (let start = 0; start < candidates.length; start += 6) {
         const batch = candidates.slice(start, start + 6);
         const loaded = await Promise.all(batch.map(async (member) => ({ member, items: (await roomOrderApi.catalog(roomId, member.userId, token)).items })));
-        catalogs.push(...loaded);
+        if (!isCurrent()) {
+          return;
+        }
+        eligible.push(...loaded.filter(({ items }) => items.some((item) => String(item.gameId) === gameId)).map(({ member }) => member));
       }
-      if (useAuthStore.getState().accessToken !== token) { setPicker(null); return; }
-      const options = catalogs
-        .filter(({ items }) => items.some((item) => String(item.gameId) === gameId))
-        .map(({ member }) => ({ label: `${member.nickname}（${member.userId}）`, value: member.userId, disabled: !member.canOrder, avatar: member.avatar }));
-      if (options.length === 0) {
-        setPicker(null);
+      if (!isCurrent()) {
+        return;
+      }
+      if (eligible.length === 0) {
+        closePicker();
         Alert.alert("提示", "该游戏下暂无可指定的陪玩，请换其他游戏");
         return;
       }
-      setPicker((old) => old?.title === "选择用户" && old.loading ? { ...old, options, loading: false } : old);
+      setPicker({
+        title: "选择用户",
+        selected: card.member?.userId,
+        options: eligible.map((member) => ({ label: `${member.nickname}（${member.userId}）`, value: member.userId, disabled: !member.canOrder, avatar: member.avatar })),
+        choose: (id) => {
+          if (id !== card.member?.userId) {
+            updateDesignatedCard(card.key, { member: eligible.find((member) => member.userId === id), service: undefined });
+          }
+        },
+      });
     } catch (error) {
-      setPicker(null);
+      if (!isCurrent()) {
+        return;
+      }
+      closePicker();
       Alert.alert("加载失败", error instanceof Error ? error.message : "获取陪玩列表失败，请重试");
     }
   }
   async function chooseService(card: Card) {
+    companionPickerRequest.current += 1;
     if (!card.member || !designatedForm.game) { Alert.alert("提示", "请先选择游戏和陪玩"); return; }
     try {
       const result = await roomOrderApi.catalog(roomId, card.member.userId, token);
@@ -248,6 +294,7 @@ export default function ChannelDispatchScreen() {
   }
   // 游戏下拉选择：两个 tab 共用一个弹层；切游戏保留原语义——非指定派单清空模式配置、指定下单清空各卡服务
   function chooseGame() {
+    companionPickerRequest.current += 1;
     if (disabled) { return; }
     const activeGame = (tab === "match" ? matchForm.game : designatedForm.game) || undefined;
     setPicker({
@@ -415,9 +462,9 @@ export default function ChannelDispatchScreen() {
       </KeyboardAvoidingView>
     </>}
     {createdPaymentId ? <RoomOrderPaymentSheet inviteId={createdPaymentId} onClose={() => { setCreatedPaymentId(null); router.back(); }} /> : null}
-    <BottomSheet visible={!!picker} onClose={() => setPicker(null)} contentStyle={[styles.sheet, { maxHeight: windowHeight * 0.75, paddingBottom: insets.bottom + 16 }]}>
-      <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{picker?.title}</Text><Pressable accessibilityLabel="关闭" onPress={() => setPicker(null)} hitSlop={8}><Dismiss24Regular width={24} height={24} color="#656566" /></Pressable></View>
-      <ScrollView style={{ flexShrink: 1 }}>{picker?.loading ? <View style={styles.pickerLoading}><ActivityIndicator color="#FE1F4C" /></View> : picker?.options.map((item) => <Pressable key={item.value} disabled={item.disabled} style={styles.option} onPress={() => { picker.choose(item.value); setPicker(null); }}>
+    <BottomSheet visible={!!picker} onClose={closePicker} contentStyle={[styles.sheet, { maxHeight: windowHeight * 0.75, paddingBottom: insets.bottom + 16 }]}>
+      <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{picker?.title}</Text><Pressable accessibilityLabel="关闭" onPress={closePicker} hitSlop={8}><Dismiss24Regular width={24} height={24} color="#656566" /></Pressable></View>
+      <ScrollView style={{ flexShrink: 1 }}>{picker?.loading ? <View style={styles.pickerLoading}><ActivityIndicator color="#FE1F4C" /></View> : picker?.options.map((item) => <Pressable key={item.value} disabled={item.disabled} style={styles.option} onPress={() => { picker.choose(item.value); closePicker(); }}>
         {/* 用户行无头像时保留灰圆兜底；游戏/模式行仅在传了图标时展示（游戏图标-间距-名称） */}
         {item.avatar || picker.title === "选择用户" ? <View style={styles.optionAvatar}>{item.avatar ? <CachedImage source={{ uri: item.avatar }} style={styles.optionAvatarImage} /> : <View style={styles.optionAvatarFallback} />}</View> : null}
         <Text style={[styles.optionLabel, item.disabled && styles.disabled]} numberOfLines={1}>{item.label}</Text>
