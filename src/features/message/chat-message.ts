@@ -74,6 +74,8 @@ export type OrderNotifyCardMessage = {
   transferNotifyType?: string;
   transferId?: string;
   buyerUserId?: string;
+  buyerNickname?: string;
+  buyerHeadImage?: string;
   transferStatusLabel?: string;
   transferApplicantName?: string;
   transferReason?: string;
@@ -295,6 +297,8 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
         transferNotifyType,
         transferId: transferIdentifier(transfer.transferId),
         buyerUserId: optionalText(transfer.buyerUserId),
+        buyerNickname: optionalText(transfer.buyerNickname),
+        buyerHeadImage: optionalText(transfer.buyerHeadImage),
         transferStatusLabel: optionalText(transfer.transferStatusLabel),
         transferApplicantName: optionalText(transfer.transferApplicantName),
         transferReason: optionalText(transfer.transferReason),

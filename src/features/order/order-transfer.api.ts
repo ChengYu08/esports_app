@@ -47,6 +47,16 @@ export async function fetchTransferSupport(orderId: string, token: string, signa
   return members.map((member) => ({ ...member, userId: String(member.userId) }));
 }
 
+export async function issueClubTransferAccess(params: { orderId?: string; orderNo?: string }, token: string, signal?: AbortSignal) {
+  const query = [params.orderId ? `orderId=${encodeURIComponent(params.orderId)}` : "", params.orderNo ? `orderNo=${encodeURIComponent(params.orderNo)}` : ""].filter(Boolean).join("&");
+  const response = await apiClient<Envelope<{ code: string; orderId: string }>>(`${BASE}/clubAccessCode?${query}`, { token, signal });
+  const data = requireSuccess(response, "后台访问码签发失败");
+  if (!data?.code || !data.orderId) {
+    throw new Error("后台访问码签发失败");
+  }
+  return { code: data.code, orderId: String(data.orderId) };
+}
+
 export async function applyOrderTransfer(action: {
   orderId: string;
   customerServiceUserId: string;

@@ -413,6 +413,21 @@ export function ChatConversation({
       } });
     });
   }, [navigateWithSheetDismiss]);
+  const openTransferManage = useCallback((item: OrderNotifyCardMessage) => {
+    if (Platform.OS === "ios") {
+      showToast("请去 PC 上俱乐部后台处理");
+      return;
+    }
+    navigateWithSheetDismiss(() => {
+      router.push({ pathname: "/order/transfer-manage", params: { orderId: item.orderId, orderNo: item.orderNo } });
+    });
+  }, [navigateWithSheetDismiss]);
+  const contactTransferBuyer = useCallback((item: OrderNotifyCardMessage) => {
+    if (!item.buyerUserId) return;
+    navigateWithSheetDismiss(() => {
+      router.push({ pathname: "/chat/[id]", params: { id: item.buyerUserId!, title: item.buyerNickname || "老板", avatar: item.buyerHeadImage || "" } });
+    });
+  }, [navigateWithSheetDismiss]);
   // 考核通知「去查看」：跳订单页并直接选中考生订单 tab（考核结果通知发给考生）
   const openExamOrders = useCallback(() => {
     navigateWithSheetDismiss(() => {
@@ -563,6 +578,8 @@ export function ChatConversation({
           onOpenMyProfile={openMyProfile}
           onOpenOrder={isOrderAssistant ? openOrderDetail : undefined}
           onOpenTransferTask={isOrderAssistant ? openTransferTask : undefined}
+          onOpenTransferManage={isOrderAssistant ? openTransferManage : undefined}
+          onContactTransferBuyer={isOrderAssistant ? contactTransferBuyer : undefined}
           onOpenExamOrders={isSystemConversation ? openExamOrders : undefined}
           onPreviewImage={openImagePreview}
           onOpenCopyMenu={openCopyMenu}
@@ -585,6 +602,8 @@ export function ChatConversation({
       openMyProfile,
       openOrderDetail,
       openTransferTask,
+      openTransferManage,
+      contactTransferBuyer,
       openProfile,
       title,
       windowWidth,
@@ -1481,6 +1500,8 @@ const ChatBubble = memo(function ChatBubble({
   onOpenMyProfile,
   onOpenOrder,
   onOpenTransferTask,
+  onOpenTransferManage,
+  onContactTransferBuyer,
   onOpenExamOrders,
   onPreviewImage,
   onOpenCopyMenu,
@@ -1499,6 +1520,8 @@ const ChatBubble = memo(function ChatBubble({
   onOpenMyProfile?: () => void;
   onOpenOrder?: (orderId: string) => void;
   onOpenTransferTask?: (item: OrderNotifyCardMessage) => void;
+  onOpenTransferManage?: (item: OrderNotifyCardMessage) => void;
+  onContactTransferBuyer?: (item: OrderNotifyCardMessage) => void;
   onOpenExamOrders?: () => void;
   onPreviewImage: (message: ManagedMessage) => void;
   /** 长按文案消息：上报气泡窗口坐标与文本，由父层浮层挂复制菜单 */
@@ -1675,7 +1698,8 @@ const ChatBubble = memo(function ChatBubble({
             </View>
           </View>
         ) : item.kind === "orderNotify" ? (
-          <OrderNotifyCard item={item} onOpenOrder={onOpenOrder} onOpenTransferTask={onOpenTransferTask} />
+          <OrderNotifyCard item={item} onOpenOrder={onOpenOrder} onOpenTransferTask={onOpenTransferTask}
+            onOpenTransferManage={onOpenTransferManage} onContactTransferBuyer={onContactTransferBuyer} />
         ) : item.kind === "csInvite" ? (
           <CsInviteCard item={item} />
         ) : item.kind === "markdown" && examNotify ? (

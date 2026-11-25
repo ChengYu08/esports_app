@@ -89,6 +89,12 @@ describe("server system notifications", () => {
 });
 
 describe("order assistant history messages", () => {
+  it("保留客服转单通知的老板资料", () => {
+    const message = mapRongMessage({ name: "ORDER_NOTIFY", data: {
+      transferNotifyType: "APPLIED", buyerUserId: "10001", buyerNickname: "老板", buyerHeadImage: "https://example.com/avatar.png",
+    } }, enums);
+    expect(message).toMatchObject({ buyerUserId: "10001", buyerNickname: "老板", buyerHeadImage: "https://example.com/avatar.png" });
+  });
   it("preserves transfer routing metadata and excludes it from payment reminders", () => {
     const payload = {
       title: "收到一笔转单派单", orderId: "42", orderNo: "DJ42",

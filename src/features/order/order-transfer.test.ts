@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
 import { apiClient } from "@/core/network/api-client";
-import { fetchTransferTasks, respondToTransferTask } from "./order-transfer.api";
+import { fetchTransferTasks, issueClubTransferAccess, respondToTransferTask } from "./order-transfer.api";
 import type { TransferTask } from "./order-transfer.api";
 import { canReselectTransferTeam, mapTransferTaskCard, transferApplicationRows } from "./order-transfer";
 import { buildOrderTopTabs } from "./order-top-tabs";
@@ -61,6 +61,11 @@ describe("陪玩订单转单操作", () => {
 });
 
 describe("派单中心转单接口", () => {
+  it("按 PC 契约传订单号和订单 ID 并保留访问码", async () => {
+    vi.mocked(apiClient).mockResolvedValueOnce({ code: "SUCCESS", data: { code: "one-time-code", orderId: "9100430" } });
+    await expect(issueClubTransferAccess({ orderId: "9100430", orderNo: "DJ123" }, "token")).resolves.toEqual({ code: "one-time-code", orderId: "9100430" });
+    expect(apiClient).toHaveBeenLastCalledWith("/client/v1/orderTransfer/clubAccessCode?orderId=9100430&orderNo=DJ123", expect.objectContaining({ token: "token" }));
+  });
   const pendingTask = {
     transferId: "2140000000000000123", roundId: "2140000000000000124", orderId: "42", taskStatus: "PENDING",
   } satisfies TransferTask;
