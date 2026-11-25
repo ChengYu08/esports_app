@@ -5,14 +5,21 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 type MatchStepperProps = {
   value: number;
   min?: number;
+  disabled?: boolean;
   onChange: (value: number) => void;
 };
 
-export function MatchStepper({ value, min = 1, onChange }: MatchStepperProps) {
-  const canDecrease = value > min;
+export function MatchStepper({
+  value,
+  min = 1,
+  disabled = false,
+  onChange,
+}: MatchStepperProps) {
+  const canDecrease = !disabled && value > min;
+  const canIncrease = !disabled;
 
   return (
-    <View style={styles.stepper}>
+    <View style={[styles.stepper, disabled && styles.stepperDisabled]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="减少数量"
@@ -40,11 +47,21 @@ export function MatchStepper({ value, min = 1, onChange }: MatchStepperProps) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="增加数量"
+        disabled={!canIncrease}
         hitSlop={8}
-        onPress={() => onChange(value + 1)}
+        onPress={() => {
+          if (canIncrease) {
+            onChange(value + 1);
+          }
+        }}
         style={styles.side}
       >
-        <Add16Regular color="white" width={16} height={16} style={styles.icon} />
+        <Add16Regular
+          color="white"
+          width={16}
+          height={16}
+          style={[styles.icon, !canIncrease && styles.iconDisabled]}
+        />
       </Pressable>
     </View>
   );
@@ -57,6 +74,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 999,
     backgroundColor: "rgba(255,255,255,0.1)",
+  },
+  stepperDisabled: {
+    opacity: 0.55,
   },
   side: {
     width: 32,

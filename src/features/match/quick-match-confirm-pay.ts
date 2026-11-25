@@ -50,7 +50,7 @@ async function fetchPayable(deps: ConfirmPayDeps): Promise<QuickMatchPayable | n
 
 /**
  * 确认支付编排（对齐 PC OrderPayConfirmModal payNow 分支）：
- * 快照校验 → 未建单先建单 → payable 金额比对 → 余额检查 → 批量支付。
+ * 快照校验 → 按预览金额检查余额 → 建单 → payable 金额比对 → 余额检查 → 批量支付。
  * 任何中间失败都保持弹窗可重试，返回更新后的状态。
  */
 export async function confirmQuickMatchPay(
@@ -66,6 +66,11 @@ export async function confirmQuickMatchPay(
   let ordersCreated = state.ordersCreated;
   let orders = state.orders;
   if (!ordersCreated) {
+    // 预览金额足以判断余额不足时，避免提前建单并结束匹配。
+    if (deps.balance < state.expectedTotal) {
+      deps.onBalanceInsufficient();
+      return state;
+    }
     try {
       const created = await selectAndCreateOrder(deps.requestNo, deps.grabIds, deps.token, deps.surchargeAmount);
       ordersCreated = true;
