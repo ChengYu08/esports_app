@@ -41,6 +41,7 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
   const queryClient = useQueryClient();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { nowMs, offsetMs } = useActivityCountdown(detail.serverTime);
+  const is880Price = detail.product.activityPrice === 880;
 
   const computed = useMemo(
     () =>
@@ -183,7 +184,7 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
 
         <View style={styles.hero}>
           <Image
-            source={{ uri: ACTIVITY_SECKILL_ASSETS.title }}
+            source={{ uri: is880Price ? ACTIVITY_SECKILL_ASSETS.title88 : ACTIVITY_SECKILL_ASSETS.title99 }}
             style={styles.titleImage}
             contentFit="contain"
           />
@@ -191,7 +192,7 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
 
         <View style={styles.priceBlock}>
           <Image
-            source={{ uri: ACTIVITY_SECKILL_ASSETS.price }}
+            source={{ uri: is880Price ? ACTIVITY_SECKILL_ASSETS.price880 : ACTIVITY_SECKILL_ASSETS.price990 }}
             style={styles.priceImage}
             contentFit="contain"
           />
