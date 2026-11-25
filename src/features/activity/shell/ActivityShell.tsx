@@ -1,5 +1,5 @@
 import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
-import { Stack, router } from "expo-router";
+import { Stack, router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback } from "react";
 import {
@@ -33,6 +33,15 @@ export default function ActivityShell({ activityCode, Theme }: ActivityShellProp
   // 未注册 Theme 不拉详情，避免无效请求。
   const detailQuery = useActivityDetail(Theme ? activityCode : "");
   const detail = detailQuery.data ?? null;
+  const refetchDetail = detailQuery.refetch;
+
+  useFocusEffect(
+    useCallback(() => {
+      if (Theme && activityCode) {
+        refetchDetail({ cancelRefetch: false });
+      }
+    }, [Theme, activityCode, refetchDetail]),
+  );
 
   const goBack = useCallback(() => {
     if (router.canGoBack()) {

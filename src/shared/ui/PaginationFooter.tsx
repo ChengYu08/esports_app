@@ -4,8 +4,10 @@ import { colors } from "@/shared/theme/tokens";
 type PaginationFooterProps = {
   loading: boolean;
   hasMore: boolean;
-  /** 已加载页数，只有一页（从未翻页）时不展示收尾文案 */
+  /** 已加载页数，只有一页（从未翻页）时默认不展示收尾文案 */
   pageCount?: number;
+  /** 为 true 时即便只有一页、没有更多数据也展示「没有更多啦～」（如优惠券列表对齐 Figma） */
+  showEndOnFirstPage?: boolean;
   /** 上拉加载失败：展示「加载失败，请重新加载」，点击红色文案触发 onRetry */
   failed?: boolean;
   onRetry?: () => void;
@@ -18,6 +20,7 @@ export function PaginationFooter({
   loading,
   hasMore,
   pageCount = 1,
+  showEndOnFirstPage = false,
   failed = false,
   onRetry,
   style,
@@ -39,7 +42,7 @@ export function PaginationFooter({
       </View>
     );
   }
-  if (hasMore || pageCount <= 1) {
+  if (hasMore || (pageCount <= 1 && !showEndOnFirstPage)) {
     return null;
   }
   return (

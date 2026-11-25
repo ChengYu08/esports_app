@@ -1,3 +1,4 @@
+import { useAuthStore } from "@esports/auth";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -5,13 +6,14 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchActivityDetail } from "../api/activity.api";
 import { initCountdownState } from "./countdown";
 
-export const activityDetailQueryKey = (activityCode: string) =>
-  ["activity", "detail", activityCode] as const;
+export const activityDetailQueryKey = (activityCode: string, token?: string | null) =>
+  ["activity", "detail", activityCode, token ?? ""] as const;
 
-/** 秒杀活动详情查询。 */
+/** 秒杀活动详情查询；queryKey 含 token，登录态变化后重新拉取用户态字段。 */
 export function useActivityDetail(activityCode: string) {
+  const token = useAuthStore((state) => state.accessToken);
   return useQuery({
-    queryKey: activityDetailQueryKey(activityCode),
+    queryKey: activityDetailQueryKey(activityCode, token),
     queryFn: ({ signal }) => fetchActivityDetail(activityCode, signal),
     enabled: Boolean(activityCode),
   });

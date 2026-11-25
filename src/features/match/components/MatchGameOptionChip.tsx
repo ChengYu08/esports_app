@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 type MatchGameOptionChipProps = {
   label: string;
   selected?: boolean;
+  disabled?: boolean;
   onPress?: () => void;
   icon?: ImageSource;
   iconFallback?: boolean;
@@ -12,6 +13,7 @@ type MatchGameOptionChipProps = {
 export function MatchGameOptionChip({
   label,
   selected = false,
+  disabled = false,
   onPress,
   icon,
   iconFallback = false,
@@ -21,9 +23,10 @@ export function MatchGameOptionChip({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={[styles.chip, selected && styles.chipSelected]}
+      style={[styles.chip, selected && styles.chipSelected, disabled && styles.chipDisabled]}
     >
       {icon !== undefined ? (
         <Image source={icon} style={styles.icon} />
@@ -55,6 +58,9 @@ const styles = StyleSheet.create({
   },
   chipSelected: {
     borderColor: "#FE4267",
+  },
+  chipDisabled: {
+    opacity: 0.55,
   },
   icon: {
     width: 24,

@@ -85,6 +85,10 @@ vi.mock("@/features/voice-room/exit-voice-room", () => ({
   }),
 }));
 
+vi.mock("@/features/voice-room/voice-room-device", () => ({
+  ensureVoiceDevice: vi.fn(async () => {}),
+}));
+
 vi.mock("@/features/voice-room/voice-room-session", () => ({
   useVoiceRoomSessionStore: { getState: () => ({ activeRoom: null }) },
 }));
@@ -116,6 +120,14 @@ beforeEach(() => {
 });
 
 describe("leaveCurrentRoomIfNeeded", () => {
+  it("已在目标试音房时不提示切换或退出", async () => {
+    mocks.joinedRoom = { id: "audition-room", roomVersion: "1", creatorUserId: "user-1" };
+
+    await expect(leaveCurrentRoomIfNeeded("token", "audition-room")).resolves.toBe(true);
+    expect(useAppConfirm.getState().options).toBeNull();
+    expect(exitVoiceRoom).not.toHaveBeenCalled();
+  });
+
   it("无当前房：不弹确认、不 exit，返回 true", async () => {
     await expect(leaveCurrentRoomIfNeeded("token")).resolves.toBe(true);
     expect(useAppConfirm.getState().options).toBeNull();
