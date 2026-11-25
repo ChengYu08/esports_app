@@ -1,3 +1,4 @@
+import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
 import { router, useIsFocused } from "expo-router";
 import { useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -6,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ProxyOrderPanel } from "../components/ProxyOrderPanel";
 import { FilterPills } from "../components/FilterPills";
-import type { ProxyFilter } from "../order-top-tabs";
+import type { ProxyFilter } from "../proxy-order.api";
 import { createPagerSelection } from "@/shared/ui/pager-selection";
 
 const filters: readonly { value: ProxyFilter; label: string }[] = [
@@ -38,7 +39,7 @@ export default function ChannelDispatchRecordsScreen() {
     <View style={{ height: insets.top, backgroundColor: "#FFFFFF" }} />
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel="返回" onPress={router.back} hitSlop={12}>
-        <Text style={styles.back}>‹</Text>
+        <ChevronLeft24Regular color="#0D0D0F" width={24} height={24} />
       </Pressable>
       <Text style={styles.title}>派单记录</Text>
       <View style={styles.placeholder} />
@@ -64,9 +65,8 @@ export default function ChannelDispatchRecordsScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#F5F6F7" },
   header: { height: 44, paddingHorizontal: 16, backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  back: { fontSize: 32, lineHeight: 40, color: "#0A0A0A" },
-  title: { fontSize: 16, fontWeight: "600", color: "#0A0A0A" },
-  placeholder: { width: 20 },
+  title: { fontSize: 16, lineHeight: 24, fontWeight: "600", color: "#0D0D0F" },
+  placeholder: { width: 24 },
   pager: { flex: 1 },
   page: { flex: 1 },
 });

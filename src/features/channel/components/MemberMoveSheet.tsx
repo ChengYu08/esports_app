@@ -8,16 +8,16 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
 
 import { channelRoomApi, type ClubChannelNode, type ChannelRoom } from "../api/channel.api";
 import { buildChannelGroups, type ChannelDirectoryGroup } from "../channel-directory";
 import { useClubChannelDirectory } from "../hooks/use-club-channel";
+import { ChannelSheet } from "./ChannelSheet";
 
 const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
 // 被移动成员 ID 图标与单选框：设计稿切图（3322-20886；radio 圆点样式为移动弹框专属，与工单对勾样式区分）
@@ -55,8 +55,6 @@ type MoveRow =
  */
 export function MemberMoveSheet({ visible, clubId, room, member, onClose }: Props) {
   const insets = useSafeAreaInsets();
-  // 弹层最大高度按窗口高 90% 计算（设计稿 85% 基础上适当增高，给列表更多滚动空间）
-  const { height: windowHeight } = useWindowDimensions();
   const token = useAuthStore((state) => state.accessToken);
   // 退场/重新打开期间保留最后一次成员内容，避免头像昵称闪空
   const [lastMember, setLastMember] = useState(member);
@@ -184,14 +182,34 @@ export function MemberMoveSheet({ visible, clubId, room, member, onClose }: Prop
   const canSubmit = Boolean(selectedRoomId) && !busy;
 
   return (
-    <BottomSheet
+    <ChannelSheet
       visible={visible}
       onClose={onClose}
       contentStyle={styles.sheet}
       backdropStyle={styles.backdrop}
       keyboardAvoiding
+      footer={(
+        // 底部操作区常驻并贴着面板底部（未选择房间时移动按钮置灰不可点，对齐设计稿 3308-143932 禁用态），
+        // 按钮下方留 insets.bottom + 16
+        <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="取消移动" onPress={onClose} style={styles.cancelButton}>
+            <Text style={styles.cancelText}>取消</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="确认移动"
+            accessibilityState={{ disabled: !canSubmit }}
+            disabled={!canSubmit}
+            onPress={submitMove}
+            style={[styles.confirmButton, !canSubmit && styles.confirmDisabled]}
+          >
+            {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.confirmText}>移动</Text>}
+          </Pressable>
+        </View>
+      )}
     >
-      <View style={{ maxHeight: Math.round(windowHeight * 0.9), paddingBottom: insets.bottom + 16 }}>
+      {/* 撑满底部操作区之上的空间：房间不足时从顶部排布（中间留白），超出时由房间列表收缩滚动 */}
+      <View style={styles.container}>
         {/* 标题行（actionsheet title：高 56 padding 16，右上关闭） */}
         <View style={styles.titleRow}>
           <Text style={styles.title}>移动人员</Text>
@@ -300,30 +318,15 @@ export function MemberMoveSheet({ visible, clubId, room, member, onClose }: Prop
             }}
           />
         )}
-        {/* 底部操作区：常驻（未选择房间时移动按钮置灰不可点，对齐设计稿 3308-143932 禁用态） */}
-        <View style={styles.footer}>
-          <Pressable accessibilityRole="button" accessibilityLabel="取消移动" onPress={onClose} style={styles.cancelButton}>
-            <Text style={styles.cancelText}>取消</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="确认移动"
-            accessibilityState={{ disabled: !canSubmit }}
-            disabled={!canSubmit}
-            onPress={submitMove}
-            style={[styles.confirmButton, !canSubmit && styles.confirmDisabled]}
-          >
-            {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.confirmText}>移动</Text>}
-          </Pressable>
-        </View>
       </View>
-    </BottomSheet>
+    </ChannelSheet>
   );
 }
 
 const styles = StyleSheet.create({
   sheet: { backgroundColor: "#fff", borderTopLeftRadius: 12, borderTopRightRadius: 12 },
   backdrop: { backgroundColor: "rgba(0,0,0,0.7)" },
+  container: { flex: 1 },
   titleRow: { flexDirection: "row", alignItems: "center", height: 56, paddingHorizontal: 16 },
   title: { flex: 1, color: "#0D0D0F", fontSize: 16, lineHeight: 24, fontWeight: "600" },
   close: { width: 32, height: 32, alignItems: "center", justifyContent: "center", marginRight: -8 },

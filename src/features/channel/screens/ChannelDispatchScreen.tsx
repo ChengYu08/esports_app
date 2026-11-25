@@ -1,29 +1,33 @@
-import { useAuthStore } from "@esports/auth";
-import { useQuery } from "@tanstack/react-query";
-import { AddCircle24Regular, Checkmark16Regular, ChevronDown16Regular, Dismiss24Regular, DocumentBulletList24Regular } from "@fluentui/react-native-icons";
-import { randomUUID } from "expo-crypto";
-import { router, useLocalSearchParams, useNavigation } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
-import PagerView from "react-native-pager-view";
-import Animated, { useEvent, useSharedValue } from "react-native-reanimated";
-import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchClubDetail } from "@/features/home/api/home.api";
 import { extractGroupIdFromPageUrl } from "@/features/home/page-config-link";
 import { fetchDispatchActiveQuickMatch, fetchQuickMatchGames, publishQuickMatch } from "@/features/match/api/match.api";
 import { isQuickMatchActive, type MatchGame } from "@/features/match/api/match.types";
-import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
-import { appendCachedVoiceChatMessage } from "@/features/voice-room/voice-room-message-cache";
 import { RoomOrderPaymentSheet } from "@/features/order/room-order-payment";
-import { BottomSheet } from "@/shared/ui/BottomSheet";
+import { appendCachedVoiceChatMessage } from "@/features/voice-room/voice-room-message-cache";
+import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { showToast } from "@/shared/ui/app-toast";
+import { useAuthStore } from "@esports/auth";
+import { AddCircle24Regular, Checkmark16Regular, ChevronDown16Regular, Dismiss24Regular } from "@fluentui/react-native-icons";
+import { useQuery } from "@tanstack/react-query";
+import { randomUUID } from "expo-crypto";
+import { Image } from "expo-image";
+import { router, useLocalSearchParams, useNavigation } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import PagerView from "react-native-pager-view";
+import Animated, { useEvent, useSharedValue } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { roomOrderApi, type DispatchDraft, type DispatchMember, type DispatchService } from "../api/room-order.api";
-import { checkDispatchPreview, resolveDispatchResult, type PendingDispatch } from "../dispatch-draft";
 import { ChannelMatchForm, type ChannelMatchValue } from "../components/ChannelMatchForm";
-import { DispatchStepper } from "../components/DispatchStepper";
+import { ChannelSheet } from "../components/ChannelSheet";
 import { DispatchSkeleton } from "../components/DispatchSkeleton";
+import { DispatchStepper } from "../components/DispatchStepper";
 import { RoomManagementTabs } from "../components/RoomManagementTabs";
+import { checkDispatchPreview, resolveDispatchResult, type PendingDispatch } from "../dispatch-draft";
+
+// 导航栏「派单记录」图标：设计稿 3080:136299 切图（工单样式，fluent 的 DocumentBulletList 圆点列表造型不符）
+const navDispatchIcon = require("../../../../assets/svgs/channel/nav-dispatch.svg");
 
 type Card = { key: string; member?: DispatchMember; service?: DispatchService; quantity: number };
 type Option = { label: string; value: string; disabled?: boolean; avatar?: string | null };
@@ -88,7 +92,6 @@ export default function ChannelDispatchScreen() {
   const navigation = useNavigation();
   const allowLeave = useRef(false);
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
   const [tab, setTab] = useState<"match" | "designated">("match");
   const pagerRef = useRef<PagerView>(null);
   const pagerProgress = useSharedValue(0);
@@ -343,7 +346,7 @@ export default function ChannelDispatchScreen() {
         // 且同一老板只允许一笔进行中需求（后端 checkPublishLimit 兜底），因此校验须带 buyerUserId
         const active = await fetchDispatchActiveQuickMatch(token, undefined, matchForm.buyer.userId);
         if (active && isQuickMatchActive(active)) {
-          Alert.alert("派单进行中", "该老板已有进行中的派单，请先处理后再发起。");
+          Alert.alert("派单进行中", "当前用户有进行中的派单，请用户支付或取消后再进行派单");
           return;
         }
         const currentRoom = useVoiceRoomSessionStore.getState().activeRoom;
@@ -399,7 +402,7 @@ export default function ChannelDispatchScreen() {
   return <View style={styles.screen}>
     {/* 沉浸式状态栏：与头部同色白底 */}
     <View style={{ height: insets.top, backgroundColor: "white" }} />
-    <View style={styles.header}><Pressable onPress={close} hitSlop={12}><Text style={styles.back}>‹</Text></Pressable><Text style={styles.title}>代客下单</Text><Pressable accessibilityRole="button" accessibilityLabel="派单记录" disabled={disabled} hitSlop={8} onPress={() => router.push("/club/channel-dispatch-records")}><DocumentBulletList24Regular width={24} height={24} color="#0A0A0A" /></Pressable></View>
+    <View style={styles.header}><Pressable onPress={close} hitSlop={12}><Text style={styles.back}>‹</Text></Pressable><Text style={styles.title}>代客下单</Text><Pressable accessibilityRole="button" accessibilityLabel="派单记录" disabled={disabled} hitSlop={8} onPress={() => router.push("/club/channel-dispatch-records")}><Image source={navDispatchIcon} style={styles.navIcon} contentFit="contain" /></Pressable></View>
     {context.isLoading ? <DispatchSkeleton /> : context.error || !context.data?.canDispatch ? <Text style={styles.error}>无法获取派单权限，请返回重试</Text> : <>
       <RoomManagementTabs tabs={dispatchTabs} progress={pagerProgress} activeKey={tab} onSelect={(item) => { if (pending || busy) { return; } setTab(item.key as "match" | "designated"); pagerRef.current?.setPage(item.key === "designated" ? 1 : 0); }} />
       {/* 键盘弹出时整块上抬（iOS padding / Android height，对齐 MatchPublishScreen）；按钮区弹出期间隐藏 */}
@@ -462,7 +465,7 @@ export default function ChannelDispatchScreen() {
       </KeyboardAvoidingView>
     </>}
     {createdPaymentId ? <RoomOrderPaymentSheet inviteId={createdPaymentId} onClose={() => { setCreatedPaymentId(null); router.back(); }} /> : null}
-    <BottomSheet visible={!!picker} onClose={closePicker} contentStyle={[styles.sheet, { maxHeight: windowHeight * 0.75, paddingBottom: insets.bottom + 16 }]}>
+    <ChannelSheet visible={!!picker} onClose={closePicker} contentStyle={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
       <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{picker?.title}</Text><Pressable accessibilityLabel="关闭" onPress={closePicker} hitSlop={8}><Dismiss24Regular width={24} height={24} color="#656566" /></Pressable></View>
       <ScrollView style={{ flexShrink: 1 }}>{picker?.loading ? <View style={styles.pickerLoading}><ActivityIndicator color="#FE1F4C" /></View> : picker?.options.map((item) => <Pressable key={item.value} disabled={item.disabled} style={styles.option} onPress={() => { picker.choose(item.value); closePicker(); }}>
         {/* 用户行无头像时保留灰圆兜底；游戏/模式行仅在传了图标时展示（游戏图标-间距-名称） */}
@@ -470,7 +473,7 @@ export default function ChannelDispatchScreen() {
         <Text style={[styles.optionLabel, item.disabled && styles.disabled]} numberOfLines={1}>{item.label}</Text>
         <View style={[styles.radio, picker.selected === item.value && styles.radioSelected]}>{picker.selected === item.value ? <View style={styles.radioDot} /> : null}</View>
       </Pressable>)}</ScrollView>
-    </BottomSheet>
+    </ChannelSheet>
   </View>;
 }
 
@@ -600,6 +603,7 @@ const styles = StyleSheet.create({
   pager: { flex: 1 },
   pagerPage: { flex: 1 },
   header: { height: 44, backgroundColor: "white", flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16 },
+  navIcon: { width: 24, height: 24 },
   back: { fontSize: 32, color: "#0D0D0F" },
   title: { fontSize: 16, fontWeight: "600", color: "#0D0D0F" },
   page: { flex: 1 },

@@ -1,10 +1,10 @@
 import { ChevronDown16Regular, Dismiss24Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchClubGameLevels, fetchClubGameModes, fetchClubGameServices } from "@/features/match/api/match.api";
-import { BottomSheet } from "@/shared/ui/BottomSheet";
+import { ChannelSheet } from "./ChannelSheet";
 import { DispatchStepper } from "./DispatchStepper";
 
 export type ChannelMatchValue = {
@@ -18,38 +18,51 @@ export type ChannelMatchValue = {
 
 type Props = { clubId: string; gameId: string; token: string; disabled?: boolean; onChange: (value: ChannelMatchValue | null) => void };
 
-/** 频道内非指定派单：选择模式、等级、服务与性别。游戏变化时由父组件重新挂载。 */
+type SheetStep = "mode" | "level" | "service";
+const STEP_TITLES: Record<SheetStep, string> = { mode: "选择模式", level: "选择等级", service: "选择服务" };
+
+/** 频道内非指定派单：模式/等级/服务为内联下拉行并逐级展示（选了上级才出现下级，对齐设计稿 3308-144369），游戏变化时由父组件重新挂载。 */
 export function ChannelMatchForm({ clubId, gameId, token, disabled, onChange }: Props) {
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
-  const [visible, setVisible] = useState(false);
+  const [sheet, setSheet] = useState<SheetStep | null>(null);
   const [mode, setMode] = useState("");
   const [level, setLevel] = useState("");
   const [service, setService] = useState("");
-  const [gender, setGender] = useState<0 | 1 | 2>(0);
-  const [committed, setCommitted] = useState<{ mode: string; level: string; service: string; name: string; display: 0 | 1 | 2; unit: string } | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [preference, setPreference] = useState<1 | 2>(1);
   const modes = useQuery({ queryKey: ["channel-match-modes", clubId, gameId], queryFn: ({ signal }) => fetchClubGameModes(clubId, gameId, token, signal), enabled: !!clubId && !!gameId && !!token });
   const levels = useQuery({ queryKey: ["channel-match-levels", mode], queryFn: ({ signal }) => fetchClubGameLevels(mode, token, signal), enabled: !!mode && !!token });
   const services = useQuery({ queryKey: ["channel-match-services", level], queryFn: ({ signal }) => fetchClubGameServices(level, token, signal), enabled: !!level && !!token });
   const selected = services.data?.find((item) => item.id === service);
-  const display = committed?.display ?? 0;
+  // 设计稿无性别行，genderRequirement 固定「不限」；陪玩人数行由所选服务的配置驱动
+  const display = selected?.companionPreferenceDisplay ?? 0;
   useEffect(() => {
-    onChange(committed ? { gameModeId: committed.mode, gameLevelId: committed.level, gameServiceId: committed.service, genderRequirement: gender, quantity, ...(display ? { companionPreference: preference } : {}) } : null);
-  }, [committed, gender, quantity, preference, display, onChange]);
-  const names = committed ? `${committed.name} / ${["不限", "男", "女"][gender]}` : "";
-  const options = !mode ? modes : !level ? levels : !service ? services : null;
-  const items = options?.data ?? [];
+    onChange(mode && level && service ? { gameModeId: mode, gameLevelId: level, gameServiceId: service, genderRequirement: 0, quantity, ...(display ? { companionPreference: preference } : {}) } : null);
+  }, [mode, level, service, quantity, preference, display, onChange]);
+  const pick = (step: SheetStep, id: string) => {
+    // 改选上级时清空下级已选（下级行随之隐藏，等选完上级重新出现）
+    if (step === "mode") {
+      setMode(id);
+      setLevel("");
+      setService("");
+    } else if (step === "level") {
+      setLevel(id);
+      setService("");
+    } else {
+      setService(id);
+      const target = services.data?.find((item) => item.id === id);
+      setPreference(target?.companionPreferenceDisplay === 2 ? 2 : 1);
+    }
+    setSheet(null);
+  };
+  const stepItems = sheet === "mode" ? modes.data ?? [] : sheet === "level" ? levels.data ?? [] : services.data ?? [];
+  const stepLoading = sheet === "mode" ? modes.isLoading : sheet === "level" ? levels.isLoading : services.isLoading;
+  const stepError = sheet === "mode" ? modes.error : sheet === "level" ? levels.error : services.error;
   return <>
-    <View style={styles.field}>
-      <View style={styles.fieldTitle}><Text style={styles.label}>模式</Text><Text style={styles.required}>*</Text></View>
-      <Pressable disabled={disabled || !gameId} style={styles.select} onPress={() => { setMode(""); setLevel(""); setService(""); setVisible(true); }}>
-        <Text style={names ? styles.value : styles.placeholder} numberOfLines={1}>{names || "请选择模式"}</Text>
-        <ChevronDown16Regular color="#0D0D0F" width={16} height={16} />
-      </Pressable>
-    </View>
-    {display ? <View style={styles.field}>
+    <MatchSelect label="模式" value={modes.data?.find((item) => item.id === mode)?.name} placeholder="请选择模式" disabled={disabled || !gameId} onPress={() => setSheet("mode")} />
+    {mode ? <MatchSelect label="等级" value={levels.data?.find((item) => item.id === level)?.name} placeholder="请选择等级" disabled={disabled} onPress={() => setSheet("level")} /> : null}
+    {level ? <MatchSelect label="服务" value={selected?.name} placeholder="请选择服务" disabled={disabled} onPress={() => setSheet("service")} /> : null}
+    {service && display ? <View style={styles.field}>
       <View style={styles.fieldTitle}><Text style={styles.label}>陪玩人数</Text><Text style={styles.required}>*</Text></View>
       <View style={styles.tagList}>{([1, 2] as const).map((n) => <Pressable key={n} disabled={disabled} onPress={() => setPreference(n)} style={[styles.tag, preference === n && styles.tagActive]}><Text style={preference === n ? styles.tagActiveText : styles.tagText}>{n} 人</Text></Pressable>)}</View>
     </View> : null}
@@ -57,19 +70,30 @@ export function ChannelMatchForm({ clubId, gameId, token, disabled, onChange }: 
       <View style={styles.fieldTitleCenter}><Text style={styles.label}>数量</Text><Text style={styles.required}>*</Text></View>
       <View style={styles.stepperRow}>
         <DispatchStepper value={quantity} max={24} disabled={disabled} onChange={setQuantity} />
-        <Text style={styles.unit}>{committed?.unit || "小时"}</Text>
+        <Text style={styles.unit}>{selected?.billingUnitName || "小时"}</Text>
       </View>
     </View>
-    <BottomSheet visible={visible} onClose={() => setVisible(false)} contentStyle={[styles.sheet, { height: windowHeight * 0.85, paddingBottom: insets.bottom + 16 }]}>
-      <View style={styles.sheetHeader}><Text style={styles.title}>选择模式</Text><Pressable accessibilityLabel="关闭" hitSlop={8} onPress={() => setVisible(false)}><Dismiss24Regular width={24} height={24} color="#656566" /></Pressable></View>
-      <Text style={styles.hint}>{!mode ? "选择模式" : !level ? "选择等级" : !service ? "选择服务" : "选择性别"}</Text>
-      <ScrollView style={{ flex: 1 }}>{options?.isLoading ? <ActivityIndicator /> : options?.error ? <Text style={styles.hint}>加载失败，请关闭后重试</Text> : options && !items.length ? <Text style={styles.hint}>暂无可选项</Text> : null}
-        {items.map((item) => { const checked = !mode ? committed?.mode === item.id : !level ? committed?.mode === mode && committed.level === item.id : committed?.level === level && committed.service === item.id; return <Pressable key={item.id} style={styles.option} onPress={() => { if (!mode) { setMode(item.id); } else if (!level) { setLevel(item.id); } else { setService(item.id); } }}><Text style={styles.optionText}>{item.name}</Text><View style={[styles.radio, checked && styles.radioSelected]}>{checked ? <View style={styles.radioDot} /> : null}</View></Pressable>; })}
-        {service ? ([0, 1, 2] as const).map((n) => <Pressable key={n} style={styles.option} onPress={() => { if (!selected) { return; } setCommitted({ mode, level, service, name: [modes.data?.find((item) => item.id === mode)?.name, levels.data?.find((item) => item.id === level)?.name, selected.name].filter(Boolean).join(" / "), display: selected.companionPreferenceDisplay, unit: selected.billingUnitName || "小时" }); setPreference(selected.companionPreferenceDisplay === 2 ? 2 : 1); setGender(n); setVisible(false); }}><Text style={styles.optionText}>{["不限", "男", "女"][n]}</Text><View style={[styles.radio, committed?.service === service && gender === n && styles.radioSelected]}>{committed?.service === service && gender === n ? <View style={styles.radioDot} /> : null}</View></Pressable>) : null}
+    <ChannelSheet visible={!!sheet} onClose={() => setSheet(null)} contentStyle={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
+      <View style={styles.sheetHeader}><Text style={styles.title}>{sheet ? STEP_TITLES[sheet] : ""}</Text><Pressable accessibilityLabel="关闭" hitSlop={8} onPress={() => setSheet(null)}><Dismiss24Regular width={24} height={24} color="#656566" /></Pressable></View>
+      <ScrollView style={{ flexShrink: 1 }}>
+        {stepLoading ? <ActivityIndicator style={styles.sheetHint} /> : stepError ? <Text style={styles.sheetHint}>加载失败，请关闭后重试</Text> : !stepItems.length ? <Text style={styles.sheetHint}>暂无可选项</Text> : null}
+        {stepItems.map((item) => { const checked = sheet === "mode" ? item.id === mode : sheet === "level" ? item.id === level : item.id === service; return <Pressable key={item.id} style={styles.option} onPress={() => { if (sheet) { pick(sheet, item.id); } }}><Text style={styles.optionText}>{item.name}</Text><View style={[styles.radio, checked && styles.radioSelected]}>{checked ? <View style={styles.radioDot} /> : null}</View></Pressable>; })}
       </ScrollView>
-    </BottomSheet>
+    </ChannelSheet>
   </>;
 }
+
+/** 内联下拉选择行（设计稿条件行：65 标题 + 灰底选择框 + 下箭头，与下单用户/游戏同款） */
+function MatchSelect({ label, value, placeholder, disabled, onPress }: { label: string; value?: string; placeholder: string; disabled?: boolean; onPress: () => void }) {
+  return <View style={styles.field}>
+    <View style={styles.fieldTitle}><Text style={styles.label}>{label}</Text><Text style={styles.required}>*</Text></View>
+    <Pressable disabled={disabled} style={styles.select} onPress={onPress}>
+      <Text style={value ? styles.value : styles.placeholder} numberOfLines={1}>{value || placeholder}</Text>
+      <ChevronDown16Regular color="#0D0D0F" width={16} height={16} />
+    </Pressable>
+  </View>;
+}
+
 const styles = StyleSheet.create({
   field: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   // 数量行与 28 高步进器垂直居中，标题不用 paddingTop
@@ -91,7 +115,7 @@ const styles = StyleSheet.create({
   sheet: { padding: 16, borderTopLeftRadius: 12, borderTopRightRadius: 12 },
   sheetHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   title: { fontSize: 16, lineHeight: 24, fontWeight: "600", color: "#0D0D0F" },
-  hint: { paddingVertical: 12, color: "#656566", fontSize: 12 },
+  sheetHint: { paddingVertical: 12, color: "#656566", fontSize: 12 },
   option: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#E9E9EB" },
   optionText: { color: "#0D0D0F", fontSize: 14, lineHeight: 22 },
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 1, borderColor: "#CACACC" },

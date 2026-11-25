@@ -11,3 +11,6 @@
 6、：在个人主页进入盼友圈视频点赞或评论之后返回主页没有自动更新点赞和回复的数量（主页与盼友圈不同入口的点赞/评论数据不同步）
 
 7、盼友圈 评论底部弹窗 选择表情输入时，键盘没有自动收起
+
+8、频道大厅房间-更多设置：设备下拉不是真实设备列表（写死「手机/耳机」两项），未插耳机也能选「耳机」，且显示不了真实设备名。根因：expo-audio 57/58 均无设备枚举 API（useAudioDevices/getAudioDevicesAsync 不存在），react-native-agora 4.6.4 的 RN 桥未转发 onAudioRouteChanged，纯 JS 无法感知耳机连接状态与名称。已按 B 方案兜底（文案诚实化：扬声器「耳机」→「听筒/耳机」，麦克风设备行改静态「跟随系统」不再可选）。根治走 A 方案（待办）：
+   自写原生检测模块 modules/audio-route——Android：AudioManager.getDevices(OUTPUTS) 枚举输出设备（TYPE_WIRED_HEADSET / TYPE_WIRED_HEADPHONES / TYPE_BLUETOOTH_A2DP / TYPE_BLUETOOTH_SCO，蓝牙取 getProductName() 真实名称）+ AudioDeviceCallback 监听插拔；iOS：AVAudioSession.currentRoute.outputs（portType 判类型、portName 取真实名称，蓝牙可到型号级）+ routeChangeNotification 监听切换。JS 侧暴露「查询一次 + 插拔事件订阅」两个接口；「更多设置」设备下拉按检测结果动态过滤「耳机」项并显示真实设备名（蓝牙显示真实名称、有线显示「有线耳机」、无线 AirPods 类显示型号）；音频路由切换仍走声网 setEnableSpeakerphone，不碰 AVAudioSession/AudioFocus，避免与声网引擎冲突。验证注意：原生变更必须重编 dev 包或走 CI 测试包才能装机验证。

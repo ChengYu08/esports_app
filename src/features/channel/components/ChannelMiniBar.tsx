@@ -213,11 +213,6 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 0,
     right: EDGE_MARGIN,
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 10,
-    elevation: 8,
   },
   // 设计稿 3308-139616：padding 4px 8px 4px 4px，gap 12，白底圆角 50 描边 0.5 灰
   barInner: {
@@ -232,6 +227,13 @@ const styles = StyleSheet.create({
     borderWidth: 0.5,
     borderColor: "#CECECE",
     minHeight: BAR_HEIGHT,
+    // 投影 0 4 20 rgba(0,0,0,0.15)：必须挂在带背景+圆角的视图本体上——
+    // 挂在透明包装层时 Android elevation 不渲染、iOS 阴影跟随内容也不稳定
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    elevation: 8,
   },
   logo: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#F5F6F7" },
   copy: { maxWidth: 150, gap: 2, justifyContent: "center" },

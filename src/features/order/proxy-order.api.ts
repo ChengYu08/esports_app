@@ -1,5 +1,7 @@
 import { apiClient } from "@/core/network/api-client";
 
+export type ProxyFilter = "all" | "matching" | "paid" | "cancelled" | "expired";
+
 export type ProxyOrderRecord = {
   bizNo: string;
   dispatchType: "MATCH" | "DESIGNATED";

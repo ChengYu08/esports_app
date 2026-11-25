@@ -70,7 +70,7 @@ export function VolumeSlider({
             return;
           }
           draggingRef.current = true;
-          // 起手时实测轨道的窗口坐标，本次拖动全程沿用（设置面板固定无滚动，不会漂移）；
+          // 起手时实测轨道的窗口坐标，本次拖动全程沿用（拖动期间手势归滑条、设置面板不会同时滚动，不会漂移）；
           // measureInWindow 是异步回调，返回前一两帧的 move 事件会被丢弃，肉眼不可感知
           trackRef.current?.measureInWindow((x) => {
             trackPageXRef.current = x;

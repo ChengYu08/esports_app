@@ -1,6 +1,6 @@
 import { useAuthStore } from "@esports/auth";
 import { Copy16Regular } from "@fluentui/react-native-icons";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
@@ -14,48 +14,27 @@ import { showToast } from "@/shared/ui/app-toast";
 import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
-import { fetchProxyOrders, type ProxyOrderRecord } from "../proxy-order.api";
-import type { ProxyFilter } from "../order-top-tabs";
-
-function statusOf(item: ProxyOrderRecord, now: number): { label: string; filter: ProxyFilter } {
-  const expired = item.expireTime && Number.isFinite(Date.parse(item.expireTime)) && Date.parse(item.expireTime) <= now;
-  if ((item.status === "WAITING_CONFIRM" || item.status === "WAITING_PAYMENT") && expired) {
-    return { label: "已过期", filter: "expired" };
-  }
-  switch (item.status) {
-    case "MATCHING": return { label: "匹配中", filter: "matching" };
-    case "WAITING_CONFIRM": return item.dispatchType === "MATCH" ? { label: "匹配中", filter: "matching" } : { label: "待支付", filter: "all" };
-    case "WAITING_PAYMENT": return { label: "待支付", filter: "all" };
-    case "CONVERTED":
-    case "PAID": return { label: "已支付", filter: "paid" };
-    case "CANCELLED": return { label: "已取消", filter: "cancelled" };
-    case "EXPIRED": return { label: "已过期", filter: "expired" };
-    default: return { label: item.status === "ORDERED" ? "已下单" : item.status || "处理中", filter: "all" };
-  }
-}
+import { parseServerDateTime } from "@/shared/time/server-date";
+import { fetchDispatchDetail } from "../dispatch.api";
+import { proxyBillingLabel, proxyBillingValue, proxyOrderStatus } from "../proxy-order-presentation";
+import { fetchProxyOrders, type ProxyFilter, type ProxyOrderRecord } from "../proxy-order.api";
 
 function Row({ label, value }: { label: string; value?: string | number | null }) {
-  return <View style={styles.row}><Text style={styles.rowLabel} numberOfLines={1}>{label}</Text><Text style={styles.rowValue}>{value ?? "—"}</Text></View>;
+  return <View style={styles.row}><Text style={styles.rowLabel}>{label}</Text><Text style={styles.rowValue}>{value ?? "—"}</Text></View>;
 }
 
-function OrderNumberRow({ orderNo }: { orderNo: string }) {
+function CopyNumber({ number }: { number: string }) {
   const copy = async () => {
     try {
-      await Clipboard.setStringAsync(orderNo);
-      showToast("订单编号已复制");
+      await Clipboard.setStringAsync(number);
+      showToast("编号已复制");
     } catch {
       showToast("复制失败，请稍后重试");
     }
   };
-  return <View style={styles.row}>
-    <Text style={styles.rowLabel} numberOfLines={1}>订单号</Text>
-    <View style={styles.orderNumberValue}>
-      <Text style={styles.orderNumberText} selectable>{orderNo}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="复制订单编号" hitSlop={8} onPress={copy}>
-        <Copy16Regular color="#999999" width={14} height={14} />
-      </Pressable>
-    </View>
-  </View>;
+  return <Pressable accessibilityRole="button" accessibilityLabel="复制邀请编号" hitSlop={8} onPress={copy}>
+    <Copy16Regular color="#999999" width={14} height={14} />
+  </Pressable>;
 }
 
 type Person = { id?: string | number | null; nickname?: string | null; avatar?: string | null };
@@ -64,31 +43,46 @@ function PersonRow({ label, person }: { label: string; person: Person }) {
   const name = person.nickname || "用户";
   const id = person.id == null || String(person.id) === "" ? "" : String(person.id);
   return <View style={styles.personRow}>
-    <Text style={styles.rowLabel} numberOfLines={1}>{label}</Text>
+    <Text style={styles.rowLabel}>{label}</Text>
     <CachedImage source={person.avatar ? { uri: person.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.personAvatar} contentFit="cover" />
     <View style={styles.personText}>
       <Text style={styles.personName} numberOfLines={1}>{name}</Text>
-      {id ? <Text style={styles.personId} numberOfLines={1}>（{id}）</Text> : null}
+      {id ? <Text style={styles.personId}>（{id}）</Text> : null}
     </View>
   </View>;
 }
 
-/** 统一记录接口只返回文本摘要；不能解析时保留原文。 */
+/** 摘要中的时长由服务端固定拼接，不能视作实际计费单位。 */
 function DesignatedSummary({ summary }: { summary: string }) {
   const match = /^(.*?) · (\d+)小时 · (\d+(?:\.\d+)?)钻$/.exec(summary);
   if (!match) {
     return <Text style={styles.detailTitle}>{summary}</Text>;
   }
+  return <DesignatedItem name={match[1]} price={match[3]} />;
+}
+
+function DesignatedItem({ name, avatar, title, quantity, unit, price }: { name?: string | null; avatar?: string | null; title?: string | null; quantity?: number | null; unit?: string | null; price?: string | number | null }) {
   return <View style={styles.summaryItem}>
-    <View style={styles.personRow}><CachedImage source={require("../../../../assets/images/avatar_default.webp")} style={styles.personAvatar} /><Text style={styles.personName} numberOfLines={1}>{match[1]}</Text></View>
-    <Row label="时长" value={`${match[2]} 小时`} />
-    <View style={styles.row}><Text style={styles.rowLabel}>价格</Text><View style={styles.priceRow}><Text style={styles.price}>{match[3]}</Text></View></View>
+    {title ? <Text style={styles.detailTitle}>{title}</Text> : null}
+    <View style={styles.summaryColumns}>
+      <View style={styles.summaryColumn}><Text style={styles.rowLabel}>陪玩</Text><View style={styles.personRow}><CachedImage source={avatar ? { uri: avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.personAvatar} /><Text style={styles.personName} numberOfLines={1}>{name || "陪玩"}</Text></View></View>
+      <View style={styles.summaryColumn}><Text style={styles.rowLabel}>{proxyBillingLabel(unit)}</Text><Text style={styles.rowValue}>{proxyBillingValue(quantity, unit)}</Text></View>
+      <View style={styles.summaryColumn}><Text style={styles.rowLabel}>价格</Text><Text style={styles.rowValue}>{price ?? "—"}</Text></View>
+    </View>
   </View>;
 }
 
-function Card({ item, now, creator, buyer, gameIcon, onCancel }: { item: ProxyOrderRecord; now: number; creator: Person; buyer: Person; gameIcon?: string; onCancel: (item: ProxyOrderRecord) => void }) {
-  const status = statusOf(item, now);
-  const remaining = item.expireTime ? Math.max(0, Math.floor((Date.parse(item.expireTime) - now) / 1000)) : NaN;
+function Card({ item, now, creator, buyer, gameIcon, onCancel, active, token, userId }: { item: ProxyOrderRecord; now: number; creator: Person; buyer: Person; gameIcon?: string; onCancel: (item: ProxyOrderRecord) => void; active: boolean; token: string | null; userId?: string | number }) {
+  const detail = useQuery({
+    queryKey: ["proxy-dispatch-detail", userId, item.quickMatchRequestNo],
+    queryFn: ({ signal }) => fetchDispatchDetail(item.quickMatchRequestNo!, token!, signal),
+    enabled: Boolean(active && token && userId && item.dispatchType === "MATCH" && item.quickMatchRequestNo),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const billingUnit = detail.data?.billingUnitName;
+  const status = proxyOrderStatus(item, now);
+  const remaining = item.expireTime ? Math.max(0, Math.floor((parseServerDateTime(item.expireTime) - now) / 1000)) : NaN;
   const countdown = Number.isFinite(remaining) && remaining > 0 && (status.label === "匹配中" || status.label === "待支付")
     ? ` ${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}` : "";
   const ranks: Record<string, string> = { UNLIMITED: "不限段位", STAR: "星耀", KING: "王者", GLORY: "荣耀王者", PEAK: "巅峰赛" };
@@ -96,26 +90,25 @@ function Card({ item, now, creator, buyer, gameIcon, onCancel }: { item: ProxyOr
   const requirement = `${ranks[item.rankRequirement || "UNLIMITED"] || "不限段位"} / ${voices[item.voiceRequirement || (item.needVoice ? "MUST" : "NONE")] || "不过音"}`;
   const canCancel = item.dispatchType === "MATCH" && status.filter === "matching" && (item.status === "MATCHING" || item.status === "WAITING_CONFIRM") && Boolean(item.quickMatchRequestNo);
   return <View style={styles.card}>
-    <View style={styles.cardHeader}><Text style={styles.number}>邀请编号：{item.bizNo}</Text><Text style={[styles.status, status.filter === "matching" && styles.statusActive, status.filter === "paid" && styles.statusPaid]}>{status.label}{countdown}</Text></View>
+    <View style={styles.cardHeader}><View style={styles.headerNumber}><Text style={styles.number}>邀请编号：{item.bizNo}</Text><CopyNumber number={item.bizNo} /></View><Text style={[styles.status, status.filter === "matching" && styles.statusActive, status.filter === "paid" && styles.statusPaid]}>{status.label}{countdown}</Text></View>
     <PersonRow label="派单人" person={creator} />
     <PersonRow label="老板" person={buyer} />
     <View style={styles.detail}>
       {item.dispatchType === "MATCH" ? <>
         <View style={styles.gameRow}>{gameIcon ? <CachedImage source={{ uri: gameIcon }} style={styles.gameIcon} /> : null}<Text style={styles.gameTitle}>{[item.gameName, item.modeName, item.levelName, item.serviceName].filter(Boolean).join(" / ") || "—"}</Text></View>
         <Row label="要求" value={requirement} />
-        <Row label="时长" value={item.quantity ? `${item.quantity} 小时` : null} />
-        <Row label="备注" value={item.remark} />
+        <Row label={proxyBillingLabel(billingUnit)} value={proxyBillingValue(item.quantity, billingUnit)} />
+        <Row label="备注" value={item.remark?.trim() || "-"} />
       </> : <>
-        {(item.itemSummary ? item.itemSummary.split("；") : ["—"]).map((summary, index) => <DesignatedSummary key={`${index}-${summary}`} summary={summary} />)}
-        {item.orderNo ? <OrderNumberRow orderNo={item.orderNo} /> : null}
-        <View style={styles.row}><Text style={styles.rowLabel}>价格</Text><View style={styles.priceRow}><Text style={styles.price}>{item.amount ?? "—"}</Text></View></View>
+        {(item.itemSummary ? item.itemSummary.split("；") : ["—"]).map((summary, index) => <View key={`${index}-${summary}`} style={index > 0 ? styles.summaryDivider : undefined}><DesignatedSummary summary={summary} /></View>)}
+        <Row label="备注" value={item.remark?.trim() || "-"} />
       </>}
     </View>
     <View style={styles.cardFooter}><Text style={styles.time}>{item.createTime?.replace("T", " ").slice(0, 19) || "—"}</Text>{canCancel ? <Pressable style={styles.button} onPress={() => onCancel(item)}><Text style={styles.buttonText}>取消派单</Text></Pressable> : null}</View>
   </View>;
 }
 
-export function ProxyOrderPanel({ dispatchType, filter, active, bottomPadding }: { dispatchType?: "MATCH" | "DESIGNATED"; filter: ProxyFilter; active: boolean; bottomPadding?: number }) {
+export function ProxyOrderPanel({ filter, active, bottomPadding }: { filter: ProxyFilter; active: boolean; bottomPadding?: number }) {
   const token = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
   const userId = user?.id;
@@ -139,7 +132,7 @@ export function ProxyOrderPanel({ dispatchType, filter, active, bottomPadding }:
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [active]);
-  const items = useMemo(() => (query.data?.pages.flatMap((page) => page.records) ?? []).filter((item) => (!dispatchType || item.dispatchType === dispatchType) && (filter === "all" || statusOf(item, now).filter === filter)), [query.data, dispatchType, filter, now]);
+  const items = useMemo(() => (query.data?.pages.flatMap((page) => page.records) ?? []).filter((item) => (filter === "all" || proxyOrderStatus(item, now).filter === filter)), [query.data, filter, now]);
   const buyerIds = useMemo(() => Array.from(new Set((query.data?.pages.flatMap((page) => page.records) ?? [])
     .filter((item) => item.buyerUserId != null)
     .map((item) => String(item.buyerUserId)))), [query.data]);
@@ -174,7 +167,7 @@ export function ProxyOrderPanel({ dispatchType, filter, active, bottomPadding }:
   return <View style={styles.screen}>
     <FlatList data={items} keyExtractor={(item) => `${item.dispatchType}-${item.bizNo}`} renderItem={({ item }) => {
       const buyerProfile = profiles[String(item.buyerUserId)];
-      return <Card item={item} now={now} onCancel={setTarget}
+      return <Card item={item} now={now} onCancel={setTarget} active={active} token={token} userId={userId}
         gameIcon={games.data?.find((game) => game.name === item.gameName)?.iconUrl || undefined}
         creator={{ id: user?.id, nickname: item.creatorNickname || user?.nickname, avatar: user?.headImage }}
         buyer={{ id: item.buyerUserId, nickname: item.buyerNickname || buyerProfile?.nickname, avatar: buyerProfile?.headImage }} />;
@@ -191,12 +184,11 @@ export function ProxyOrderPanel({ dispatchType, filter, active, bottomPadding }:
 
 const styles = StyleSheet.create({
   screen: { flex: 1 }, card: { backgroundColor: "#FFFFFF", paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
-  cardHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }, number: { flex: 1, fontSize: 14, fontWeight: "500", color: "#0A0A0A" },
-  status: { color: "#979799", fontSize: 11, lineHeight: 16, fontWeight: "500" }, statusActive: { color: "#1E5EFF" }, statusPaid: { color: "#FF943D" }, row: { flexDirection: "row", gap: 8, alignItems: "flex-start" }, rowLabel: { width: 36, flexShrink: 0, color: "#999999", fontSize: 12, lineHeight: 18 }, rowValue: { flex: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 },
-  personRow: { flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0 }, personAvatar: { width: 14, height: 14, borderRadius: 7 }, personText: { flexDirection: "row", flexShrink: 1, alignItems: "center" }, personName: { flexShrink: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 }, personId: { flexShrink: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 },
+  cardHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }, headerNumber: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }, number: { flexShrink: 1, fontSize: 14, fontWeight: "500", lineHeight: 22, color: "#0A0A0A" },
+  status: { color: "#979799", fontSize: 11, lineHeight: 16, fontWeight: "500" }, statusActive: { color: "#1E5EFF" }, statusPaid: { color: "#FF943D" }, row: { flexDirection: "row", gap: 8, alignItems: "flex-start" }, rowLabel: { minWidth: 36, flexShrink: 0, color: "#999999", fontSize: 12, lineHeight: 18 }, rowValue: { flex: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 },
+  personRow: { flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0 }, personAvatar: { width: 14, height: 14, borderRadius: 7 }, personText: { flexDirection: "row", flexShrink: 1, alignItems: "center" }, personName: { flexShrink: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 }, personId: { flexShrink: 0, color: "#0A0A0A", fontSize: 12, lineHeight: 18 },
   gameRow: { flexDirection: "row", alignItems: "center", gap: 6 }, gameIcon: { width: 20, height: 20, borderRadius: 4 }, gameTitle: { flex: 1, color: "#0A0A0A", fontSize: 14, lineHeight: 22, fontWeight: "500" }, priceRow: { flexDirection: "row", alignItems: "center", gap: 4, flex: 1 }, price: { color: "#FE1F4C", fontSize: 12, lineHeight: 18, flexShrink: 1 },
-  summaryItem: { gap: 6 },
-  orderNumberValue: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }, orderNumberText: { flexShrink: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 },
+  summaryItem: { gap: 8 }, summaryColumns: { flexDirection: "row", gap: 12 }, summaryColumn: { flex: 1, minWidth: 0, gap: 4 }, summaryDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: "#DEDEE0", paddingTop: 12 },
   detail: { backgroundColor: "#F7F7F7", borderRadius: 8, paddingVertical: 12, paddingHorizontal: 16, gap: 8 }, detailTitle: { color: "#0A0A0A", fontSize: 14, lineHeight: 22, fontWeight: "500" },
   cardFooter: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 26 }, time: { color: "#656566", fontSize: 12 }, button: { borderRadius: 999, backgroundColor: "#FE1F4C", paddingHorizontal: 12, paddingVertical: 4 }, buttonText: { color: "#FFFFFF", fontSize: 12, lineHeight: 18, fontWeight: "500" },
 });

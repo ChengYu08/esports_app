@@ -6,12 +6,12 @@ import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppPrompt } from "@/shared/ui/AppPrompt";
-import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { showToast, showSuccessToast } from "@/shared/ui/app-toast";
 
 import { channelRoomApi, type ChannelMicQueueEntry, type ChannelMicState } from "../api/channel.api";
 import { hasAvailableChannelSeat, isPendingMicApproval, micQueueStatusText } from "../channel-mic-queue";
 import { ChannelQueueRow } from "./ChannelQueueRow";
+import { ChannelSheet } from "./ChannelSheet";
 
 type LobbyMember = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; roleWeight: number };
 
@@ -190,7 +190,7 @@ export function MicManagementSheet({ visible, mic, members, canApprove, operate,
   }
 
   return (
-    <BottomSheet
+    <ChannelSheet
       visible={visible}
       onClose={onClose}
       contentStyle={styles.sheet}
@@ -208,8 +208,19 @@ export function MicManagementSheet({ visible, mic, members, canApprove, operate,
           onConfirm={rejectAllPending}
         />
       )}
+      footer={(
+        // 底部操作区贴着面板底部，按钮下方留 insets.bottom + 16
+        <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
+          <Pressable accessibilityLabel="全部拒绝" style={[styles.footerButton, batchDisabled ? styles.disabled : null]} onPress={handleRejectAllPress}>
+            <Text style={styles.footerRejectText}>全部拒绝</Text>
+          </Pressable>
+          <Pressable accessibilityLabel="全部同意" style={[styles.footerButton, styles.footerApprove, batchDisabled ? styles.disabled : null]} onPress={approveAll}>
+            <Text style={styles.footerApproveText}>全部同意</Text>
+          </Pressable>
+        </View>
+      )}
     >
-      <View style={[styles.container, { paddingBottom: insets.bottom + 16 }]}>
+      <View style={styles.container}>
         <View style={styles.titleRow}>
           <Text style={styles.title}>连麦管理</Text>
           <Text style={styles.subtitle}>{queueCount} 人排队</Text>
@@ -275,23 +286,16 @@ export function MicManagementSheet({ visible, mic, members, canApprove, operate,
           />
         )}
         {queueCount > 0 && !canReview ? <Text style={styles.reviewHint}>自由模式中暂停审批</Text> : null}
-        <View style={styles.footer}>
-          <Pressable accessibilityLabel="全部拒绝" style={[styles.footerButton, batchDisabled ? styles.disabled : null]} onPress={handleRejectAllPress}>
-            <Text style={styles.footerRejectText}>全部拒绝</Text>
-          </Pressable>
-          <Pressable accessibilityLabel="全部同意" style={[styles.footerButton, styles.footerApprove, batchDisabled ? styles.disabled : null]} onPress={approveAll}>
-            <Text style={styles.footerApproveText}>全部同意</Text>
-          </Pressable>
-        </View>
       </View>
-    </BottomSheet>
+    </ChannelSheet>
   );
 }
 
 const styles = StyleSheet.create({
   sheet: { backgroundColor: "#fff", borderTopLeftRadius: 12, borderTopRightRadius: 12 },
   backdrop: { backgroundColor: "rgba(0,0,0,0.7)" },
-  container: { maxHeight: 550 },
+  // 撑满底部操作区之上的空间：队列不足时标题、列表从顶部排布（中间留白），超出时由列表收缩滚动
+  container: { flex: 1 },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 8, height: 56, paddingHorizontal: 16 },
   title: { color: "#0A0A0A", fontSize: 16, lineHeight: 24, fontWeight: "500" },
   subtitle: { color: "#999999", fontSize: 14, lineHeight: 22 },

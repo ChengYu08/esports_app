@@ -27,7 +27,6 @@ import { OrderAfterSaleSheet } from "../components/OrderAfterSaleSheet";
 import { OrderMultiCompanionSheet } from "../components/OrderMultiCompanionSheet";
 import { ExamOrderPanel } from "../components/ExamOrderPanel";
 import { OrderListPage } from "../components/OrderListPage";
-import { ProxyOrderPanel } from "../components/ProxyOrderPanel";
 import { OrderCompleteConfirmSheet } from "../components/OrderCompleteConfirmSheet";
 import { OrderFreeConfirmFlow } from "../components/OrderFreeConfirmFlow";
 import { OrderHeader } from "../components/OrderHeader";
@@ -79,7 +78,6 @@ import {
   defaultScopeFilter,
   matchOrderTopTab,
   type OrderTopTab,
-  type ProxyFilter,
 } from "../order-top-tabs";
 
 const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
@@ -109,8 +107,6 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   // 顶部一级 tab：派单中心/我的接单/考官订单/我的订单/考生订单，与 pager 页一一对应
   const topTabs = useMemo(() => buildOrderTopTabs(isCompanion, isExaminer, isReception), [isCompanion, isExaminer, isReception]);
   const [examRole, setExamRole] = useState<ExamRole | null>(null);
-  const [proxyTab, setProxyTab] = useState<string | null>(null);
-  const [proxyFilters, setProxyFilters] = useState<Record<"MATCH" | "DESIGNATED", ProxyFilter>>({ MATCH: "all", DESIGNATED: "all" });
   const [selectedScope, setSelectedScope] = useState<OrderScope>(() => (isCompanion || isReception ? "dispatch" : "place"));
   // 每个范围独立记忆筛选，切走再切回不丢状态
   const [scopeFilters, setScopeFilters] = useState<Record<OrderScope, OrderFilter>>(() => ({
@@ -120,7 +116,7 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   }));
   const scope = selectedScope === "accept" && !isCompanion ? "place" : selectedScope === "dispatch" && !isCompanion && !isReception ? "place" : selectedScope;
   const { openCustomerService } = useCustomerServiceEntry();
-  const activeTab = proxyTab ? topTabs.find((tab) => tab.key === proxyTab) : matchOrderTopTab(topTabs, examRole, scope);
+  const activeTab = matchOrderTopTab(topTabs, examRole, scope);
   const activeIndex = activeTab ? topTabs.indexOf(activeTab) : 0;
   const pagerProgress = useSharedValue(0);
   const onPageScroll = useEvent<{ eventName: string; position: number; offset: number }>((event) => {
@@ -146,11 +142,6 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   const [mountedTabs, setMountedTabs] = useState<Record<string, boolean>>({});
   const selectTopTab = useCallback((tab: OrderTopTab) => {
     setMountedTabs((current) => (current[tab.key] ? current : { ...current, [tab.key]: true }));
-    if (tab.kind === "proxy") {
-      setProxyTab(tab.key);
-      return;
-    }
-    setProxyTab(null);
     if (tab.kind === "exam") {
       setExamRole(tab.role);
       return;
@@ -172,7 +163,6 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   useFocusEffect(
     useCallback(() => {
       if (requestedScope === "place" || (requestedScope === "accept" && isCompanion)) {
-        setProxyTab(null);
         const scopeKey = requestedScope as OrderScope;
         setExamRole(null);
         setSelectedScope(scopeKey);
@@ -182,7 +172,6 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
       }
       // 消息通知「去查看」等入口带 examRole 进来：直达对应考核订单 tab
       if (requestedExamRole === "EXAMINER" || requestedExamRole === "EXAMINEE") {
-        setProxyTab(null);
         setExamRole(requestedExamRole);
         router.setParams({ examRole: undefined });
       }
@@ -563,17 +552,11 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
                     value={scopeFilters[tab.scope]}
                     onChange={(nextFilter) => changeScopeFilter(tab.scope, nextFilter)}
                   />
-                ) : tab.kind === "exam" ? (
+                ) : (
                   <FilterPills<ExamOrderFilter>
                     items={tab.filters}
                     value={examFilters[tab.role]}
                     onChange={(nextFilter) => changeExamFilter(tab.role, nextFilter)}
-                  />
-                ) : (
-                  <FilterPills<ProxyFilter>
-                    items={tab.filters}
-                    value={proxyFilters[tab.dispatchType]}
-                    onChange={(value) => setProxyFilters((current) => ({ ...current, [tab.dispatchType]: value }))}
                   />
                 )}
               </OrderFilterBarLayer>
@@ -618,9 +601,6 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
                   gameIconsById={gameIconsById}
                   gameIconsByName={gameIconsByName}
                 />
-              )}
-              {tab.kind === "proxy" && shouldMountTab(tab) && (
-                <ProxyOrderPanel dispatchType={tab.dispatchType} filter={proxyFilters[tab.dispatchType]} active={focused && tab.key === activeTab?.key} />
               )}
             </View>
           ))}

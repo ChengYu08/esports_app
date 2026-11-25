@@ -14,6 +14,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { RootSiblingParent } from "react-native-root-siblings";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { ChevronLeft16Regular, ChevronRight16Regular } from "@fluentui/react-native-icons";
@@ -104,6 +105,7 @@ function AdminActionButton({ label, onPress, disabled }: { label: string; onPres
  * - 管理员看成员：另出踢出/移动/强制下麦
  */
 export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, micState, operate, onMove, onExited, onClose }: MemberProfileCardProps) {
+  const insets = useSafeAreaInsets();
   const [cardEntrance] = useState(() => new Animated.Value(0));
   const [adminConfirm, setAdminConfirm] = useState<{ type: "kick" | "down"; userId: string; nickname: string; micId?: string } | null>(null);
   const [orderData, setOrderData] = useState<RoomCompanionOrderData | null>(null);
@@ -352,7 +354,8 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
       <RootSiblingParent>
         <View style={styles.backdrop}>
           <Pressable accessibilityLabel="关闭成员信息" style={StyleSheet.absoluteFill} onPress={onClose} />
-          <View style={styles.centerWrap} pointerEvents="box-none">
+          {/* 底部对齐（设计稿 3308-142922：卡片底边贴房间底部操作栏上方）：bottom 间距 = 安全区 + 操作栏高（12 顶距 + 36 按钮） */}
+          <View style={[styles.centerWrap, { paddingBottom: insets.bottom + 48 }]} pointerEvents="box-none">
             <Animated.View style={[styles.card, styles.cardWidth, showAdminRow && styles.cardWithAdminRow, { opacity: cardEntrance, transform: [{ translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
               {/* 头部：头像/昵称/性别年龄/ID/签名，右上角悬浮聊天+关注 */}
               <View style={styles.header}>
@@ -480,10 +483,11 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.7)",
   },
+  // 底部对齐：卡片锚在房间底部操作栏上方（间距由容器 paddingBottom 按 insets+48 注入）
   centerWrap: {
     flex: 1,
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: "flex-end",
     paddingHorizontal: 16,
   },
   card: {

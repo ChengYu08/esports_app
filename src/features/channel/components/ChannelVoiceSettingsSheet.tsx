@@ -9,7 +9,6 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
@@ -32,8 +31,8 @@ import {
   setVoicePlaybackVolume,
   setVoiceSpeakerphone,
 } from "@/features/voice-room/voice-room-rtc";
-import { BottomSheet } from "@/shared/ui/BottomSheet";
 
+import { ChannelSheet } from "./ChannelSheet";
 import { VolumeSlider } from "./VolumeSlider";
 
 /** 音量图标按开/关状态切换（Figma 3215-120460）：音量 > 0 用「开」形，拖到 0 切「关」形 */
@@ -49,9 +48,13 @@ const DROPDOWN_WIDTH = 148;
 /** 防抖落盘间隔：拖动滑条过程中不每次写存储，停手后统一保存 */
 const SAVE_DEBOUNCE_MS = 400;
 
+/**
+ * 扬声器可选路由。「耳机」实为「关外放、交给系统路由」：插了耳机走耳机，未插时走听筒，
+ * 并不保证真有耳机——文案如实标注（根治见根目录 bug_todo.md 第 8 条 A 方案原生设备检测）
+ */
 const DEVICE_OPTIONS: { value: VoiceAudioDevice; label: string }[] = [
   { value: "phone", label: "手机" },
-  { value: "headset", label: "耳机" },
+  { value: "headset", label: "听筒/耳机" },
 ];
 
 function deviceLabel(value: VoiceAudioDevice) {
@@ -108,7 +111,8 @@ function DeviceRow({ label, value, open, onOpenChange, onSelect }: DeviceRowProp
         <Text style={styles.deviceLabel}>{label}</Text>
         <View style={styles.deviceValue}>
           <Text style={styles.deviceValueText}>{deviceLabel(value)}</Text>
-          <ChevronDown16Regular color="#0A0A0A" />
+          {/* 设计稿下拉箭头 18×18（fluent 基础字形 16，显式放大对齐） */}
+          <ChevronDown16Regular color="#0A0A0A" width={18} height={18} />
         </View>
       </Pressable>
       {open ? (
@@ -134,6 +138,16 @@ function DeviceRow({ label, value, open, onOpenChange, onSelect }: DeviceRowProp
   );
 }
 
+/** 静态设备行：无可选项时仅展示当前路由来源（麦克风设备由系统路由管理，选择无实际效果，见 bug_todo.md 第 8 条） */
+function StaticDeviceRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.deviceRow}>
+      <Text style={styles.deviceLabel}>{label}</Text>
+      <Text style={styles.deviceValueText}>{value}</Text>
+    </View>
+  );
+}
+
 type ChannelVoiceSettingsSheetProps = {
   visible: boolean;
   onClose: () => void;
@@ -146,12 +160,11 @@ type ChannelVoiceSettingsSheetProps = {
  */
 export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSettingsSheetProps) {
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
   const [prefs, setPrefs] = useState<VoiceAudioPrefs | null>(null);
   // 打开面板时的快照：「取消」回滚基准
   const snapshotRef = useRef<VoiceAudioPrefs | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [openDropdown, setOpenDropdown] = useState<"mic" | "speaker" | null>(null);
+  const [openDropdown, setOpenDropdown] = useState<"speaker" | null>(null);
 
   useEffect(() => {
     if (!visible) {
@@ -218,14 +231,6 @@ export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSett
     persistNow(next);
   }
 
-  function changeMicDevice(device: VoiceAudioDevice) {
-    if (!prefs) return;
-    const next = { ...prefs, micDevice: device };
-    setPrefs(next);
-    // 移动端采集设备由系统路由管理，这里仅记忆用户倾向
-    persistNow(next);
-  }
-
   /** 取消：把实时改过的设置回放到打开面板时的快照 */
   function revertToSnapshot() {
     const snapshot = snapshotRef.current;
@@ -243,14 +248,33 @@ export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSett
   }
 
   return (
-    <BottomSheet
+    <ChannelSheet
       visible={visible && prefs !== null}
       onClose={revertToSnapshot}
       contentStyle={styles.sheet}
+      scrollable
+      footer={prefs ? (
+        // 底部操作区贴着面板底部，按钮下方留 insets.bottom + 16
+        <View style={[styles.buttonRow, { paddingBottom: 16 + insets.bottom }]}>
+          <Pressable accessibilityLabel="取消" onPress={revertToSnapshot} style={[styles.button, styles.cancelButton]}>
+            <Text style={styles.cancelText}>取消</Text>
+          </Pressable>
+          <Pressable
+            accessibilityLabel="完成"
+            onPress={() => {
+              persistNow(prefs);
+              onClose();
+            }}
+            style={[styles.button, styles.confirmButton]}
+          >
+            <Text style={styles.confirmText}>完成</Text>
+          </Pressable>
+        </View>
+      ) : null}
     >
       {prefs ? (
-        <View style={[styles.container, { maxHeight: windowHeight * 0.85 }]}>
-          {/* 下拉气泡展开时拦截面板其余区域的点击，点外部收起气泡 */}
+        <View style={styles.container}>
+          {/* 下拉气泡展开时拦截内容区的点击，点外部收起气泡（底部操作区在其外，按钮可直接点） */}
           {openDropdown ? (
             <Pressable accessibilityLabel="收起设备选择" style={styles.dropdownBackdrop} onPress={() => setOpenDropdown(null)} />
           ) : null}
@@ -264,13 +288,8 @@ export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSett
 
           <View style={styles.contentGap}>
             <View style={styles.card}>
-              <DeviceRow
-                label="麦克风设备"
-                value={prefs.micDevice}
-                open={openDropdown === "mic"}
-                onOpenChange={(open) => setOpenDropdown(open ? "mic" : null)}
-                onSelect={changeMicDevice}
-              />
+              {/* 采集设备由系统路由管理、选项无实际效果，先静态展示；待 A 方案（bug_todo.md 第 8 条）原生检测落地后恢复可选 */}
+              <StaticDeviceRow label="麦克风设备" value="跟随系统" />
               <View style={styles.divider} />
               <View style={styles.sliderRow}>
                 <Image source={prefs.micVolume > 0 ? micOnIcon : micOffIcon} style={styles.sliderIcon} contentFit="contain" />
@@ -312,25 +331,9 @@ export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSett
               <VoiceSwitch value={prefs.noiseSuppression} onToggle={changeNoiseSuppression} />
             </View>
           </View>
-
-          <View style={[styles.buttonRow, { paddingBottom: 16 + insets.bottom, marginTop: 16 }]}>
-            <Pressable accessibilityLabel="取消" onPress={revertToSnapshot} style={[styles.button, styles.cancelButton]}>
-              <Text style={styles.cancelText}>取消</Text>
-            </Pressable>
-            <Pressable
-              accessibilityLabel="完成"
-              onPress={() => {
-                persistNow(prefs);
-                onClose();
-              }}
-              style={[styles.button, styles.confirmButton]}
-            >
-              <Text style={styles.confirmText}>完成</Text>
-            </Pressable>
-          </View>
         </View>
       ) : null}
-    </BottomSheet>
+    </ChannelSheet>
   );
 }
 
@@ -352,11 +355,15 @@ const styles = StyleSheet.create({
     bottom: 0,
     zIndex: 1,
   },
+  // 标题区白底 + 顶部圆角（设计稿 3308-141517：标题条白色、面板主体灰底 #F5F6F7），高 56 = 16 + 24 + 16
   titleRow: {
-    height: 54,
+    height: 56,
     justifyContent: "center",
     paddingLeft: 16,
     paddingRight: 12,
+    backgroundColor: "#FFFFFF",
+    borderTopLeftRadius: 12,
+    borderTopRightRadius: 12,
   },
   title: {
     color: "#0D0D0F",
@@ -367,7 +374,7 @@ const styles = StyleSheet.create({
   closeButton: {
     position: "absolute",
     right: 12,
-    top: 11,
+    top: 12,
     width: 32,
     height: 32,
     alignItems: "center",
