@@ -6,20 +6,23 @@ const arrowDownIcon = require("../../../../assets/svgs/icon-arrow-down.svg");
 type MatchClubSelectChipProps = {
   label: string;
   selected?: boolean;
+  disabled?: boolean;
   onPress?: () => void;
 };
 
 export function MatchClubSelectChip({
   label,
   selected = false,
+  disabled = false,
   onPress,
 }: MatchClubSelectChipProps) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={[styles.chip, selected && styles.chipSelected]}
+      style={[styles.chip, selected && styles.chipSelected, disabled && styles.chipDisabled]}
     >
       <Text style={[styles.label, selected && styles.labelSelected]} numberOfLines={1}>
         {label}
@@ -46,6 +49,9 @@ const styles = StyleSheet.create({
   },
   chipSelected: {
     borderColor: "#FE4267",
+  },
+  chipDisabled: {
+    opacity: 0.55,
   },
   label: {
     fontSize: 12,

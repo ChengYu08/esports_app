@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { router, type Href } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
@@ -16,10 +17,14 @@ import {
   formatCountdown,
   useActivityCountdown,
 } from "@/features/activity/hooks/use-activity-detail";
+import { openActivityCouponUse } from "@/features/activity/open-activity-coupon-use";
 import type { ActivityThemeProps } from "@/features/activity/themes/types";
+import type { MyActivityCoupon } from "@/features/coupon/api/coupon.types";
 import { fitContainSize } from "@/features/home/home-popup-layout";
 
 import { ACTIVITY_SECKILL_ASSETS } from "./assets";
+import { CouponClaimSuccessDialog } from "./CouponClaimSuccessDialog";
+import { useSeckillCouponClaim } from "./use-seckill-coupon-claim";
 import { useSeckillJoin } from "./use-seckill-join";
 import { useSeckillReservation } from "./use-seckill-reservation";
 
@@ -33,8 +38,10 @@ const DIALOG_VERTICAL_INSET = 48;
 
 /** 秒杀活动 Theme：UI + 状态机 + 倒计时 + 预约/进试音房交互。 */
 export default function SeckillLandingView({ detail, insets, headerOffset }: ActivityThemeProps) {
+  const queryClient = useQueryClient();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { nowMs, offsetMs } = useActivityCountdown(detail.serverTime);
+  const is880Price = detail.product.activityPrice === 880;
 
   const computed = useMemo(
     () =>
@@ -73,6 +80,17 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
     successVisible,
     closeSuccessDialog,
   } = useSeckillReservation(detail, computed);
+  const {
+    showGoUse,
+    usableUserCouponId,
+    showGrabCoupon,
+    canClaim,
+    claiming,
+    claimedCoupon,
+    successVisible: claimSuccessVisible,
+    closeSuccessDialog: closeClaimSuccessDialog,
+    handleClaim,
+  } = useSeckillCouponClaim(detail, computed, nowMs);
 
   const [dialogNatural, setDialogNatural] = useState<{ width: number; height: number } | null>(
     null,
@@ -99,11 +117,31 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
     router.push("/activity/rules" as Href);
   }, [detail.rules]);
 
-  const showCountdown = computed.status === "ACTIVE" || computed.status === "NOT_STARTED";
+  const handleGoUse = useCallback(() => {
+    if (!usableUserCouponId) {
+      return;
+    }
+    void openActivityCouponUse(usableUserCouponId, queryClient);
+  }, [usableUserCouponId, queryClient]);
+
+  const handleClaimedUse = useCallback(
+    (coupon: MyActivityCoupon) => {
+      void openActivityCouponUse(coupon.userCouponId, queryClient);
+    },
+    [queryClient],
+  );
+
+  const activityEnded = detail.buttonStatus === "ENDED";
+  const showCountdown = activityEnded || (
+    !showGoUse &&
+    (computed.status === "ACTIVE" || computed.status === "NOT_STARTED")
+  );
   const countdownLabel =
-    computed.status === "NOT_STARTED"
-      ? `距开抢：${formatCountdown(countdownMs)}`
-      : `活动倒计时：${formatCountdown(countdownMs)}`;
+    activityEnded
+      ? "活动已结束"
+      : computed.status === "NOT_STARTED"
+        ? `距开抢：${formatCountdown(countdownMs)}`
+        : `活动倒计时：${formatCountdown(countdownMs)}`;
 
   const stockText = (
     remainingColor: string,
@@ -147,7 +185,7 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
 
         <View style={styles.hero}>
           <Image
-            source={{ uri: ACTIVITY_SECKILL_ASSETS.title }}
+            source={{ uri: is880Price ? ACTIVITY_SECKILL_ASSETS.title88 : ACTIVITY_SECKILL_ASSETS.title99 }}
             style={styles.titleImage}
             contentFit="contain"
           />
@@ -155,7 +193,7 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
 
         <View style={styles.priceBlock}>
           <Image
-            source={{ uri: ACTIVITY_SECKILL_ASSETS.price }}
+            source={{ uri: is880Price ? ACTIVITY_SECKILL_ASSETS.price880 : ACTIVITY_SECKILL_ASSETS.price990 }}
             style={styles.priceImage}
             contentFit="contain"
           />
@@ -164,7 +202,16 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + FOOTER_CONTENT_BOTTOM }]}>
         <View style={styles.ctaWrap}>
-          {showCountdown ? (
+          {showGoUse && !activityEnded ? (
+            <View style={styles.grabbedBadgeWrap} pointerEvents="none">
+              <Image
+                source={{ uri: ACTIVITY_SECKILL_ASSETS.grabbedBadge }}
+                style={styles.grabbedBadgeImage}
+                contentFit="contain"
+                accessibilityLabel="已抢到"
+              />
+            </View>
+          ) : showCountdown ? (
             <View style={styles.countdownWrap}>
               <Image
                 source={{ uri: ACTIVITY_SECKILL_ASSETS.countdownBg }}
@@ -180,7 +227,20 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
               </Text>
             </View>
           ) : null}
-          {isMatching ? (
+          {activityEnded ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="活动已结束"
+              disabled
+              style={styles.joinButton}
+            >
+              <Image
+                source={{ uri: ACTIVITY_SECKILL_ASSETS.endedBtn }}
+                style={styles.joinBg}
+                contentFit="fill"
+              />
+            </Pressable>
+          ) : isMatching ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="派单中"
@@ -194,6 +254,22 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
             >
               <Image
                 source={{ uri: ACTIVITY_SECKILL_ASSETS.matchingBtn }}
+                style={styles.joinBg}
+                contentFit="fill"
+              />
+            </Pressable>
+          ) : showGoUse ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="去使用"
+              onPress={handleGoUse}
+              style={({ pressed }) => [
+                styles.joinButton,
+                pressed && styles.joinPressed,
+              ]}
+            >
+              <Image
+                source={{ uri: ACTIVITY_SECKILL_ASSETS.goUseBtn }}
                 style={styles.joinBg}
                 contentFit="fill"
               />
@@ -243,6 +319,25 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
                 contentFit="fill"
               />
               {stockText(STOCK_COLOR_INCOMING)}
+            </Pressable>
+          ) : showGrabCoupon ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="立即抢券"
+              disabled={!canClaim || claiming}
+              onPress={handleClaim}
+              style={({ pressed }) => [
+                styles.joinButton,
+                (!canClaim || claiming) && styles.joinDisabled,
+                pressed && canClaim && !claiming && styles.joinPressed,
+              ]}
+            >
+              <Image
+                source={{ uri: ACTIVITY_SECKILL_ASSETS.grabCouponBtn }}
+                style={styles.joinBg}
+                contentFit="fill"
+              />
+              {stockText(STOCK_COLOR_JOIN)}
             </Pressable>
           ) : (
             <Pressable
@@ -298,6 +393,13 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
           </Pressable>
         </Pressable>
       </Modal>
+
+      <CouponClaimSuccessDialog
+        visible={claimSuccessVisible}
+        coupon={claimedCoupon}
+        onClose={closeClaimSuccessDialog}
+        onUse={handleClaimedUse}
+      />
     </View>
   );
 }
@@ -356,10 +458,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     alignItems: "center",
     justifyContent: "center",
-    transform: [{ translateX: 75 }, { translateY: -2 }],
+    transform: [{ translateX: 70 }, { translateY: 0 }],
   },
   countdownBg: {
     ...StyleSheet.absoluteFill,
+  },
+  grabbedBadgeWrap: {
+    zIndex: 1,
+    marginBottom: -COUNTDOWN_OVERLAP,
+    // 资源 550×159 @3x，再缩放到 95%
+    width: (550 / 3) * 0.9,
+    height: (159 / 3) * 0.9,
+    alignItems: "center",
+    justifyContent: "center",
+    transform: [{ translateX: 70 }, { translateY: 0 }],
+  },
+  grabbedBadgeImage: {
+    width: "100%",
+    height: "100%",
   },
   countdownText: {
     width: "100%",

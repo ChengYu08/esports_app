@@ -12,6 +12,7 @@ import {
 type MatchOptionChipProps = {
   label: string;
   selected?: boolean;
+  disabled?: boolean;
   onPress?: () => void;
   icon?: ImageSource;
   /** 无 icon 时用 label 首字作为占位图标 */
@@ -23,6 +24,7 @@ type MatchOptionChipProps = {
 export function MatchOptionChip({
   label,
   selected = false,
+  disabled = false,
   onPress,
   icon,
   iconFallback = false,
@@ -34,9 +36,15 @@ export function MatchOptionChip({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={[styles.chip, selected && styles.chipSelected, style]}
+      style={[
+        styles.chip,
+        selected && styles.chipSelected,
+        disabled && styles.chipDisabled,
+        style,
+      ]}
     >
       {icon !== undefined ? (
         <Image source={icon} style={styles.icon} />
@@ -71,6 +79,9 @@ const styles = StyleSheet.create({
   },
   chipSelected: {
     borderColor: "#FE4267",
+  },
+  chipDisabled: {
+    opacity: 0.55,
   },
   icon: {
     width: 24,

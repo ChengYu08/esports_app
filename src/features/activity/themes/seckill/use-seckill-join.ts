@@ -7,7 +7,7 @@ import { ApiError } from "@/core/network/api-client";
 import type { ComputedActivityResult } from "@/features/activity/activity-status";
 import { publishActivity } from "@/features/activity/api/activity.api";
 import type { ActivityDetail } from "@/features/activity/api/activity.types";
-import { fetchActiveQuickMatch } from "@/features/match/api/match.api";
+import { fetchActiveQuickMatch, fetchQuickMatchDetail } from "@/features/match/api/match.api";
 import {
   isQuickMatchActive,
   type QuickMatchRequestDetail,
@@ -134,7 +134,7 @@ function confirmSeckillRoomSwitch(current: VoiceRoomDetail): Promise<boolean> {
  * joined/current 只返回本会话归属，其他设备占用必须先走设备交接，否则后端建房会报「其他设备使用」。
  * @returns true 可继续发布/进房；false 已取消或退房失败
  */
-export async function leaveCurrentRoomIfNeeded(token: string): Promise<boolean> {
+export async function leaveCurrentRoomIfNeeded(token: string, targetRoomId?: string | null): Promise<boolean> {
   try {
     await ensureVoiceDevice(token);
   } catch (error) {
@@ -160,6 +160,10 @@ export async function leaveCurrentRoomIfNeeded(token: string): Promise<boolean> 
 
   const joinedId = resolveVoiceRoomId(joined);
   if (!joinedId) {
+    return true;
+  }
+
+  if (targetRoomId && joinedId === String(targetRoomId)) {
     return true;
   }
 
@@ -209,7 +213,8 @@ async function resumeFromActive(active: QuickMatchRequestDetail, token: string) 
     goMatchingFromActive(active);
     return;
   }
-  if (!(await leaveCurrentRoomIfNeeded(token))) {
+  const request = await fetchQuickMatchDetail(active.requestNo, token);
+  if (!(await leaveCurrentRoomIfNeeded(token, request.roomId))) {
     return;
   }
   const entered = await openAuditionRoom(active.requestNo, token, {
