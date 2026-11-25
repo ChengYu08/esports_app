@@ -129,13 +129,17 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
     [queryClient],
   );
 
-  const showCountdown =
+  const activityEnded = detail.buttonStatus === "ENDED";
+  const showCountdown = activityEnded || (
     !showGoUse &&
-    (computed.status === "ACTIVE" || computed.status === "NOT_STARTED");
+    (computed.status === "ACTIVE" || computed.status === "NOT_STARTED")
+  );
   const countdownLabel =
-    computed.status === "NOT_STARTED"
-      ? `距开抢：${formatCountdown(countdownMs)}`
-      : `活动倒计时：${formatCountdown(countdownMs)}`;
+    activityEnded
+      ? "活动已结束"
+      : computed.status === "NOT_STARTED"
+        ? `距开抢：${formatCountdown(countdownMs)}`
+        : `活动倒计时：${formatCountdown(countdownMs)}`;
 
   const stockText = (
     remainingColor: string,
@@ -196,7 +200,7 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + FOOTER_CONTENT_BOTTOM }]}>
         <View style={styles.ctaWrap}>
-          {showGoUse ? (
+          {showGoUse && !activityEnded ? (
             <View style={styles.grabbedBadgeWrap} pointerEvents="none">
               <Image
                 source={{ uri: ACTIVITY_SECKILL_ASSETS.grabbedBadge }}
@@ -221,7 +225,20 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
               </Text>
             </View>
           ) : null}
-          {isMatching ? (
+          {activityEnded ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="活动已结束"
+              disabled
+              style={styles.joinButton}
+            >
+              <Image
+                source={{ uri: ACTIVITY_SECKILL_ASSETS.endedBtn }}
+                style={styles.joinBg}
+                contentFit="fill"
+              />
+            </Pressable>
+          ) : isMatching ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="派单中"

@@ -14,6 +14,7 @@ export const ACTIVITY_SECKILL_ASSETS = {
   grabbedBadge: `${OSS_BASE}/activity_seckill_coupon_grabed_badge.png`,
   matchingBtn: `${OSS_BASE}/activity_seckill_matching.png`,
   soldOutBtn: `${OSS_BASE}/activity_seckill_sold_out.png`,
+  endedBtn: `${OSS_BASE}/activity_seckill_ended.png`,
   incomingBtn: `${OSS_BASE}/activity_seckill_incoming.png`,
   reserveBtn: `${OSS_BASE}/activity_seckill_reserve.png`,
   reserveSuccessDialog: `${OSS_BASE}/activity_seckill_reserve_success_dialog.webp`,
