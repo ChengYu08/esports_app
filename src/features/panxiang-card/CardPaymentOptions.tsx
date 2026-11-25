@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { colors } from "@/shared/theme/tokens";
 import { CachedImage } from "@/shared/ui/CachedImage";
@@ -16,14 +17,24 @@ export function CardPaymentOptions({
   disabled?: boolean;
   onSelect: (key: string) => void;
 }) {
+  const scrollRef = useRef<ScrollView>(null);
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ x: 0, animated: false });
+  }, [selectedKey]);
+
   if (cards.length === 0) {
     return null;
   }
 
   const twoOptions = cards.length === 1;
+  // 仅调整展示顺序：已选卡紧跟账户钻石，其余卡保留原顺序。
+  const selectedIndex = cards.findIndex((card) => String(card.userCardId) === selectedKey);
+  const orderedCards = selectedIndex > 0
+    ? [cards[selectedIndex], ...cards.slice(0, selectedIndex), ...cards.slice(selectedIndex + 1)]
+    : cards;
   const paymentOptions = [
     { key: "DIAMOND", title: "账户钻石", card: null },
-    ...cards.map((card) => ({ key: String(card.userCardId), title: card.cardName, card })),
+    ...orderedCards.map((card) => ({ key: String(card.userCardId), title: card.cardName, card })),
   ];
   const choices = paymentOptions.map(({ key, title, card }) => {
     const selected = selectedKey === key;
@@ -73,7 +84,7 @@ export function CardPaymentOptions({
       {twoOptions ? (
         <View style={styles.options}>{choices}</View>
       ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.options}>
+        <ScrollView ref={scrollRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.options}>
           {choices}
         </ScrollView>
       )}
