@@ -1,3 +1,5 @@
+import { mergeOrderInvites } from '@/shared/messages/merge-order-invites';
+
 import type { VoiceRoomMessage } from './voice-room.types';
 
 /** 每个房间保留最近的消息，限制长时间使用的内存占用。 */
@@ -31,7 +33,7 @@ export function getCachedVoiceChatMessages(chatroomId: string): VoiceRoomMessage
 }
 
 export function setCachedVoiceChatMessages(chatroomId: string, messages: VoiceRoomMessage[]) {
-  chatroomMessages.set(chatroomId, messages.slice(-MAX_CACHED_MESSAGES));
+  chatroomMessages.set(chatroomId, mergeOrderInvites(messages, (message) => message.orderInviteId).slice(-MAX_CACHED_MESSAGES));
 }
 
 /** 屏幕卸载期间由融云分发层调用；按消息 id 去重，防止重复投递 */

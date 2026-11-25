@@ -34,6 +34,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EmojiKeyboard, type EmojiType } from "rn-emoji-keyboard";
 import { colors } from "@/shared/theme/tokens";
+import { mergeOrderInvites } from "@/shared/messages/merge-order-invites";
 
 import type { AfterSaleCardPayload } from "@/features/order/after-sale-card";
 import { afterSaleCardRows } from "@/features/order/after-sale-card";
@@ -239,10 +240,10 @@ export function ChatConversation({
     state.blacklistedUserIds.includes(conversationId),
   );
   const visibleMessages = useMemo(
-    () =>
-      isPeerBlacklisted
-        ? messages.filter((message) => message.isMine)
-        : messages,
+    () => mergeOrderInvites(
+      isPeerBlacklisted ? messages.filter((message) => message.isMine) : messages,
+      (message) => message.kind === "roomOrderInvite" ? message.inviteId : undefined,
+    ),
     [isPeerBlacklisted, messages],
   );
   const chatRows = useMemo(

@@ -17,6 +17,7 @@ import { applyVoiceRtcRole, getVoiceRtcSnapshot, isVoiceRtcPublishing, joinVoice
 import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from "@/features/voice-room/voice-room-session";
 import { classifyRtcAccess, rtcAccessTerminalMessage } from "@/features/voice-room/voice-rtc-access";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
+import { mergeOrderInvites } from "@/shared/messages/merge-order-invites";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showToast } from "@/shared/ui/app-toast";
 
@@ -542,7 +543,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     // 清除旧版本按订单列表补出的历史卡片，只保留房间实际收到的消息。
     const cachedMessages = getCachedVoiceChatMessages(chatroomId).filter((message) =>
       !message.id.startsWith("room-order-participant:") && !message.id.startsWith("room-order-companion:"));
-    setMessages(cachedMessages);
+    setMessages(mergeOrderInvites(cachedMessages, (message) => message.orderInviteId));
     const roomVersion = currentRoomVersion;
     const accessToken = token;
     let refreshing = false;
