@@ -3,7 +3,6 @@ import { useRoomGifts } from "@/features/gift/use-room-gifts";
 import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
 import type { PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
 import { RoomGiftPlayback, measureGiftPoint, type RoomGiftPlaybackEntry } from "@/features/gift/components/RoomGiftPlayback";
-import { PRIVATE_GIFT_MOCK_ENABLED, useGiftMockStore } from "@/features/gift/gift.mock";
 import { fetchActiveQuickMatch } from "@/features/match/api/match.api";
 import {
   isOwnActiveActivityRequest,
@@ -101,7 +100,6 @@ const closeIcon = require("../../../../assets/svgs/navbar-exit.svg");
 const inviteIcon = require("../../../../assets/svgs/toolbar-invite.svg");
 const invitePlaceholderIcon = require("../../../../assets/svgs/game.svg");
 const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
-const EMPTY_GIFT_ORDERS: RoomGiftOrder[] = [];
 const EMPTY_GIFT_PLAYBACK: RoomGiftPlaybackEntry[] = [];
 
 // Android 需手动开启布局动画，用于评论面板与底部工具栏的平滑切换
@@ -357,7 +355,6 @@ export default function VoiceRoomScreen() {
   const roomGiftKey = roomId && room && room.roomType !== "CHANNEL" ? `${roomId}:${room.roomVersion}` : "";
   const canOpenRoomGift = Boolean(roomGiftKey && currentUser?.id && accessToken);
   const roomGiftVisible = canOpenRoomGift && openedRoomGift?.roomKey === roomGiftKey;
-  const mockRoomGiftOrders = useGiftMockStore((state) => state.roomOrders[roomGiftKey] ?? EMPTY_GIFT_ORDERS);
   const roomGiftEntries = giftPlayback?.roomKey === roomGiftKey ? giftPlayback.entries : EMPTY_GIFT_PLAYBACK;
   const micGiftRecipientIds = useMemo(() => new Set(members.filter(({ userId }) => userId !== "invite").map(({ userId }) => userId)), [members]);
   const registerGiftSeat = useCallback((userId: string, view: View | null) => {
@@ -378,7 +375,7 @@ export default function VoiceRoomScreen() {
     setOpenedRoomGift({ roomKey: roomGiftKey, recipientId });
   }, [roomGiftKey]);
   const openRoomGiftFromToolbar = useCallback(() => openRoomGift(), [openRoomGift]);
-  const openRoomGiftRecharge = useCallback(() => router.push({ pathname: "/star-recharge", params: PRIVATE_GIFT_MOCK_ENABLED ? { giftMock: "1" } : {} }), []);
+  const openRoomGiftRecharge = useCallback(() => router.push("/star-recharge"), []);
   const finishRoomGift = useCallback((id: string) => {
     setGiftPlayback((previous) => previous ? { ...previous, entries: previous.entries.filter(({ order }) => order.id !== id) } : null);
   }, []);
@@ -436,8 +433,8 @@ export default function VoiceRoomScreen() {
       return { roomKey: roomGiftKey, entries: [...entries, { order, origin }] };
     });
   }, [followLatestMessage, roomGiftKey]);
-  const roomGifts = useRoomGifts(PRIVATE_GIFT_MOCK_ENABLED ? "" : roomGiftKey, chatroomId, handleRoomGiftSent);
-  const roomGiftOrders = PRIVATE_GIFT_MOCK_ENABLED ? mockRoomGiftOrders : roomGifts.orders;
+  const roomGifts = useRoomGifts(roomGiftKey, chatroomId, handleRoomGiftSent);
+  const roomGiftOrders = roomGifts.orders;
   const messagesWithGifts = useMemo(() => {
     if (!roomGiftOrders.length) {
       return messages;
@@ -1358,7 +1355,6 @@ export default function VoiceRoomScreen() {
             ref={giftPanelRef}
             giftOriginRef={giftOriginRef}
             roomId={String(room.id)}
-            roomKey={roomGiftKey}
             sender={{ userId: String(currentUser.id), nickname: currentUser.nickname || "我", avatar: currentUser.headImage }}
             members={members}
             initialRecipientId={openedRoomGift?.recipientId}
@@ -1367,7 +1363,7 @@ export default function VoiceRoomScreen() {
             token={accessToken}
             onClose={closeRoomGift}
             onRecharge={openRoomGiftRecharge}
-            onSent={PRIVATE_GIFT_MOCK_ENABLED ? handleRoomGiftSent : roomGifts.acceptGift}
+            onSent={roomGifts.acceptGift}
           />
         ) : (
           <VoiceRoomToolbar
@@ -1407,7 +1403,6 @@ export default function VoiceRoomScreen() {
           <RoomGiftPlayback
             key={roomGiftKey}
             entries={roomGiftEntries}
-            preload={roomGiftVisible}
             scene="voice-room"
             viewport={giftViewport}
             senderId={String(currentUser?.id)}

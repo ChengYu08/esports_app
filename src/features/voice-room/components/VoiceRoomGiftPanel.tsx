@@ -13,7 +13,6 @@ const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
 type VoiceRoomGiftPanelProps = Pick<ComponentProps<typeof PrivateGiftSheet>, "active" | "token" | "onClose" | "onRecharge"> & {
   ref?: Ref<PrivateGiftSheetHandle>;
   giftOriginRef?: Ref<View>;
-  roomKey: string;
   roomId: string;
   sender: RoomGiftRecipient;
   members: RoomGiftRecipient[];
@@ -23,7 +22,7 @@ type VoiceRoomGiftPanelProps = Pick<ComponentProps<typeof PrivateGiftSheet>, "ac
 };
 
 export function VoiceRoomGiftPanel({
-  ref, giftOriginRef, roomKey, roomId, sender, members, initialRecipientId, bottomInset, active, token, onClose, onRecharge, onSent,
+  ref, giftOriginRef, roomId, sender, members, initialRecipientId, bottomInset, active, token, onClose, onRecharge, onSent,
 }: VoiceRoomGiftPanelProps) {
   const recipients = useMemo(() => {
     const unique = new Map<string, RoomGiftRecipient>();
@@ -108,7 +107,7 @@ export function VoiceRoomGiftPanel({
         senderName={sender.nickname}
         onClose={onClose}
         onRecharge={onRecharge}
-        room={{ key: roomKey, roomId, source: initialRecipientId ? "ROOM_MEMBER_CARD" : "ROOM_BAR", senderAvatar: sender.avatar, recipients: selected, recipientBar, bottomInset, giftOriginRef, onSent }}
+        room={{ roomId, source: initialRecipientId ? "ROOM_MEMBER_CARD" : "ROOM_BAR", senderAvatar: sender.avatar, recipients: selected, recipientBar, bottomInset, giftOriginRef, onSent }}
       />
     </KeyboardAvoidingView>
   );

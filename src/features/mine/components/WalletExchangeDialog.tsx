@@ -1,13 +1,11 @@
 import { exchangeGiftBamboo, GIFT_WALLET_QUERY } from "@/features/gift/gift.api";
 import { useQueryClient } from "@tanstack/react-query";
-import { exchangeMockBamboo, MOCK_BAMBOO_PER_DIAMOND, PRIVATE_GIFT_MOCK_ENABLED } from "@/features/gift/gift.mock";
 import { useEffect, useRef, useState } from "react";
 import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { WalletCurrencyIcon } from "./WalletBalanceCard";
 
-export function WalletExchangeDialog({ userId, balance, token, onClose, onSuccess }: {
-  userId: string;
+export function WalletExchangeDialog({ balance, token, onClose, onSuccess }: {
   balance: number;
   token: string;
   onClose: () => void;
@@ -20,11 +18,9 @@ export function WalletExchangeDialog({ userId, balance, token, onClose, onSucces
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const input = useRef<TextInput>(null);
   const exchanged = useRef(false);
-  const diamonds = Number(quantity);
-  const bambooPerDiamond = PRIVATE_GIFT_MOCK_ENABLED ? MOCK_BAMBOO_PER_DIAMOND : 1;
-  const bambooAmount = diamonds * bambooPerDiamond;
+  const bambooAmount = Number(quantity);
   const insufficient = bambooAmount > balance;
-  const invalid = !Number.isSafeInteger(diamonds) || diamonds <= 0;
+  const invalid = !Number.isSafeInteger(bambooAmount) || bambooAmount <= 0;
 
   useEffect(() => {
     const show = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow", ({ endCoordinates }) => {
@@ -47,21 +43,17 @@ export function WalletExchangeDialog({ userId, balance, token, onClose, onSucces
     exchanged.current = true;
     setBusy(true);
     try {
-      if (PRIVATE_GIFT_MOCK_ENABLED) {
-        exchangeMockBamboo(userId, diamonds);
-      } else {
-        const preview = await exchangeGiftBamboo(token, bambooAmount, true);
-        if (!preview.canExchange) {
-          throw new Error(preview.blockReason || "当前无法兑换");
-        }
-        const result = await exchangeGiftBamboo(token, bambooAmount);
-        if (!result.canExchange) {
-          throw new Error(result.blockReason || "兑换未完成");
-        }
-        queryClient.invalidateQueries({ queryKey: [...GIFT_WALLET_QUERY, token] });
-        queryClient.invalidateQueries({ queryKey: ["gift", "wallet-details", token] });
-        queryClient.invalidateQueries({ queryKey: ["pay", "starBalance", token] });
+      const preview = await exchangeGiftBamboo(token, bambooAmount, true);
+      if (!preview.canExchange) {
+        throw new Error(preview.blockReason || "当前无法兑换");
       }
+      const result = await exchangeGiftBamboo(token, bambooAmount);
+      if (!result.canExchange) {
+        throw new Error(result.blockReason || "兑换未完成");
+      }
+      queryClient.invalidateQueries({ queryKey: [...GIFT_WALLET_QUERY, token] });
+      queryClient.invalidateQueries({ queryKey: ["gift", "wallet-details", token] });
+      queryClient.invalidateQueries({ queryKey: ["pay", "starBalance", token] });
       onSuccess();
     } catch (cause) {
       exchanged.current = false;
@@ -97,17 +89,17 @@ export function WalletExchangeDialog({ userId, balance, token, onClose, onSucces
                 }
               }}
               maxLength={13}
-              placeholder={PRIVATE_GIFT_MOCK_ENABLED ? "输入兑换钻石数量" : "输入竹子数量"}
+              placeholder="输入竹子数量"
               editable={!busy}
               placeholderTextColor="#C8C8CC"
               value={quantity}
               style={styles.input}
             />
-            {PRIVATE_GIFT_MOCK_ENABLED ? <Text style={styles.text}>×{bambooPerDiamond}</Text> : <Text style={styles.text}>竹子</Text>}
+            <Text style={styles.text}>竹子</Text>
           </View>
           <View style={styles.row}>
             <Text style={styles.text}>兑换钻石数量</Text>
-            <View style={styles.inline}><Text style={styles.text}>{invalid ? 0 : diamonds}</Text><WalletCurrencyIcon currency="diamond" /></View>
+            <View style={styles.inline}><Text style={styles.text}>{invalid ? 0 : bambooAmount}</Text><WalletCurrencyIcon currency="diamond" /></View>
           </View>
           {error ? <Text style={styles.error}>{error}</Text> : null}
           <View style={styles.buttons}>

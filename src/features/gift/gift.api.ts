@@ -6,6 +6,7 @@ const DEFAULT_GIFT_QUANTITIES = [1, 10, 66, 520];
 export type GiftAnimationSize = "SMALL" | "MEDIUM" | "LARGE";
 export type GiftShopType = "IM" | "ROOM";
 export type GiftOrderSource = "IM_SESSION" | "PERSONAL_HOME" | "ROOM_BAR" | "ROOM_MEMBER_CARD";
+export type WalletCurrency = "diamond" | "bamboo";
 export const GIFT_WALLET_QUERY = ["gift", "wallet"] as const;
 
 export type ShopGift = {
@@ -13,12 +14,10 @@ export type ShopGift = {
   name: string;
   price: number;
   iconUrl?: string;
-  iconAsset?: number;
   staticResourceUrl?: string;
   mobileAnimationUrl?: string;
   animationSize?: GiftAnimationSize;
   tagImageUrl?: string;
-  mockAnimationSize?: GiftAnimationSize;
   roomBubbleEnabled?: boolean;
   memberExclusiveLabel?: string;
 };
@@ -33,7 +32,7 @@ type GiftShopResponse = {
     categoryId: string;
     name: string;
     visible?: boolean;
-    gifts: (Omit<ShopGift, "price" | "iconAsset" | "mockAnimationSize"> & { price: string | number })[];
+    gifts: (Omit<ShopGift, "price"> & { price: string | number })[];
   }[];
 };
 

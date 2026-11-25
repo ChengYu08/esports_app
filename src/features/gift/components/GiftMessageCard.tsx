@@ -6,8 +6,8 @@ import { colors } from "@/shared/theme/tokens";
 import { CachedImage } from "@/shared/ui/CachedImage";
 
 export function GiftMessageCard({ message }: { message: GiftChatMessage }) {
-  const { senderName, receiverName, giftName, iconUrl, iconAsset, quantity } = message;
-  const imageSource = iconAsset ?? (iconUrl ? { uri: iconUrl } : undefined);
+  const { senderName, receiverName, giftName, iconUrl, quantity } = message;
+  const imageSource = iconUrl ? { uri: iconUrl } : undefined;
   return (
     <View style={styles.row}>
       <View accessible accessibilityLabel={`${senderName}送给${receiverName}${quantity}份${giftName}`} style={styles.card}>

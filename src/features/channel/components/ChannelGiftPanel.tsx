@@ -14,7 +14,6 @@ const accent = "#FE1F4C";
 type Props = {
   ref: Ref<PrivateGiftSheetHandle>;
   giftOriginRef: Ref<NativeView>;
-  roomKey: string;
   roomId: string;
   sender: RoomGiftRecipient;
   micRecipients: RoomGiftRecipient[];
@@ -29,7 +28,7 @@ type Props = {
 };
 
 export function ChannelGiftPanel({
-  ref, giftOriginRef, roomKey, roomId, sender, micRecipients, memberIds, initialRecipient, initialRecipientOnMic,
+  ref, giftOriginRef, roomId, sender, micRecipients, memberIds, initialRecipient, initialRecipientOnMic,
   active, token, onClose, onRecharge, onSent,
 }: Props) {
   // 全麦只选点击当下的麦位，后续新上麦的成员需要手动加入。
@@ -148,7 +147,7 @@ export function ChannelGiftPanel({
         senderName={sender.nickname}
         onClose={onClose}
         onRecharge={onRecharge}
-        room={{ key: roomKey, roomId, source: initialRecipient ? "ROOM_MEMBER_CARD" : "ROOM_BAR", channel: true, senderAvatar: sender.avatar, recipients, recipientBar, bottomInset: 0, giftOriginRef, onSent }}
+        room={{ roomId, source: initialRecipient ? "ROOM_MEMBER_CARD" : "ROOM_BAR", channel: true, senderAvatar: sender.avatar, recipients, recipientBar, bottomInset: 0, giftOriginRef, onSent }}
       />
       <AppPrompt
         visible={active && memberLeft}

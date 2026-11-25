@@ -22,7 +22,6 @@ import { showToast } from "@/shared/ui/app-toast";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { clientAuthApi } from "@/features/auth/client-auth.api";
-import { PRIVATE_GIFT_MOCK_ENABLED, useMockGiftBalance, useMockWallet } from "@/features/gift/gift.mock";
 import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
 import { MineWalletSummary } from "@/features/mine/components/WalletBalanceCard";
 import { resolveMineMenuKeys, type MineMenuKey } from "@/features/mine/mine-menu";
@@ -80,11 +79,9 @@ export default function MineScreen() {
     useCustomerServiceEntry();
 
   const userId = user?.id;
-  const mockDiamondBalance = useMockGiftBalance(userId ?? "");
-  const mockWallet = useMockWallet(userId ?? "");
   const giftWallet = useGiftWallet();
-  const bambooBalance = PRIVATE_GIFT_MOCK_ENABLED && userId ? mockWallet.bamboo : giftWallet.data?.bambooBalance ?? null;
-  const diamondBalance = PRIVATE_GIFT_MOCK_ENABLED && userId ? mockDiamondBalance : (giftWallet.data?.diamondBalance ?? user?.starBalance ?? null);
+  const bambooBalance = giftWallet.data?.bambooBalance ?? null;
+  const diamondBalance = giftWallet.data?.diamondBalance ?? user?.starBalance ?? null;
 
   useFocusEffect(
     useCallback(() => {

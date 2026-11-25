@@ -3,7 +3,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState, type RefObjec
 import { Animated, Easing, StyleSheet, View, type ViewStyle } from "react-native";
 
 import type { RoomGiftOrder } from "../gift.api";
-import { MockGiftAnimation, StaticGiftEffect } from "./MockGiftAnimation";
+import { GiftAnimation, StaticGiftEffect } from "./GiftAnimation";
 
 const FLIGHT_MS = 900;
 const AFTER_ANIMATION_MS = 200;
@@ -31,7 +31,6 @@ export function measureGiftPoint(view: View | null, center = true): Promise<Poin
 
 type Props = {
   entries: RoomGiftPlaybackEntry[];
-  preload: boolean;
   scene: "channel-room" | "voice-room";
   viewport: Pick<ViewStyle, "top" | "bottom" | "height">;
   senderId: string;
@@ -42,9 +41,9 @@ type Props = {
   onFinished: (id: string) => void;
 };
 
-export function RoomGiftPlayback({ entries, preload, scene, viewport, onFinished, ...props }: Props) {
+export function RoomGiftPlayback({ entries, scene, viewport, onFinished, ...props }: Props) {
   const [finishedEffects, setFinishedEffects] = useState<ReadonlySet<string>>(() => new Set());
-  const playing = entries.find(({ order }) => order.gift.mockAnimationSize && !finishedEffects.has(order.id))?.order;
+  const playing = entries.find(({ order }) => order.gift.mobileAnimationUrl && !finishedEffects.has(order.id))?.order;
   const playingId = playing?.id;
   const finishEffect = useCallback(() => {
     if (playingId) {
@@ -65,13 +64,13 @@ export function RoomGiftPlayback({ entries, preload, scene, viewport, onFinished
   return (
     <>
       {entries.map((entry) => (
-        !entry.order.gift.mockAnimationSize || finishedEffects.has(entry.order.id) ? (
+        !entry.order.gift.mobileAnimationUrl || finishedEffects.has(entry.order.id) ? (
           <GiftFlightLayer key={entry.order.id} entry={entry} viewport={viewport} onFinished={finishGift} {...props} />
         ) : null
       ))}
-      {preload || playing ? (
+      {playing ? (
         <View pointerEvents="box-none" style={[styles.stage, viewport]}>
-          <MockGiftAnimation gift={playing ? { ...playing.gift, id: playing.id } : null} preload={preload} scene={scene} onFinished={finishEffect} />
+          <GiftAnimation gift={{ ...playing.gift, id: playing.id }} scene={scene} onFinished={finishEffect} />
         </View>
       ) : null}
     </>
@@ -80,10 +79,10 @@ export function RoomGiftPlayback({ entries, preload, scene, viewport, onFinished
 
 function GiftFlightLayer({
   entry, viewport, senderId, getSeat, micRecipientIds, giftButtonRef, panelVisible, onFinished,
-}: Omit<Props, "entries" | "preload" | "scene"> & { entry: RoomGiftPlaybackEntry }) {
+}: Omit<Props, "entries" | "scene"> & { entry: RoomGiftPlaybackEntry }) {
   const { order } = entry;
   const root = useRef<View>(null);
-  const hasAnimation = Boolean(order.gift.mockAnimationSize);
+  const hasAnimation = Boolean(order.gift.mobileAnimationUrl);
   const [effectFinished, setEffectFinished] = useState(hasAnimation);
   const [flightFinished, setFlightFinished] = useState(order.sender.userId !== senderId);
   const [flight, setFlight] = useState<Flight | null>(null);
@@ -193,7 +192,7 @@ function FlyingGift({ flight, gift }: { flight: Flight; gift: RoomGiftOrder["gif
         opacity: travel.interpolate({ inputRange: [0, 0.88, 1], outputRange: [1, 1, 0] }),
         transform: translate(18, 0),
       }]}>
-        <Image source={gift.iconAsset ?? gift.iconUrl} style={styles.picture} contentFit="contain" />
+        <Image source={gift.iconUrl} style={styles.picture} contentFit="contain" />
       </Animated.View>
       <Animated.View style={[styles.halo, {
         left: to.x - 20, top: to.y - 20,

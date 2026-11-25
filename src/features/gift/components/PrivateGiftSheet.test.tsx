@@ -5,49 +5,65 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { AppPrompt } from "@/shared/ui/AppPrompt";
+import { showToast } from "@/shared/ui/app-toast";
+import type { GiftReceipt, PrivateGiftShop } from "../gift.api";
 import type { PrivateGiftSheetHandle } from "./PrivateGiftSheet";
 
-const { send, randomUUID, wallet, useQuery, back, playAudio, audioState } = vi.hoisted(() => ({
+const { send, sendRoom, exchange, invalidateQueries, randomUUID, wallet, refetchShop, catalog, profile } = vi.hoisted(() => ({
   send: vi.fn(),
+  sendRoom: vi.fn(),
+  exchange: vi.fn(),
+  invalidateQueries: vi.fn(),
   randomUUID: vi.fn(() => "gift-request-1"),
   wallet: { balance: 100 },
-  useQuery: vi.fn(),
-  back: vi.fn(),
-  playAudio: vi.fn(),
-  audioState: { ready: true },
+  refetchShop: vi.fn(),
+  catalog: {
+    data: {
+      enabled: true,
+      categories: [{ categoryId: "gift", name: "礼物", gifts: [{
+        giftId: "42", name: "粉玫晶束", price: 50, mobileAnimationUrl: "https://example.test/gift.svga", animationSize: "LARGE",
+      }] }],
+      quantities: [3, 5, 10],
+    } as PrivateGiftShop,
+  },
+  profile: { wall: undefined as unknown, history: undefined as { pages: { records: GiftReceipt[] }[] } | undefined },
 }));
+const defaultCatalog = catalog.data;
 
 vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
-vi.mock("@/core/config/links", () => ({ APP_LINKS: { rechargeAgreement: "https://example.test" } }));
 vi.mock("../gift.api", async (importOriginal) => ({
   ...await importOriginal<typeof import("../gift.api")>(),
   sendPrivateGift: send,
+  sendGift: sendRoom,
+  exchangeGiftBamboo: exchange,
 }));
 vi.mock("expo-crypto", () => ({ randomUUID }));
-vi.mock("expo-audio", () => {
-  const player = { seekTo: async () => undefined, play: playAudio, get isLoaded() { return audioState.ready; } };
-  return { useAudioPlayer: () => player };
-});
 vi.mock("expo-image", () => ({ Image: "AnimationImage" }));
+vi.mock("react-native-webview", () => ({ WebView: "WebView" }));
 vi.mock("expo-linear-gradient", () => ({ LinearGradient: "LinearGradient" }));
-vi.mock("expo-router", () => ({ router: { back }, useLocalSearchParams: () => ({}) }));
 vi.mock("@esports/auth", () => ({
-  useAuthStore: (selector: (state: { user: { id: string } }) => unknown) => selector({ user: { id: "52" } }),
+  useAuthStore: (selector: (state: { user: { id: string }; accessToken: string }) => unknown) => selector({ user: { id: "52" }, accessToken: "token" }),
 }));
 vi.mock("@fluentui/react-native-icons", () => ({
   Checkmark16Regular: "Icon", ChevronDown16Regular: "Icon", ChevronRight16Regular: "Icon", GiftRegular: "Icon",
   Couch24Regular: "Icon", Diamond20Filled: "Icon", Dismiss24Regular: "Icon", Gift24Regular: "Icon",
 }));
+vi.mock("react-native-svg/filter-image", () => ({ FilterImage: "FilterImage" }));
 vi.mock("@tanstack/react-query", () => ({
-  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
-  useInfiniteQuery: () => ({}),
-  useQuery: useQuery.mockImplementation(({ queryKey, enabled }: { queryKey: string[]; enabled?: boolean }) => ({
-    data: enabled === false ? undefined : queryKey[1] === "wallet" ? wallet.balance : {
-      enabled: true,
-      categories: [{ categoryId: "gift", name: "礼物", gifts: [{ giftId: "42", name: "粉玫晶束", price: 50 }] }],
-      quantities: [3, 5, 10],
-    },
-  })),
+  useQueryClient: () => ({ invalidateQueries }),
+  useInfiniteQuery: ({ enabled }: { enabled: boolean }) => ({ data: enabled ? profile.history : undefined }),
+  useQuery: ({ queryKey, enabled }: { queryKey: string[]; enabled?: boolean }) => {
+    if (enabled === false) {
+      return {};
+    }
+    if (queryKey[1] === "wallet") {
+      return { data: wallet.balance };
+    }
+    if (queryKey[1] === "wall") {
+      return { data: queryKey.includes("detail") ? undefined : profile.wall };
+    }
+    return { data: catalog.data, refetch: refetchShop };
+  },
 }));
 vi.mock("react-native", () => ({
   ActivityIndicator: "Indicator",
@@ -87,7 +103,7 @@ vi.mock("@/shared/ui/ScreenHeader", () => ({ ScreenHeader: "ScreenHeader" }));
 vi.mock("@/shared/ui/app-toast", () => ({ showToast: vi.fn() }));
 
 const requireAsset = createRequire(import.meta.url);
-for (const extension of [".png", ".webp", ".m4a", ".svg", ".ttf"]) {
+for (const extension of [".png", ".webp", ".svg", ".ttf"]) {
   requireAsset.extensions[extension] = (module) => { module.exports = 1; };
 }
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -113,7 +129,16 @@ beforeEach(() => {
   vi.clearAllMocks();
   send.mockReset();
   wallet.balance = 100;
-  audioState.ready = true;
+  catalog.data = defaultCatalog;
+  refetchShop.mockReset();
+  exchange.mockReset();
+  profile.wall = undefined;
+  profile.history = undefined;
+  sendRoom.mockReset().mockImplementation(async (_token, action: { receiverIds: string[]; quantity: number; giftId: string }) => {
+    const gift = catalog.data.categories.flatMap(({ gifts }) => gifts).find(({ giftId }) => giftId === action.giftId)!;
+    wallet.balance -= gift.price * action.quantity * action.receiverIds.length;
+    return new Map(action.receiverIds.map((id) => [id, "order-" + id]));
+  });
 });
 
 afterEach(async () => {
@@ -121,7 +146,6 @@ afterEach(async () => {
   renderer = undefined;
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
 });
 
 function button(label: string | number) {
@@ -131,17 +155,35 @@ function button(label: string | number) {
   ))!;
 }
 
+function giftTile(id: string) {
+  const list = renderer!.root.findByType(ListHost);
+  const item = list.props.data.find((gift: { giftId: string }) => gift.giftId === id);
+  return list.props.renderItem({ item }).props.children.props;
+}
+
 async function press(label: string | number) {
   await act(async () => { await button(label).props.onPress(); });
 }
 
-async function loadMockSheet() {
-  vi.stubGlobal("__DEV__", true);
-  vi.stubEnv("EXPO_PUBLIC_GIFT_MOCK", "1");
-  vi.resetModules();
-  const { PrivateGiftSheet: MockPrivateGiftSheet } = await import("./PrivateGiftSheet");
-  const mock = await import("../gift.mock");
-  return { MockPrivateGiftSheet, ...mock };
+function useRoomCatalog(balance = 9999) {
+  wallet.balance = balance;
+  catalog.data = {
+    enabled: true,
+    categories: [{ categoryId: "room", name: "礼物", gifts: [
+      { giftId: "101", name: "缤纷小红花", price: 300 },
+      { giftId: "102", name: "星光之约", price: 99 },
+    ] }],
+    quantities: [1, 10, 66, 520],
+  };
+}
+
+async function tapRoomGift(label = "赠送礼物") {
+  const control = button(label).props;
+  await act(async () => {
+    control.onPressIn();
+    control.onPressOut();
+    await control.onPress();
+  });
 }
 
 it("合并连续点击，结果未知后即使余额已变动仍用原请求号重试", async () => {
@@ -163,6 +205,98 @@ it("合并连续点击，结果未知后即使余额已变动仍用原请求号�
   expect(randomUUID).toHaveBeenCalledOnce();
   expect(props.onSent).toHaveBeenCalledOnce();
   expect(props.onClose).toHaveBeenCalledOnce();
+});
+
+it("真实赠送 10 份后只通知一次播放，并传递移动端动效地址和大小", async () => {
+  wallet.balance = 1000;
+  send.mockResolvedValueOnce("123");
+  await act(async () => { renderer = create(<PrivateGiftSheet {...props} />); });
+  await press("赠送数量，当前1");
+  await press(10);
+  await press("赠送礼物");
+
+  expect(props.onSent).toHaveBeenCalledOnce();
+  expect(props.onSent).toHaveBeenCalledWith(expect.objectContaining({
+    id: "gift-order-123", quantity: 10, mobileAnimationUrl: "https://example.test/gift.svga", animationSize: "LARGE",
+  }));
+  expect(showToast).not.toHaveBeenCalled();
+});
+
+it("长按指定私聊礼物每秒连送一个，松手停，单击赠送仍使用选定数量", async () => {
+  vi.useFakeTimers();
+  wallet.balance = 1000;
+  const defaultCategory = defaultCatalog.categories[0];
+  catalog.data = { ...defaultCatalog, categories: [{ ...defaultCategory, gifts: [
+    ...defaultCategory.gifts,
+    { giftId: "43", name: "墨镜", price: 20 },
+  ] }] };
+  send.mockResolvedValueOnce("101").mockResolvedValueOnce("102").mockResolvedValueOnce("103").mockResolvedValueOnce("104");
+  randomUUID.mockReturnValueOnce("gesture-a").mockReturnValueOnce("hold-1").mockReturnValueOnce("hold-2").mockReturnValueOnce("hold-3").mockReturnValueOnce("tap-1");
+  await act(async () => { renderer = create(<PrivateGiftSheet {...props} />); });
+  await press("赠送数量，当前1");
+  await press(10);
+
+  const tile = giftTile("43");
+  expect(tile.delayLongPress).toBe(1000);
+  setTimeout(tile.onLongPress, tile.delayLongPress);
+  await act(async () => { await vi.advanceTimersByTimeAsync(999); });
+  expect(send).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(giftTile("43").accessibilityState.selected).toBe(true);
+  expect(giftTile("43").disabled).toBe(false);
+  expect(button("连送中").props.disabled).toBe(true);
+  expect(send).toHaveBeenCalledExactlyOnceWith("token", { giftId: "43", receiverId: "71", quantity: 1, requestNo: "hold-1" });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(send).toHaveBeenCalledTimes(2);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(send.mock.calls.map(([, action]) => [action.giftId, action.quantity, action.requestNo])).toEqual([
+    ["43", 1, "hold-1"], ["43", 1, "hold-2"], ["43", 1, "hold-3"],
+  ]);
+
+  await act(async () => { tile.onPressOut(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(props.onSent).toHaveBeenCalledTimes(3);
+  expect(props.onSent.mock.calls.map(([message]) => message.holdId)).toEqual(["gesture-a", "gesture-a", "gesture-a"]);
+  expect(props.onClose).not.toHaveBeenCalled();
+  expect(button("赠送数量，当前10")).toBeTruthy();
+  await press("赠送礼物");
+  expect(send).toHaveBeenLastCalledWith("token", { giftId: "43", receiverId: "71", quantity: 10, requestNo: "tap-1" });
+  expect(props.onSent.mock.lastCall?.[0].holdId).toBeUndefined();
+  expect(props.onClose).toHaveBeenCalledOnce();
+});
+
+it("私聊连送按单个礼物判断余额，余额不足后停下", async () => {
+  vi.useFakeTimers();
+  wallet.balance = 120;
+  send.mockResolvedValueOnce("101").mockResolvedValueOnce("102");
+  await act(async () => { renderer = create(<PrivateGiftSheet {...props} />); });
+  await press("赠送数量，当前1");
+  await press(10);
+  expect(button("充值后赠送")).toBeTruthy();
+  await act(async () => { await giftTile("42").onLongPress(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(send.mock.calls.map(([, action]) => action.quantity)).toEqual([1, 1]);
+  expect(renderer!.root.findByType(AppPrompt).props.message).toBe("钻石余额不足");
+  expect(props.onRecharge).not.toHaveBeenCalled();
+});
+
+it("私聊连送松手时允许当前订单确认，之前跳过的节拍不会补发", async () => {
+  vi.useFakeTimers();
+  wallet.balance = 1000;
+  let confirmOrder: (orderId: string) => void = () => undefined;
+  send.mockReturnValueOnce(new Promise<string>((resolve) => { confirmOrder = resolve; }));
+  await act(async () => { renderer = create(<PrivateGiftSheet {...props} />); });
+  const tile = giftTile("42");
+  await act(async () => { tile.onLongPress(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(send).toHaveBeenCalledOnce();
+  await act(async () => { tile.onPressOut(); confirmOrder("101"); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(send).toHaveBeenCalledOnce();
+  expect(props.onSent).toHaveBeenCalledWith(expect.objectContaining({ id: "gift-order-101", quantity: 1 }));
+  expect(props.onClose).not.toHaveBeenCalled();
 });
 
 it("快捷档位不包含 1 时仍默认送 1，自定义数量只接受 1–9999 的整数", async () => {
@@ -207,258 +341,125 @@ it("点击数量菜单外的面板空白或聊天空白时，先收起菜单，�
   expect(props.onClose).toHaveBeenCalledOnce();
 });
 
-it("按后台分类顺序展示，已打开面板中的下架礼物会被拦截并刷新", async () => {
-  const { MockPrivateGiftSheet, useGiftMockStore, takeMockGiftOffSale } = await loadMockSheet();
-  await act(async () => { renderer = create(<MockPrivateGiftSheet {...props} />); });
+it("按接口分类顺序展示，已打开面板中的下架礼物会被拦截并刷新", async () => {
+  const { GiftSendRejectedError } = await import("../gift.api");
+  const second = { giftId: "15", name: "星光之约", price: 60 };
+  const featured = { giftId: "9", name: "闪闪发光", price: 50 };
+  catalog.data = {
+    ...defaultCatalog,
+    categories: [
+      { ...defaultCatalog.categories[0], gifts: [...defaultCatalog.categories[0].gifts, second] },
+      { categoryId: "featured", name: "精选", gifts: [featured] },
+    ],
+  };
+  refetchShop.mockImplementation(() => {
+    const [regular, featuredCategory] = catalog.data.categories;
+    catalog.data = { ...catalog.data, categories: [{ ...regular, gifts: [second] }, featuredCategory] };
+  });
+  send.mockRejectedValueOnce(new GiftSendRejectedError("礼物已下架", true));
+  await act(async () => { renderer = create(<PrivateGiftSheet {...props} />); });
   const ids = () => renderer!.root.findByType(ListHost).props.data.map((gift: { giftId: string }) => gift.giftId);
-  expect(ids().slice(0, 3)).toEqual(["mock-rose", "mock-starlight", "mock-heart"]);
+  expect(ids()).toEqual(["42", "15"]);
   await press("精选");
-  expect(ids()).toEqual(["mock-crown", "mock-spark"]);
+  expect(ids()).toEqual(["9"]);
   await press("礼物");
-
-  takeMockGiftOffSale("mock-rose");
-  expect(ids()[0]).toBe("mock-rose");
   await press("赠送礼物");
   expect(renderer!.root.findByType(AppPrompt).props.message).toContain("已下架");
-  expect(ids()[0]).toBe("mock-starlight");
+  expect(refetchShop).toHaveBeenCalledOnce();
+  expect(ids()).toEqual(["15"]);
   expect(button("赠送礼物").props.disabled).toBe(true);
-  expect(useGiftMockStore.getState().accounts).toEqual({});
   expect(props.onSent).not.toHaveBeenCalled();
 });
 
-it("模拟充值返回后保留所选分类和数量，手动送出后双方各新增一张 ×10 卡片", async () => {
-  const { MockPrivateGiftSheet, useGiftMockStore } = await loadMockSheet();
-  const { MockGiftRechargeScreen } = await import("./MockGiftRechargeScreen");
-  const render = (recharge = false) => (
-    <>
-      <MockPrivateGiftSheet {...props} active={!recharge} />
-      {recharge ? <MockGiftRechargeScreen /> : null}
-    </>
-  );
-  await act(async () => {
-    useGiftMockStore.setState({
-      accounts: { "52": { balance: 90, messagesByPeer: {}, playedGiftIds: new Set(), pendingGiftPlaybackByPeer: {} } },
-    });
-    renderer = create(render());
-  });
+it("充值返回后保留所选分类、礼物和数量，并且只在手动点击时送出", async () => {
+  const featured = { giftId: "9", name: "闪闪发光", price: 50 };
+  catalog.data = { ...defaultCatalog, categories: [
+    ...defaultCatalog.categories,
+    { categoryId: "featured", name: "精选", gifts: [{ giftId: "8", name: "荣耀加冕", price: 100 }, featured] },
+  ] };
+  send.mockResolvedValueOnce("123");
+  await act(async () => { renderer = create(<PrivateGiftSheet {...props} />); });
   await press("精选");
   const list = renderer!.root.findByType(ListHost);
-  const tile = list.props.renderItem({ item: list.props.data[1] });
-  await act(async () => { tile.props.children.props.onPress(); });
+  await act(async () => { list.props.renderItem({ item: featured }).props.children.props.onPress(); });
   await press("赠送数量，当前1");
   await press(10);
   await press("充值后赠送");
   expect(props.onRecharge).toHaveBeenCalledOnce();
   expect(props.onClose).not.toHaveBeenCalled();
 
-  await act(async () => { renderer!.update(render(true)); });
-  expect(button("确认支付 ¥100").props.disabled).toBe(true);
-  await act(async () => { renderer!.root.findByType(TextInputHost).props.onChangeText("100.1"); });
-  await press("同意盼之电竞购买须知");
-  await press("确认支付 ¥100.1");
-  expect(back).toHaveBeenCalledOnce();
-  await act(async () => { renderer!.update(render()); });
+  await act(async () => { renderer!.update(<PrivateGiftSheet {...props} active={false} />); });
+  wallet.balance = 1000;
+  await act(async () => { renderer!.update(<PrivateGiftSheet {...props} />); });
   expect(button("精选").props.accessibilityState.selected).toBe(true);
   expect(button("赠送数量，当前10")).toBeTruthy();
-  await act(async () => { await Promise.all([button("赠送礼物").props.onPress(), button("赠送礼物").props.onPress()]); });
-
-  const { accounts, wallets } = useGiftMockStore.getState();
-  const sent = accounts["52"].messagesByPeer["71"][0];
-  expect(accounts["52"].balance).toBe(101);
-  expect(sent).toMatchObject({ kind: "gift", giftName: "闪闪发光", quantity: 10, isMine: true });
-  expect(accounts["71"].messagesByPeer["52"]).toEqual([{ ...sent, isMine: false }]);
-  expect(accounts["71"].balance).toBe(9999);
-  expect(wallets["52"].transactions.slice(0, 2).map(({ currency, amount }) => [currency, amount]))
-    .toEqual([["diamond", -990], ["diamond", 1001]]);
   expect(send).not.toHaveBeenCalled();
-  expect(props.onSent).toHaveBeenCalledExactlyOnceWith(sent);
-  expect(props.onClose).toHaveBeenCalledOnce();
+  await press("赠送礼物");
+  expect(send).toHaveBeenCalledExactlyOnceWith("token", expect.objectContaining({ giftId: "9", quantity: 10 }));
+  expect(props.onSent).toHaveBeenCalledOnce();
 });
 
-it("竹子兑换校验余额，余额和两种货币的流水同时更新", async () => {
-  const { useGiftMockStore } = await loadMockSheet();
+it("竹子兑换先校验余额，再调用预览和确认接口并刷新流水", async () => {
   const { WalletExchangeDialog } = await import("@/features/mine/components/WalletExchangeDialog");
   const onSuccess = vi.fn();
+  exchange.mockResolvedValue({ canExchange: true });
   await act(async () => {
-    renderer = create(<WalletExchangeDialog userId="52" token="token" balance={300_000} onSuccess={onSuccess} onClose={vi.fn()} />);
+    renderer = create(<WalletExchangeDialog token="token" balance={300_000} onSuccess={onSuccess} onClose={vi.fn()} />);
   });
   const input = renderer!.root.findByType(TextInputHost);
-  await act(async () => { input.props.onChangeText("3001"); });
+  await act(async () => { input.props.onChangeText("300001"); });
   expect(button("确认兑换").props.disabled).toBe(true);
-  expect(useGiftMockStore.getState().wallets).toEqual({});
+  expect(exchange).not.toHaveBeenCalled();
 
   await act(async () => { input.props.onChangeText("5"); });
   await act(async () => {
-    button("确认兑换").props.onPress();
-    button("确认兑换").props.onPress();
+    await Promise.all([button("确认兑换").props.onPress(), button("确认兑换").props.onPress()]);
   });
-  const { accounts, wallets } = useGiftMockStore.getState();
-  expect(accounts["52"].balance).toBe(10004);
-  expect(wallets["52"].bamboo).toBe(299500);
-  expect(wallets["52"].transactions.slice(0, 2).map(({ currency, amount }) => [currency, amount]))
-    .toEqual([["diamond", 5], ["bamboo", -500]]);
+  expect(exchange.mock.calls).toEqual([["token", 5, true], ["token", 5]]);
+  expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["gift", "wallet-details", "token"] });
   expect(onSuccess).toHaveBeenCalledOnce();
 });
 
-it.each([true, false])("全动效直接挂载自动播放，音频是否已就绪 %s", async (audioReady) => {
+it.each([undefined, "https://example.test/unavailable.svga"])("礼物没有可播放的 SVGA 时播放轻动效 %s", async (mobileAnimationUrl) => {
   vi.useFakeTimers();
-  audioState.ready = audioReady;
-  const { sendMockPrivateGift } = await loadMockSheet();
-  const { MockGiftAnimation } = await import("./MockGiftAnimation");
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("下载失败")));
+  const { GiftAnimation } = await import("./GiftAnimation");
   const finish = vi.fn();
-  const gift = sendMockPrivateGift({ ...props, giftId: "mock-rose", quantity: 10, requestNo: "once" });
-  await act(async () => { renderer = create(<MockGiftAnimation gift={null} preload onFinished={finish} />); });
-  expect(renderer!.root.findByType(AnimationImageHost).props.autoplay).toBe(false);
-  await act(async () => { renderer!.update(<MockGiftAnimation gift={gift} preload onFinished={finish} />); });
-  const image = renderer!.root.findByType(AnimationImageHost);
-  expect(image.props.autoplay).toBe(true);
-  expect(image.parent?.props.style).toContainEqual({ width: "100%", height: "100%" });
-  await act(async () => { image.props.onDisplay(); image.props.onDisplay(); });
-  expect(playAudio).toHaveBeenCalledTimes(audioReady ? 1 : 0);
-  await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
-  expect(finish).toHaveBeenCalledOnce();
-});
-
-it("全动效资源加载失败时降级为 1.5 秒静态动效", async () => {
-  vi.useFakeTimers();
-  const { sendMockPrivateGift } = await loadMockSheet();
-  const { MockGiftAnimation } = await import("./MockGiftAnimation");
-  const finish = vi.fn();
-  const gift = sendMockPrivateGift({ ...props, giftId: "mock-starlight", quantity: 1, requestNo: "fallback" });
-  await act(async () => { renderer = create(<MockGiftAnimation gift={gift} preload onFinished={finish} />); });
-  const image = renderer!.root.findByType(AnimationImageHost);
-  expect(image.parent?.props.style).toContainEqual({ width: "51.5%", height: "51.5%" });
-  await act(async () => { image.props.onError(); });
-  expect(renderer!.root.findByType(AnimationImageHost).props.autoplay).toBeUndefined();
+  await act(async () => {
+    renderer = create(<GiftAnimation gift={{
+      id: "gift-order-123", iconUrl: "https://example.test/gift.png", mobileAnimationUrl,
+    }} onFinished={finish} />);
+  });
+  expect(renderer!.root.findByType(AnimationImageHost).props.source).toBe("https://example.test/gift.png");
   await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
   expect(finish).toHaveBeenCalledOnce();
-  expect(playAudio).not.toHaveBeenCalled();
 });
 
 it.each([
-  ["mock-rose", "100%"],
-  ["mock-sweet", "76%"],
-  ["mock-starlight", "51.5%"],
-])("私聊礼物 %s 在居中的 %s 热区内等比播放", async (giftId, region) => {
-  const { sendMockPrivateGift } = await loadMockSheet();
-  const { MockGiftAnimation } = await import("./MockGiftAnimation");
-  const gift = sendMockPrivateGift({ ...props, giftId, quantity: 1, requestNo: "region" });
-  await act(async () => { renderer = create(<MockGiftAnimation gift={gift} preload onFinished={vi.fn()} />); });
+  ["LARGE", "100%"],
+  ["MEDIUM", "76%"],
+  ["SMALL", "51.5%"],
+] as const)("私聊礼物规格 %s 使用居中的 %s 热区", async (animationSize, region) => {
+  const { GiftAnimation } = await import("./GiftAnimation");
+  const iconUrl = "https://example.test/gift.png";
+  await act(async () => { renderer = create(<GiftAnimation gift={{ id: "order", animationSize, iconUrl }} onFinished={vi.fn()} />); });
   const image = renderer!.root.findByType(AnimationImageHost);
-  expect(image.parent?.props.style).toContainEqual({ width: region, height: region });
-  expect(image.parent?.props.pointerEvents).toBe("none");
-  expect(image.parent?.parent?.props.style).toContainEqual(expect.objectContaining({ alignItems: "center", justifyContent: "center" }));
+  const viewport = renderer!.root.findAllByType("View" as unknown as ElementType).find(({ props }) => (
+    props.pointerEvents === "none" && Array.isArray(props.style)
+  ));
+  expect(viewport?.props.style).toContainEqual({ width: region, height: region });
+  expect(viewport?.props.pointerEvents).toBe("none");
   expect(image.props.contentFit).toBe("contain");
 });
 
-it("收礼卡片进入可见区才播放，离开页面或滚回同一张卡片不会重播", async () => {
-  vi.useFakeTimers();
-  vi.stubGlobal("requestAnimationFrame", (callback: () => void) => setTimeout(callback, 16));
-  vi.stubGlobal("cancelAnimationFrame", clearTimeout);
-  const { sendMockPrivateGift } = await loadMockSheet();
-  const { useMockGiftPlayback } = await import("../use-mock-gift-playback");
-  const order = sendMockPrivateGift({ ...props, giftId: "mock-rose", quantity: 10, requestNo: "received" });
-  function PlaybackProbe({ canPlay }: { canPlay: boolean }) {
-    const { playingGift, finish, updateViewableGifts } = useMockGiftPlayback({
-      userId: props.receiverId, conversationId: props.senderId, canPlay,
-    });
-    return (
-      <>
-        <PressableHost accessibilityLabel="进入可见区" onPress={() => updateViewableGifts([order.id])} />
-        <PressableHost accessibilityLabel="移出可见区" onPress={() => updateViewableGifts([])} />
-        {playingGift ? <PressableHost accessibilityLabel={playingGift.id} onPress={finish} /> : null}
-      </>
-    );
-  }
-
-  await act(async () => { renderer = create(<PlaybackProbe canPlay={false} />); });
-  expect(button(order.id)).toBeUndefined();
-  await press("进入可见区");
-  await act(async () => { await vi.advanceTimersByTimeAsync(16); });
-  expect(button(order.id)).toBeUndefined();
-
-  await act(async () => { renderer!.update(<PlaybackProbe canPlay />); });
-  await act(async () => { await vi.advanceTimersByTimeAsync(16); });
-  expect(button(order.id)).toBeTruthy();
-  await press(order.id);
-  await press("移出可见区");
-  await press("进入可见区");
-  await act(async () => { await vi.advanceTimersByTimeAsync(16); });
-  expect(button(order.id)).toBeUndefined();
-
-  await act(async () => { renderer!.update(<PlaybackProbe key="reopened" canPlay />); });
-  await press("进入可见区");
-  await act(async () => { await vi.advanceTimersByTimeAsync(16); });
-  expect(button(order.id)).toBeUndefined();
-});
-
-it("连续收礼首次可见就排队，快速划出后仍按首次可见顺序各播一次", async () => {
-  vi.useFakeTimers();
-  vi.stubGlobal("requestAnimationFrame", (callback: () => void) => setTimeout(callback, 16));
-  vi.stubGlobal("cancelAnimationFrame", clearTimeout);
-  const { sendMockPrivateGift } = await loadMockSheet();
-  const { useMockGiftPlayback } = await import("../use-mock-gift-playback");
-  const [first, second, third, unseen] = ["first", "second", "third", "unseen"].map((requestNo) => (
-    sendMockPrivateGift({ ...props, giftId: "mock-rose", quantity: 1, requestNo }).id
-  ));
-
-  function PlaybackProbe({ canPlay }: { canPlay: boolean }) {
-    const { playingGift, finish, updateViewableGifts } = useMockGiftPlayback({
-      userId: props.receiverId, conversationId: props.senderId, canPlay,
-    });
-    return (
-      <>
-        <PressableHost accessibilityLabel="报告可见卡片" onPress={updateViewableGifts} />
-        {playingGift ? <PressableHost accessibilityLabel={playingGift.id} onPress={finish} /> : null}
-      </>
-    );
-  }
-
-  await act(async () => { renderer = create(<PlaybackProbe canPlay />); });
-  const report = () => button("报告可见卡片").props.onPress;
-  await act(async () => { report()([first]); });
-  await act(async () => { await vi.advanceTimersByTimeAsync(16); });
-  expect(button(first)).toBeTruthy();
-  await act(async () => {
-    report()([second, second]);
-    report()([]);
-    report()([third, second]);
-    report()([]);
-  });
-  await act(async () => { await vi.advanceTimersByTimeAsync(16); });
-  expect(button(first)).toBeTruthy();
-  expect(button(second)).toBeUndefined();
-
-  await press(first);
-  await act(async () => { await vi.advanceTimersByTimeAsync(16); });
-  expect(button(second)).toBeTruthy();
-  expect(button(third)).toBeUndefined();
-
-  await press(second);
-  await act(async () => { renderer!.update(<PlaybackProbe key="reopened" canPlay={false} />); });
-  await act(async () => { await vi.advanceTimersByTimeAsync(16); });
-  expect(button(third)).toBeUndefined();
-  await act(async () => { renderer!.update(<PlaybackProbe key="reopened" canPlay />); });
-  await act(async () => { await vi.advanceTimersByTimeAsync(16); });
-  expect(button(third)).toBeTruthy();
-  await press(third);
-
-  await act(async () => { report()([first, second, third]); });
-  await act(async () => { await vi.advanceTimersByTimeAsync(16); });
-  for (const id of [first, second, third, unseen]) {
-    expect(button(id)).toBeUndefined();
-  }
-});
-
 it("语聊房可全麦或单选，按人数计费，送出后保留面板和选择", async () => {
-  const { useGiftMockStore } = await loadMockSheet();
+  useRoomCatalog();
   const { VoiceRoomGiftPanel } = await import("@/features/voice-room/components/VoiceRoomGiftPanel");
   const sender = { userId: "52", nickname: "小泽" };
   const members = [sender, { userId: "71", nickname: "小菲" }, { userId: "82", nickname: "小周" }, { userId: "invite", nickname: "邀请用户" }];
-  const roomKey = "88:1";
   const onSent = vi.fn();
   await act(async () => { renderer = create(
-    <VoiceRoomGiftPanel {...props} sender={sender} members={members} roomId="88" roomKey={roomKey} bottomInset={16} onSent={onSent} />,
+    <VoiceRoomGiftPanel {...props} sender={sender} members={members} roomId="88" bottomInset={16} onSent={onSent} />,
   ); });
 
   expect(button("全麦").props.accessibilityState.checked).toBe(true);
@@ -470,21 +471,26 @@ it("语聊房可全麦或单选，按人数计费，送出后保留面板和选�
   expect(button("小周").props.accessibilityState.checked).toBe(true);
   await press("赠送数量，当前1");
   await press(10);
-  await act(async () => { await Promise.all([button("赠送礼物").props.onPress(), button("赠送礼物").props.onPress()]); });
+  const control = button("赠送礼物").props;
+  await act(async () => {
+    control.onPressIn();
+    await Promise.all([control.onPress(), control.onPress()]);
+  });
 
-  expect(useGiftMockStore.getState().accounts["52"].balance).toBe(3999);
-  expect(useGiftMockStore.getState().roomOrders[roomKey]).toMatchObject([{
-    recipients: members.slice(1, 3), quantity: 10, gift: { giftId: "room-mock-rose", name: "缤纷小红花" },
-  }]);
+  expect(wallet.balance).toBe(3999);
+  expect(onSent).toHaveBeenCalledWith(expect.objectContaining({ recipients: members.slice(1, 3), quantity: 10 }));
+  expect(sendRoom).toHaveBeenCalledExactlyOnceWith("token", expect.objectContaining({
+    roomId: "88", shopType: "ROOM", source: "ROOM_BAR", giftId: "101", receiverIds: ["71", "82"], quantity: 10,
+  }));
   expect(onSent).toHaveBeenCalledOnce();
   expect(props.onClose).not.toHaveBeenCalled();
   expect(button("赠送数量，当前10")).toBeTruthy();
   expect(button("全麦").props.accessibilityState.checked).toBe(true);
-  await press("充值后赠送");
+  await tapRoomGift("充值后赠送");
   expect(props.onRecharge).toHaveBeenCalledOnce();
   expect(button("赠送数量，当前10")).toBeTruthy();
   expect(button("全麦").props.accessibilityState.checked).toBe(true);
-  expect(useGiftMockStore.getState().roomOrders[roomKey]).toHaveLength(1);
+  expect(sendRoom).toHaveBeenCalledOnce();
   expect(send).not.toHaveBeenCalled();
 });
 
@@ -492,14 +498,14 @@ it("资料卡预选成员离房后会取消选择并阻止赠送", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("requestAnimationFrame", (callback: () => void) => setTimeout(callback, 16));
   vi.stubGlobal("cancelAnimationFrame", clearTimeout);
-  await loadMockSheet();
+  useRoomCatalog();
   const { VoiceRoomGiftPanel } = await import("@/features/voice-room/components/VoiceRoomGiftPanel");
   const { showToast } = await import("@/shared/ui/app-toast");
   const sender = { userId: "52", nickname: "小泽" };
   const first = { userId: "71", nickname: "小菲" };
   const second = { userId: "82", nickname: "小周" };
   const panel = (members: typeof first[]) => (
-    <VoiceRoomGiftPanel {...props} sender={sender} members={members} roomId="88" roomKey="88:1" bottomInset={16} initialRecipientId="71" />
+    <VoiceRoomGiftPanel {...props} sender={sender} members={members} roomId="88" bottomInset={16} initialRecipientId="71" />
   );
   await act(async () => { renderer = create(panel([sender, first, second])); });
   expect(button("小菲").props.accessibilityState.checked).toBe(true);
@@ -511,12 +517,12 @@ it("资料卡预选成员离房后会取消选择并阻止赠送", async () => {
 });
 
 it("语聊房面板打开后首批成员同步时默认选中，主动取消后可重新选择并赠送", async () => {
-  const { useGiftMockStore } = await loadMockSheet();
+  useRoomCatalog();
   const { VoiceRoomGiftPanel } = await import("@/features/voice-room/components/VoiceRoomGiftPanel");
   const sender = { userId: "52", nickname: "小泽" };
   const recipient = { userId: "71", nickname: "11-女玩" };
   const panel = (members: typeof sender[]) => (
-    <VoiceRoomGiftPanel {...props} sender={sender} members={members} roomId="88" roomKey="88:1" bottomInset={16} />
+    <VoiceRoomGiftPanel {...props} sender={sender} members={members} roomId="88" bottomInset={16} />
   );
   await act(async () => { renderer = create(panel([sender])); });
   expect(button("请选择收礼人").props.disabled).toBe(true);
@@ -525,7 +531,7 @@ it("语聊房面板打开后首批成员同步时默认选中，主动取消后�
   expect(button("全麦").props.accessibilityState.checked).toBe(true);
   expect(button("11-女玩").props.accessibilityState.checked).toBe(true);
   const list = renderer!.root.findByType(ListHost);
-  const starlight = list.props.data.find((item: { giftId: string }) => item.giftId === "room-mock-starlight");
+  const starlight = list.props.data.find((item: { giftId: string }) => item.giftId === "102");
   await act(async () => { list.props.renderItem({ item: starlight }).props.children.props.onPress(); });
   await press("赠送数量，当前1");
   await press(66);
@@ -534,27 +540,26 @@ it("语聊房面板打开后首批成员同步时默认选中，主动取消后�
   await act(async () => { renderer!.update(panel([sender, { ...recipient }])); });
   expect(button("请选择收礼人").props.disabled).toBe(true);
   expect(button("全麦").props.accessibilityState.checked).toBe(false);
-  expect(useGiftMockStore.getState().roomOrders["88:1"]).toBeUndefined();
+  expect(sendRoom).not.toHaveBeenCalled();
 
   await press("11-女玩");
-  await press("赠送礼物");
-  const { accounts, roomOrders } = useGiftMockStore.getState();
-  expect(accounts["52"].balance).toBe(3465);
-  expect(roomOrders["88:1"]).toMatchObject([{ recipients: [recipient], quantity: 66 }]);
+  await tapRoomGift();
+  expect(wallet.balance).toBe(3465);
+  expect(props.onSent).toHaveBeenCalledWith(expect.objectContaining({ recipients: [recipient], quantity: 66 }));
 });
 
 it("语聊房长按每半秒连送，松手立即停止且不会额外送出一笔", async () => {
   vi.useFakeTimers();
   randomUUID.mockReturnValueOnce("hold-1").mockReturnValueOnce("hold-2").mockReturnValueOnce("hold-3").mockReturnValueOnce("tap-1");
-  const { useGiftMockStore } = await loadMockSheet();
+  useRoomCatalog();
   const { VoiceRoomGiftPanel } = await import("@/features/voice-room/components/VoiceRoomGiftPanel");
   const sender = { userId: "52", nickname: "小泽" };
   const recipient = { userId: "71", nickname: "小菲" };
   await act(async () => { renderer = create(
-    <VoiceRoomGiftPanel {...props} sender={sender} members={[sender, recipient]} roomId="88" roomKey="88:1" bottomInset={16} />,
+    <VoiceRoomGiftPanel {...props} sender={sender} members={[sender, recipient]} roomId="88" bottomInset={16} />,
   ); });
   const list = renderer!.root.findByType(ListHost);
-  const star = list.props.data.find((item: { giftId: string }) => item.giftId === "room-mock-starlight");
+  const star = list.props.data.find((item: { giftId: string }) => item.giftId === "102");
   await act(async () => { list.props.renderItem({ item: star }).props.children.props.onPress(); });
   await press("赠送数量，当前1");
   await press(10);
@@ -567,13 +572,13 @@ it("语聊房长按每半秒连送，松手立即停止且不会额外送出一�
   expect(button("连送中")).toBeTruthy();
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
   expect(props.onSent).toHaveBeenCalledTimes(3);
-  expect(useGiftMockStore.getState().accounts["52"].balance).toBe(7029);
+  expect(wallet.balance).toBe(7029);
 
   await act(async () => { control.onPressOut(); await control.onPress(); });
   await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
   expect(props.onSent).toHaveBeenCalledTimes(3);
   expect(props.onRecharge).not.toHaveBeenCalled();
-  expect(useGiftMockStore.getState().roomOrders["88:1"].map(({ quantity }) => quantity)).toEqual([10, 10, 10]);
+  expect(sendRoom.mock.calls.map(([, action]) => action.quantity)).toEqual([10, 10, 10]);
   expect(button("赠送礼物")).toBeTruthy();
 
   await press("赠送数量，当前10");
@@ -581,27 +586,25 @@ it("语聊房长按每半秒连送，松手立即停止且不会额外送出一�
   const tapControl = button("赠送礼物").props;
   await act(async () => { tapControl.onPressIn(); tapControl.onPressOut(); await tapControl.onPress(); });
   expect(props.onSent).toHaveBeenCalledTimes(4);
-  expect(useGiftMockStore.getState().accounts["52"].balance).toBe(6930);
+  expect(wallet.balance).toBe(6930);
 });
 
 it("语聊房长按时余额不足会停下，点击后才打开充值", async () => {
   vi.useFakeTimers();
   randomUUID.mockReturnValueOnce("last-affordable");
-  const { useGiftMockStore } = await loadMockSheet();
+  useRoomCatalog();
   const { VoiceRoomGiftPanel } = await import("@/features/voice-room/components/VoiceRoomGiftPanel");
   const sender = { userId: "52", nickname: "小泽" };
   const recipient = { userId: "71", nickname: "小菲" };
   await act(async () => {
-    useGiftMockStore.setState({ accounts: {
-      "52": { balance: 500, messagesByPeer: {}, playedGiftIds: new Set(), pendingGiftPlaybackByPeer: {} },
-    } });
-    renderer = create(<VoiceRoomGiftPanel {...props} sender={sender} members={[sender, recipient]} roomId="88" roomKey="88:1" bottomInset={16} />);
+    wallet.balance = 500;
+    renderer = create(<VoiceRoomGiftPanel {...props} sender={sender} members={[sender, recipient]} roomId="88" bottomInset={16} />);
   });
   const control = button("赠送礼物").props;
   await act(async () => { control.onPressIn(); await control.onLongPress(); });
   await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
-  expect(useGiftMockStore.getState().accounts["52"].balance).toBe(200);
-  expect(useGiftMockStore.getState().roomOrders["88:1"]).toHaveLength(1);
+  expect(wallet.balance).toBe(200);
+  expect(sendRoom).toHaveBeenCalledOnce();
   expect(randomUUID).toHaveBeenCalledOnce();
   expect(props.onRecharge).not.toHaveBeenCalled();
 
@@ -612,79 +615,44 @@ it("语聊房长按时余额不足会停下，点击后才打开充值", async (
   expect(props.onRecharge).toHaveBeenCalledOnce();
 });
 
-it("私聊和语聊房同款礼物累积点亮，收礼记录仅本人可见并按时间倒序", async () => {
-  vi.useFakeTimers();
-  const firstAt = new Date(2026, 10, 20, 10, 15, 30);
-  vi.setSystemTime(firstAt);
-  const {
-    getMockGiftWall, getMockGiftWallCatalog, sendMockPrivateGift, sendMockRoomGift, takeMockGiftOffSale, useGiftMockStore,
-  } = await loadMockSheet();
+it("礼物墙展示接口统计和灰度图，收礼记录仅本人可见并按时间倒序", async () => {
   const { ProfileGiftWall } = await import("./ProfileGiftWall");
+  const firstLitAt = new Date(2026, 10, 20, 10, 15).getTime();
+  const gift = { giftId: "91", name: "星光之约", price: 99, iconUrl: "https://example.test/91.png" };
+  const unlitGift = { ...gift, giftId: "92", name: "红花", iconUrl: "https://example.test/92.png" };
+  profile.wall = { litGiftCount: 1, totalGiftCount: 2, gifts: [
+    { gift, quantity: 5, firstLitAt, lit: true },
+    { gift: unlitGift, quantity: 0, lit: false },
+  ] };
   const sender = { userId: props.senderId, nickname: props.senderName };
-  const recipient = { userId: props.receiverId, nickname: props.receiverName };
-  const other = { userId: "82", nickname: "小周" };
-
-  await act(async () => { renderer = create(<ProfileGiftWall userId={recipient.userId} isMine={false} />); });
-  expect(button("粉玫晶束，已收到10份")).toBeTruthy();
-  expect(button("心动讯号，已收到3份")).toBeTruthy();
-  expect(button("缤纷小红花，已收到6份")).toBeTruthy();
-  expect(useGiftMockStore.getState().accounts).toEqual({});
-  expect(useGiftMockStore.getState().receiptsByUser).toEqual({});
-
-  const privateOrder = { ...props, giftId: "mock-starlight", quantity: 3, requestNo: "wall-private" };
-  await act(async () => {
-    sendMockPrivateGift(privateOrder);
-    sendMockPrivateGift(privateOrder);
-  });
-  vi.setSystemTime(new Date(2026, 10, 20, 10, 16, 30));
-  const roomOrder = {
-    roomKey: "88:1", sender, recipients: [recipient, other], giftId: "room-mock-starlight", quantity: 2, requestNo: "wall-room",
-  };
-  await act(async () => {
-    sendMockRoomGift(roomOrder);
-    sendMockRoomGift(roomOrder);
-  });
-
-  const { receiptsByUser, unavailableGiftIds } = useGiftMockStore.getState();
-  const receipts = receiptsByUser[recipient.userId];
-  expect(receipts.map(({ source }) => source)).toEqual(["私聊", "语聊房"]);
-  expect(receiptsByUser[other.userId]).toHaveLength(1);
-  expect(receiptsByUser[sender.userId]).toBeUndefined();
-  const wall = getMockGiftWall(receipts, getMockGiftWallCatalog(unavailableGiftIds));
-  expect(wall.lit).toMatchObject([{ gift: { giftId: "mock-starlight" }, quantity: 5, firstLitAt: firstAt.getTime() }]);
-  expect(wall.unlit.some(({ giftId }) => giftId === "mock-starlight")).toBe(false);
-
+  profile.history = { pages: [{ records: [
+    { id: "private", gift, sender, quantity: 3, source: "私聊", sentAt: firstLitAt },
+    { id: "room", gift, sender, quantity: 2, source: "语聊房", sentAt: firstLitAt + 1000 },
+  ] }] };
+  await act(async () => { renderer = create(<ProfileGiftWall userId="71" isMine={false} />); });
+  expect(button("星光之约，已收到5份")).toBeTruthy();
   expect(button("收礼记录")).toBeUndefined();
+  const image = renderer!.root.findByType("FilterImage" as unknown as ElementType);
+  expect(image.props.source).toEqual({ uri: unlitGift.iconUrl });
+  expect(image.props.filters).toEqual([{ name: "feColorMatrix", type: "saturate", values: 0 }]);
   await press("星光之约，已收到5份");
   const values = renderer!.root.findAllByType("Text" as unknown as ElementType).map((node) => node.props.children);
   expect(values).toContain("2026/11/20 10:15");
   await press("关闭详情");
 
-  await act(async () => {
-    takeMockGiftOffSale("mock-starlight");
-    takeMockGiftOffSale("room-mock-starlight");
-    renderer!.update(<ProfileGiftWall userId={recipient.userId} isMine />);
-  });
-  expect(button("星光之约，已收到5份")).toBeTruthy();
+  await act(async () => { renderer!.update(<ProfileGiftWall userId="71" isMine />); });
   await press("收礼记录");
-  const history = renderer!.root.findByType(ListHost).props.data as typeof receipts;
-  expect(history.map(({ source, quantity }) => [source, quantity])).toEqual([
-    ["语聊房", 2], ["私聊", 3], ["私聊", 10], ["私聊", 3], ["语聊房", 6],
-  ]);
-  await act(async () => {
-    sendMockPrivateGift({ ...props, giftId: "mock-rose", quantity: 1, requestNo: "wall-sample" });
-  });
-  expect(button("粉玫晶束，已收到11份")).toBeTruthy();
+  const history: GiftReceipt[] = renderer!.root.findByType(ListHost).props.data;
+  expect(history.map(({ source, quantity }) => [source, quantity])).toEqual([["语聊房", 2], ["私聊", 3]]);
 });
 
 it("频道房从资料卡预填麦下成员，全麦只切换麦上成员，合计按实选人数计费", async () => {
-  const { useGiftMockStore } = await loadMockSheet();
+  useRoomCatalog();
   const { ChannelGiftPanel } = await import("@/features/channel/components/ChannelGiftPanel");
   const sender = { userId: "52", nickname: "小泽" };
   const offMic = { userId: "71", nickname: "小菲" };
   const mic = { userId: "82", nickname: "小周" };
   const onSent = vi.fn();
-  const roomKey = "channel:88:1";
   await act(async () => {
     renderer = create(
       <ChannelGiftPanel
@@ -696,7 +664,7 @@ it("频道房从资料卡预填麦下成员，全麦只切换麦上成员，合�
         memberIds={new Set([offMic.userId, mic.userId])}
         initialRecipient={offMic}
         initialRecipientOnMic={false}
-        roomId="88" roomKey={roomKey}
+        roomId="88"
         onSent={onSent}
       />,
     );
@@ -708,11 +676,13 @@ it("频道房从资料卡预填麦下成员，全麦只切换麦上成员，合�
   expect(button("小周").props.accessibilityState.checked).toBe(true);
   await press("赠送数量，当前1");
   await press(10);
-  await press("赠送礼物");
-  expect(useGiftMockStore.getState().roomOrders[roomKey]).toMatchObject([{ recipients: [offMic, mic], quantity: 10 }]);
-  expect(useGiftMockStore.getState().accounts[sender.userId].balance).toBe(3999);
-  expect(useGiftMockStore.getState().receiptsByUser[offMic.userId][0].source).toBe("频道房");
-  await press("充值后赠送");
+  await tapRoomGift();
+  expect(onSent).toHaveBeenCalledWith(expect.objectContaining({ recipients: [offMic, mic], quantity: 10 }));
+  expect(sendRoom).toHaveBeenCalledExactlyOnceWith("token", expect.objectContaining({
+    roomId: "88", source: "ROOM_MEMBER_CARD", receiverIds: ["71", "82"], quantity: 10,
+  }));
+  expect(wallet.balance).toBe(3999);
+  await tapRoomGift("充值后赠送");
   expect(props.onRecharge).toHaveBeenCalledOnce();
   expect(button("赠送数量，当前10")).toBeTruthy();
   expect(button("小菲").props.accessibilityState.checked).toBe(true);
@@ -722,7 +692,7 @@ it("频道房取消已下麦的预选，离房弹窗要求重新确认", async (
   vi.useFakeTimers();
   vi.stubGlobal("requestAnimationFrame", (callback: () => void) => setTimeout(callback, 16));
   vi.stubGlobal("cancelAnimationFrame", clearTimeout);
-  await loadMockSheet();
+  useRoomCatalog();
   const { ChannelGiftPanel } = await import("@/features/channel/components/ChannelGiftPanel");
   const { showToast } = await import("@/shared/ui/app-toast");
   const sender = { userId: "52", nickname: "小泽" };
@@ -738,7 +708,7 @@ it("频道房取消已下麦的预选，离房弹窗要求重新确认", async (
       memberIds={new Set(memberIds)}
       initialRecipient={first}
       initialRecipientOnMic
-      roomId="88" roomKey="channel:88:1"
+      roomId="88"
     />
   );
   await act(async () => { renderer = create(panel([first, second], ["71", "82"])); });
@@ -759,7 +729,7 @@ it.each([
   { room: "语聊房", scene: "voice-room", panelVisible: false },
 ] as const)("$room 跳过大动效后仍飞向麦位，只测量在麦成员的落点", async ({ scene, panelVisible }) => {
   vi.useFakeTimers();
-  await loadMockSheet();
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => undefined)));
   const { RoomGiftPlayback } = await import("./RoomGiftPlayback");
   const sender = { userId: "52", nickname: "小泽" };
   const seat = { measureInWindow: vi.fn((measure) => measure(80, 200, 36, 36)) };
@@ -774,13 +744,12 @@ it.each([
             id: "local-order",
             sender,
             recipients: [{ userId: "71", nickname: "麦下成员" }, { userId: "82", nickname: "麦上成员" }],
-            gift: { giftId: "room-mock-rose", name: "红花", price: 300, iconAsset: 1, mockAnimationSize: "LARGE" },
+            gift: { giftId: "101", name: "红花", price: 300, iconUrl: "https://example.test/101.png", mobileAnimationUrl: "https://example.test/101.svga", animationSize: "LARGE" },
             quantity: 1,
             sentAt: Date.now(),
           },
           origin: Promise.resolve({ x: 45, y: 550 }),
         }]}
-        preload
         scene={scene}
         viewport={{ top: 88, bottom: 80 }}
         senderId={sender.userId}

@@ -1,4 +1,3 @@
-import { PRIVATE_GIFT_MOCK_ENABLED, useMockGiftBalance, useMockWallet } from "@/features/gift/gift.mock";
 import { useGiftWallet } from "@/features/gift/use-gift-wallet";
 import { EmptyState } from "@/shared/ui/AsyncStates";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
@@ -18,11 +17,9 @@ export default function MyDiamondsScreen() {
   const token = useAuthStore((state) => state.accessToken);
   const userId = useAuthStore((state) => state.user?.id) ?? "";
   const cachedBalance = useAuthStore((state) => state.user?.starBalance);
-  const mockBalance = useMockGiftBalance(userId);
-  const mockWallet = useMockWallet(userId);
   const wallet = useGiftWallet();
-  const bambooBalance = PRIVATE_GIFT_MOCK_ENABLED ? mockWallet.bamboo : wallet.data?.bambooBalance ?? null;
-  const exchangeBalance = PRIVATE_GIFT_MOCK_ENABLED ? mockWallet.bamboo : wallet.data?.availableBamboo;
+  const bambooBalance = wallet.data?.bambooBalance ?? null;
+  const exchangeBalance = wallet.data?.availableBamboo;
   const [exchangeUserId, setExchangeUserId] = useState<string | null>(null);
 
   const canExchange = Boolean(token && userId && exchangeBalance != null);
@@ -35,7 +32,7 @@ export default function MyDiamondsScreen() {
         <ScrollView contentContainerStyle={[styles.cards, { paddingBottom: Math.max(insets.bottom, 16) }]}>
           <WalletBalanceCard
             currency="diamond"
-            balance={PRIVATE_GIFT_MOCK_ENABLED ? mockBalance : (wallet.data?.diamondBalance ?? cachedBalance ?? null)}
+            balance={wallet.data?.diamondBalance ?? cachedBalance ?? null}
             onDetails={() => router.push({ pathname: "/wallet-details", params: { currency: "diamond" } })}
             onAction={openWalletRecharge}
           />
@@ -52,7 +49,6 @@ export default function MyDiamondsScreen() {
       )}
       {canExchange && token && exchangeUserId === userId && typeof exchangeBalance === "number" ? (
         <WalletExchangeDialog
-          userId={userId}
           balance={exchangeBalance}
           token={token}
           onClose={closeExchange}

@@ -1,5 +1,4 @@
-import { fetchGiftWalletDetails, nextGiftPage } from "@/features/gift/gift.api";
-import { PRIVATE_GIFT_MOCK_ENABLED, useMockWallet, type WalletCurrency } from "@/features/gift/gift.mock";
+import { fetchGiftWalletDetails, nextGiftPage, type WalletCurrency } from "@/features/gift/gift.api";
 import { usePullToRefresh } from "@/shared/hooks/use-pull-to-refresh";
 import { EmptyState, ErrorState } from "@/shared/ui/AsyncStates";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
@@ -27,12 +26,10 @@ export default function WalletDetailsScreen() {
   const focused = useIsFocused();
   const token = useAuthStore((state) => state.accessToken);
   const userId = useAuthStore((state) => state.user?.id);
-  const mockWallet = useMockWallet(userId ?? "");
   const [currency, setCurrency] = useState<WalletCurrency>(params.currency === "bamboo" ? "bamboo" : "diamond");
   const [filter, setFilter] = useState<WalletFilter>("全部");
   const diamond = currency === "diamond";
   const unit = diamond ? "钻石" : "竹子";
-  const mockEnabled = PRIVATE_GIFT_MOCK_ENABLED && Boolean(token && userId);
   const currencyCode = diamond ? "DIAMOND" : "BAMBOO";
   const direction = filter === "收入" ? "INCOME" : filter === "支出" ? "EXPENSE" : "ALL";
   const canView = Boolean(token && userId);
@@ -41,30 +38,26 @@ export default function WalletDetailsScreen() {
     initialPageParam: 1,
     queryFn: ({ signal, pageParam }) => fetchGiftWalletDetails(token!, currencyCode, direction, pageParam, signal),
     getNextPageParam: nextGiftPage,
-    enabled: !PRIVATE_GIFT_MOCK_ENABLED && canView && focused,
+    enabled: canView && focused,
   });
-  const visible = mockEnabled
-    ? mockWallet.transactions
-      .filter((entry) => entry.currency === currency && (direction === "ALL" || (direction === "INCOME" ? entry.amount > 0 : entry.amount < 0)))
-      .map((entry) => ({ ...entry, orderId: entry.id, timestamp: formatLocalTime(entry.timestamp) }))
-    : query.data?.pages.flatMap((page, pageIndex) => page.records?.map((entry, index) => {
-      const amount = Number(entry.amountChange);
-      const type = walletTypes[entry.type] || "其他";
-      return {
-        id: `${pageIndex}:${index}:${entry.time}`,
-        title: entry.sourceInfo?.trim() || type,
-        type,
-        amount: Number.isFinite(amount) ? Math.abs(amount) * (entry.direction === "EXPENSE" ? -1 : 1) : null,
-        timestamp: entry.time?.replace("T", " ").slice(0, 16) || "-",
-      };
-    }) ?? []) ?? [];
+  const visible = query.data?.pages.flatMap((page, pageIndex) => page.records?.map((entry, index) => {
+    const amount = Number(entry.amountChange);
+    const type = walletTypes[entry.type] || "其他";
+    return {
+      id: `${pageIndex}:${index}:${entry.time}`,
+      title: entry.sourceInfo?.trim() || type,
+      type,
+      amount: Number.isFinite(amount) ? Math.abs(amount) * (entry.direction === "EXPENSE" ? -1 : 1) : null,
+      timestamp: entry.time?.replace("T", " ").slice(0, 16) || "-",
+    };
+  }) ?? []) ?? [];
   const pullToRefresh = usePullToRefresh(async () => {
-    if (!mockEnabled && canView) {
+    if (canView) {
       await query.refetch();
     }
   });
   const loadMore = () => {
-    if (!mockEnabled && !query.isFetching && !query.isError && query.hasNextPage) {
+    if (!query.isFetching && !query.isError && query.hasNextPage) {
       void query.fetchNextPage();
     }
   };
@@ -101,17 +94,17 @@ export default function WalletDetailsScreen() {
           contentContainerStyle={[styles.list, { paddingBottom: Math.max(insets.bottom, 16) }]}
           showsVerticalScrollIndicator={false}
           refreshing={pullToRefresh.refreshing}
-          onRefresh={mockEnabled ? undefined : pullToRefresh.onRefresh}
+          onRefresh={pullToRefresh.onRefresh}
           onEndReached={loadMore}
           onEndReachedThreshold={0.4}
-          ListEmptyComponent={query.isPending && !mockEnabled
+          ListEmptyComponent={query.isPending
             ? <ActivityIndicator color="#FE1F4C" style={styles.loading} />
-            : (mockEnabled || (!query.isError && !query.hasNextPage)) ? <EmptyState message="暂无明细" /> : null}
-          ListFooterComponent={!mockEnabled && query.isError ? (
+            : !query.isError && !query.hasNextPage ? <EmptyState message="暂无明细" /> : null}
+          ListFooterComponent={query.isError ? (
             <ErrorState message={query.error.message} onRetry={query.isFetchNextPageError ? query.fetchNextPage : query.refetch} />
-          ) : !mockEnabled && query.isFetchingNextPage ? (
+          ) : query.isFetchingNextPage ? (
             <PaginationFooter loading hasMore />
-          ) : !mockEnabled && query.hasNextPage ? (
+          ) : query.hasNextPage ? (
             <Pressable onPress={loadMore} accessibilityRole="button"><Text style={styles.end}>加载更多</Text></Pressable>
           ) : visible.length > 0 ? (
             <Text style={styles.end}>没有更多啦～</Text>
@@ -135,12 +128,6 @@ const walletTypes: Record<string, string> = {
   ORDER_SETTLEMENT: "订单结算",
   ORDER_SETTLEMENT_DEDUCTION: "订单结算扣减",
 };
-function formatLocalTime(timestamp: number) {
-  const date = new Date(timestamp);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#F7F7F7" },
   controls: { backgroundColor: "#FFFFFF", paddingHorizontal: 16, paddingBottom: 8, gap: 12 },

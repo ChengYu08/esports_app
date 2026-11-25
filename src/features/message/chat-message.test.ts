@@ -5,6 +5,7 @@ import { toManagedMessage } from "./rongcloud-im";
 
 vi.mock("@/core/logging/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock("@/core/config/env", () => ({ env: { apiBaseUrl: "https://example.com" } }));
+vi.mock("@esports/auth", () => ({ useAuthStore: { getState: () => ({}) } }));
 // 隔离 rongcloud-im → image-compat → expo-file-system/react-native 的原生依赖链
 vi.mock("@/shared/media-picker/image-compat", () => ({ isGifImage: vi.fn(() => false) }));
 
@@ -18,6 +19,8 @@ describe("mapRongMessage", () => {
         receiver: { nickname: "小菲" },
         giftName: "粉玫晶束",
         staticResourceUrl: "https://cdn.example.com/rose.png",
+        mobileAnimationUrl: "https://cdn.example.com/rose.svga",
+        animationSize: "MEDIUM",
         quantity: 3,
       }),
     };
@@ -32,6 +35,8 @@ describe("mapRongMessage", () => {
       receiverName: "小菲",
       giftName: "粉玫晶束",
       iconUrl: "https://cdn.example.com/rose.png",
+      mobileAnimationUrl: "https://cdn.example.com/rose.svga",
+      animationSize: "MEDIUM",
       quantity: 3,
       time: "",
       isMine: false,

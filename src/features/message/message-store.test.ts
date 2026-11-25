@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createMessageStore, type MessageAdapter } from './message-store';
 import { clientAuthApi } from '@/features/auth/client-auth.api';
-import type { ManagedMessage, MessageConversation, MessageHistoryPage } from './message-state';
+import type { ManagedGiftMessage, ManagedMessage, MessageConversation, MessageHistoryPage } from './message-state';
 import { useInAppNotification } from './notification-hub';
 
 vi.mock('@/core/logging/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
@@ -56,6 +56,58 @@ function makeAdapter(overrides: Partial<MessageAdapter> = {}) {
 }
 
 describe('message store', () => {
+  it('连送的融云回传等待接口确认，重复回传保留长按标识', async () => {
+    let receiveMessage: Parameters<MessageAdapter['subscribeMessages']>[0] | undefined;
+    const store = createMessageStore(makeAdapter({
+      subscribeMessages: (listener) => { receiveMessage = listener; return () => undefined; },
+    }));
+    const order: ManagedGiftMessage = {
+      id: 'gift-order-1', kind: 'gift', senderName: '我', receiverName: '对方',
+      giftName: '礼物', quantity: 1, sentAt: 1000, time: '', status: 'sent', isMine: true,
+    };
+    await store.getState().initialize('token');
+    await store.getState().openConversation(conversation);
+
+    const settle = store.getState().deferSentGiftEchoes('42');
+    receiveMessage?.('42', order, conversation);
+    expect(store.getState().messagesByPeerId['42']).toEqual([]);
+    settle(order.id);
+    store.getState().recordSentGift('42', { ...order, holdId: 'gesture-1' });
+    receiveMessage?.('42', { ...order, sentAt: 1200 }, conversation);
+    expect(store.getState().messagesByPeerId['42']).toEqual([{ ...order, sentAt: 1200, holdId: 'gesture-1' }]);
+
+    const settleUnknown = store.getState().deferSentGiftEchoes('42');
+    const unconfirmed = { ...order, id: 'gift-order-2', sentAt: 2000 };
+    receiveMessage?.('42', unconfirmed, conversation);
+    expect(store.getState().messagesByPeerId['42']).toHaveLength(1);
+    settleUnknown();
+    expect(store.getState().messagesByPeerId['42']).toContainEqual(unconfirmed);
+  });
+
+  it('私聊只给首次可见的实时收礼发放播放，历史、自己的送礼回传和重复投递都不重播', async () => {
+    let receiveMessage: Parameters<MessageAdapter['subscribeMessages']>[0] | undefined;
+    const liveGift: ManagedGiftMessage = {
+      id: 'gift-order-1', kind: 'gift', senderName: '对方', receiverName: '我',
+      giftName: '礼物', quantity: 10, sentAt: Date.now(), time: '', status: 'sent', isMine: false,
+    };
+    const historyGift = { ...liveGift, id: 'gift-order-history', sentAt: liveGift.sentAt - 60_000, receivedOffline: true };
+    const store = createMessageStore(makeAdapter({
+      subscribeMessages: (listener) => { receiveMessage = listener; return () => undefined; },
+      getMessages: async () => ({ messages: [historyGift], hasMore: false, nextCursor: null }),
+    }));
+    await store.getState().initialize('token');
+    await store.getState().openConversation(conversation);
+
+    receiveMessage?.('42', historyGift, conversation);
+    receiveMessage?.('42', { ...liveGift, id: 'gift-order-sent', isMine: true }, conversation);
+    receiveMessage?.('42', liveGift, conversation);
+    expect(store.getState().takeVisibleGifts('42', new Set([historyGift.id, 'gift-order-sent']))).toEqual([]);
+    expect(store.getState().takeVisibleGifts('99', new Set([liveGift.id]))).toEqual([]);
+    expect(store.getState().takeVisibleGifts('42', new Set([liveGift.id]))).toEqual([liveGift]);
+    receiveMessage?.('42', liveGift, conversation);
+    expect(store.getState().takeVisibleGifts('42', new Set([liveGift.id]))).toEqual([]);
+  });
+
   it('IM 断开请求失败后仍清空本地会话，不把退出流程卡在 SDK 上', async () => {
     const store = createMessageStore(makeAdapter({ disconnect: vi.fn().mockRejectedValue(new Error('网络异常')) }));
     store.setState({ conversations: [conversation], messagesByPeerId: { '42': [sentMessage] } });

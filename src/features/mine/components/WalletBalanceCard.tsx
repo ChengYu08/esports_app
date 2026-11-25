@@ -1,4 +1,4 @@
-import type { WalletCurrency } from "@/features/gift/gift.mock";
+import type { WalletCurrency } from "@/features/gift/gift.api";
 import { getDDinProStyle } from "@/shared/theme/typography";
 import { ChevronRight16Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";

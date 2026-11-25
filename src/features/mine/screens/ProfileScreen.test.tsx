@@ -107,7 +107,6 @@ vi.mock("@/features/mine/hooks/use-profile-data", () => ({
   }),
 }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
-vi.mock("@/features/gift/gift.mock", () => ({ PRIVATE_GIFT_MOCK_ENABLED: true }));
 vi.mock("@/features/gift/components/ProfileGiftWall", () => ({ ProfileGiftWall: "ProfileGiftWall" }));
 vi.mock("@/features/circle/circle.api", () => ({ deleteMyCircleVideo: vi.fn() }));
 vi.mock("@/features/circle/use-circle-blocked-users", () => ({ useCircleBlockedUserIds: () => new Set() }));

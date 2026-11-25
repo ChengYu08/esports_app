@@ -118,8 +118,8 @@ export type GiftChatMessage = {
   receiverName: string;
   giftName: string;
   iconUrl?: string;
-  iconAsset?: number;
-  mockAnimationSize?: GiftAnimationSize;
+  mobileAnimationUrl?: string;
+  animationSize?: GiftAnimationSize;
   quantity: number;
   time: string;
   isMine: boolean;
@@ -310,6 +310,7 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 9999) {
       return null;
     }
+    const size = payload.animationSize;
     return {
       id: giftText(payload.messageId) || id,
       kind: "gift",
@@ -317,6 +318,8 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
       receiverName: giftText(parsePayload(payload.receiver).nickname) || "匿名用户",
       giftName: giftText(payload.giftName) || "礼物",
       iconUrl: giftText(payload.iconUrl) || giftText(payload.staticResourceUrl) || undefined,
+      mobileAnimationUrl: giftText(payload.mobileAnimationUrl) || undefined,
+      animationSize: size === "SMALL" || size === "MEDIUM" || size === "LARGE" ? size : undefined,
       quantity,
       time,
       isMine,

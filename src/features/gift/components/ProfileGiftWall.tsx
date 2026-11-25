@@ -6,17 +6,14 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useMemo, useState } from "react";
 import { FlatList, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { FilterImage, type Filters } from "react-native-svg/filter-image";
 
 import { colors } from "@/shared/theme/tokens";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { fetchGiftReceipts, fetchGiftWall, fetchGiftWallDetail, nextGiftPage, type GiftReceipt, type ShopGift } from "../gift.api";
-import { getMockGiftWall, getMockGiftWallCatalog, MOCK_PROFILE_GIFT_RECEIPTS, PRIVATE_GIFT_MOCK_ENABLED, useGiftMockStore } from "../gift.mock";
 
-const roomFlower = typeof __DEV__ !== "undefined" && __DEV__ ? require("../../../../assets/gift/mock-room-flower.png") as number : undefined;
-const unlitFlower = typeof __DEV__ !== "undefined" && __DEV__ ? require("../../../../assets/gift/mock-room-flower-unlit.png") as number : undefined;
-const unlitRose = typeof __DEV__ !== "undefined" && __DEV__ ? require("../../../../assets/gift/mock-rose-unlit.png") as number : undefined;
 const diamond = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
-const EMPTY_RECEIPTS: GiftReceipt[] = [];
+const UNLIT_GIFT_FILTER: Filters = [{ name: "feColorMatrix", type: "saturate", values: 0 }];
 
 function formatGiftDate(timestamp: number | undefined, withSeconds = false) {
   if (timestamp == null || !Number.isFinite(timestamp)) {
@@ -30,35 +27,30 @@ function formatGiftDate(timestamp: number | undefined, withSeconds = false) {
 }
 
 export function ProfileGiftWall({ userId, isMine }: { userId: string; isMine: boolean }) {
-  const localReceipts = useGiftMockStore((state) => state.receiptsByUser[userId] ?? EMPTY_RECEIPTS);
-  const receipts = useMemo(() => [...MOCK_PROFILE_GIFT_RECEIPTS, ...localReceipts], [localReceipts]);
-  const unavailableGiftIds = useGiftMockStore((state) => state.unavailableGiftIds);
-  const catalog = useMemo(() => getMockGiftWallCatalog(unavailableGiftIds), [unavailableGiftIds]);
-  const mockWall = useMemo(() => PRIVATE_GIFT_MOCK_ENABLED ? getMockGiftWall(receipts, catalog) : null, [receipts, catalog]);
   const [openedGiftId, setOpenedGiftId] = useState<string | null>(null);
   const [historyVisible, setHistoryVisible] = useState(false);
   const token = useAuthStore((state) => state.accessToken);
   const wall = useQuery({
     queryKey: ["gift", "wall", userId, token],
     queryFn: ({ signal }) => fetchGiftWall(userId, token, signal),
-    enabled: !PRIVATE_GIFT_MOCK_ENABLED && Boolean(userId),
+    enabled: Boolean(userId),
   });
   const detail = useQuery({
     queryKey: ["gift", "wall", userId, token, "detail", openedGiftId],
     queryFn: ({ signal }) => fetchGiftWallDetail(userId, openedGiftId!, token, signal),
-    enabled: !PRIVATE_GIFT_MOCK_ENABLED && Boolean(openedGiftId),
+    enabled: Boolean(openedGiftId),
   });
   const history = useInfiniteQuery({
     queryKey: ["gift", "received", token],
     queryFn: ({ pageParam, signal }) => fetchGiftReceipts(token!, pageParam, signal),
     initialPageParam: 1,
     getNextPageParam: nextGiftPage,
-    enabled: !PRIVATE_GIFT_MOCK_ENABLED && historyVisible && isMine && Boolean(token),
+    enabled: historyVisible && isMine && Boolean(token),
   });
-  const lit = mockWall?.lit ?? wall.data?.gifts.filter((item) => item.lit) ?? [];
-  const unlit = mockWall?.unlit ?? wall.data?.gifts.filter((item) => !item.lit).map((item) => item.gift) ?? [];
+  const lit = wall.data?.gifts.filter((item) => item.lit) ?? [];
+  const unlit = wall.data?.gifts.filter((item) => !item.lit).map((item) => item.gift) ?? [];
   const openedGift = openedGiftId ? detail.data ?? lit.find(({ gift }) => gift.giftId === openedGiftId) : undefined;
-  const historyRows = PRIVATE_GIFT_MOCK_ENABLED ? receipts : history.data?.pages.flatMap((page) => page.records ?? []) ?? [];
+  const historyRows = history.data?.pages.flatMap((page) => page.records ?? []) ?? [];
   const litCount = wall.data?.litGiftCount ?? lit.length;
   const unlitCount = wall.data ? Math.max(0, wall.data.totalGiftCount - litCount) : unlit.length;
   function loadMoreHistory() {
@@ -157,11 +149,12 @@ export function ProfileGiftWall({ userId, isMine }: { userId: string; isMine: bo
 }
 
 function GiftImage({ gift, size, unlit = false }: { gift: ShopGift; size: number; unlit?: boolean }) {
-  const source = unlit && gift.iconAsset
-    ? gift.iconAsset === roomFlower ? unlitFlower : unlitRose
-    : gift.iconAsset ?? (gift.iconUrl ? { uri: gift.iconUrl } : undefined);
+  const source = gift.iconUrl ? { uri: gift.iconUrl } : undefined;
   if (!source) {
     return <Gift24Regular width={size} height={size} color={unlit ? colors.textMuted : colors.brand} />;
+  }
+  if (unlit) {
+    return <FilterImage source={source} width={size} height={size} resizeMode="contain" filters={UNLIT_GIFT_FILTER} />;
   }
   return <Image source={source} contentFit="contain" style={{ width: size, height: size }} />;
 }

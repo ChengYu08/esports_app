@@ -13,7 +13,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
 import { RoomGiftPlayback, measureGiftPoint, type RoomGiftPlaybackEntry } from "@/features/gift/components/RoomGiftPlayback";
-import { PRIVATE_GIFT_MOCK_ENABLED, useGiftMockStore } from "@/features/gift/gift.mock";
 import { fetchClubDetail } from "@/features/home/api/home.api";
 import { subscribeRongCommands } from "@/features/message/rongcloud-im";
 import { ensureRecordingPermission } from "@/features/voice-room/voice-room-permission";
@@ -53,7 +52,6 @@ const micCapsuleIcon = require("../../../../assets/svgs/channel/capsule-queue.sv
 const roomListIcon = require("../../../../assets/svgs/channel/capsule-room-list.svg");
 const navSettingsIcon = require("../../../../assets/svgs/channel/nav-settings.svg");
 const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
-const emptyGiftOrders: RoomGiftOrder[] = [];
 type ChannelFeedItem = VoiceRoomMessage | { id: string; sentAt: number; giftNotice: ChannelGiftNotice };
 
 /** 底部胶囊按钮（设计稿 3308:141752：16 图标 + 12 Medium 白色文案，白 30% 描边圆角） */
@@ -158,7 +156,6 @@ export default function ChannelLobbyScreen() {
   const giftOriginRef = useRef<View>(null);
   const giftButtonRef = useRef<View>(null);
   const giftSeats = useRef(new Map<string, View>());
-  const mockRoomGiftOrders = useGiftMockStore((state) => state.roomOrders[giftRoomKey] ?? emptyGiftOrders);
   const roomMembers = useMemo(() => new Map(members.map((member) => [String(member.userId), member])), [members]);
   const micGiftRecipients = useMemo(() => [...(mic?.seats ?? [])]
     .sort((left, right) => left.seatNo - right.seatNo)
@@ -195,8 +192,8 @@ export default function ChannelLobbyScreen() {
     const origin = measureGiftPoint(giftOriginRef.current);
     setGiftPlayback((queue) => queue.some((entry) => entry.order.id === order.id) ? queue : [...queue, { order, origin }]);
   }, []);
-  const roomGifts = useRoomGifts(PRIVATE_GIFT_MOCK_ENABLED ? "" : giftRoomKey, room?.rongChatroomId, handleGiftSent);
-  const roomGiftOrders = PRIVATE_GIFT_MOCK_ENABLED ? mockRoomGiftOrders : roomGifts.orders;
+  const roomGifts = useRoomGifts(giftRoomKey, room?.rongChatroomId, handleGiftSent);
+  const roomGiftOrders = roomGifts.orders;
   const giftFeedback = useMemo(() => getChannelGiftFeedback(roomGiftOrders), [roomGiftOrders]);
   const chatFeed = useMemo<ChannelFeedItem[]>(() => {
     if (!giftFeedback.notices.length) {
@@ -210,12 +207,9 @@ export default function ChannelLobbyScreen() {
     queryFn: ({ pageParam, signal }) => fetchRoomGiftRecords(token!, String(room!.id), pageParam, signal),
     getNextPageParam: nextGiftPage,
     initialPageParam: 1,
-    enabled: !PRIVATE_GIFT_MOCK_ENABLED && Boolean(giftRoomKey && isFocused && tab === "gifts"),
+    enabled: Boolean(giftRoomKey && isFocused && tab === "gifts"),
   });
-  const giftRecordNotices = useMemo(() => PRIVATE_GIFT_MOCK_ENABLED
-    ? giftFeedback.notices
-    : giftRecords.data?.pages.flatMap((page) => page.records ?? []) ?? [],
-  [giftFeedback.notices, giftRecords.data]);
+  const giftRecordNotices = useMemo(() => giftRecords.data?.pages.flatMap((page) => page.records ?? []) ?? [], [giftRecords.data]);
   function loadMoreGiftRecords() {
     if (giftRecords.hasNextPage && !giftRecords.isFetching) {
       giftRecords.fetchNextPage();
@@ -223,7 +217,7 @@ export default function ChannelLobbyScreen() {
   }
   const closeGiftPanel = useCallback(() => setGiftPanel(null), []);
   const dismissGiftOptions = useCallback(() => giftPanelRef.current?.dismiss(), []);
-  const openGiftRecharge = useCallback(() => router.push({ pathname: "/star-recharge", params: PRIVATE_GIFT_MOCK_ENABLED ? { giftMock: "1" } : {} }), []);
+  const openGiftRecharge = useCallback(() => router.push("/star-recharge"), []);
   function openGiftPanel(member?: MemberProfileCardMember) {
     if (!giftRoomKey) {
       return;
@@ -651,7 +645,7 @@ export default function ChannelLobbyScreen() {
                 style={styles.messages}
                 data={giftRecordNotices}
                 onEndReached={loadMoreGiftRecords}
-                onRefresh={PRIVATE_GIFT_MOCK_ENABLED ? undefined : () => giftRecords.refetch()}
+                onRefresh={() => giftRecords.refetch()}
                 refreshing={giftRecords.isRefetching}
                 keyExtractor={(item) => item.id}
                 ListEmptyComponent={<Text style={styles.empty}>{giftRecords.isError ? "送礼记录加载失败，下拉重试" : giftRecords.isLoading ? "加载中…" : "暂无送礼记录"}</Text>}
@@ -696,7 +690,6 @@ export default function ChannelLobbyScreen() {
                 ref={giftPanelRef}
                 giftOriginRef={giftOriginRef}
                 roomId={String(room.id)}
-                roomKey={giftRoomKey}
                 sender={{ userId: String(user.id), nickname: user.nickname || "我", avatar: user.headImage }}
                 micRecipients={micGiftRecipients}
                 memberIds={roomMemberIds}
@@ -706,7 +699,7 @@ export default function ChannelLobbyScreen() {
                 token={token}
                 onClose={closeGiftPanel}
                 onRecharge={openGiftRecharge}
-                onSent={PRIVATE_GIFT_MOCK_ENABLED ? handleGiftSent : roomGifts.acceptGift}
+                onSent={roomGifts.acceptGift}
               />
             </>
           ) : null}
@@ -764,7 +757,6 @@ export default function ChannelLobbyScreen() {
           {giftRoomKey && isFocused ? (
             <RoomGiftPlayback
               entries={giftPlayback}
-              preload={giftPanelVisible}
               scene="channel-room"
               viewport={{ top: insets.top + 44, bottom: toolbarBottom + 48 }}
               senderId={String(selfUserId)}

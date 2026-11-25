@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { MockRoomGiftOrder } from "@/features/gift/gift.mock";
+import type { RoomGiftOrder } from "@/features/gift/gift.api";
 
 import { getChannelGiftFeedback } from "./channel-gift-feedback";
 
@@ -9,7 +9,7 @@ const first = { userId: "2", nickname: "小菲" };
 const second = { userId: "3", nickname: "小周" };
 const gift = { giftId: "flower", name: "红花", price: 1 };
 
-function order(id: string, sentAt: number, quantity: number, recipients = [first]): MockRoomGiftOrder {
+function order(id: string, sentAt: number, quantity: number, recipients = [first]): RoomGiftOrder {
   return { id, sentAt, quantity, sender, recipients, gift };
 }
 

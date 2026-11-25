@@ -7,7 +7,6 @@ import {
   HeadphonesRegular,
 } from "@fluentui/react-native-icons";
 import * as Clipboard from "expo-clipboard";
-import { randomUUID } from "expo-crypto";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -37,16 +36,10 @@ import { EmojiKeyboard, type EmojiType } from "rn-emoji-keyboard";
 import { colors } from "@/shared/theme/tokens";
 
 import { GiftMessageCard } from "@/features/gift/components/GiftMessageCard";
-import { MockGiftAnimation } from "@/features/gift/components/MockGiftAnimation";
+import { GiftAnimation } from "@/features/gift/components/GiftAnimation";
 import { PrivateGiftSheet, type PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
-import {
-  getMockPrivateGiftShop,
-  PRIVATE_GIFT_MOCK_ENABLED,
-  sendMockPrivateGift,
-  useGiftMockStore,
-  type MockGiftMessage,
-} from "@/features/gift/gift.mock";
-import { useMockGiftPlayback } from "@/features/gift/use-mock-gift-playback";
+import { usePrivateGiftPlayback } from "@/features/gift/use-private-gift-playback";
+import { groupSentGiftHolds, useSentGiftHolds } from "@/features/gift/use-sent-gift-holds";
 import type { AfterSaleCardPayload } from "@/features/order/after-sale-card";
 import { afterSaleCardRows } from "@/features/order/after-sale-card";
 import { beginMediaPick } from "@/shared/media-picker/media-picker-session";
@@ -68,7 +61,7 @@ import { openChatImagePreviewSession } from "../chat-image-preview-session";
 import { parseExamNotifyCard } from "../exam-notify-card";
 import { touchCustomerServiceSession } from "../customer-service.api";
 import { resolveConversationAvatar } from "../message-avatar";
-import { prependHistory, type ManagedMessage } from "../message-state";
+import type { ManagedGiftMessage, ManagedMessage } from "../message-state";
 import { messageStore, useMessageStore } from "../message-store";
 import { useOnlineStatusPolling } from "../hooks/use-online-status-polling";
 import { getConversationDisplayTitle } from "../message-title";
@@ -103,7 +96,6 @@ const chatPhoto = require("../../../../assets/svgs/chat-photo.svg");
 const chatSend = require("../../../../assets/svgs/chat-send.svg");
 const systemNotificationAvatar = require("../../../../assets/svgs/message-system-notice.svg");
 const EMPTY_MESSAGES: ManagedMessage[] = [];
-const EMPTY_MOCK_GIFT_MESSAGES: MockGiftMessage[] = [];
 const GIFT_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 
 type ChatListRow =
@@ -254,19 +246,14 @@ export function ChatConversation({
   const messages = useMessageStore(
     (state) => state.messagesByPeerId[conversationId] || EMPTY_MESSAGES,
   );
-  const mockGiftMessages = useGiftMockStore((state) => {
-    if (PRIVATE_GIFT_MOCK_ENABLED && userId) {
-      return state.accounts[userId]?.messagesByPeer[conversationId] ?? EMPTY_MOCK_GIFT_MESSAGES;
-    }
-    return EMPTY_MOCK_GIFT_MESSAGES;
-  });
   const isPeerBlacklisted = useMessageStore((state) =>
     state.blacklistedUserIds.includes(conversationId),
   );
+  const { giftHoldsByOrder, rememberSentGift } = useSentGiftHolds(userId, conversationId);
   const visibleMessages = useMemo(() => {
-    const allMessages = mockGiftMessages.length ? prependHistory(messages, mockGiftMessages) : messages;
-    return isPeerBlacklisted ? allMessages.filter((message) => message.isMine) : allMessages;
-  }, [isPeerBlacklisted, messages, mockGiftMessages]);
+    const visible = isPeerBlacklisted ? messages.filter((message) => message.isMine) : messages;
+    return groupSentGiftHolds(visible, giftHoldsByOrder);
+  }, [giftHoldsByOrder, isPeerBlacklisted, messages]);
   const chatRows = useMemo(
     () => buildChatListRows(visibleMessages, chatRowCache),
     [visibleMessages],
@@ -380,19 +367,14 @@ export function ChatConversation({
     }
   }, [dismissGift, giftPanelVisible]);
   const closeGift = useCallback(() => setGiftVisible(false), []);
-  const openGiftRecharge = useCallback(() => router.push({
-    pathname: "/star-recharge",
-    params: PRIVATE_GIFT_MOCK_ENABLED ? { giftMock: "1" } : {},
-  }), []);
-  const { playingGift, play, finish, updateViewableGifts } = useMockGiftPlayback({
+  const openGiftRecharge = useCallback(() => router.push("/star-recharge"), []);
+  const deferGiftEchoes = useCallback(() => messageStore.getState().deferSentGiftEchoes(conversationId), [conversationId]);
+  const { playingGift, play, finish, updateViewableGifts } = usePrivateGiftPlayback({
     userId,
     conversationId,
-    canPlay: PRIVATE_GIFT_MOCK_ENABLED && canSendGift && active && appStateActive && !settingsVisible && !noteVisible,
+    canPlay: canSendGift && active && appStateActive && !settingsVisible && !noteVisible,
   });
   const handleViewableItems = useCallback(({ viewableItems }: { viewableItems: ViewToken<ChatListRow>[] }) => {
-    if (!PRIVATE_GIFT_MOCK_ENABLED) {
-      return;
-    }
     updateViewableGifts(viewableItems.flatMap(({ item, isViewable }) => (
       isViewable && item.kind === "message" && item.message.kind === "gift" && !item.message.isMine
         ? [item.message.id]
@@ -413,41 +395,14 @@ export function ChatConversation({
       scrollFrame.current = null;
     });
   }, []);
-  const handleGiftSent = useCallback((gift?: MockGiftMessage) => {
-    if (gift) {
-      if (PRIVATE_GIFT_MOCK_ENABLED) {
-        play(gift);
-      } else if (useAuthStore.getState().accessToken === accessToken) {
-        messageStore.getState().recordSentGift(conversationId, gift);
-      }
+  const handleGiftSent = useCallback((gift?: ManagedGiftMessage) => {
+    if (gift && useAuthStore.getState().accessToken === accessToken) {
+      rememberSentGift(gift);
+      messageStore.getState().recordSentGift(conversationId, gift);
+      play(gift);
     }
     scrollToLatest();
-  }, [accessToken, conversationId, play, scrollToLatest]);
-
-  function simulateIncomingGift() {
-    if (!userId || !canSendGift) {
-      return;
-    }
-    const gift = getMockPrivateGiftShop().categories.flatMap((category) => category.gifts)[0];
-    if (!gift) {
-      showToast("暂无可模拟赠送的礼物");
-      return;
-    }
-    try {
-      sendMockPrivateGift({
-        senderId: conversationId,
-        senderName: conversationBaseTitle,
-        receiverId: userId,
-        receiverName: myNickname || "我",
-        giftId: gift.giftId,
-        quantity: 1,
-        requestNo: randomUUID(),
-      });
-      scrollToLatest();
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : "模拟收礼失败");
-    }
-  }
+  }, [accessToken, conversationId, play, rememberSentGift, scrollToLatest]);
 
   const handleSendText = useCallback(
     async (text: string) => {
@@ -832,7 +787,6 @@ export function ChatConversation({
   // iOS：设置弹窗的原生 Modal 退场完成前立刻挂备注弹窗会触发原生呈现竞争导致页面卡死，
   // 先收设置弹窗，等 BottomSheet 的 onExited 下一帧再挂备注
   const pendingNoteEditorRef = useRef(false);
-  const pendingMockGiftRef = useRef(false);
   const openNoteEditor = () => {
     setNoteDraft(conversation?.note || "");
     setSettingsVisible(false);
@@ -1024,8 +978,8 @@ export function ChatConversation({
           onScroll={handleScroll}
           onScrollBeginDrag={handleScrollBeginDrag}
           scrollEventThrottle={16}
-          onViewableItemsChanged={PRIVATE_GIFT_MOCK_ENABLED ? handleViewableItems : undefined}
-          viewabilityConfig={PRIVATE_GIFT_MOCK_ENABLED ? GIFT_VIEWABILITY : undefined}
+          onViewableItemsChanged={handleViewableItems}
+          viewabilityConfig={GIFT_VIEWABILITY}
         />
         {giftPanelVisible ? (
           <Pressable
@@ -1035,8 +989,8 @@ export function ChatConversation({
             style={StyleSheet.absoluteFill}
           />
         ) : null}
-        {PRIVATE_GIFT_MOCK_ENABLED && canSendGift && (giftPanelVisible || playingGift || mockGiftMessages.length > 0) ? (
-          <MockGiftAnimation gift={playingGift} preload={giftPanelVisible} onFinished={finish} />
+        {playingGift ? (
+          <GiftAnimation gift={playingGift} onFinished={finish} />
         ) : null}
       </View>
       {afterSalePayload ? (
@@ -1105,6 +1059,7 @@ export function ChatConversation({
           onClose={closeGift}
           onRecharge={openGiftRecharge}
           onSent={handleGiftSent}
+          onHoldOrderStart={deferGiftEchoes}
         />
       ) : null}
       {!isSystemConversation ? (
@@ -1160,10 +1115,6 @@ export function ChatConversation({
         visible={settingsVisible}
         onClose={() => setSettingsVisible(false)}
         onExited={() => {
-          if (pendingMockGiftRef.current) {
-            pendingMockGiftRef.current = false;
-            simulateIncomingGift();
-          }
           if (pendingNoteEditorRef.current) {
             pendingNoteEditorRef.current = false;
             setNoteVisible(true);
@@ -1228,18 +1179,6 @@ export function ChatConversation({
                 />
               </View>
             </Pressable>
-            {PRIVATE_GIFT_MOCK_ENABLED && canSendGift ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  pendingMockGiftRef.current = true;
-                  setSettingsVisible(false);
-                }}
-                style={styles.sheetOption}
-              >
-                <Text style={styles.sheetOptionText}>模拟收礼</Text>
-              </Pressable>
-            ) : null}
             {canViewProfile ? (
               <Pressable
                 accessibilityRole="button"

@@ -20,7 +20,7 @@ function GiftLine({ notice, variant }: { notice: ChannelGiftNotice; variant: "no
       {variant === "notice" ? <Text style={styles.label}>送礼</Text> : null}
       <Text style={styles.verb}>{variant === "combo" ? "送出" : "送给"}</Text>
       {variant !== "combo" ? <Text numberOfLines={1} style={styles.recipient}>{recipients}</Text> : null}
-      <Image source={gift.iconAsset ?? gift.iconUrl} style={styles.icon} contentFit="contain" accessibilityLabel={gift.name} />
+      <Image source={gift.iconUrl} style={styles.icon} contentFit="contain" accessibilityLabel={gift.name} />
       <Text style={[styles.count, variant === "combo" && styles.comboCount]}>×{quantity}</Text>
     </View>
   );

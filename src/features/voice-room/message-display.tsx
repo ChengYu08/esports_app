@@ -87,7 +87,7 @@ export function displayMessage(
         <Text numberOfLines={1} style={styles.giftName}>{sender.nickname}</Text>
         <Text style={styles.giftLabel}>送给</Text>
         <Text numberOfLines={1} style={styles.giftName}>{recipientNames}</Text>
-        <Image source={gift.iconAsset} style={styles.giftIcon} contentFit="contain" />
+        <Image source={gift.iconUrl} style={styles.giftIcon} contentFit="contain" />
         <Text style={styles.giftQuantity}>×{quantity}</Text>
       </View>
     );
