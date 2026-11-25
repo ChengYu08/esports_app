@@ -6,7 +6,7 @@ import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import PagerView from "react-native-pager-view";
 import Animated, { useEvent, useSharedValue } from "react-native-reanimated";
-import { Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchClubDetail } from "@/features/home/api/home.api";
 import { extractGroupIdFromPageUrl } from "@/features/home/page-config-link";
@@ -27,7 +27,7 @@ import { RoomManagementTabs } from "../components/RoomManagementTabs";
 
 type Card = { key: string; member?: DispatchMember; service?: DispatchService; quantity: number };
 type Option = { label: string; value: string; disabled?: boolean; avatar?: string | null };
-type Picker = { title: string; options: Option[]; selected?: string; choose: (value: string) => void } | null;
+type Picker = { title: string; options: Option[]; selected?: string; choose: (value: string) => void; loading?: boolean } | null;
 const newCard = (): Card => ({ key: randomUUID(), quantity: 1 });
 const dispatchTabs = [
   { key: "match", label: "非指定派单" },
@@ -203,17 +203,38 @@ export default function ChannelDispatchScreen() {
       },
     });
   }
-  function chooseCompanion(card: Card) {
+  // 指定派单选陪玩：未选游戏不可选；已选游戏时按「可售目录含该游戏服务」过滤出有对应技能的陪玩。
+  // 目录在弹层打开后分批（每批 6 个）并发拉取，前端闭环过滤，不依赖后端接口参数
+  async function chooseCompanion(card: Card) {
+    const gameId = designatedForm.game;
+    if (!gameId) { Alert.alert("提示", "请先选择游戏"); return; }
     const selectedIds = new Set(designatedForm.cards.flatMap((item) => item.member ? [String(item.member.userId)] : []));
     if (designatedForm.buyer) {
       selectedIds.add(String(designatedForm.buyer.userId));
     }
-    setPicker({
-      title: "选择用户",
-      selected: card.member?.userId,
-      options: (companions.data ?? []).filter((m) => !selectedIds.has(String(m.userId))).map((m) => ({ label: `${m.nickname}（${m.userId}）`, value: m.userId, disabled: !m.canOrder, avatar: m.avatar })),
-      choose: (id) => updateDesignatedCard(card.key, { member: companions.data?.find((m) => m.userId === id), service: undefined }),
-    });
+    const candidates = (companions.data ?? []).filter((m) => !selectedIds.has(String(m.userId)));
+    setPicker({ title: "选择用户", selected: card.member?.userId, options: [], loading: true, choose: (id) => updateDesignatedCard(card.key, { member: candidates.find((m) => m.userId === id), service: undefined }) });
+    try {
+      const catalogs: { member: DispatchMember; items: DispatchService[] }[] = [];
+      for (let start = 0; start < candidates.length; start += 6) {
+        const batch = candidates.slice(start, start + 6);
+        const loaded = await Promise.all(batch.map(async (member) => ({ member, items: (await roomOrderApi.catalog(roomId, member.userId, token)).items })));
+        catalogs.push(...loaded);
+      }
+      if (useAuthStore.getState().accessToken !== token) { setPicker(null); return; }
+      const options = catalogs
+        .filter(({ items }) => items.some((item) => String(item.gameId) === gameId))
+        .map(({ member }) => ({ label: `${member.nickname}（${member.userId}）`, value: member.userId, disabled: !member.canOrder, avatar: member.avatar }));
+      if (options.length === 0) {
+        setPicker(null);
+        Alert.alert("提示", "该游戏下暂无可指定的陪玩，请换其他游戏");
+        return;
+      }
+      setPicker((old) => old?.title === "选择用户" && old.loading ? { ...old, options, loading: false } : old);
+    } catch (error) {
+      setPicker(null);
+      Alert.alert("加载失败", error instanceof Error ? error.message : "获取陪玩列表失败，请重试");
+    }
   }
   async function chooseService(card: Card) {
     if (!card.member || !designatedForm.game) { Alert.alert("提示", "请先选择游戏和陪玩"); return; }
@@ -224,6 +245,21 @@ export default function ChannelDispatchScreen() {
       const options = result.items.filter((item) => String(item.gameId) === designatedForm.game);
       setPicker({ title: "选择模式", selected: card.service?.companionServiceId, options: options.map((item) => ({ label: `${item.displayName}  ${item.unitPrice}星钻/${item.unitName}`, value: item.companionServiceId, avatar: gameIcon })), choose: (id) => updateDesignatedCard(card.key, { service: options.find((item) => item.companionServiceId === id), quantity: 1 }) });
     } catch (error) { Alert.alert("加载失败", error instanceof Error ? error.message : "请重试"); }
+  }
+  // 游戏下拉选择：两个 tab 共用一个弹层；切游戏保留原语义——非指定派单清空模式配置、指定下单清空各卡服务
+  function chooseGame() {
+    if (disabled) { return; }
+    const activeGame = (tab === "match" ? matchForm.game : designatedForm.game) || undefined;
+    setPicker({
+      title: "选择游戏",
+      selected: activeGame,
+      options: (games.data ?? []).map((item) => ({ label: item.name, value: item.id, avatar: item.iconUrl ?? null })),
+      choose: (id) => {
+        if (id === activeGame) { return; }
+        // 指定下单切游戏同时清空已选陪玩：陪玩候选已按游戏技能过滤，旧陪玩未必有新游戏的技能，残留会让订单卡无法选到服务
+        if (tab === "match") { patchMatchForm({ game: id, match: null }); } else { patchDesignatedForm({ game: id, cards: designatedForm.cards.map((card) => ({ ...card, member: undefined, service: undefined })) }); }
+      },
+    });
   }
   const activeForm = tab === "match" ? matchForm : designatedForm;
   const valid = !!context.data?.canDispatch
@@ -256,9 +292,11 @@ export default function ChannelDispatchScreen() {
           Alert.alert("无法派单", "当前频道房间已变化，请返回房间后重试");
           return;
         }
-        const active = await fetchDispatchActiveQuickMatch(token);
+        // 只拦「当前这个老板」的进行中代发单：频道房不限制接待同时服务多个老板（后端仅个人房限制），
+        // 且同一老板只允许一笔进行中需求（后端 checkPublishLimit 兜底），因此校验须带 buyerUserId
+        const active = await fetchDispatchActiveQuickMatch(token, undefined, matchForm.buyer.userId);
         if (active && isQuickMatchActive(active)) {
-          Alert.alert("派单进行中", "已有进行中的派单，请先处理后再发起。");
+          Alert.alert("派单进行中", "该老板已有进行中的派单，请先处理后再发起。");
           return;
         }
         const currentRoom = useVoiceRoomSessionStore.getState().activeRoom;
@@ -330,6 +368,7 @@ export default function ChannelDispatchScreen() {
             clubId={context.data.clubId}
             token={token}
             onSelectBuyer={chooseBuyer}
+            onOpenGamePicker={chooseGame}
           />
         </View>
         <View style={styles.pagerPage}>
@@ -342,6 +381,7 @@ export default function ChannelDispatchScreen() {
             maxQuantityPerItem={context.data.maxQuantityPerItem}
             maxItems={context.data.maxItems}
             onSelectBuyer={chooseBuyer}
+            onOpenGamePicker={chooseGame}
             onPickCompanion={chooseCompanion}
             onPickService={chooseService}
             onUpdateCard={updateDesignatedCard}
@@ -377,8 +417,9 @@ export default function ChannelDispatchScreen() {
     {createdPaymentId ? <RoomOrderPaymentSheet inviteId={createdPaymentId} onClose={() => { setCreatedPaymentId(null); router.back(); }} /> : null}
     <BottomSheet visible={!!picker} onClose={() => setPicker(null)} contentStyle={[styles.sheet, { maxHeight: windowHeight * 0.75, paddingBottom: insets.bottom + 16 }]}>
       <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{picker?.title}</Text><Pressable accessibilityLabel="关闭" onPress={() => setPicker(null)} hitSlop={8}><Dismiss24Regular width={24} height={24} color="#656566" /></Pressable></View>
-      <ScrollView style={{ flexShrink: 1 }}>{picker?.options.map((item) => <Pressable key={item.value} disabled={item.disabled} style={styles.option} onPress={() => { picker.choose(item.value); setPicker(null); }}>
-        {picker.title === "选择用户" ? <View style={styles.optionAvatar}>{item.avatar ? <CachedImage source={{ uri: item.avatar }} style={styles.optionAvatarImage} /> : <View style={styles.optionAvatarFallback} />}</View> : null}
+      <ScrollView style={{ flexShrink: 1 }}>{picker?.loading ? <View style={styles.pickerLoading}><ActivityIndicator color="#FE1F4C" /></View> : picker?.options.map((item) => <Pressable key={item.value} disabled={item.disabled} style={styles.option} onPress={() => { picker.choose(item.value); setPicker(null); }}>
+        {/* 用户行无头像时保留灰圆兜底；游戏/模式行仅在传了图标时展示（游戏图标-间距-名称） */}
+        {item.avatar || picker.title === "选择用户" ? <View style={styles.optionAvatar}>{item.avatar ? <CachedImage source={{ uri: item.avatar }} style={styles.optionAvatarImage} /> : <View style={styles.optionAvatarFallback} />}</View> : null}
         <Text style={[styles.optionLabel, item.disabled && styles.disabled]} numberOfLines={1}>{item.label}</Text>
         <View style={[styles.radio, picker.selected === item.value && styles.radioSelected]}>{picker.selected === item.value ? <View style={styles.radioDot} /> : null}</View>
       </Pressable>)}</ScrollView>
@@ -405,13 +446,18 @@ function FieldSelect({ label, value, avatar, disabled, onPress }: { label: strin
   </View>;
 }
 
-/** 游戏选择：灰底胶囊自适应内容宽度，横向流式换行排列（数量多时由页面外层 ScrollView 滚动） */
-function GameField({ games, game, disabled, onChange }: { games: MatchGame[]; game: string; disabled: boolean; onChange: (id: string) => void }) {
+/** 游戏选择：下拉选择行，选中项展示「游戏图标-间距-名称」，点击弹底部游戏列表（同下单用户交互） */
+function GameField({ games, game, disabled, onOpen }: { games: MatchGame[]; game: string; disabled: boolean; onOpen: () => void }) {
+  const selected = games.find((item) => item.id === game);
   return <View style={styles.field}>
     <FieldTitle label="游戏" />
-    <View style={styles.gameListWrap}>
-      {games.map((item) => <Pressable key={item.id} disabled={disabled} onPress={() => onChange(item.id)} style={[styles.game, game === item.id && styles.gameSelected]}>{item.iconUrl ? <CachedImage source={{ uri: item.iconUrl }} style={styles.gameIcon} /> : <View style={styles.gameIconFallback} />}<Text style={game === item.id ? styles.gameSelectedText : styles.gameText} numberOfLines={1}>{item.name}</Text></Pressable>)}
-    </View>
+    <Pressable disabled={disabled} onPress={onOpen} style={styles.select}>
+      <View style={styles.selectMain}>
+        {selected?.iconUrl ? <CachedImage source={{ uri: selected.iconUrl }} style={styles.selectGameIcon} /> : selected ? <View style={styles.selectGameIconFallback} /> : null}
+        <Text style={selected ? styles.value : styles.placeholder} numberOfLines={1}>{selected?.name || "请选择"}</Text>
+      </View>
+      <ChevronDown16Regular color="#0D0D0F" width={16} height={16} />
+    </Pressable>
   </View>;
 }
 
@@ -424,7 +470,7 @@ function RemarkField({ value, disabled, onChange, fieldRef, onFocus, onBlur }: {
 }
 
 /** 非指定派单页：独立表单（下单用户 / 游戏 / 模式配置 / 备注） */
-function MatchFormPage({ form, patch, games, disabled, keyboardVisible, clubId, token, onSelectBuyer }: {
+function MatchFormPage({ form, patch, games, disabled, keyboardVisible, clubId, token, onSelectBuyer, onOpenGamePicker }: {
   form: MatchFormState;
   patch: (patch: Partial<MatchFormState>) => void;
   games: MatchGame[];
@@ -433,6 +479,7 @@ function MatchFormPage({ form, patch, games, disabled, keyboardVisible, clubId, 
   clubId: string;
   token: string;
   onSelectBuyer: () => void;
+  onOpenGamePicker: () => void;
 }) {
   const kb = useRemarkAboveKeyboard(keyboardVisible);
   // 引用稳定：避免 ChannelMatchForm 的 onChange effect 因函数新引用反复触发
@@ -441,7 +488,7 @@ function MatchFormPage({ form, patch, games, disabled, keyboardVisible, clubId, 
     <ScrollView style={styles.page} ref={kb.scrollRef} contentContainerStyle={[styles.content, keyboardVisible && styles.contentKeyboard]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" scrollEventThrottle={16} onScroll={kb.onScroll}>
       <View style={styles.card}>
         <FieldSelect label="下单用户" value={form.buyer?.nickname} avatar={form.buyer?.avatar} disabled={disabled} onPress={onSelectBuyer} />
-        <GameField games={games} game={form.game} disabled={disabled} onChange={(id) => { if (id === form.game) { return; } patch({ game: id, match: null }); }} />
+        <GameField games={games} game={form.game} disabled={disabled} onOpen={onOpenGamePicker} />
         <ChannelMatchForm key={form.game} clubId={clubId} gameId={form.game} token={token} disabled={disabled} onChange={onMatchChange} />
         <RemarkField value={form.remark} disabled={disabled} onChange={(remark) => patch({ remark })} fieldRef={kb.remarkRef} onFocus={kb.onRemarkFocus} onBlur={kb.onRemarkBlur} />
       </View>
@@ -450,7 +497,7 @@ function MatchFormPage({ form, patch, games, disabled, keyboardVisible, clubId, 
 }
 
 /** 指定大神下单页：独立表单（下单用户 / 游戏 / 多张订单卡 / 备注） */
-function DesignatedFormPage({ form, patch, games, disabled, keyboardVisible, maxQuantityPerItem, maxItems, onSelectBuyer, onPickCompanion, onPickService, onUpdateCard, onRemoveCard, onAddCard }: {
+function DesignatedFormPage({ form, patch, games, disabled, keyboardVisible, maxQuantityPerItem, maxItems, onSelectBuyer, onOpenGamePicker, onPickCompanion, onPickService, onUpdateCard, onRemoveCard, onAddCard }: {
   form: DesignatedFormState;
   patch: (patch: Partial<DesignatedFormState>) => void;
   games: MatchGame[];
@@ -459,6 +506,7 @@ function DesignatedFormPage({ form, patch, games, disabled, keyboardVisible, max
   maxQuantityPerItem: number;
   maxItems: number;
   onSelectBuyer: () => void;
+  onOpenGamePicker: () => void;
   onPickCompanion: (card: Card) => void;
   onPickService: (card: Card) => void;
   onUpdateCard: (key: string, patch: Partial<Card>) => void;
@@ -471,7 +519,7 @@ function DesignatedFormPage({ form, patch, games, disabled, keyboardVisible, max
     <View style={styles.cardStack}>
       <View style={styles.card}>
         <FieldSelect label="下单用户" value={form.buyer?.nickname} avatar={form.buyer?.avatar} disabled={disabled} onPress={onSelectBuyer} />
-        <GameField games={games} game={form.game} disabled={disabled} onChange={(id) => { if (id === form.game) { return; } patch({ game: id, cards: form.cards.map((card) => ({ ...card, service: undefined })) }); }} />
+        <GameField games={games} game={form.game} disabled={disabled} onOpen={onOpenGamePicker} />
       </View>
       {form.cards.map((card, index) => <View key={card.key} style={styles.card}>
         <View style={styles.orderCardHeader}>
@@ -481,7 +529,8 @@ function DesignatedFormPage({ form, patch, games, disabled, keyboardVisible, max
           </Pressable>
         </View>
         <View style={styles.orderDivider} />
-        <FieldSelect label="陪玩" value={card.member?.nickname} avatar={card.member?.avatar} disabled={disabled} onPress={() => onPickCompanion(card)} />
+        {/* 未选游戏时陪玩不可选：候选陪玩按游戏技能过滤，游戏是过滤前提 */}
+        <FieldSelect label="陪玩" value={card.member?.nickname} avatar={card.member?.avatar} disabled={disabled || !form.game} onPress={() => onPickCompanion(card)} />
         <FieldSelect label="模式" value={card.service?.displayName} disabled={disabled} onPress={() => onPickService(card)} />
         <View style={styles.fieldCenter}>
           <FieldTitle label="数量" centered />
@@ -523,17 +572,11 @@ const styles = StyleSheet.create({
   select: { flex: 1, minHeight: 32, paddingVertical: 8, paddingHorizontal: 12, backgroundColor: "#F5F6F7", borderRadius: 4, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 },
   selectMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 },
   selectAvatar: { width: 24, height: 24, borderRadius: 12 },
+  // 游戏下拉选中行图标：方圆角 24（沿用原胶囊内图标的尺寸与圆角）
+  selectGameIcon: { width: 24, height: 24, borderRadius: 4 },
+  selectGameIconFallback: { width: 24, height: 24, borderRadius: 4, backgroundColor: "#D9D9D9" },
   placeholder: { fontSize: 12, lineHeight: 18, color: "#CACACC" },
   value: { fontSize: 12, lineHeight: 18, color: "#0D0D0F", flexShrink: 1 },
-  // 游戏胶囊流式换行容器：横向排列、自适应换行，间距 8（RN gap 同作用于行/列两个方向）
-  gameListWrap: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  // 胶囊自适应内容宽度（设计稿 padding 8/12 + 图标 24 = 高 40），随文字长短伸缩
-  game: { height: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 4, backgroundColor: "#F5F6F7" },
-  gameSelected: { backgroundColor: "#FFF5F7", borderWidth: 0.5, borderColor: "#FE4267" },
-  gameIcon: { width: 24, height: 24, borderRadius: 4 },
-  gameIconFallback: { width: 24, height: 24, borderRadius: 4, backgroundColor: "#D9D9D9" },
-  gameText: { fontSize: 12, lineHeight: 18, color: "#0D0D0F", flexShrink: 1 },
-  gameSelectedText: { fontSize: 12, lineHeight: 18, fontWeight: "500", color: "#FE1F4C", flexShrink: 1 },
   cardStack: { gap: 8 },
   orderCardHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   orderCardTitle: { fontSize: 14, lineHeight: 22, fontWeight: "500", color: "#0A0A0A" },
@@ -576,5 +619,7 @@ const styles = StyleSheet.create({
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 1, borderColor: "#CACACC", alignItems: "center", justifyContent: "center" },
   radioSelected: { borderColor: "#FE1F4C" },
   radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#FE1F4C" },
+  // 陪玩目录过滤的加载态行
+  pickerLoading: { paddingVertical: 40, alignItems: "center" },
   error: { padding: 16, color: "#FE1F4C" },
 });

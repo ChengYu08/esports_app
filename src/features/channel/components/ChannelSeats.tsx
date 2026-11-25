@@ -64,7 +64,9 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
               )}
             </View>
             <View style={styles.nameRow}>
-              <Text numberOfLines={1} style={styles.name}>{seat ? member?.nickname || `用户${seat.userId}` : reserved ? "" : "空闲"}</Text>
+              {/* 空闲坐位文案按麦位模式区分（Figma 2943-112237 / 3183-105215）：
+                  自由模式提示可点击直接上麦，麦序模式仅展示「空闲」、点击无效果（上麦走底部排队按钮） */}
+              <Text numberOfLines={1} style={styles.name}>{seat ? member?.nickname || `用户${seat.userId}` : reserved ? "" : state.micMode === "FREE" ? "点击上麦" : "空闲"}</Text>
               {member?.roleName && roleColor ? <View style={[styles.tag, { backgroundColor: roleColor.bg }]}><Text style={[styles.tagText, { color: roleColor.text }]}>{member.roleName}</Text></View> : null}
             </View>
           </Pressable>
@@ -75,7 +77,10 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
 });
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 8, rowGap: 16, columnGap: 16 },
+  // 每行固定 4 个坐位：格子宽度取容器 25%（随屏幕宽度自适应），坐位内容在格内居中，
+  // 间距天然随屏幕宽度伸缩——不能加固定 columnGap，否则 4×25% + 间隙必溢出导致每行只剩 3 个；
+  // 坐位数 ≤4 时自然只占一行（Figma 3183-105215），行间距固定 16
+  grid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 8, rowGap: 16 },
   slot: { width: "25%", height: 66, alignItems: "center", gap: 2 },
   avatarWrap: { width: 48, height: 48, justifyContent: "center", alignItems: "center" },
   avatar: { width: 36, height: 36, borderRadius: 18, borderColor: "#fff", borderWidth: 1 },
