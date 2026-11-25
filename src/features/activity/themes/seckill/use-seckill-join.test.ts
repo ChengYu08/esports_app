@@ -85,6 +85,11 @@ vi.mock("@/features/voice-room/exit-voice-room", () => ({
   }),
 }));
 
+// voice-room-device 子树会拉进 react-native 源码（node 环境无法解析），进房前的设备接续直接打桩
+vi.mock("@/features/voice-room/voice-room-device", () => ({
+  ensureVoiceDevice: vi.fn(async () => null),
+}));
+
 vi.mock("@/features/voice-room/voice-room-session", () => ({
   useVoiceRoomSessionStore: { getState: () => ({ activeRoom: null }) },
 }));
@@ -94,8 +99,8 @@ vi.mock("@/shared/navigation/require-login", () => ({
 }));
 
 const { leaveCurrentRoomIfNeeded } = await import("./use-seckill-join");
-const Toast = (await import("react-native-root-toast")).default;
 const { exitVoiceRoom } = await import("@/features/voice-room/exit-voice-room");
+const { useGlobalToast } = await import("@/shared/ui/app-toast");
 
 async function waitForConfirmDialog() {
   await vi.waitFor(() => {
@@ -106,6 +111,7 @@ async function waitForConfirmDialog() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useGlobalToast.setState({ toast: null });
   mocks.authState.accessToken = "token";
   mocks.authState.user = { id: "user-1", isRealName: 1 };
   mocks.joinedRoom = null;
@@ -174,9 +180,8 @@ describe("leaveCurrentRoomIfNeeded", () => {
     await expect(leaveCurrentRoomIfNeeded("token")).resolves.toBe(false);
     expect(useAppConfirm.getState().options).toBeNull();
     expect(exitVoiceRoom).not.toHaveBeenCalled();
-    expect(Toast.show).toHaveBeenCalledWith(
+    expect(useGlobalToast.getState().toast?.message).toBe(
       "你正在当前房间接待，请先结束当前接待后再参与活动",
-      expect.anything(),
     );
   });
 
@@ -197,9 +202,8 @@ describe("leaveCurrentRoomIfNeeded", () => {
     useAppConfirm.getState().settle(true);
 
     await expect(flow).resolves.toBe(false);
-    expect(Toast.show).toHaveBeenCalledWith(
+    expect(useGlobalToast.getState().toast?.message).toBe(
       "暂时无法退出当前语聊房，请稍后重试",
-      expect.anything(),
     );
   });
 });

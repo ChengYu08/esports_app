@@ -12,6 +12,13 @@ const successStyles = StyleSheet.create({
   text: { color: "#FFFFFF", fontSize: 15 },
 });
 
+// Toast 承载层：层级须盖过频道大厅窗口（90）、悬浮播放器（100）、应用内通知横幅（1000）等根级浮层，
+// 否则 Toast 会被更高 zIndex 的浮层压住（ToastContainer 自身定位层不带 zIndex，曾被大厅窗口遮住导致分享无提示）。
+// box-none 保证除气泡本身外不拦截点击
+const layerStyles = StyleSheet.create({
+  layer: { ...StyleSheet.absoluteFill, zIndex: 1001, elevation: 1001 },
+});
+
 /** 始终挂载在根布局，Portal 在弹窗出现前绑定应用级容器。 */
 export function AppToastHost() {
   const toast = useGlobalToast((state) => state.toast);
@@ -19,24 +26,26 @@ export function AppToastHost() {
   return (
     <RootSiblingPortal>
       {toast ? (
-        <ToastContainer
-          key={toast.id}
-          {...toast.options}
-          visible
-          onHidden={() => {
-            clearGlobalToast(toast.id);
-            toast.options.onHidden?.();
-          }}
-        >
-          {toast.icon === "success" ? (
-            <View style={successStyles.row}>
-              <CheckmarkCircle20Filled width={20} height={20} color="#2FC273" style={successStyles.icon} />
-              <Text style={successStyles.text}>{toast.message}</Text>
-            </View>
-          ) : (
-            toast.message
-          )}
-        </ToastContainer>
+        <View style={layerStyles.layer} pointerEvents="box-none">
+          <ToastContainer
+            key={toast.id}
+            {...toast.options}
+            visible
+            onHidden={() => {
+              clearGlobalToast(toast.id);
+              toast.options.onHidden?.();
+            }}
+          >
+            {toast.icon === "success" ? (
+              <View style={successStyles.row}>
+                <CheckmarkCircle20Filled width={20} height={20} color="#2FC273" style={successStyles.icon} />
+                <Text style={successStyles.text}>{toast.message}</Text>
+              </View>
+            ) : (
+              toast.message
+            )}
+          </ToastContainer>
+        </View>
       ) : null}
     </RootSiblingPortal>
   );

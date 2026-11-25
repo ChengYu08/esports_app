@@ -1,5 +1,7 @@
 import { useAuthStore } from "@esports/auth";
-import { ChevronRight16Regular, Dismiss24Regular, Gift20Regular } from "@fluentui/react-native-icons";
+// 礼物图标：随礼物按钮暂时隐藏，恢复入口时一并取消注释
+// import { ChevronRight16Regular, Dismiss24Regular, Gift20Regular } from "@fluentui/react-native-icons";
+import { ChevronRight16Regular, Dismiss24Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
@@ -722,7 +724,9 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
             />
           ) : (
             <View style={[styles.toolbar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-              <Pressable accessibilityLabel="打开聊天输入" style={styles.composer} onPress={() => setCommentOpen(true)}><Text style={styles.composerText}>聊聊</Text></Pressable><View style={styles.tool}><Gift20Regular color="#fff" /></View>
+              <Pressable accessibilityLabel="打开聊天输入" style={styles.composer} onPress={() => setCommentOpen(true)}><Text style={styles.composerText}>聊聊</Text></Pressable>
+              {/* 礼物按钮：暂时隐藏（产品要求先下线入口，后续恢复时放开以下代码即可） */}
+              {/* <View style={styles.tool}><Gift20Regular color="#fff" /></View> */}
               {/* 麦克风开关：开麦红显（对齐 PC 端 active 配色），闭麦为带斜杠灰白图标 */}
             <Pressable accessibilityLabel={micOpen ? "关闭麦克风" : "打开麦克风"} accessibilityState={{ busy: micPending }} disabled={micPending} style={({ pressed }) => [styles.tool, { opacity: pressed || micPending ? 0.55 : 1 }]} onPress={handleToggleMic}>{micOpen ? <MicOnIcon size={20} /> : <MicToggleIcon size={20} color="#fff" />}</Pressable><Pressable accessibilityLabel="更多设置" style={styles.tool} onPress={() => setVoiceSettingsVisible(true)}><MoreMenuIcon size={20} color="#fff" /></Pressable>
               <Pressable disabled={seatPending} accessibilityState={{ busy: seatPending }} style={({ pressed }) => [styles.up, { opacity: pressed || seatPending ? 0.6 : 1 }]} onPress={() => {
