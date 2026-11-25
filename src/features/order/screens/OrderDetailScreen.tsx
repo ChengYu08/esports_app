@@ -16,6 +16,7 @@ import { OrderMultiCompanionSheet } from "@/features/order/components/OrderMulti
 import { OrderTransferApplySheet } from "../components/OrderTransferApplySheet";
 import { OrderTransferInfoBlock } from "../components/OrderTransferInfoBlock";
 import { useOrderForegroundRefresh } from "../hooks/use-order-foreground-refresh";
+import { useOrderTransferApplication } from "../hooks/use-order-transfer-application";
 import { canReselectTransferTeam } from "../order-transfer";
 import { OrderDetailBottomBar } from "@/features/order/components/OrderDetailBottomBar";
 import { OrderDetailInfoBlocks } from "@/features/order/components/OrderDetailInfoBlocks";
@@ -89,7 +90,7 @@ export function OrderDetailScreen({
     scope,
     refetch: detail.refetch,
   });
-  const [transferApplyVisible, setTransferApplyVisible] = useState(false);
+  const { transferApplyId, openTransferApplication, closeTransferApplication } = useOrderTransferApplication();
   const canReselectTeam = scope === "accept" && canReselectTransferTeam(detail.data);
   const { openMultiSelect } = actions;
   const promptedTransferTeam = useRef(false);
@@ -253,7 +254,7 @@ export function OrderDetailScreen({
         pending={actions.actionPending}
         onAction={(action) => {
           if (action.key === "transferApply") {
-            setTransferApplyVisible(true);
+            openTransferApplication(order.id);
             return;
           }
           if (action.key === "pay") {
@@ -269,8 +270,8 @@ export function OrderDetailScreen({
           actions.handleDetailAction(action);
         }}
       />
-      {transferApplyVisible && token && currentUser?.id ? (
-        <OrderTransferApplySheet key={`${currentUser.id}:${order.id}`} orderId={order.id} onClose={() => setTransferApplyVisible(false)} />
+      {transferApplyId && token && currentUser?.id ? (
+        <OrderTransferApplySheet key={`${currentUser.id}:${transferApplyId}`} orderId={transferApplyId} onClose={closeTransferApplication} />
       ) : null}
       <AppPrompt
         visible={actions.cancelPromptVisible}

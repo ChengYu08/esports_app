@@ -41,6 +41,7 @@ import {
   computeOrderPayableStars,
 } from "../free-amount";
 import { useExpiryRefetch } from "../hooks/use-expiry-refetch";
+import { useOrderTransferApplication } from "../hooks/use-order-transfer-application";
 import {
   multiCompanionNeedSelect,
   needsMultiCompanionSelect,
@@ -112,7 +113,7 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   const topTabs = useMemo(() => buildOrderTopTabs(isCompanion, isExaminer), [isCompanion, isExaminer]);
   const [examRole, setExamRole] = useState<ExamRole | null>(null);
   const [transferTarget, setTransferTarget] = useState<TransferTaskTarget>();
-  const [transferApplyId, setTransferApplyId] = useState<string>();
+  const { transferApplyId, openTransferApplication, closeTransferApplication } = useOrderTransferApplication();
   const [selectedScope, setSelectedScope] = useState<OrderScope>(() => (isCompanion ? "dispatch" : "place"));
   // 每个范围独立记忆筛选，切走再切回不丢状态
   const [scopeFilters, setScopeFilters] = useState<Record<OrderScope, OrderFilter>>(() => ({
@@ -254,7 +255,7 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   const handleOrderAction = useCallback(
     async (item: OrderItemModel, action: OrderActionKey) => {
       if (action === "transferApply") {
-        setTransferApplyId(item.id);
+        await openTransferApplication(item.id);
         return;
       }
       if (action === "pay") {
@@ -378,7 +379,7 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
           },
         });
     },
-    [token, currentUser, handlePaymentExpired],
+    [token, currentUser, handlePaymentExpired, openTransferApplication],
   );
 
   /** 一单多陪选人确认：提交参与陪玩后立即开始服务，就地刷新该单卡片 */
@@ -635,7 +636,7 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
         </AnimatedPagerView>
       </HorizontalSwipePriorityContext.Provider>
       {transferApplyId && token && currentUserId ? (
-        <OrderTransferApplySheet key={`${currentUserId}:${transferApplyId}`} orderId={transferApplyId} onClose={() => setTransferApplyId(undefined)} />
+        <OrderTransferApplySheet key={`${currentUserId}:${transferApplyId}`} orderId={transferApplyId} onClose={closeTransferApplication} />
       ) : null}
       <AppPrompt
         visible={Boolean(rejectTarget)}

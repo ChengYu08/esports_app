@@ -151,4 +151,5 @@ export async function refreshOrderAfterAction(
       };
     });
   }
+  return mapOrder(raw, 0, "accept", userId);
 }

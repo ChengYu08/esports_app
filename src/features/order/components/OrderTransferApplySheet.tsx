@@ -20,7 +20,6 @@ export function OrderTransferApplySheet({ orderId, onClose }: { orderId: string;
   const [reason, setReason] = useState<TransferReason>(TRANSFER_REASONS[0].value);
   const [selectedId, setSelectedId] = useState<string>();
   const [description, setDescription] = useState("");
-  const [error, setError] = useState("");
   const [descriptionError, setDescriptionError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
@@ -45,7 +44,6 @@ export function OrderTransferApplySheet({ orderId, onClose }: { orderId: string;
     }
     submittingRef.current = true;
     setSubmitting(true);
-    setError("");
     setDescriptionError("");
     try {
       await applyOrderTransfer({
@@ -57,7 +55,14 @@ export function OrderTransferApplySheet({ orderId, onClose }: { orderId: string;
         void refreshOrdersForRemoteChange([orderId]);
       }
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "转单申请提交失败，请稍后重试");
+      if (useAuthStore.getState().user?.id === userId) {
+        showToast(failure instanceof Error ? failure.message : "转单申请提交失败，请稍后重试");
+        // 状态冲突或响应丢失后关闭旧申请，重拉订单以恢复正确入口。
+        onClose();
+        refreshOrdersForRemoteChange([orderId]).catch(() => {
+          showToast("订单刷新失败，请下拉刷新后重试");
+        });
+      }
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -138,7 +143,6 @@ export function OrderTransferApplySheet({ orderId, onClose }: { orderId: string;
           </View>
           {descriptionError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{descriptionError}</Text> : null}
         </View>
-        {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
       </ScrollView>
       <View style={styles.footer}>
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: submitting || !memberId || support.isError, busy: submitting }}

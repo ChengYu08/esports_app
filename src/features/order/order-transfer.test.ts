@@ -18,9 +18,14 @@ describe("陪玩订单转单操作", () => {
   it("只让符合条件的当前主陪发起转单，兼容没有转单信息的旧订单", () => {
     expect(mapOrder(baseOrder, 0, "accept", "7").actions.map((action) => action.key)).toEqual(["transferApply", "start"]);
     expect(mapOrder(baseOrder, 0, "accept", "8").actions.map((action) => action.key)).not.toContain("transferApply");
-    for (const orderType of ["EXAM", "ACTIVITY"]) {
-      expect(mapOrder({ ...baseOrder, orderType }, 0, "accept", "7").actions.map((action) => action.key)).toEqual(["start"]);
-    }
+    expect(mapOrder({ ...baseOrder, orderType: "EXAM" }, 0, "accept", "7").actions.map((action) => action.key)).toEqual(["start"]);
+  });
+
+  it.each(["ACCEPTED", "IN_SERVICE"])("活动订单 %s 时与普通订单一样允许当前主陪申请转单", (orderStatus) => {
+    const activity = { ...baseOrder, orderType: "ACTIVITY", orderStatus };
+    expect(mapOrder(activity, 0, "accept", "7").actions.map((action) => action.key)).toContain("transferApply");
+    expect(mapOrder(activity, 0, "accept", "8").actions.map((action) => action.key)).not.toContain("transferApply");
+    expect(mapOrder({ ...activity, isSettle: true }, 0, "accept", "7").actions.map((action) => action.key)).not.toContain("transferApply");
   });
 
   it.each(["PENDING", "IN_PROGRESS", "TIMED_OUT"])("%s 阻止履约，包括仍在服务中的订单", (status) => {

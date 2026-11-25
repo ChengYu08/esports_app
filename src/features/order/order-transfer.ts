@@ -105,7 +105,7 @@ export function companionTransferActions(
     return [];
   }
   const isCurrentReceiver = info?.viewerIsCurrentReceiver ?? Boolean(viewerId && viewerId === receiverUserId);
-  if (!isCurrentReceiver || orderType !== "COMPANION" || settled
+  if (!isCurrentReceiver || orderType === "EXAM" || settled
     || (status !== "waitingService" && status !== "inService")) {
     return actions;
   }
