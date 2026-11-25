@@ -43,6 +43,7 @@ import { RoomMemberListSheet } from "../components/RoomMemberListSheet";
 import { RoomOrderNoticeCard, RoomOrderPublicNotice } from "../components/RoomOrderNoticeCard";
 import { useChannelMoveInvite } from "../hooks/use-channel-move-invite";
 import { useChannelLobby } from "../use-channel-lobby";
+import { canViewRoomOrder } from "../room-order-visibility";
 
 // 胶囊/导航图标：设计稿切图（排队中与连麦管理共用麦克风图标，房间列表两个变体同图标已去重）
 const dispatchIcon = require("../../../../assets/svgs/channel/capsule-dispatch.svg");
@@ -252,16 +253,18 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
   const lastMessageId = messages.at(-1)?.id;
   const previousMessageId = useRef(lastMessageId);
   const [messageConnection, setMessageConnection] = useState<"connected" | "connecting" | "timeout" | "terminal">(() => isRongCloudConnected() ? "connected" : "connecting");
-  // 上一帧消息连接状态：仅在状态迁移时弹 Toast，跳过首帧（首帧 connecting 是建立连接，不是重连）
+  // 上一帧消息连接状态：仅在状态迁移时弹 Toast，跳过首帧（首帧 connecting 是建立连接，不是重连）；
+  // 房间窗口未打开（已离开/最小化/注销清理）时不提示
   const prevMessageConnectionRef = useRef<"connected" | "connecting" | "timeout" | "terminal" | null>(null);
+  const channelWindowOpen = useChannelWindow((state) => state.mode === "open");
   useEffect(() => {
     const previous = prevMessageConnectionRef.current;
     prevMessageConnectionRef.current = messageConnection;
-    if (previous == null || messageConnection === previous || messageConnection === "connected") {
+    if (channelWindowOpen === false || previous == null || messageConnection === previous || messageConnection === "connected") {
       return;
     }
     showToast(messageConnection === "terminal" ? "消息连接已断开" : "消息连接中，请稍候…");
-  }, [messageConnection]);
+  }, [messageConnection, channelWindowOpen]);
   const [micPending, setMicPending] = useState(false);
   const [seatPending, setSeatPending] = useState(false);
   const seatPendingRef = useRef(false);
@@ -311,7 +314,7 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
   const canApproveMic = Boolean(permissions?.canApproveMic);
   // 排队人数：对齐 PC 端 currentQueueCount，取当前麦序队列整体长度
   const queueCount = mic?.queue.length ?? 0;
-  // 发单通知只筛公屏消息中出现过、且本人是买家或发单人的邀请（对齐 PC RoomOrderNoticePanel）；
+  // 发单通知展示本人可见的订单邀请，包括指定本人接单的邀请；
   // 邀请详情由订单轮询补齐，未参与派单拉不到详情、或历史遗留在公屏之外的邀请都不进本页签
   const selfId = String(user?.id ?? "");
   const memberById = useMemo(() => new Map(members.map((member) => [String(member.userId), member])), [members]);
@@ -321,7 +324,7 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
       return [];
     }
     const invite = orderById.get(String(message.orderInviteId));
-    if (!invite || (String(invite.buyerUserId) !== selfId && String(invite.creatorUserId) !== selfId)) {
+    if (!invite || !canViewRoomOrder(invite, selfId)) {
       return [];
     }
     return [message];

@@ -9,7 +9,7 @@ import { invalidateOrderQueries } from "@/features/order/order-query";
 
 export type RoomCompanionOrderData = {
   profile: ProfileDetail;
-  choices: { gameId: number; gameName: string; card: ProfileSkillCard }[];
+  choices: { gameId: number; gameName: string; iconUrl?: string; card: ProfileSkillCard }[];
 };
 
 export function RoomCompanionOrderFlow({ data, token, buyerUserId, onClose }: {

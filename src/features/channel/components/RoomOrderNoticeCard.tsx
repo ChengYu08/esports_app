@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { RoomOrderPaymentSheet } from "@/features/order/room-order-payment";
 import { MatchBatchPaymentSheet } from "@/features/match/batch-payment";
 import { useRoomOrderGrabCount } from "../hooks/use-room-order-grab-count";
+import { canViewRoomOrder } from "../room-order-visibility";
 import { roomOrderPresentation } from "../room-order-status";
 import { channelRoomApi, type ChannelOrderInvite } from "../api/channel.api";
 
@@ -18,7 +19,7 @@ export function RoomOrderPublicNotice({ summary }: { summary?: string }) {
 export function RoomOrderNoticeCard({ invite: initialInvite }: { invite: ChannelOrderInvite }) {
   const userId = useAuthStore((state) => state.user?.id);
   const token = useAuthStore((state) => state.accessToken);
-  const canView = Boolean(userId && (String(userId) === String(initialInvite.buyerUserId) || String(userId) === String(initialInvite.creatorUserId)));
+  const canView = canViewRoomOrder(initialInvite, userId);
   const query = useQuery({ queryKey: ["room-order-invite", String(initialInvite.inviteId), userId], queryFn: () => channelRoomApi.orderInvite(String(initialInvite.inviteId), token!), enabled: Boolean(token && canView), staleTime: 10000 });
   const invite = query.data ?? initialInvite;
   const [visible, setVisible] = useState(false);

@@ -181,10 +181,22 @@ export default function ChannelDispatchScreen() {
       return;
     }
     const latestBuyers = result.data;
+    const selectedIds = new Set<string>();
+    const selectedBuyer = tab === "match" ? matchForm.buyer : designatedForm.buyer;
+    if (selectedBuyer) {
+      selectedIds.add(String(selectedBuyer.userId));
+    }
+    if (tab === "designated") {
+      designatedForm.cards.forEach((item) => {
+        if (item.member) {
+          selectedIds.add(String(item.member.userId));
+        }
+      });
+    }
     setPicker({
       title: "选择用户",
       selected: (tab === "match" ? matchForm.buyer : designatedForm.buyer)?.userId,
-      options: latestBuyers.map((m) => ({ label: `${m.nickname}（${m.userId}）`, value: m.userId, disabled: !m.canOrder, avatar: m.avatar })),
+      options: latestBuyers.filter((m) => !selectedIds.has(String(m.userId))).map((m) => ({ label: `${m.nickname}（${m.userId}）`, value: m.userId, disabled: !m.canOrder, avatar: m.avatar })),
       choose: (id) => {
         const member = latestBuyers.find((m) => m.userId === id);
         if (tab === "match") { patchMatchForm({ buyer: member }); } else { patchDesignatedForm({ buyer: member }); }
@@ -192,10 +204,14 @@ export default function ChannelDispatchScreen() {
     });
   }
   function chooseCompanion(card: Card) {
+    const selectedIds = new Set(designatedForm.cards.flatMap((item) => item.member ? [String(item.member.userId)] : []));
+    if (designatedForm.buyer) {
+      selectedIds.add(String(designatedForm.buyer.userId));
+    }
     setPicker({
       title: "选择用户",
       selected: card.member?.userId,
-      options: (companions.data ?? []).map((m) => ({ label: `${m.nickname}（${m.userId}）`, value: m.userId, disabled: !m.canOrder || designatedForm.cards.some((other) => other.key !== card.key && other.member?.userId === m.userId), avatar: m.avatar })),
+      options: (companions.data ?? []).filter((m) => !selectedIds.has(String(m.userId))).map((m) => ({ label: `${m.nickname}（${m.userId}）`, value: m.userId, disabled: !m.canOrder, avatar: m.avatar })),
       choose: (id) => updateDesignatedCard(card.key, { member: companions.data?.find((m) => m.userId === id), service: undefined }),
     });
   }

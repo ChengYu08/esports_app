@@ -64,7 +64,7 @@ type CompanionOrderSheetProps = {
   onOrderCreated: (order: { orderId: number; total: number }) => void;
   initialServiceName?: string;
   initialQuantity?: number;
-  choices?: { gameId: number; gameName: string; card: ProfileSkillCard }[];
+  choices?: { gameId: number; gameName: string; iconUrl?: string; card: ProfileSkillCard }[];
 };
 
 export function CompanionOrderSheet({
@@ -380,8 +380,8 @@ export function CompanionOrderSheet({
               </View>
 
               <OrderFieldRow label="游戏" required align={choices ? "start" : "center"}>
-                {choices ? <OrderSelect label="游戏" value={choice?.gameName ?? "请选择游戏"} open={openSelect === "game"} disabled={submitting} onToggle={() => setOpenSelect(openSelect === "game" ? null : "game")}
-                  options={choices.filter((item, index) => choices.findIndex((other) => other.gameId === item.gameId) === index).map((item) => ({ key: String(item.gameId), label: item.gameName, selected: item.gameId === choice?.gameId, onPress: () => { if (choice?.gameId !== item.gameId) { setServices([]); setSelectedServiceId(0); setLoading(true); setChoice(item); } setOpenSelect(null); } }))} /> : <Text style={styles.orderFieldValue}>{gameName}</Text>}
+                {choices ? <OrderSelect label="游戏" value={choice?.gameName ?? "请选择游戏"} valueIconUrl={choice?.iconUrl} open={openSelect === "game"} disabled={submitting} onToggle={() => setOpenSelect(openSelect === "game" ? null : "game")}
+                  options={choices.filter((item, index) => choices.findIndex((other) => other.gameId === item.gameId) === index).map((item) => ({ key: String(item.gameId), label: item.gameName, iconUrl: item.iconUrl, selected: item.gameId === choice?.gameId, onPress: () => { if (choice?.gameId !== item.gameId) { setServices([]); setSelectedServiceId(0); setLoading(true); setChoice(item); } setOpenSelect(null); } }))} /> : <Text style={styles.orderFieldValue}>{gameName}</Text>}
               </OrderFieldRow>
               <OrderFieldRow label="模式-等级" required align={choices ? "start" : "center"}>
                 {choices ? <OrderSelect label="模式-等级" value={choice ? `${choice.card.modeName}-${choice.card.levelName}` : "请选择模式-等级"} open={openSelect === "level"} disabled={submitting} onToggle={() => setOpenSelect(openSelect === "level" ? null : "level")}
@@ -551,21 +551,25 @@ export function CompanionOrderSheet({
   );
 }
 
-function OrderSelect({ label, value, open, disabled, onToggle, options }: {
+function OrderSelect({ label, value, valueIconUrl, open, disabled, onToggle, options }: {
   label: string;
   value: string;
+  /** 已选/默认项的图标：展示在值文字左侧（如游戏下拉的游戏图标） */
+  valueIconUrl?: string;
   open: boolean;
   disabled: boolean;
   onToggle: () => void;
-  options: { key: string; label: string; selected: boolean; onPress: () => void }[];
+  options: { key: string; label: string; iconUrl?: string; selected: boolean; onPress: () => void }[];
 }) {
   return <View style={styles.selectWrap}>
     <Pressable accessibilityRole="button" accessibilityLabel={`选择${label}`} accessibilityState={{ expanded: open, disabled }} disabled={disabled} onPress={onToggle} style={styles.selectButton}>
+      {valueIconUrl ? <Image source={{ uri: valueIconUrl }} style={styles.selectOptionIcon} contentFit="cover" /> : null}
       <Text numberOfLines={1} style={styles.selectValue}>{value}</Text>
       <ChevronDown16Regular color="#979799" width={16} height={16} />
     </Pressable>
     {open ? <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={styles.selectOptions}>
       {options.map((option) => <Pressable key={option.key} accessibilityRole="button" accessibilityState={{ selected: option.selected }} onPress={option.onPress} style={styles.selectOption}>
+        {option.iconUrl ? <Image source={{ uri: option.iconUrl }} style={styles.selectOptionIcon} contentFit="cover" /> : null}
         <Text style={[styles.selectOptionText, option.selected && styles.selectOptionSelected]}>{option.label}</Text>
       </Pressable>)}
     </ScrollView> : null}
@@ -604,7 +608,8 @@ const styles = StyleSheet.create({
   selectButton: { minHeight: 38, borderWidth: 1, borderColor: "#E9E9EB", borderRadius: 6, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   selectValue: { color: "#0D0D0F", fontSize: 14, flex: 1 },
   selectOptions: { maxHeight: 180, marginTop: 4, borderWidth: 1, borderColor: "#E9E9EB", borderRadius: 6, backgroundColor: "#FFFFFF" },
-  selectOption: { paddingHorizontal: 12, paddingVertical: 10 },
+  selectOption: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
+  selectOptionIcon: { width: 20, height: 20, borderRadius: 4, backgroundColor: "#F2F2F2" },
   selectOptionText: { color: "#0D0D0F", fontSize: 14 },
   selectOptionSelected: { color: "#FE1F4C" },
   orderModalBackdrop: {

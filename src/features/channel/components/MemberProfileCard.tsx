@@ -256,7 +256,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
       showToast("服务加载失败，请稍后重试");
       return;
     }
-    const choices = serviceCards.map((card) => ({ gameId: card.orderGameId, gameName: card.gameName, card }));
+    const choices = serviceCards.map((card) => ({ gameId: card.orderGameId, gameName: card.gameName, iconUrl: card.iconUrl, card }));
     if (!choices.length) {
       showToast("该陪玩师暂无可下单服务");
       return;

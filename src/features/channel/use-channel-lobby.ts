@@ -8,7 +8,7 @@ import { logger } from "@/core/logging/logger";
 import { ApiError } from "@/core/network/api-client";
 import { useUserProfileStore } from "@/features/auth/user-profile-store";
 import { uploadChatImage } from "@/features/message/chat-image-upload";
-import { initializeRongCloud, subscribeRongChatRoomEntries } from "@/features/message/rongcloud-im";
+import { initializeRongCloud, subscribeRongChatRoomEntries, subscribeRongMessageEvents } from "@/features/message/rongcloud-im";
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
 import { checkVoiceDeviceRelease, confirmVoiceDevice } from "@/features/voice-room/voice-room-device";
 import { getCachedVoiceChatMessages, setCachedVoiceChatMessages, subscribeCachedVoiceChatAppends } from "@/features/voice-room/voice-room-message-cache";
@@ -21,10 +21,12 @@ import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showToast } from "@/shared/ui/app-toast";
 
 import { channelRoomApi, fetchClubChannelDirectory, getChannelRoomCandidates, type ChannelMicState, type ChannelOrderInvite, type ChannelRoom, type ChannelRoomPermissions } from "./api/channel.api";
+import { useChannelWindow } from "./channel-window";
 import { fetchChannelMemberRoles } from "./channel-member-roles";
 import { createChannelMediaScheduler, type ChannelMediaIntent } from "./channel-media-scheduler";
 import { beginChannelMediaExit, bindChannelMediaScheduler, isChannelMediaExiting, requestChannelMediaSync, resetChannelMediaExit, resumeChannelMedia, stopChannelMediaScheduler } from "./channel-media-exit";
 import { acceptChannelMicState } from "./channel-seat-state";
+import { canViewRoomOrder } from "./room-order-visibility";
 import { leaveActiveRoomForChannelInvite } from "./channel-invite-entry";
 
 type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; roleWeight: number };
@@ -125,14 +127,16 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   const reconnectingSinceRef = useRef<number | null>(null);
   /** 上一帧语音连接状态：仅在状态迁移时弹 Toast，跳过首帧（首帧 connecting 是建立连接，不是重连） */
   const prevVoiceConnectionRef = useRef<"connected" | "connecting" | "failed" | null>(null);
+  /** 房间窗口打开中才弹连接提示：离开/最小化/注销清理（窗口关闭）后连接回调不再打扰 */
+  const channelWindowOpen = useChannelWindow((state) => state.mode === "open");
   useEffect(() => {
     const previous = prevVoiceConnectionRef.current;
     prevVoiceConnectionRef.current = voiceConnection;
-    if (previous == null || voiceConnection === previous || voiceConnection === "connected") {
+    if (channelWindowOpen === false || previous == null || voiceConnection === previous || voiceConnection === "connected") {
       return;
     }
     showToast(voiceConnection === "failed" ? "语音连接已断开，请检查网络" : "语音正在重连…");
-  }, [voiceConnection]);
+  }, [voiceConnection, channelWindowOpen]);
   /** 等待 SDK 确认发布成功的开麦请求 */
   const micPublishWaiterRef = useRef<((published: boolean) => void) | null>(null);
   /** 最近一次恢复流程成功发起本地音频发布的时间与累计序号（序号只增不减，用于判定某次操作期间是否发起过发布） */
@@ -496,10 +500,10 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     const stopCachedAppends = subscribeCachedVoiceChatAppends(chatroomId, (message) => {
       setMessages((items) => [...items.filter((item) => item.id !== message.id && !(message.orderInviteId && item.orderInviteId === message.orderInviteId)), message].slice(-500));
     });
-    const cachedMessages = getCachedVoiceChatMessages(chatroomId);
-    if (cachedMessages.length > 0) {
-      setMessages(cachedMessages);
-    }
+    // 清除旧版本按订单列表补出的历史卡片，只保留房间实际收到的消息。
+    const cachedMessages = getCachedVoiceChatMessages(chatroomId).filter((message) =>
+      !message.id.startsWith("room-order-participant:") && !message.id.startsWith("room-order-companion:"));
+    setMessages(cachedMessages);
     const roomVersion = currentRoomVersion;
     const accessToken = token;
     let refreshing = false;
@@ -601,6 +605,31 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       }
     });
     const stopMembers = subscribeVoiceChatMembers((id) => { if (id === chatroomId) { refresh(); } });
+    // 指定单的私聊卡是持久消息而非命令。仅接收在房期间的新消息，核对付款人和房间后同步到房内。
+    const stopPrivateOrderMessages = subscribeRongMessageEvents((peerId, message) => {
+      if (message.kind !== "roomOrderInvite" || message.isMine || message.receivedOffline || !user?.id) {
+        return;
+      }
+      channelRoomApi.orderInvite(message.inviteId, accessToken).then((invite) => {
+        const currentRoom = useVoiceRoomSessionStore.getState().activeRoom;
+        if (!active || useAuthStore.getState().accessToken !== accessToken
+          || String(useAuthStore.getState().user?.id) !== String(user.id)
+          || currentRoom?.roomId !== roomId || currentRoom.roomVersion !== roomVersion
+          || String(invite.roomId) !== roomId || String(invite.buyerUserId) !== String(user.id)
+          || String(invite.creatorUserId) !== String(peerId) || invite.dispatchType !== "DESIGNATED") {
+          return;
+        }
+        queryClient.setQueryData<ChannelOrderInvite>(["room-order-invite", String(invite.inviteId), user.id], (previous) =>
+          !previous || Number(invite.version ?? 0) >= Number(previous.version ?? 0) ? invite : previous);
+        setMessages((items) => {
+          if (items.some((item) => item.orderInviteId === String(invite.inviteId))) {
+            return items;
+          }
+          return [...items, { id: `room-order-live:${message.id}`, userId: String(invite.creatorUserId), nickname: invite.creatorNickname, avatar: invite.creatorAvatar ?? undefined, text: "代客下单邀请", orderInviteId: String(invite.inviteId), kind: "chat" as const, sentAt: message.sentAt }].slice(-500);
+        });
+      }).catch(() => {});
+    });
+
     const unsubscribe = subscribeVoiceChatMessages((targetId, message) => {
       if (targetId === chatroomId) {
         if (message.orderInviteId) {
@@ -610,7 +639,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         setMessages((items) => [...items.filter((item) => item.id !== message.id && item.id !== message.localId && !(message.orderInviteId && item.orderInviteId === message.orderInviteId)), { ...message, kind: "chat" as const }].slice(-500));
       }
     });
-    return () => { active = false; messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopCachedAppends(); stopEntries(); stopMembers(); unsubscribe(); };
+    return () => { active = false; messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopCachedAppends(); stopEntries(); stopMembers(); stopPrivateOrderMessages(); unsubscribe(); };
   }, [currentRoomId, currentRoomVersion, room?.rongChatroomId, token, clubId, queryClient, user?.id, setMessages, refreshRoomConfig]);
 
   const orderMessageIds = JSON.stringify([...new Set(messages.flatMap((message) => message.orderInviteId ? [message.orderInviteId] : []))].sort());
@@ -637,12 +666,11 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         }
         const fetched = results.flatMap((result) => result.status === "fulfilled" ? Array.isArray(result.value) ? result.value : [result.value] : []).filter((item) => item && typeof item === "object" && item.inviteId != null);
         fetched.forEach((item) => {
-          if (item && item.inviteId != null && String(item.roomId) === String(room.id) && (String(item.creatorUserId) === String(user.id) || String(item.buyerUserId) === String(user.id))) {
+          if (item && item.inviteId != null && String(item.roomId) === String(room.id) && canViewRoomOrder(item, user.id)) {
             queryClient.setQueryData<ChannelOrderInvite>(["room-order-invite", String(item.inviteId), user.id], (previous) => !previous || Number(item.version ?? 0) >= Number(previous.version ?? 0) ? item : previous);
           }
         });
-        // 轮询只同步订单面板与卡片状态（对齐 PC 端 useChannelRoomOrderSync：merge 进 store，
-        // 不往公屏补历史卡片）；公屏订单卡片只来自实时消息与会话缓存恢复
+        // 轮询按版本更新本人可见的订单卡片。
         setOrders((current) => {
           const previous = orderScopeRef.current === orderScope ? current : [];
           orderScopeRef.current = orderScope;
@@ -653,7 +681,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
               byId.set(String(item.inviteId), item);
             }
           });
-          return [...byId.values()].filter((item) => String(item.creatorUserId) === String(user.id) || String(item.buyerUserId) === String(user.id)).slice(-300);
+          return [...byId.values()].filter((item) => canViewRoomOrder(item, user.id)).slice(-300);
         });
         // 未参与派单的房间成员没有邀请详情权限，公屏使用消息摘要展示。
         setOrderError(results.some((result) => result.status === "rejected" && !(result.reason instanceof Error && result.reason.message === "邀请不存在") && !(result.reason instanceof ApiError && (result.reason.status === 403 || result.reason.status === 404 || result.reason.code === "RESOURCE_NOT_FOUND"))) ? "部分发单通知加载失败" : "");

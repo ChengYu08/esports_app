@@ -488,6 +488,12 @@ function installListeners() {
   });
   engine.setOnMessageReceivedListener((message, _left, offline) => {
     const sdk = loadSdk();
+    // 聊天室消息应先按房间分发，避免命令类型在私聊解析分支被丢弃。
+    if (sdk && message.conversationType === sdk.RCIMIWConversationType.CHATROOM) {
+      const roomId = String(message.targetId || '');
+      chatRoomMessageListeners.forEach((listener) => listener(roomId, message));
+      return;
+    }
     if (sdk && message.messageType === sdk.RCIMIWMessageType.COMMAND) {
       logger.info('rong_command.message_received', {
         name: (message as RongSdkMessage).name,
@@ -509,11 +515,6 @@ function installListeners() {
         }
         commandListeners.forEach((listener) => listener(command));
       }
-      return;
-    }
-    if (sdk && message.conversationType === sdk.RCIMIWConversationType.CHATROOM) {
-      const roomId = String(message.targetId || '');
-      chatRoomMessageListeners.forEach((listener) => listener(roomId, message));
       return;
     }
     void emitReceived(message, offline);
