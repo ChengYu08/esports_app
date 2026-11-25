@@ -28,7 +28,7 @@ import {
 import { calculateAge } from "@/features/mine/profile-utils";
 import { RoomCompanionOrderFlow, type RoomCompanionOrderData } from "@/features/mine/room-companion-order-flow";
 import { showToast } from "@/shared/ui/app-toast";
-import { useAppConfirm } from "@/shared/ui/app-confirm";
+import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { useAuthStore } from "@esports/auth";
 
 import { channelRoomApi, type ChannelMicState, type ChannelRoomPermissions } from "../api/channel.api";
@@ -105,6 +105,7 @@ function AdminActionButton({ label, onPress, disabled }: { label: string; onPres
  */
 export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, micState, operate, onMove, onExited, onClose }: MemberProfileCardProps) {
   const [cardEntrance] = useState(() => new Animated.Value(0));
+  const [adminConfirm, setAdminConfirm] = useState<{ type: "kick" | "down"; userId: string; nickname: string; micId?: string } | null>(null);
   const [orderData, setOrderData] = useState<RoomCompanionOrderData | null>(null);
   const pendingOrder = useRef<RoomCompanionOrderData | null>(null);
   const user = useAuthStore((state) => state.user);
@@ -129,6 +130,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   }, [member]);
   // iOS 淡出完成后由 Modal onDismiss 触发本回调
   function handleCardDismissed() {
+    setAdminConfirm(null);
     if (pendingOrder.current) {
       setOrderData(pendingOrder.current);
       pendingOrder.current = null;
@@ -277,67 +279,57 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   }
 
   function forceDownMic() {
-    const target = current;
-    const micId = targetMicId;
-    if (!target || !operate) {
+    if (!current || !operate || busy) {
       return;
     }
-    if (!micId) {
+    if (!targetMicId) {
       showToast("该成员当前不在麦上");
       return;
     }
-    // 确认文案对齐 PC 端 useChannelMic.kickDown：告知后果，避免误操作
-    void useAppConfirm.getState().confirm({
-      title: "强制下麦",
-      message: `确认将 ${detail?.nickname || target.nickname || "该成员"} 踢下麦？对方仍可收听并重新排队。`,
-      confirmText: "强制下麦",
-    }).then((confirmed) => {
-      if (!confirmed || !operate) {
-        return;
-      }
-      setBusy(true);
-      operate({ type: "KICK", micId, userId: target.userId })
-        .then(() => {
-          showToast("已强制下麦");
-          onClose();
-        })
-        .catch((cause: unknown) => {
-          showToast(cause instanceof Error ? cause.message : "操作失败");
-        })
-        .finally(() => {
-          setBusy(false);
-        });
-    });
+    setAdminConfirm({ type: "down", userId: current.userId, nickname: detail?.nickname || current.nickname || "该成员", micId: targetMicId });
   }
 
   function kickOutMember() {
-    const target = current;
-    if (!target || !token || !roomId || !roomVersion) {
+    if (!current || busy) {
       return;
     }
-    // 确认文案对齐 PC 端 ChannelMemberCard.kickOut：明确 1 分钟禁入规则，避免误操作
-    void useAppConfirm.getState().confirm({
-      title: "踢出成员",
-      message: "移出当前房间后，该成员 1 分钟内不能重新进入；房间关闭并重新开启后可以进入。确定继续吗？",
-      confirmText: "确认踢出",
-    }).then((confirmed) => {
-      if (!confirmed) {
-        return;
+    if (!token || !roomId || roomVersion == null) {
+      showToast("房间信息不完整，请稍后重试");
+      return;
+    }
+    setAdminConfirm({ type: "kick", userId: current.userId, nickname: detail?.nickname || current.nickname || "该成员" });
+  }
+
+  async function confirmAdminAction() {
+    const action = adminConfirm;
+    if (!action || busy) {
+      return;
+    }
+    setAdminConfirm(null);
+    setBusy(true);
+    try {
+      if (action.type === "kick") {
+        if (!token || !roomId || roomVersion == null) {
+          throw new Error("房间信息不完整，请稍后重试");
+        }
+        await channelRoomApi.kickOut(roomId, roomVersion, token, action.userId);
+        showToast("已踢出该成员");
+      } else {
+        if (!operate || !action.micId) {
+          throw new Error("该成员当前不在麦上");
+        }
+        const result = await operate({ type: "KICK", micId: action.micId, userId: action.userId });
+        if (!result) {
+          throw new Error("强制下麦失败，请稍后重试");
+        }
+        showToast("已强制下麦");
       }
-      setBusy(true);
-      channelRoomApi
-        .kickOut(roomId, roomVersion, token, target.userId)
-        .then(() => {
-          showToast("已踢出该成员");
-          onClose();
-        })
-        .catch((cause: unknown) => {
-          showToast(cause instanceof Error ? cause.message : "操作失败");
-        })
-        .finally(() => {
-          setBusy(false);
-        });
-    });
+      onClose();
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : "操作失败");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function moveMember() {
@@ -356,7 +348,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
 
   return (
     <>
-    <Modal transparent visible={visible} animationType="fade" statusBarTranslucent onRequestClose={onClose} onDismiss={handleCardDismissed} onShow={() => { cardEntrance.setValue(0); Animated.timing(cardEntrance, { toValue: 1, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }}>
+    <Modal transparent visible={visible} animationType="fade" statusBarTranslucent onRequestClose={() => { if (adminConfirm) { setAdminConfirm(null); } else { onClose(); } }} onDismiss={handleCardDismissed} onShow={() => { cardEntrance.setValue(0); Animated.timing(cardEntrance, { toValue: 1, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }}>
       <RootSiblingParent>
         <View style={styles.backdrop}>
           <Pressable accessibilityLabel="关闭成员信息" style={StyleSheet.absoluteFill} onPress={onClose} />
@@ -466,6 +458,16 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
             </Animated.View>
           </View>
         </View>
+        <AppPrompt
+          inline
+          visible={Boolean(adminConfirm) && visible}
+          title={adminConfirm?.type === "down" ? "强制下麦" : "踢出成员"}
+          message={adminConfirm?.type === "down" ? `确认将 ${adminConfirm.nickname} 踢下麦？对方仍可收听并重新排队。` : "确定将该成员踢出房间吗？"}
+          cancelText="取消"
+          confirmText={adminConfirm?.type === "down" ? "强制下麦" : "确认踢出"}
+          onCancel={() => setAdminConfirm(null)}
+          onConfirm={confirmAdminAction}
+        />
       </RootSiblingParent>
     </Modal>
     {orderData ? <RoomCompanionOrderFlow data={orderData} token={token} buyerUserId={Number(user?.id) || 0} onClose={() => setOrderData(null)} /> : null}

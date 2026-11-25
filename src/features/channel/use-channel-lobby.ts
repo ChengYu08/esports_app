@@ -43,6 +43,8 @@ const MIC_PUBLISH_REPORT_WAIT_MS = 2_000;
 const PUBLISH_SETTLE_GRACE_MS = 5_000;
 /** SDK StreamPublishState.PubStatePublished */
 const PUBLISH_STATE_PUBLISHED = 3;
+/** 合并声网本地与远端分批回调，并在停止说话后清除声纹。 */
+const SPEAKING_HOLD_MS = 600;
 
 /**
  * 麦克风开关的结果：
@@ -89,6 +91,22 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   const orderScopeRef = useRef("");
   const [onlineCount, setOnlineCount] = useState<number | null>(null);
   const [speaking, setSpeaking] = useState<string[]>([]);
+  const speakingLastAt = useRef(new Map<string, number>());
+  const speakingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearSpeaking = useCallback(() => {
+    if (speakingTimer.current) {
+      clearTimeout(speakingTimer.current);
+      speakingTimer.current = null;
+    }
+    speakingLastAt.current.clear();
+    setSpeaking([]);
+  }, []);
+  useEffect(() => () => {
+    if (speakingTimer.current) {
+      clearTimeout(speakingTimer.current);
+    }
+    speakingLastAt.current.clear();
+  }, []);
   const [orderError, setOrderError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
@@ -200,11 +218,32 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       void requestChannelMediaSync({}, true);
     },
     onSpeakingChanged: (ids) => {
-      // 音量回调每 200ms 都会带新数组进来：内容没变时返回原引用，避免无意义的重渲染累积触发 Maximum update depth
-      setSpeaking((previous) => {
-        const next = ids.map((id) => (id === "0" ? String(useAuthStore.getState().user?.id ?? "") : id)).sort();
-        return sameUidList(previous, next) ? previous : next;
+      const now = Date.now();
+      ids.forEach((id) => {
+        const userId = id === "0" ? String(useAuthStore.getState().user?.id ?? "") : id;
+        if (userId) {
+          speakingLastAt.current.set(userId, now);
+        }
       });
+      function updateSpeaking() {
+        const timestamp = Date.now();
+        for (const [userId, lastAt] of speakingLastAt.current) {
+          if (timestamp - lastAt >= SPEAKING_HOLD_MS) {
+            speakingLastAt.current.delete(userId);
+          }
+        }
+        const next = [...speakingLastAt.current.keys()].sort();
+        setSpeaking((previous) => sameUidList(previous, next) ? previous : next);
+        if (speakingTimer.current) {
+          clearTimeout(speakingTimer.current);
+          speakingTimer.current = null;
+        }
+        if (next.length) {
+          const earliest = Math.min(...speakingLastAt.current.values());
+          speakingTimer.current = setTimeout(updateSpeaking, Math.max(1, earliest + SPEAKING_HOLD_MS - timestamp));
+        }
+      }
+      updateSpeaking();
     },
   }));
 
@@ -404,7 +443,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         setMembers([]);
         setOrders([]);
         setOnlineCount(null);
-        setSpeaking([]);
+        clearSpeaking();
         setPasswordBlockedRoom(null);
         setRoom(prepared);
       } catch (cause) {
@@ -870,8 +909,8 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     setRoom(null);
     setMic(null);
     setMembers([]);
-    setSpeaking([]);
-  }, []);
+    clearSpeaking();
+  }, [clearSpeaking]);
 
   // ===================== 语音连接协调 =====================
   // 首次接入之后的续期、断线恢复、上下麦资格复核共用一条流程（对齐 PC 端 useRtcRecovery 与 useChannelMic.syncMedia）：
