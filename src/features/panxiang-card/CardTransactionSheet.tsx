@@ -18,12 +18,13 @@ import { CARD_QUERY_KEY, panxiangCardApi, type PanxiangCard } from "./panxiang-c
 import { consumeCardRechargeDelivery, startCardRecharge } from "./card-recharge-return";
 import { canRechargeCard, cardRechargeInput, diamond, RECHARGE_AMOUNT_DIGITS } from "./panxiang-card";
 
-export function CardTransactionSheet({ card, kind, token, visible, onClose }: {
+export function CardTransactionSheet({ card, kind, token, visible, onClose, onExited }: {
   card: PanxiangCard;
   kind: "purchase" | "recharge";
   token: string;
   visible: boolean;
   onClose: () => void;
+  onExited?: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
@@ -203,6 +204,7 @@ export function CardTransactionSheet({ card, kind, token, visible, onClose }: {
     <BottomSheet
       visible={visible}
       onClose={closeSheet}
+      onExited={onExited}
       dismissOnBackdropPress={!submitting && !returningFromRecharge}
       keyboardAvoiding
       scrollable
@@ -304,7 +306,7 @@ export function CardTransactionSheet({ card, kind, token, visible, onClose }: {
           <View style={styles.agreement}>
             <Pressable
               accessibilityRole="checkbox"
-              accessibilityLabel="已阅读并同意店存卡服务协议"
+              accessibilityLabel="已阅读并同意盼享卡服务协议"
               accessibilityState={{ checked: agreed }}
               disabled={submitting || returningFromRecharge}
               onPress={() => setAgreed((value) => !value)}
@@ -316,7 +318,7 @@ export function CardTransactionSheet({ card, kind, token, visible, onClose }: {
               <Text style={styles.label}>已阅读并同意</Text>
             </Pressable>
             <Pressable accessibilityRole="link" onPress={openProtocol} disabled={submitting} style={styles.agreementLink}>
-              <Text style={styles.link}>《店存卡服务协议》</Text>
+              <Text style={styles.link}>《盼享卡服务协议》</Text>
             </Pressable>
           </View>
           <Pressable

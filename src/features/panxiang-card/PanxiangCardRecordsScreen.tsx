@@ -58,7 +58,6 @@ export default function PanxiangCardRecordsScreen() {
         ListHeaderComponent={enabled ? (
           <View style={styles.row}>
             <Text style={styles.title}>{detail.data?.cardName || name || "盼享卡"}</Text>
-            {detail.data?.cardNo ? <Text style={styles.body}>卡号 {detail.data.cardNo}</Text> : null}
             {detail.data ? <Text style={styles.body}>余额 {diamond(detail.data.balance)} 钻石</Text> : null}
           </View>
         ) : null}

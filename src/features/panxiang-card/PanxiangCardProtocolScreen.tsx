@@ -17,7 +17,7 @@ export default function PanxiangCardProtocolScreen() {
   });
   const content = query.data?.content?.trim();
   return (
-    <CardPage title={intro ? "盼享卡说明" : "店存卡服务协议"}>
+    <CardPage title={intro ? "盼享卡说明" : "盼享卡服务协议"}>
       {query.isLoading ? <LoadingState /> : query.isError ? <ErrorState onRetry={() => query.refetch()} /> : content ? (
         <ScrollView contentContainerStyle={styles.content}>
           <RenderHTML
@@ -26,7 +26,7 @@ export default function PanxiangCardProtocolScreen() {
             baseStyle={styles.text}
           />
         </ScrollView>
-      ) : <EmptyState message={intro ? "盼享卡说明暂未发布" : "店存卡服务协议暂未发布"} />}
+      ) : <EmptyState message={intro ? "盼享卡说明暂未发布" : "盼享卡服务协议暂未发布"} />}
     </CardPage>
   );
 }

@@ -286,6 +286,8 @@ export function mapOrder(
     activityId: numberValue(item, "activityId"),
     discountAmount: numberValue(item, "discountAmount"),
     payMethodCode: stringValue(item, "payMethodCode"),
+    userCardId: stringValue(item, "userCardId"),
+    allowRecharge: typeof item.allowRecharge === "boolean" ? item.allowRecharge : undefined,
     cardName: stringValue(item, "cardName"),
     cardDeductAmount: numberValue(item, "cardDeductAmount"),
     refundBaseAmount: numberValue(item, "refundBaseAmount"),

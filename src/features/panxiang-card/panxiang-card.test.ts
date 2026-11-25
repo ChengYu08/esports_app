@@ -12,7 +12,7 @@ const card: PanxiangCard = {
   balance: 10,
 };
 
-describe("店存卡续充", () => {
+describe("盼享卡续充", () => {
   it("只保留前十位数字", () => {
     expect(cardRechargeInput("12台34.567890123")).toBe("1234567890");
   });
@@ -30,7 +30,7 @@ describe("店存卡续充", () => {
   });
 });
 
-describe("店存卡支付方式", () => {
+describe("盼享卡支付方式", () => {
   it("保留余额不足的生效卡供展示，且不可作为可选方式", () => {
     const options = getCardPaymentOptions([card], 20);
 
