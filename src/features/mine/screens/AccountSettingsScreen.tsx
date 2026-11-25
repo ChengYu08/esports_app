@@ -21,13 +21,8 @@ import { storage } from "@/core/storage/storage";
 import { toAuthUser } from "@/features/auth/client-auth-flow";
 import { clientAuthApi } from "@/features/auth/client-auth.api";
 import { uploadClientObject } from "@/features/auth/oss-upload";
-import {
-  clearAuthSession,
-  saveAuthSession,
-} from "@/features/auth/session-persistence";
-import { getLogoutConfirmMessage } from "@/features/auth/sign-out";
-import { clearActionCommandAccountState } from "@/features/message/action-command/action-command-handlers";
-import { messageStore } from "@/features/message/message-store";
+import { saveAuthSession } from "@/features/auth/session-persistence";
+import { getLogoutConfirmMessage, signOut } from "@/features/auth/sign-out";
 import { RealNameVerificationSheet } from "@/features/mine/components/RealNameVerificationSheet";
 import { beginMediaPick } from "@/shared/media-picker/media-picker-session";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
@@ -44,7 +39,7 @@ export default function AccountSettingsScreen() {
   const user = useAuthStore((state) => state.user);
   const token = useAuthStore((state) => state.accessToken);
   const setSession = useAuthStore((state) => state.setSession);
-  const clearSession = useAuthStore((state) => state.clearSession);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [smsEnabled, setSmsEnabled] = useState(true);
   const [editing, setEditing] = useState<EditField | null>(null);
   const [draft, setDraft] = useState("");
@@ -210,20 +205,16 @@ export default function AccountSettingsScreen() {
         cancelText: "取消",
         confirmText: "退出登录",
       });
-      if (!confirmed) return;
-      if (token) void clientAuthApi.logout(token).catch(() => undefined);
-      try {
-        await clearAuthSession();
-      } catch {
-        /* Keep the UI signed out. */
+      if (!confirmed || loggingOut) {
+        return;
       }
-      clearSession();
-      clearActionCommandAccountState();
-      void messageStore
-        .getState()
-        .reset()
-        .catch(() => undefined);
-      router.replace("/");
+      setLoggingOut(true);
+      try {
+        await signOut();
+      } finally {
+        router.replace("/");
+        setLoggingOut(false);
+      }
     })();
   };
 
