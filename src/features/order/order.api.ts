@@ -1,6 +1,7 @@
 import { apiClient } from "@/core/network/api-client";
 import { getOrderReviewSnapshot } from "./order-review-cache";
 import { readOrderTimeFields } from "./order-time-fields";
+import { buyerTransferHint, companionTransferActions, type OrderTransferInfo } from "./order-transfer";
 import type {
   OrderFilter,
   OrderItemModel,
@@ -47,6 +48,11 @@ function numberValue(item: ApiOrder, ...keys: string[]) {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+function orderActionId(id: string | number) {
+  const numericId = Number(id);
+  return Number.isSafeInteger(numericId) ? numericId : id;
+}
+
 function recordsFrom(data: ApiPage<ApiOrder> | undefined) {
   if (Array.isArray(data)) return data;
   return data?.records ?? data?.list ?? [];
@@ -72,6 +78,7 @@ export function mapOrder(
   item: ApiOrder,
   index = 0,
   scope: OrderScope = "place",
+  viewerId?: string,
 ): OrderItemModel {
   const gameIcon = stringValue(item, "gameIconUrl");
   const receiverAvatar = stringValue(
@@ -205,6 +212,10 @@ export function mapOrder(
           Math.max(1, numberValue(item, "quantity", "count", "num") ?? 1) *
             3_600_000;
   const settled = item.isSettle === true;
+  const orderTransferInfo = scope === "accept" && item.orderTransferInfo && typeof item.orderTransferInfo === "object"
+    ? item.orderTransferInfo as OrderTransferInfo
+    : undefined;
+  const receiverUserId = stringValue(item, "receiverUserId");
   // 对齐 Web acceptActions：已结账不再免单；未结账的已完成订单仍可免单。
   const acceptActions: OrderItemModel["actions"] = settled
     ? status === "inService" && serviceEnded
@@ -233,9 +244,11 @@ export function mapOrder(
     // 快速匹配单的派单号：支付抽屉取消分流（有 requestNo 只结束本次支付）依赖它
     requestNo: stringValue(item, "quickMatchRequestNo") ?? undefined,
     status,
-    statusLabel,
+    statusLabel: orderTransferInfo?.viewerTransferredOut ? "已转出" : statusLabel,
+    buyerTransferHint: scope === "place" ? buyerTransferHint(stringValue(item, "statusDesc")) : undefined,
+    orderTransferInfo,
     buyerUserId: stringValue(item, "buyerUserId"),
-    receiverUserId: stringValue(item, "receiverUserId"),
+    receiverUserId,
     receiverName: stringValue(item, "receiverNickname", "companionName"),
     receiverAvatar: receiverAvatar ? { uri: receiverAvatar } : undefined,
     clubId: numberValue(item, "companionClubId", "clubId", "receiverClubId"),
@@ -249,8 +262,8 @@ export function mapOrder(
         ? (stringValue(item, "buyerNickname") ?? "老板")
         : (stringValue(
             item,
-            "sellerName",
             "receiverNickname",
+            "sellerName",
             "companionName",
             "clubName",
           ) ?? "盼之电竞俱乐部"),
@@ -259,8 +272,8 @@ export function mapOrder(
         ? (stringValue(item, "buyerHeadImage") ?? sellerAvatar)
         : (stringValue(
             item,
-            "sellerAvatar",
             "receiverHeadImage",
+            "sellerAvatar",
             "clubLogo",
             "logoUrl",
             "headImage",
@@ -315,7 +328,9 @@ export function mapOrder(
           ? "客服派单"
           : "用户派单"
         : undefined,
-    actions: scope === "accept" ? acceptActions : placeActions,
+    actions: scope === "accept"
+      ? companionTransferActions(acceptActions, { status, orderType, orderTransferInfo, receiverUserId }, viewerId, settled)
+      : placeActions,
   };
 }
 
@@ -344,7 +359,7 @@ export async function completeOrder(
     {
       method: "POST",
       token,
-      body: { action: { orderId: Number(orderId) } },
+      body: { action: { orderId: orderActionId(orderId) } },
     },
   );
   if (response.code !== "SUCCESS")
@@ -359,7 +374,7 @@ async function postOrderAction(
   const response = await apiClient<ApiEnvelope<unknown>>(path, {
     method: "POST",
     token,
-    body: { action: { orderId: Number(orderId) } },
+    body: { action: { orderId: orderActionId(orderId) } },
   });
   if (response.code !== "SUCCESS")
     throw new Error(response.info || "订单操作失败");
@@ -408,7 +423,7 @@ export async function selectMultiCompanions(
     {
       method: "POST",
       token,
-      body: { action: { orderId: Number(orderId), companionUserIds } },
+      body: { action: { orderId: orderActionId(orderId), companionUserIds } },
     },
   );
   if (response.code !== "SUCCESS")
@@ -427,7 +442,7 @@ export async function freeOrderService(
       token,
       body: {
         action: {
-          orderId: Number(orderId),
+          orderId: orderActionId(orderId),
           freeAmount,
           actionType: "COMPANION_FREE",
           reason: "陪玩服务免单",
@@ -595,7 +610,7 @@ export async function fetchOrderPage(
         ? page * pageSize < total
         : records.length >= pageSize;
   return {
-    items: records.map((item, index) => mapOrder(item, index, scope)),
+    items: records.map((item, index) => mapOrder(item, index, scope, userId)),
     hasMore,
   };
 }

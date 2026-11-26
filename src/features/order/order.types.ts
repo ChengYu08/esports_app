@@ -1,7 +1,8 @@
 import type { ImageSource } from "expo-image";
+import type { OrderTransferInfo } from "./order-transfer";
 
 export type OrderScope = "dispatch" | "accept" | "place";
-export type OrderFilter = "all" | "inProgress" | "completed" | "cancelled" | "grabbing" | "history";
+export type OrderFilter = "all" | "inProgress" | "completed" | "cancelled" | "grabbing" | "history" | "transfer";
 
 export type OrderStatus =
   | "pendingPayment"
@@ -24,6 +25,9 @@ export type OrderActionKey =
   | "reject"
   | "start"
   | "free"
+  | "transferApply"
+  | "transferAccept"
+  | "transferReject"
   | "grab";
 
 export type OrderAction = {
@@ -45,6 +49,9 @@ export type OrderItemModel = {
   orderNo?: string;
   status: OrderStatus;
   statusLabel: string;
+  buyerTransferHint?: string;
+  orderTransferInfo?: OrderTransferInfo;
+  dispatchTransferStatus?: "PENDING" | "ACCEPTED" | "REJECTED" | "EXPIRED";
   sellerName: string;
   buyerUserId?: string;
   receiverUserId?: string;

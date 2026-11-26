@@ -12,6 +12,7 @@ import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { OrderCard } from "./OrderCard";
 import { useOrderClubNames } from "../hooks/use-order-club-names";
 import { useOrderPage } from "../hooks/use-order-page";
+import { useOrderForegroundRefresh } from "../hooks/use-order-foreground-refresh";
 import type { OrderActionKey, OrderFilter, OrderItemModel, OrderScope } from "../order.types";
 
 type OrderListPageProps = {
@@ -89,6 +90,7 @@ export const OrderListPage = memo(function OrderListPage({
   );
   // refetch/fetchNextPage 在 react-query 中是稳定引用，解构后作为依赖可让 memo 长效命中
   const refetchOrders = orders.refetch;
+  useOrderForegroundRefresh(enabled && Boolean(token && currentUserId), refetchOrders);
   const fetchNextPage = orders.fetchNextPage;
   const hasNextPage = orders.hasNextPage;
   const isFetchingNextPage = orders.isFetchingNextPage;

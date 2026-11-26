@@ -10,6 +10,7 @@ const SCOPE_FILTERS: Record<OrderScope, readonly { value: OrderFilter; label: st
   dispatch: [
     { value: "grabbing", label: "抢单中" },
     { value: "history", label: "抢单记录" },
+    { value: "transfer", label: "转单" },
   ],
   accept: [
     { value: "all", label: "全部" },
