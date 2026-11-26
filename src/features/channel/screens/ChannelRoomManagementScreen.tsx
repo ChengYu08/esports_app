@@ -237,9 +237,10 @@ export default function ChannelRoomManagementScreen() {
       const error = validateRoomManagementInput(sheet, draft, config.roomCapacityMin, config.roomCapacityMax);
       if (error) { alertNotice("提示", error); return; }
     }
-    // 人数上限不能低于当前麦位数量：点击完成即拦截并给准确提示，不再等服务端返回麦位语境的报错
-    if (sheet === "capacity" && config.room.micCount != null && Number(draft) < config.room.micCount) {
-      alertNotice("提示", "人数上限不能低于当前麦位数量，请先减少麦位数量");
+    // 人数上限只判人数（对齐服务端校验口径）：低于当前在房人数即本地拦截，不涉及麦位数量；
+    // 进房页未带 onlineCount 时跳过本地拦截，由服务端按融云实时人数判断
+    if (sheet === "capacity" && onlineCount != null && Number(draft) < Number(onlineCount)) {
+      alertNotice("提示", "人数上限不能低于当前在房人数");
       return;
     }
     if (sheet === "access" && selection === "PASSWORD") {

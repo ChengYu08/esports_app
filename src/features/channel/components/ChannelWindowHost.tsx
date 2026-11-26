@@ -56,6 +56,12 @@ export function ChannelWindowHost() {
     }, SECONDARY_COVER_DELAY_MS);
     return () => clearTimeout(timer);
   }, [routeDiverged]);
+  // 窗口被二级页盖住期间发布 covered:房间仍连着只是不在屏幕上,悬浮胶囊据此显示,
+  // 用户可随时点回房间。跟随 secondary 的延迟,等二级页转场盖满后胶囊再出现,避免转场期间叠显。
+  // 窗口最小化/关闭时不属于「被盖住」(胶囊由 mode 驱动),所以限定 mode === "open"
+  useEffect(() => {
+    useChannelWindow.getState().setCovered(mode === "open" && secondary);
+  }, [mode, secondary]);
 
   useEffect(() => {
     if (mode === "open" && params) {

@@ -1,22 +1,22 @@
-import { useChannelWindow } from "../channel-window";
+import { useAuthStore } from "@esports/auth";
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { usePathname } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { clamp, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useAuthStore } from "@esports/auth";
+import { useChannelWindow } from "../channel-window";
 
 import { fetchClubDetail } from "@/features/home/api/home.api";
-import { voiceRoomApi } from "@/features/voice-room/voice-room.api";
 import { leaveVoiceChatRoom } from "@/features/voice-room/voice-room-rongcloud";
 import { leaveVoiceRtc, muteVoiceRtc } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
-import { beginChannelMediaExit, resumeChannelMedia } from "../channel-media-exit";
+import { voiceRoomApi } from "@/features/voice-room/voice-room.api";
 import { layout } from "@/shared/theme/tokens";
+import { beginChannelMediaExit, resumeChannelMedia } from "../channel-media-exit";
 
 function saveMiniBarPoint(x: number, y: number) {
   useChannelWindow.getState().setPoint({ x, y });
@@ -24,11 +24,16 @@ function saveMiniBarPoint(x: number, y: number) {
 
 const fallbackClubIcon = require("../../../../assets/images/channel/club-icon.png");
 
-/** 频道房最小化胶囊的隐藏页面：频道大厅及其二级页（房间管理/代客派单）、语聊房与全屏覆盖页（对齐悬浮球隐藏逻辑） */
+/**
+ * 频道房最小化胶囊的隐藏页面：频道大厅路由页、房间自身的二级页（房间管理/代客派单，含派单记录与下单须知）、
+ * 语聊房与全屏覆盖页。这些页面本身就是房间的延伸或会盖住胶囊，返回即回房间，不再叠加入口。
+ * 从房间跳到「其它业务页」（查看订单、成员主页、私信、派单进度等）时不在此列——那些页面照常显示胶囊。
+ */
 const MINI_BAR_HIDDEN_PATH_PREFIXES = [
   "/club/channel-lobby",
   "/club/channel-room-management",
   "/club/channel-dispatch",
+  "/club/price-list",
   "/voice-room/",
   "/image-preview",
 ] as const;
@@ -47,6 +52,7 @@ const EDGE_MARGIN = 12;
 export function ChannelMiniBar() {
   const pathname = usePathname();
   const windowMode = useChannelWindow((state) => state.mode);
+  const covered = useChannelWindow((state) => state.covered);
   const token = useAuthStore((state) => state.accessToken);
   const room = useVoiceRoomSessionStore((state) => state.activeRoom);
   const insets = useSafeAreaInsets();
@@ -54,6 +60,9 @@ export function ChannelMiniBar() {
   // 退出请求进行中：防重复点击（服务端退房失败要留在房间并提示）
   const [leaving, setLeaving] = useState(false);
   const isChannelRoom = room?.roomType === "CHANNEL";
+  // 房间窗口是否正显示在屏幕上:open 且没被二级页盖住。胶囊与它互斥——
+  // 从房间跳到查看订单/成员主页/私信等页面时,窗口被盖住(covered)但房间没断开,这时按「点了最小化」处理,显示胶囊让用户随时回房间
+  const windowShown = windowMode === "open" && !covered;
   const hidden = MINI_BAR_HIDDEN_PATH_PREFIXES.some((prefix) => pathname.startsWith(prefix));
   // logo/俱乐部名复用大厅进房时的俱乐部详情缓存（queryKey 一致，直接命中）
   const clubQuery = useQuery({
@@ -65,17 +74,17 @@ export function ChannelMiniBar() {
 
   // 拖动位移（对齐悬浮球：基准位 + 位移 clamp，胶囊隐藏期间组件保持挂载，位置不丢）。
   // 横向基准贴右缘（right: 12），translateX 0 = 右缘，负值向左移；纵向基准距底 204
-  const visibility = useSharedValue(windowMode === "open" ? 0 : 1);
+  const visibility = useSharedValue(windowShown ? 0 : 1);
   useEffect(() => {
-    // 房间窗口与胶囊互斥：窗口打开时胶囊同帧立即隐藏，不做淡出，
+    // 房间窗口与胶囊互斥：窗口显示时胶囊同帧立即隐藏，不做淡出，
     // 避免与房间 300ms 入场动画叠显（如从联盟首页进房时胶囊跟着房间一起冒出来）；
-    // 最小化时保留 200ms 淡入，与窗口缩小收进胶囊的退场动画衔接
-    if (windowMode === "open") {
+    // 窗口收起（最小化 / 被二级页盖住）时保留 200ms 淡入，与窗口缩小收进胶囊的退场动画衔接
+    if (windowShown) {
       visibility.set(0);
     } else {
       visibility.set(withTiming(1, { duration: 200 }));
     }
-  }, [windowMode, visibility]);
+  }, [windowShown, visibility]);
   const visibilityStyle = useAnimatedStyle(() => ({ opacity: visibility.get() }));
   const barWidth = useSharedValue(0);
   const offsetX = useSharedValue(0);
@@ -167,7 +176,8 @@ export function ChannelMiniBar() {
     setLeaving(false);
   }
 
-  // 胶囊本体：双端同一样式，投影参数见 barInner（Android 走 elevation，iOS 走原生阴影）
+  // 胶囊本体：双端同一样式，投影为 boxShadow（见 barInner）。
+  // 层级对齐设计稿 3308-139616：外层 [logo+文字（gap 8）] 与关闭图标间距 12
   const barNode = (
     <Pressable
       accessible
@@ -177,14 +187,18 @@ export function ChannelMiniBar() {
       onPress={openRoom}
       style={styles.barInner}
     >
-      <Image
-        source={clubQuery.data?.logoUrl ? { uri: clubQuery.data.logoUrl } : fallbackClubIcon}
-        style={styles.logo}
-        contentFit="cover"
-      />
-      <View style={styles.copy}>
-        <Text numberOfLines={1} style={styles.roomName}>{Array.from(room.roomName || "频道大厅").slice(0, 4).join("")}{Array.from(room.roomName || "频道大厅").length > 4 ? "…" : ""}</Text>
-        {clubQuery.data?.name ? <Text numberOfLines={1} style={styles.clubName}>{clubQuery.data.name}</Text> : null}
+      <View style={styles.main}>
+        <Image
+          source={clubQuery.data?.logoUrl ? { uri: clubQuery.data.logoUrl } : fallbackClubIcon}
+          style={styles.logo}
+          // cover 满铺裁切保证正圆：logo 原图多为带圆角方形素材，contain 会露出四角变"多边形"
+          contentFit="cover"
+        />
+        {/* 文字列无行间距直接堆叠：12/18 + 10/14 = 32 与头像等高，胶囊 32+4+4=40，头像上下左边距均为 4 */}
+        <View style={styles.copy}>
+          <Text numberOfLines={1} style={styles.roomName}>{Array.from(room.roomName || "频道大厅").slice(0, 4).join("")}{Array.from(room.roomName || "频道大厅").length > 4 ? "…" : ""}</Text>
+          {clubQuery.data?.name ? <Text numberOfLines={1} style={styles.clubName}>{clubQuery.data.name}</Text> : null}
+        </View>
       </View>
       <Pressable
         accessibilityLabel="退出频道房"
@@ -199,7 +213,7 @@ export function ChannelMiniBar() {
   );
 
   return (
-    <View pointerEvents={windowMode === "open" ? "none" : "box-none"} style={styles.overlay}>
+    <View pointerEvents={windowShown ? "none" : "box-none"} style={styles.overlay}>
       <GestureDetector gesture={gesture}>
         <Animated.View onLayout={(event) => {
           const width = event.nativeEvent.layout.width;
@@ -221,7 +235,7 @@ const styles = StyleSheet.create({
     top: 0,
     right: EDGE_MARGIN,
   },
-  // 设计稿 3308-139616：padding 4px 8px 4px 4px，gap 12，白底圆角 50 描边 0.5 灰；投影参数见 barInner
+  // 设计稿 3308-139616：padding 4px 8px 4px 4px，gap 12，白底圆角 50 描边 0.5 灰
   barInner: {
     flexDirection: "row",
     alignItems: "center",
@@ -234,18 +248,16 @@ const styles = StyleSheet.create({
     borderWidth: 0.5,
     borderColor: "#CECECE",
     minHeight: BAR_HEIGHT,
-    // 投影 0 4 50 rgba(0,0,0,0.075)：必须挂在带背景+圆角的视图本体上——
-    // 挂在透明包装层时 Android elevation 不渲染、iOS 阴影跟随内容也不稳定。
-    // iOS shadowRadius 为设计模糊半径（可见范围 ≈ 2×半径），产品要求有效范围×4 → 50×4=200；
-    // Android elevation 无模糊参数，范围随 elevation 增大；×4=8 观感过重，按产品要求定为 5
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.075,
-    shadowRadius: 200,
-    elevation: 5,
+    // 投影按设计稿 CSS「box-shadow: 0 4px 20px 0 rgba(0,0,0,0.15)」用 boxShadow 实现：
+    // New Architecture 双端同一套参数（偏移/模糊/扩散/透明度独立可调），必须挂在带背景+圆角的视图本体上。
+    // outset 阴影仅支持 Android 9+，更低版本设备无阴影；勿与 shadow*/elevation 混用（Android 上 elevation 会优先）
+    boxShadow: "0 4px 20px 0 rgba(0, 0, 0, 0.15)",
   },
+  // 与关闭图标的间距走外层 gap 12；logo+文字内层 gap 8（设计稿 3308-139616 两级间距不同）
+  main: { flexDirection: "row", alignItems: "center", gap: 8 },
   logo: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#F5F6F7" },
-  copy: { maxWidth: 150, gap: 2, justifyContent: "center" },
+  // 设计稿文字列无行间距：两行文本自然堆叠高度 32，与头像等高，保证胶囊高 40、头像上下左边距同为 4
+  copy: { maxWidth: 150, justifyContent: "center" },
   roomName: { color: "#0D0D0F", fontSize: 12, lineHeight: 18, fontWeight: "500" },
   clubName: { color: "#656566", fontSize: 10, lineHeight: 14 },
   close: { width: 16, height: 16, alignItems: "center", justifyContent: "center" },
