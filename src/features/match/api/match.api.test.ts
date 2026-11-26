@@ -8,6 +8,7 @@ import {
   fetchQuickMatchDetail,
   fetchQuickMatchPaymentPreview,
   raiseQuickMatchPrice,
+  publishQuickMatch,
   selectAndCreateOrder,
   StarNotEnoughError,
 } from "./match.api";
@@ -279,4 +280,11 @@ describe("快速匹配加价", () => {
     });
     expect(result.surchargeAmount).toBe(20.5);
   });
+});
+
+
+it("保留代客匹配发单返回的邀请 ID", async () => {
+  vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS", data: { requestNo: "QM1", inviteId: "321" } });
+  const result = await publishQuickMatch({ clubId: 1, publishType: "RECEPTION", gameId: 2, gameModeId: 3, gameLevelId: 4, gameServiceId: 5, genderRequirement: 0, quantity: 1, needVoice: false }, "token");
+  expect(result.inviteId).toBe("321");
 });

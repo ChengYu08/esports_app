@@ -17,6 +17,18 @@ vi.mock("react-native-root-toast", () => ({
   ToastContainer: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
+// fluent 图标会引入 react-native-svg 原生依赖（node 环境无法解析），按项目惯例打桩
+vi.mock("@fluentui/react-native-icons", () => ({
+  CheckmarkCircle20Filled: "CheckmarkCircle20Filled",
+}));
+
+// react-native 源码为 Flow 语法（node 环境无法解析），按项目惯例打桩
+vi.mock("react-native", () => ({
+  View: "View",
+  Text: "Text",
+  StyleSheet: { create: <T,>(value: T) => value, absoluteFill: {} },
+}));
+
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let renderer: ReactTestRenderer | undefined;
 

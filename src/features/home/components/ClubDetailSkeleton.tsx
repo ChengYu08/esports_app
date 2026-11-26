@@ -19,7 +19,7 @@ type ClubDetailSkeletonProps = {
   bottomInset?: number;
 };
 
-/** 俱乐部详情加载骨架：对齐新版「俱乐部主页」布局（背景图 + 信息区 + 页签 + 筛选 + 卡片列表）。 */
+/** 俱乐部详情加载骨架：对齐新版「俱乐部主页」布局（背景图 + 信息区 + L1 菜单 + 游戏筛选 + 筛选 + 卡片列表）。 */
 export function ClubDetailSkeleton({ topInset = 0, bottomInset = 0 }: ClubDetailSkeletonProps) {
   return (
     <View
@@ -49,19 +49,46 @@ export function ClubDetailSkeleton({ topInset = 0, bottomInset = 0 }: ClubDetail
           <Skeleton width="100%" height={16} radius={6} {...lightSkeletonSoft} />
           <Skeleton width="82%" height={16} radius={6} {...lightSkeletonSoft} />
         </View>
-        <View style={styles.gameTabs}>
-          <View style={styles.gameTabActive}>
-            <Skeleton width={16} height={16} radius={3} baseColor="#e5e6e8" highlightColor="#f5f6f7" />
-            <Skeleton width={52} height={14} radius={7} baseColor="#e5e6e8" highlightColor="#f5f6f7" />
-          </View>
-          <View style={styles.gameTab}>
-            <Skeleton width={16} height={16} radius={3} {...lightSkeleton} />
-            <Skeleton width={64} height={14} radius={7} {...lightSkeletonSoft} />
-          </View>
-        </View>
       </View>
 
       <View style={styles.listPanel}>
+        {/* L1 菜单占位：大神陪玩 / 频道大厅 */}
+        <View style={styles.mainTabs}>
+          <View style={styles.mainTabActive}>
+            <Skeleton width={64} height={22} radius={6} />
+            <View style={styles.mainTabIndicator} />
+          </View>
+          <Skeleton
+            width={56}
+            height={22}
+            radius={6}
+            baseColor="#e5e6e8"
+            highlightColor="#f5f6f7"
+          />
+        </View>
+        {/* 游戏筛选 pill 行占位 */}
+        <View style={styles.gamePills}>
+          <View style={styles.gamePillActive}>
+            <Skeleton width={16} height={16} radius={3} />
+            <Skeleton width={52} height={14} radius={7} />
+          </View>
+          <View style={styles.gamePill}>
+            <Skeleton
+              width={16}
+              height={16}
+              radius={3}
+              baseColor="#e5e6e8"
+              highlightColor="#f5f6f7"
+            />
+            <Skeleton
+              width={64}
+              height={14}
+              radius={7}
+              baseColor="#e5e6e8"
+              highlightColor="#f5f6f7"
+            />
+          </View>
+        </View>
         <View style={styles.filterRow}>
           {[0, 1, 2, 3].map((index) => (
             <View key={index} style={styles.filterItem}>
@@ -141,32 +168,55 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     gap: spacing.sm,
   },
-  gameTabs: {
+  // L1 菜单占位（大神陪玩 / 频道大厅）
+  mainTabs: {
     flexDirection: "row",
-    alignItems: "flex-end",
+    alignItems: "center",
+    gap: 24,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
   },
-  gameTabActive: {
+  mainTabActive: {
+    alignItems: "center",
+    gap: 1,
+  },
+  mainTabIndicator: {
+    width: 12,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: "#FE1F4C",
+  },
+  // 游戏筛选 pill 行占位
+  gamePills: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+  },
+  gamePillActive: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.xs,
-    paddingVertical: 12,
-    paddingHorizontal: spacing.lg,
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: 12,
-    borderTopRightRadius: 12,
+    padding: spacing.sm,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#FE1F4C",
+    backgroundColor: "#FFE5EB",
   },
-  gameTab: {
+  gamePill: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.xs,
-    paddingVertical: 12,
-    paddingHorizontal: spacing.lg,
+    padding: spacing.sm,
+    borderRadius: 8,
+    backgroundColor: "#F5F6F7",
   },
   listPanel: {
     flex: 1,
     backgroundColor: colors.surface,
+    borderTopLeftRadius: 12,
     borderTopRightRadius: 12,
-    paddingTop: spacing.xs,
   },
   filterRow: {
     height: 42,

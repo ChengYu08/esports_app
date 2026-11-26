@@ -49,6 +49,7 @@ import {
 import {
   afterOrderPaidOpenChat,
   afterQuickMatchPaidOpenRoom,
+  afterProxyMatchPaidInviteChannel,
 } from "../notify-order-paid";
 import {
   invalidateOrderQueries,
@@ -106,22 +107,23 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   }>();
   const isCompanion = useAuthStore((state) => state.isCompanion);
   const isExaminer = useAuthStore((state) => state.user?.positions?.some((position) => position.code === "EXAMINER") ?? false);
+  const isReception = useAuthStore((state) => state.user?.positions?.some((position) => position.code === "CLUB_SERVICE") ?? false);
   const token = useAuthStore((state) => state.accessToken);
   const currentUser = useAuthStore((state) => state.user);
   const currentUserId = currentUser?.id;
   // 顶部一级 tab：派单中心/我的接单/考官订单/我的订单/考生订单，与 pager 页一一对应
-  const topTabs = useMemo(() => buildOrderTopTabs(isCompanion, isExaminer), [isCompanion, isExaminer]);
+  const topTabs = useMemo(() => buildOrderTopTabs(isCompanion, isExaminer, isReception), [isCompanion, isExaminer, isReception]);
   const [examRole, setExamRole] = useState<ExamRole | null>(null);
   const [transferTarget, setTransferTarget] = useState<TransferTaskTarget>();
   const { transferApplyId, openTransferApplication, closeTransferApplication } = useOrderTransferApplication();
-  const [selectedScope, setSelectedScope] = useState<OrderScope>(() => (isCompanion ? "dispatch" : "place"));
+  const [selectedScope, setSelectedScope] = useState<OrderScope>(() => (isCompanion || isReception ? "dispatch" : "place"));
   // 每个范围独立记忆筛选，切走再切回不丢状态
   const [scopeFilters, setScopeFilters] = useState<Record<OrderScope, OrderFilter>>(() => ({
     dispatch: "grabbing",
     accept: "all",
     place: "all",
   }));
-  const scope = isCompanion ? selectedScope : "place";
+  const scope = selectedScope === "accept" && !isCompanion ? "place" : selectedScope === "dispatch" && !isCompanion && !isReception ? "place" : selectedScope;
   const { openCustomerService } = useCustomerServiceEntry();
   const activeTab = matchOrderTopTab(topTabs, examRole, scope);
   const activeIndex = activeTab ? topTabs.indexOf(activeTab) : 0;
@@ -780,6 +782,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
             if (paid.requestNo && token) {
               fetchDispatchDetail(paid.requestNo, token)
                 .then((detail) => {
+                  if (detail.publishType === "RECEPTION") {
+                    return afterProxyMatchPaidInviteChannel({ companionUserIds: [companionUserId], token });
+                  }
                   if (detail.needVoice === false) {
                     return afterQuickMatchPaidOpenRoom({
                       companionUserIds: [companionUserId],

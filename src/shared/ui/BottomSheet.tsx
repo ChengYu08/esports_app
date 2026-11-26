@@ -79,13 +79,13 @@ export function BottomSheet({
     Animated.parallel([
       Animated.timing(backdropOpacity, {
         toValue: 1,
-        duration: 180,
+        duration: 150,
         easing: Easing.out(Easing.quad),
         useNativeDriver: true,
       }),
       Animated.timing(sheetTranslateY, {
         toValue: 0,
-        duration: 260,
+        duration: 200,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
@@ -187,6 +187,7 @@ export function BottomSheet({
       // 等原生 Modal 显示后再启动入场，避免复杂弹窗跳过前半段动画。
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setMounted(true);
+
       if (modalShownRef.current) {
         startEntrance();
       }

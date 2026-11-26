@@ -1,5 +1,7 @@
 import { router } from "expo-router";
 
+import { buildChannelRoomInviteLink } from "@/features/channel/channel-invite";
+import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
 import { messageStore } from "@/features/message/message-store";
 import { sendRongText } from "@/features/message/rongcloud-im";
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
@@ -96,6 +98,45 @@ export async function afterQuickMatchPaidOpenRoom(options: {
     }
   } catch (error) {
     showToast(`支付成功，但${error instanceof Error ? error.message : "无法创建语聊房"}，请手动进入语聊房邀请陪玩`);
+  }
+}
+
+/** 代客派单支付后邀请陪玩进入用户当前所在的频道房间。 */
+export async function afterProxyMatchPaidInviteChannel(options: {
+  companionUserIds: string[];
+  token: string;
+  returnToOrders?: boolean;
+}): Promise<void> {
+  if (options.returnToOrders) {
+    router.dismissTo({ pathname: "/(tabs)/order", params: { scope: "place" } });
+  }
+  const ids = [...new Set(options.companionUserIds.filter((id) => id && id !== "0"))];
+  try {
+    const occupancy = await checkVoiceOccupancy(options.token);
+    if (useAuthStore.getState().accessToken !== options.token) {
+      return;
+    }
+    const room = occupancy.room;
+    const roomId = resolveVoiceRoomId(room);
+    const activeRoom = useVoiceRoomSessionStore.getState().activeRoom;
+    const clubId = room?.clubId ?? (activeRoom?.roomType === "CHANNEL" && activeRoom.roomId === String(roomId) ? activeRoom.clubId : undefined);
+    if (room?.roomType !== "CHANNEL" || !roomId || !clubId) {
+      await notifyOrderPaidToCompanions(ids, options.token);
+      showToast("支付成功，请进入频道房间后手动邀请陪玩");
+      return;
+    }
+    if (!ids.length || !await waitUntilMessageReady(options.token)) {
+      showToast("支付成功，房间邀请发送失败，请手动邀请陪玩");
+      return;
+    }
+    await notifyOrderPaidToCompanions(ids, options.token);
+    const link = buildChannelRoomInviteLink(String(clubId), String(roomId));
+    const results = await Promise.allSettled(ids.map((id) => sendRongText(id, link)));
+    if (results.some((result) => result.status === "rejected")) {
+      showToast("部分房间邀请发送失败，请手动邀请陪玩");
+    }
+  } catch {
+    showToast("支付成功，无法获取当前频道房间，请手动邀请陪玩");
   }
 }
 

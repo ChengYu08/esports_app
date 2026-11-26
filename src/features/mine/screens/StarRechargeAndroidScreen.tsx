@@ -5,16 +5,22 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { env } from "@/core/config/env";
 import { APP_LINKS } from "@/core/config/links";
+import {
+  getAndroidCustomRechargeConfig,
+  getCustomRechargeStars,
+} from "@/features/mine/android-recharge-amount";
 import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
 import {
   createAppPayOrder,
@@ -34,6 +40,9 @@ import AlipayPayment from "../../../../modules/alipay-payment";
 const headerBg = require("../../../../assets/images/star-recharge-header-bg.png");
 const alipayIcon = require("../../../../assets/images/star-recharge-alipay.png");
 const wechatIcon = require("../../../../assets/images/star-recharge-wechat.png");
+
+const MIN_CUSTOM_YUAN = 1;
+const MAX_CUSTOM_INPUT_DIGITS = 9;
 
 function formatAmount(value: number): string {
   return String(value);
@@ -97,19 +106,29 @@ export default function StarRechargeAndroidScreen() {
   );
   const [plans, setPlans] = useState<RechargePlan[]>([]);
   const [channels, setChannels] = useState<RechargeChannel[]>([]);
-  const [selectedPlanIndex, setSelectedPlanIndex] = useState(0);
+  const [customConfig, setCustomConfig] = useState<ReturnType<
+    typeof getAndroidCustomRechargeConfig
+  >>(null);
+  const [customYuanText, setCustomYuanText] = useState("");
+  const [selectedPlanIndex, setSelectedPlanIndex] = useState<number | null>(0);
   const [selectedChannelKey, setSelectedChannelKey] = useState<string | null>(
     null,
   );
-  const [configLoading, setConfigLoading] = useState(true);
-  const [configError, setConfigError] = useState<string | null>(null);
+  const [configResult, setConfigResult] = useState<{
+    token: string;
+    error: string | null;
+  } | null>(null);
   const [agreementAccepted, setAgreementAccepted] = useState(true);
   const [prompt, setPrompt] = useState<{
     title: string;
     message: string;
   } | null>(null);
   const [paying, setPaying] = useState(false);
-  const [wechatQrCode, setWechatQrCode] = useState<string | null>(null);
+  const [wechatOrder, setWechatOrder] = useState<{
+    qrCode: string;
+    moneyAmount: number;
+    starAmount: number | string;
+  } | null>(null);
 
   useEffect(() => {
     // Official recommendation: register the merchant appId on the payment
@@ -135,13 +154,9 @@ export default function StarRechargeAndroidScreen() {
 
   useEffect(() => {
     if (!token) {
-      setConfigLoading(false);
-      setConfigError("请先登录后再充值");
       return;
     }
     let active = true;
-    setConfigLoading(true);
-    setConfigError(null);
     void fetchRechargeConfig(token, "ANDROID")
       .then((config) => {
         if (!active) return;
@@ -151,11 +166,13 @@ export default function StarRechargeAndroidScreen() {
           : [];
         setPlans(nextPlans);
         setChannels(nextChannels);
+        setCustomConfig(getAndroidCustomRechargeConfig(config));
+        setCustomYuanText("");
         setSelectedPlanIndex(0);
         setSelectedChannelKey(
           nextChannels.length > 0 ? channelStableKey(nextChannels[0], 0) : null,
         );
-        setConfigLoading(false);
+        setConfigResult({ token, error: null });
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -166,17 +183,37 @@ export default function StarRechargeAndroidScreen() {
         setPlans([]);
         setChannels([]);
         setSelectedChannelKey(null);
-        setConfigError(message);
-        setConfigLoading(false);
+        setConfigResult({ token, error: message });
       });
     return () => {
       active = false;
     };
   }, [token]);
 
-  const selectedPlan = plans[selectedPlanIndex];
-  const selectedMoney = toNumber(selectedPlan?.moneyAmount) ?? 0;
-  const selectedStar = toNumber(selectedPlan?.starAmount) ?? 0;
+  const configLoading = Boolean(token && configResult?.token !== token);
+  const configError = !token
+    ? "请先登录后再充值"
+    : configResult?.error ?? null;
+  const customSelected = selectedPlanIndex === null;
+  const customMoney = Number(customYuanText);
+  const customStars = customConfig
+    ? getCustomRechargeStars(customMoney, customConfig)
+    : "0";
+  let customAmountError: string | null = null;
+  if (customConfig && customYuanText) {
+    if (customMoney < MIN_CUSTOM_YUAN) {
+      customAmountError = `最少充值 ${MIN_CUSTOM_YUAN} 元`;
+    } else if (customMoney > customConfig.maxAmount) {
+      customAmountError = `单次充值不能超过 ${formatAmount(customConfig.maxAmount)} 元`;
+    }
+  }
+  const selectedPlan = customSelected ? undefined : plans[selectedPlanIndex];
+  const selectedMoney = customSelected
+    ? customMoney
+    : (toNumber(selectedPlan?.moneyAmount) ?? 0);
+  const selectedStar = customSelected
+    ? customStars
+    : (toNumber(selectedPlan?.starAmount) ?? 0);
   const selectedChannel = channels.find(
     (channel, index) => channelStableKey(channel, index) === selectedChannelKey,
   );
@@ -184,15 +221,38 @@ export default function StarRechargeAndroidScreen() {
   const canConfirm =
     agreementAccepted &&
     !configLoading &&
-    plans.length > 0 &&
-    selectedPlan !== undefined;
+    !configError &&
+    (customSelected
+      ? customConfig !== null && customYuanText !== "" && customAmountError === null
+      : selectedPlan !== undefined);
+
+  function handleCustomFocus() {
+    setSelectedPlanIndex(null);
+  }
+
+  function handleCustomAmountChange(value: string) {
+    if (!/^\d*$/.test(value) || value.length > MAX_CUSTOM_INPUT_DIGITS) {
+      return;
+    }
+    setCustomYuanText(value.replace(/^0+(?=\d)/, ""));
+  }
+
+  function selectPlan(index: number) {
+    Keyboard.dismiss();
+    setCustomYuanText("");
+    setSelectedPlanIndex(index);
+  }
 
   async function handleConfirmPay() {
-    if (paying || !token || !selectedPlan) return;
+    if (paying || !token || !canConfirm) {
+      return;
+    }
     if (!selectedChannel) {
       setPrompt({ title: "提示", message: "请先选择支付方式" });
       return;
     }
+    Keyboard.dismiss();
+    const amounts = { moneyAmount: selectedMoney, starAmount: selectedStar };
     if (isWechatChannel(selectedChannel)) {
       setPaying(true);
       try {
@@ -200,8 +260,7 @@ export default function StarRechargeAndroidScreen() {
           payChannel: selectedChannel.payChannel,
           payWay: selectedChannel.payWay,
           payTypeEnum: selectedChannel.payTypeEnum,
-          moneyAmount: selectedMoney,
-          starAmount: selectedStar,
+          ...amounts,
         });
         if (!order.qrCode) {
           setPrompt({
@@ -210,7 +269,7 @@ export default function StarRechargeAndroidScreen() {
           });
           return;
         }
-        setWechatQrCode(order.qrCode);
+        setWechatOrder({ qrCode: order.qrCode, ...amounts });
       } catch (error) {
         const message =
           error instanceof Error && error.message
@@ -234,8 +293,7 @@ export default function StarRechargeAndroidScreen() {
       const order = await createAppPayOrder(token, {
         payChannel: selectedChannel.payChannel ?? "ALIPAY",
         payWay: selectedChannel.payWay ?? "ALIPAY_APP",
-        moneyAmount: selectedMoney,
-        starAmount: selectedStar,
+        ...amounts,
       });
       if (!order.orderStr) {
         setPrompt({
@@ -307,6 +365,7 @@ export default function StarRechargeAndroidScreen() {
       <ScrollView
         style={styles.body}
         contentContainerStyle={styles.bodyContent}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.card}>
@@ -340,7 +399,10 @@ export default function StarRechargeAndroidScreen() {
               <Text style={styles.stateText}>暂无可用充值档位</Text>
             </View>
           ) : (
-            <View style={styles.packageGrid}>
+            <View style={[
+              styles.packageGrid,
+              customConfig && styles.packageGridWithCustom,
+            ]}>
               {planRows.map((row, rowIndex) => (
                 <View key={`row-${rowIndex}`} style={styles.packageRow}>
                   {row.map((item, colIndex) => {
@@ -353,7 +415,7 @@ export default function StarRechargeAndroidScreen() {
                         diamonds={diamonds}
                         price={price}
                         selected={selectedPlanIndex === index}
-                        onPress={() => setSelectedPlanIndex(index)}
+                        onPress={() => selectPlan(index)}
                       />
                     );
                   })}
@@ -371,6 +433,38 @@ export default function StarRechargeAndroidScreen() {
               ))}
             </View>
           )}
+          {customConfig && !configLoading && !configError ? (
+            <View style={styles.customAmountSection}>
+              <View style={[
+                styles.customAmountRow,
+                customSelected && styles.packageCardSelected,
+              ]}>
+                <View style={styles.packageAmount}>
+                  <Text style={styles.packageDiamonds}>{customStars}</Text>
+                  <Text style={styles.diamondUnit}>钻石</Text>
+                </View>
+                <TextInput
+                  accessibilityLabel="输入人民币金额"
+                  autoComplete="off"
+                  editable={!paying}
+                  inputMode="numeric"
+                  onChangeText={handleCustomAmountChange}
+                  onFocus={handleCustomFocus}
+                  placeholder="输入人民币金额"
+                  placeholderTextColor="#CACACC"
+                  returnKeyType="done"
+                  style={styles.customAmountInput}
+                  underlineColorAndroid="transparent"
+                  value={customYuanText}
+                />
+              </View>
+              {customSelected && customAmountError ? (
+                <Text accessibilityLiveRegion="polite" style={styles.customAmountError}>
+                  {customAmountError}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
         </View>
 
         <View style={styles.card}>
@@ -381,7 +475,7 @@ export default function StarRechargeAndroidScreen() {
             <View style={styles.stateBox}>
               <ActivityIndicator color="#FE1F4C" />
             </View>
-          ) : channels.length === 0 ? (
+          ) : configError || channels.length === 0 ? (
             <View style={[styles.stateBox, styles.channelEmpty]}>
               <Text style={styles.stateText}>
                 {configError ?? "暂无可用支付方式"}
@@ -456,9 +550,7 @@ export default function StarRechargeAndroidScreen() {
           accessibilityRole="button"
           accessibilityState={{ disabled: !canConfirm || paying }}
           disabled={!canConfirm || paying}
-          onPress={() => {
-            void handleConfirmPay();
-          }}
+          onPress={handleConfirmPay}
           style={[
             styles.confirmButton,
             !canConfirm && styles.confirmDisabled,
@@ -472,12 +564,12 @@ export default function StarRechargeAndroidScreen() {
       </View>
 
       <WechatPayQrModal
-        visible={wechatQrCode !== null}
-        qrCode={wechatQrCode ?? ""}
-        moneyAmount={selectedMoney}
-        starAmount={selectedStar}
+        visible={wechatOrder !== null}
+        qrCode={wechatOrder?.qrCode ?? ""}
+        moneyAmount={wechatOrder?.moneyAmount ?? 0}
+        starAmount={wechatOrder?.starAmount ?? 0}
         onClose={() => {
-          setWechatQrCode(null);
+          setWechatOrder(null);
           if (!token) return;
           void fetchStarBalance(token)
             .then((nextBalance) => setBalance(nextBalance))
@@ -631,6 +723,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 12,
   },
+  packageGridWithCustom: { paddingBottom: 8 },
   packageRow: { flexDirection: "row", gap: 8 },
   packageCard: {
     flex: 1,
@@ -671,6 +764,27 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     textAlign: "center",
   },
+  customAmountSection: { marginHorizontal: 16, marginBottom: 12, gap: 4 },
+  customAmountRow: {
+    minHeight: 40,
+    paddingHorizontal: 15,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "transparent",
+    backgroundColor: "#F5F6F7",
+  },
+  customAmountInput: {
+    flex: 1,
+    minHeight: 38,
+    padding: 0,
+    color: "#0A0A0A",
+    fontSize: 14,
+    textAlign: "right",
+  },
+  customAmountError: { color: "#FE1F4C", fontSize: 12, lineHeight: 18 },
   channelRow: {
     flexDirection: "row",
     alignItems: "center",

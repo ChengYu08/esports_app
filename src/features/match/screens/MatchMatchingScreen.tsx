@@ -20,7 +20,7 @@ import {
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { fetchClubGameServices, fetchQuickMatchPaymentPreview, raiseQuickMatchPrice } from "@/features/match/api/match.api";
+import { fetchClubGameServices, fetchQuickMatchPaymentPreview, raiseQuickMatchPrice, selectAndCreateOrder } from "@/features/match/api/match.api";
 import {
   isActivityQuickMatch,
   isMultiCompanionRequest,
@@ -37,7 +37,7 @@ import { MatchingGrabListView } from "@/features/match/components/MatchingGrabLi
 import { MatchingWaitingView } from "@/features/match/components/MatchingWaitingView";
 import { useQuickMatchSession } from "@/features/match/hooks/use-quick-match-session";
 import { filterSurchargeInput, isValidSurcharge } from "@/features/order/surcharge";
-import { afterOrderPaidOpenChat, afterQuickMatchPaidOpenRoom } from "@/features/order/notify-order-paid";
+import { afterOrderPaidOpenChat, afterProxyMatchPaidInviteChannel, afterQuickMatchPaidOpenRoom } from "@/features/order/notify-order-paid";
 import { parseServerDateTime } from "@/shared/time/server-date";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { showToast } from "@/shared/ui/app-toast";
@@ -126,7 +126,7 @@ export default function MatchMatchingScreen({
 
   function canRaisePriceFor(detail: QuickMatchRequestDetail | null): boolean {
     return Boolean(token && userId && detail?.requestNo === requestNo && detail.buyerUserId === String(userId)
-      && isQuickMatchActive(detail) && detail.publishSource !== "ACTIVITY"
+      && isQuickMatchActive(detail) && detail.publishType !== "RECEPTION" && detail.publishSource !== "ACTIVITY"
       && !detail.activityCode && !session.orderPending);
   }
 
@@ -247,6 +247,22 @@ export default function MatchMatchingScreen({
     );
     session.setSubmitting(true);
     try {
+      // 代客下单：接待派单的派单人代老板建单，直接建单不拉支付预览（派单人非买家，不走盼享卡优选）
+      if (detail?.publishType === "RECEPTION" && detail.dispatcherUserId === String(userId) && detail.buyerUserId !== String(userId)) {
+        session.setOrderPending(true);
+        try {
+          await selectAndCreateOrder(requestNo, grabIds, token, surchargeAtPreview);
+        } catch (error) {
+          session.setOrderPending(false);
+          throw error;
+        }
+        if (useAuthStore.getState().accessToken !== token || String(useAuthStore.getState().user?.id) !== String(userId)) {
+          return;
+        }
+        showToast("订单已创建，等待老板支付");
+        leaveMatchFlow();
+        return;
+      }
       let preview: QuickMatchPaymentPreview;
       try {
         preview = preferCard
@@ -288,7 +304,7 @@ export default function MatchMatchingScreen({
     } finally {
       session.setSubmitting(false);
     }
-  }, [requestNo, session, token, userId]);
+  }, [requestNo, session, token, userId, leaveMatchFlow]);
 
   /** 支付弹窗关闭：未建单回匹配继续选人；已建单提示去订单中心补付 */
   const handlePaySheetClose = useCallback(
@@ -319,6 +335,10 @@ export default function MatchMatchingScreen({
           continue;
         }
         companionUserIds.push(uid);
+      }
+      if (token && session.detail?.publishType === "RECEPTION") {
+        afterProxyMatchPaidInviteChannel({ companionUserIds, token, returnToOrders: true });
+        return;
       }
       if (token && session.detail?.needVoice === false) {
         afterQuickMatchPaidOpenRoom({
