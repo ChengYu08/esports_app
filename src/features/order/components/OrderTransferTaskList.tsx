@@ -42,6 +42,8 @@ export const OrderTransferTaskList = memo(function OrderTransferTaskList({
   const submitting = useRef(false);
   const [busyKey, setBusyKey] = useState<string>();
   const [laidOut, setLaidOut] = useState(false);
+  const [refreshedTarget, setRefreshedTarget] = useState<TransferTaskTarget>();
+  const [positionAttempt, setPositionAttempt] = useState(0);
   const [highlightedKey, setHighlightedKey] = useState<string>();
   const tasks = useInfiniteQuery({
     queryKey: ["orders", "transfer", userId],
@@ -71,8 +73,23 @@ export const OrderTransferTaskList = memo(function OrderTransferTaskList({
     }
   }, [enabled, refresh]));
 
+  // 通知定位必须等待本次刷新，不能把旧缓存里的缺失或历史记录当作最终结果。
   useEffect(() => {
-    if (!enabled || !target || handledTarget.current === target || isFetching || isError || !tasks.data) {
+    if (!enabled || !target) {
+      return;
+    }
+    let cancelled = false;
+    refetch({ cancelRefetch: false }).then(() => {
+      if (!cancelled) {
+        setPositionAttempt(0);
+        setRefreshedTarget(target);
+      }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [enabled, target, refetch]);
+
+  useEffect(() => {
+    if (!enabled || !target || refreshedTarget !== target || handledTarget.current === target || isFetching || isError || !tasks.data) {
       return;
     }
     // 合并列表里同一转单可以有历史和待接记录，通知优先定位当前待接任务。
@@ -88,14 +105,35 @@ export const OrderTransferTaskList = memo(function OrderTransferTaskList({
       return;
     }
     if (laidOut) {
+      let cancelled = false;
+      let retryTimer: ReturnType<typeof setTimeout> | undefined;
       const frame = requestAnimationFrame(() => {
-        handledTarget.current = target;
-        setHighlightedKey(transferTaskKey(items[index]));
-        void listRef.current?.scrollToIndex({ index, animated: false });
+        const list = listRef.current;
+        if (!list) {
+          return;
+        }
+        list.scrollToIndex({ index, animated: false }).then(() => {
+          if (!cancelled) {
+            handledTarget.current = target;
+            setHighlightedKey(transferTaskKey(items[index]));
+          }
+        }).catch(() => {
+          if (!cancelled) {
+            if (positionAttempt < 2) {
+              retryTimer = setTimeout(() => setPositionAttempt((attempt) => attempt + 1), 150);
+            } else {
+              showToast("任务定位失败，请下拉刷新后重试");
+            }
+          }
+        });
       });
-      return () => cancelAnimationFrame(frame);
+      return () => {
+        cancelled = true;
+        cancelAnimationFrame(frame);
+        clearTimeout(retryTimer);
+      };
     }
-  }, [enabled, target, isFetching, isError, tasks.data, items, hasNextPage, fetchNextPage, laidOut]);
+  }, [enabled, target, refreshedTarget, isFetching, isError, tasks.data, items, hasNextPage, fetchNextPage, laidOut, positionAttempt]);
 
   const respond = useCallback(async (task: TransferTask, decision: Decision) => {
     if (!token || submitting.current || task.taskStatus !== "PENDING" || (decision === "reject" && task.canReject === false)) {
@@ -143,12 +181,14 @@ export const OrderTransferTaskList = memo(function OrderTransferTaskList({
   }, [enabled, highlightedKey, busyKey, gameIconsByName, respond, refresh]);
 
   return (
-    <View style={styles.list} onLayout={() => setLaidOut(true)}>
+    <View style={styles.list}>
       <FlashList
         ref={listRef}
         data={items}
         keyExtractor={transferTaskKey}
         renderItem={renderItem}
+        extraData={highlightedKey}
+        onLoad={() => setLaidOut(true)}
         ItemSeparatorComponent={TaskSeparator}
         contentContainerStyle={{ paddingTop: 8, paddingBottom: 80 + insets.bottom }}
         onEndReached={loadMore}
