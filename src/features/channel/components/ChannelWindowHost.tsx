@@ -13,7 +13,7 @@ const CLOSE_EASING = Easing.bezier(0.4, 0, 1, 1);
 const SECONDARY_COVER_DELAY_MS = 400;
 
 export function ChannelWindowHost() {
-  const { mode, params, origin, point } = useChannelWindow();
+  const { mode, params, origin, point, openSeq } = useChannelWindow();
   const pathname = usePathname();
   const { width, height } = useWindowDimensions();
   const [mounted, setMounted] = useState<ChannelWindowParams | null>(null);
@@ -25,9 +25,13 @@ export function ChannelWindowHost() {
   // 注意不能用路由白名单判断：房间还能从私信页等页面打开/恢复，白名单会把这些底页误判成二级页
   const [basePathname, setBasePathname] = useState<string | null>(null);
   const prevModeRef = useRef(mode);
+  // 已重录锚点的 openSeq:open 是显式打开动作,每次都应以当前路由重录锚点;
+  // 否则窗口已 open 时经由二级页(如聊天页)再次点开邀请卡,锚点停留在旧页面,
+  // routeDiverged 恒为 true,窗口永久隐藏,切房在后台静默发生,用户看聊天页像卡死
+  const anchoredOpenSeqRef = useRef<number | null>(null);
   useEffect(() => {
-    // 只在进入 open 的瞬间记录锚点页（含从最小化恢复）；打开期间的路由变化只用于对比，不重录锚点
-    if (mode === "open" && prevModeRef.current !== "open" && pathname !== basePathname) {
+    if (mode === "open" && anchoredOpenSeqRef.current !== openSeq) {
+      anchoredOpenSeqRef.current = openSeq;
       setBasePathname(pathname);
     }
     // 关闭/最小化时清掉锚点：下次在其他页面打开时第一帧不会被旧锚点误判成二级页
@@ -36,7 +40,7 @@ export function ChannelWindowHost() {
       setBasePathname(null);
     }
     prevModeRef.current = mode;
-  }, [mode, pathname, basePathname]);
+  }, [mode, openSeq, pathname, basePathname]);
   // 栈顶偏离锚点 = 房间内发起了跳转：立即停掉窗口交互（转场期间不可再点房间），
   // 但窗口本身延迟 SECONDARY_COVER_DELAY_MS 再隐藏，让新页面先在窗口下面完成转场
   const routeDiverged = mode === "open" && basePathname != null && pathname !== basePathname;
@@ -89,7 +93,7 @@ export function ChannelWindowHost() {
   return (
     <View pointerEvents={routeDiverged || secondary || mode !== "open" ? "none" : "auto"} style={[StyleSheet.absoluteFill, { zIndex: 90, display: secondary ? "none" : "flex" }]}>
       <Animated.View style={{ flex: 1, opacity: progress, transform }}>
-        <ChannelLobbyScreen key={`${mounted.clubId}:${mounted.channelId}:${mounted.roomId ?? ""}`} windowParams={mounted} />
+        <ChannelLobbyScreen key={`${mounted.clubId}:${mounted.channelId}:${mounted.roomId ?? ""}`} windowParams={mounted} routeDiverged={routeDiverged} />
       </Animated.View>
     </View>
   );

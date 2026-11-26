@@ -6,7 +6,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PagerView from "react-native-pager-view";
 import Animated, { useEvent, useSharedValue } from "react-native-reanimated";
-import { ActivityIndicator, Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "@esports/auth";
 import { clientAuthApi } from "@/features/auth/client-auth.api";
@@ -17,6 +17,7 @@ import { ChannelMicCountWheel } from "../components/ChannelMicCountWheel";
 import { channelRoomApi } from "../api/channel.api";
 import { roomManagementApi, type RoomMember } from "../api/room-management.api";
 import { validateRoomManagementInput } from "../room-management-validation";
+import { useAppConfirm } from "@/shared/ui/app-confirm";
 
 const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
 // 拉人卡片 ID 行图标：与移动人员弹层同源设计稿切图
@@ -28,6 +29,10 @@ type Sheet = "name" | "notice" | "access" | "capacity" | "background" | "mode" |
 const tabs = ["基础信息", "上麦与秩序", "黑名单", "拉人"];
 const tabItems = tabs.map((label, index) => ({ key: String(index), label }));
 const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
+/** 页内统一警告提示：App 公共确认弹框的单按钮形态（确定），替代无样式的系统 Alert */
+function alertNotice(title: string, message: string) {
+  void useAppConfirm.getState().confirm({ title, message, messageAlign: "center", confirmText: "确定" });
+}
 export default function ChannelRoomManagementScreen() {
   const { roomId, onlineCount } = useLocalSearchParams<{ roomId: string; onlineCount?: string }>();
   const token = useAuthStore((state) => state.accessToken) ?? "";
@@ -104,9 +109,9 @@ export default function ChannelRoomManagementScreen() {
       if (command.data.success === true) {
         setPulledIds((previous) => new Set(previous).add(String(operation.member.userId)));
         client.invalidateQueries({ queryKey: ["channel-room-members", roomId] });
-        Alert.alert("拉人成功", "成员已进入本房间");
+        alertNotice("拉人成功", "成员已进入本房间");
       } else {
-        Alert.alert("拉入失败", "成员未能进入本房间，请刷新后重试");
+        alertNotice("拉入失败", "成员未能进入本房间，请刷新后重试");
       }
     });
     return () => {
@@ -126,7 +131,7 @@ export default function ChannelRoomManagementScreen() {
       const result = await roomManagementApi.move(roomId, token, member);
       const timer = setTimeout(() => {
         pendingMoves.current.delete(result.token);
-        Alert.alert("拉人结果未确认", "未收到拉入结果，请刷新成员后核对");
+        alertNotice("拉人结果未确认", "未收到拉入结果，请刷新成员后核对");
       }, 60000);
       pendingMoves.current.set(result.token, { member, timer });
       const early = earlyResults.current.get(result.token);
@@ -136,15 +141,15 @@ export default function ChannelRoomManagementScreen() {
         if (early) {
           setPulledIds((previous) => new Set(previous).add(String(member.userId)));
           client.invalidateQueries({ queryKey: ["channel-room-members", roomId] });
-          Alert.alert("拉人成功", "成员已进入本房间");
+          alertNotice("拉人成功", "成员已进入本房间");
         } else {
-          Alert.alert("拉入失败", "成员未能进入本房间，请刷新后重试");
+          alertNotice("拉入失败", "成员未能进入本房间，请刷新后重试");
         }
       } else {
-        Alert.alert("已发起拉人", "正在等待入房结果");
+        alertNotice("已发起拉人", "正在等待入房结果");
       }
     } catch (error) {
-      Alert.alert("操作失败", error instanceof Error ? error.message : "请稍后重试");
+      alertNotice("操作失败", error instanceof Error ? error.message : "请稍后重试");
     } finally {
       startingMove.current = false;
       earlyResults.current.clear();
@@ -221,7 +226,7 @@ export default function ChannelRoomManagementScreen() {
   async function run(action: () => Promise<unknown>, after?: () => void) {
     if (busy) { return; }
     setBusy(true);
-    try { await action(); after?.(); } catch (error) { const message = error instanceof Error ? error.message : "请稍后重试"; if (sheet === "access" && selection === "PASSWORD" && message.includes("密码")) { setPasswordError(message); } else { Alert.alert("操作失败", message); } } finally { setBusy(false); }
+    try { await action(); after?.(); } catch (error) { const message = error instanceof Error ? error.message : "请稍后重试"; if (sheet === "access" && selection === "PASSWORD" && message.includes("密码")) { setPasswordError(message); } else { alertNotice("操作失败", message); } } finally { setBusy(false); }
   }
   async function save(patch: object) {
     await run(() => roomManagementApi.save(roomId, token, patch), () => { setSheet(null); client.invalidateQueries({ queryKey: ["channel-room-config", roomId] }); });
@@ -230,7 +235,12 @@ export default function ChannelRoomManagementScreen() {
     if (!config || !sheet) { return; }
     if (sheet === "name" || sheet === "capacity") {
       const error = validateRoomManagementInput(sheet, draft, config.roomCapacityMin, config.roomCapacityMax);
-      if (error) { Alert.alert("提示", error); return; }
+      if (error) { alertNotice("提示", error); return; }
+    }
+    // 人数上限不能低于当前麦位数量：点击完成即拦截并给准确提示，不再等服务端返回麦位语境的报错
+    if (sheet === "capacity" && config.room.micCount != null && Number(draft) < config.room.micCount) {
+      alertNotice("提示", "人数上限不能低于当前麦位数量，请先减少麦位数量");
+      return;
     }
     if (sheet === "access" && selection === "PASSWORD") {
       const error = validateRoomManagementInput("password", draft);

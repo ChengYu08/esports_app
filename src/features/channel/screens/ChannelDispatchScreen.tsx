@@ -7,6 +7,7 @@ import { appendCachedVoiceChatMessage } from "@/features/voice-room/voice-room-m
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { showToast } from "@/shared/ui/app-toast";
+import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { useAuthStore } from "@esports/auth";
 import { Add24Regular, Checkmark16Regular, ChevronDown16Regular, Dismiss24Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
@@ -14,7 +15,7 @@ import { randomUUID } from "expo-crypto";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import PagerView from "react-native-pager-view";
 import Animated, { useEvent, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -38,6 +39,14 @@ const dispatchTabs = [
   { key: "designated", label: "指定大神下单" },
 ];
 const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
+/** 页内统一警告提示：App 公共确认弹框的单按钮形态（确定），替代无样式的系统 Alert */
+function alertNotice(title: string, message: string) {
+  void useAppConfirm.getState().confirm({ title, message, messageAlign: "center", confirmText: "确定" });
+}
+/** 需要根据提示结果继续动作时使用：等待用户点「确定」后返回 */
+function alertNoticeAsync(title: string, message: string) {
+  return useAppConfirm.getState().confirm({ title, message, messageAlign: "center", confirmText: "确定" });
+}
 
 /** 备注输入框滚到键盘上方后额外留的间距 */
 const REMARK_KEYBOARD_GAP = 16;
@@ -130,7 +139,7 @@ export default function ChannelDispatchScreen() {
   useEffect(() => navigation.addListener("beforeRemove", (event) => {
     if ((busy || pending) && !allowLeave.current) {
       event.preventDefault();
-      Alert.alert("结果待确认", "请保持页面并重试原请求");
+      alertNotice("结果待确认", "请保持页面并重试原请求");
     }
   }), [navigation, busy, pending]);
   const context = useQuery({ queryKey: ["dispatch-context", roomId], queryFn: () => roomOrderApi.context(roomId, token), enabled: !!roomId && !!token });
@@ -151,7 +160,7 @@ export default function ChannelDispatchScreen() {
     setDesignatedForm((old) => ({ ...old, cards: old.cards.map((card) => card.key === key ? { ...card, ...patch } : card) }));
   }
   function close() {
-    if (busy || pending) { Alert.alert("结果待确认", "请保持页面并重试原请求"); return; }
+    if (busy || pending) { alertNotice("结果待确认", "请保持页面并重试原请求"); return; }
     router.back();
   }
   // 查看《下单须知》：与 PC 端 OrderNoticePrompt 同链路——俱乐部详情 orderNoticeUrl 解析 groupId，
@@ -161,13 +170,13 @@ export default function ChannelDispatchScreen() {
     setNoticeLoading(true);
     try {
       const clubId = context.data?.clubId;
-      if (!clubId) { Alert.alert("提示", "暂未获取到下单须知，请稍后重试"); return; }
+      if (!clubId) { alertNotice("提示", "暂未获取到下单须知，请稍后重试"); return; }
       const club = await fetchClubDetail(clubId);
       const groupId = extractGroupIdFromPageUrl(club.orderNoticeUrl);
-      if (!groupId) { Alert.alert("提示", "暂未获取到下单须知，请稍后重试"); return; }
+      if (!groupId) { alertNotice("提示", "暂未获取到下单须知，请稍后重试"); return; }
       router.push({ pathname: "/club/price-list", params: { groupId, title: "下单须知" } });
     } catch {
-      Alert.alert("提示", "下单须知已失效，请稍后重试");
+      alertNotice("提示", "下单须知已失效，请稍后重试");
     } finally {
       setNoticeLoading(false);
     }
@@ -178,7 +187,7 @@ export default function ChannelDispatchScreen() {
     const activeRoom = useVoiceRoomSessionStore.getState().activeRoom;
     const ownerId = useAuthStore.getState().user?.id;
     if (!activeRoom || activeRoom.roomId !== String(roomId) || !ownerId) {
-      Alert.alert("无法选择用户", "当前频道房间已变化，请返回房间后重试");
+      alertNotice("无法选择用户", "当前频道房间已变化，请返回房间后重试");
       return;
     }
     const result = await buyers.refetch({ cancelRefetch: true });
@@ -187,7 +196,7 @@ export default function ChannelDispatchScreen() {
       return;
     }
     if (result.isError || !result.data) {
-      Alert.alert("加载失败", "获取房间用户失败，请重试");
+      alertNotice("加载失败", "获取房间用户失败，请重试");
       return;
     }
     const latestBuyers = result.data;
@@ -217,13 +226,13 @@ export default function ChannelDispatchScreen() {
   async function chooseCompanion(card: Card) {
     const gameId = designatedForm.game;
     if (!gameId) {
-      Alert.alert("提示", "请先选择游戏");
+      alertNotice("提示", "请先选择游戏");
       return;
     }
     const activeRoom = useVoiceRoomSessionStore.getState().activeRoom;
     const ownerId = useAuthStore.getState().user?.id;
     if (!activeRoom || activeRoom.roomId !== String(roomId) || !ownerId) {
-      Alert.alert("无法选择陪玩", "当前频道房间已变化，请返回房间后重试");
+      alertNotice("无法选择陪玩", "当前频道房间已变化，请返回房间后重试");
       return;
     }
     const requestId = ++companionPickerRequest.current;
@@ -263,7 +272,7 @@ export default function ChannelDispatchScreen() {
       }
       if (eligible.length === 0) {
         closePicker();
-        Alert.alert("提示", "该游戏下暂无可指定的陪玩，请换其他游戏");
+        alertNotice("提示", "该游戏下暂无可指定的陪玩，请换其他游戏");
         return;
       }
       setPicker({
@@ -281,19 +290,19 @@ export default function ChannelDispatchScreen() {
         return;
       }
       closePicker();
-      Alert.alert("加载失败", error instanceof Error ? error.message : "获取陪玩列表失败，请重试");
+      alertNotice("加载失败", error instanceof Error ? error.message : "获取陪玩列表失败，请重试");
     }
   }
   async function chooseService(card: Card) {
     companionPickerRequest.current += 1;
-    if (!card.member || !designatedForm.game) { Alert.alert("提示", "请先选择游戏和陪玩"); return; }
+    if (!card.member || !designatedForm.game) { alertNotice("提示", "请先选择游戏和陪玩"); return; }
     try {
       const result = await roomOrderApi.catalog(roomId, card.member.userId, token);
       // 模式选项左侧展示当前游戏的圆形图标（否则是空的头像兜底灰圆）
       const gameIcon = games.data?.find((item) => item.id === designatedForm.game)?.iconUrl ?? null;
       const options = result.items.filter((item) => String(item.gameId) === designatedForm.game);
       setPicker({ title: "选择模式", selected: card.service?.companionServiceId, options: options.map((item) => ({ label: `${item.displayName}  ${item.unitPrice}星钻/${item.unitName}`, value: item.companionServiceId, avatar: gameIcon })), choose: (id) => updateDesignatedCard(card.key, { service: options.find((item) => item.companionServiceId === id), quantity: 1 }) });
-    } catch (error) { Alert.alert("加载失败", error instanceof Error ? error.message : "请重试"); }
+    } catch (error) { alertNotice("加载失败", error instanceof Error ? error.message : "请重试"); }
   }
   // 游戏下拉选择：两个 tab 共用一个弹层；切游戏保留原语义——非指定派单清空模式配置、指定下单清空各卡服务
   function chooseGame() {
@@ -320,16 +329,16 @@ export default function ChannelDispatchScreen() {
     && (tab === "match" ? !!matchForm.match : designatedForm.cards.every((card) => card.member && card.service && card.quantity > 0));
   async function submit() {
     if (busy) { return; }
-    if (!valid && !pending) { Alert.alert("提示", "信息缺失，请检查必填项"); return; }
+    if (!valid && !pending) { alertNotice("提示", "信息缺失，请检查必填项"); return; }
     const submitOwner = useAuthStore.getState().user?.id;
     const submitRoom = useVoiceRoomSessionStore.getState().activeRoom;
     const sessionValid = () => {
       const current = useVoiceRoomSessionStore.getState().activeRoom;
       return Boolean(submitOwner && submitRoom && submitRoom.roomType === "CHANNEL" && submitRoom.roomId === String(roomId) && useAuthStore.getState().accessToken === token && useAuthStore.getState().user?.id === submitOwner && current?.roomId === submitRoom.roomId && current?.roomVersion === submitRoom.roomVersion);
     };
-    if (!sessionValid()) { Alert.alert("无法派单", "当前频道房间已变化，请返回房间后重试"); return; }
+    if (!sessionValid()) { alertNotice("无法派单", "当前频道房间已变化，请返回房间后重试"); return; }
     if (pending && (pending.ownerId !== String(submitOwner) || pending.draft.roomId !== String(roomId) || pending.roomVersion !== String(submitRoom?.roomVersion))) {
-      Alert.alert("结果待确认", "当前账号或房间已变化，请回到原房间确认派单结果");
+      alertNotice("结果待确认", "当前账号或房间已变化，请回到原房间确认派单结果");
       return;
     }
     setBusy(true);
@@ -339,14 +348,14 @@ export default function ChannelDispatchScreen() {
         const ownerId = useAuthStore.getState().user?.id;
         const activeRoom = useVoiceRoomSessionStore.getState().activeRoom;
         if (!ownerId || !activeRoom || activeRoom.roomId !== String(roomId) || activeRoom.roomType !== "CHANNEL") {
-          Alert.alert("无法派单", "当前频道房间已变化，请返回房间后重试");
+          alertNotice("无法派单", "当前频道房间已变化，请返回房间后重试");
           return;
         }
         // 只拦「当前这个老板」的进行中代发单：频道房不限制接待同时服务多个老板（后端仅个人房限制），
         // 且同一老板只允许一笔进行中需求（后端 checkPublishLimit 兜底），因此校验须带 buyerUserId
         const active = await fetchDispatchActiveQuickMatch(token, undefined, matchForm.buyer.userId);
         if (active && isQuickMatchActive(active)) {
-          Alert.alert("派单进行中", "当前用户有进行中的派单，请用户支付或取消后再进行派单");
+          alertNotice("派单进行中", "当前用户有进行中的派单，请用户支付或取消后再进行派单");
           return;
         }
         const currentRoom = useVoiceRoomSessionStore.getState().activeRoom;
@@ -373,7 +382,7 @@ export default function ChannelDispatchScreen() {
         const quote = await roomOrderApi.preview(draft, token);
         if (!sessionValid()) { return; }
         const error = checkDispatchPreview(quote);
-        if (error) { Alert.alert("无法创建订单", error); return; }
+        if (error) { alertNotice("无法创建订单", error); return; }
         request = { requestId: randomUUID(), draft, quoteToken: quote.quoteToken, ownerId: String(submitOwner), roomVersion: String(submitRoom?.roomVersion) };
         setPending(request);
       }
@@ -393,11 +402,11 @@ export default function ChannelDispatchScreen() {
         if (inviteId && String(request.draft.buyerUserId) === String(user?.id)) {
           setCreatedPaymentId(String(inviteId));
         } else {
-          Alert.alert("提示", result.message, [{ text: "确定", onPress: () => router.back() }]);
+          { const confirmed = await alertNoticeAsync("提示", result.message); if (confirmed) { router.back(); } }
         }
       }
-      else { if (!result.retry) { setPending(null); } Alert.alert("提示", result.message); }
-    } catch (error) { Alert.alert("请求失败", `${error instanceof Error ? error.message : "请重试"}${request ? "，请使用原请求重试" : ""}`); } finally { setBusy(false); }
+      else { if (!result.retry) { setPending(null); } alertNotice("提示", result.message); }
+    } catch (error) { alertNotice("请求失败", `${error instanceof Error ? error.message : "请重试"}${request ? "，请使用原请求重试" : ""}`); } finally { setBusy(false); }
   }
   return <View style={styles.screen}>
     {/* 沉浸式状态栏：与头部同色白底 */}
@@ -582,8 +591,8 @@ function DesignatedFormPage({ form, patch, games, disabled, keyboardVisible, max
           </Pressable>
         </View>
         <View style={styles.orderDivider} />
-        {/* 未选游戏时陪玩不可选：候选陪玩按游戏技能过滤，游戏是过滤前提 */}
-        <FieldSelect label="陪玩" value={card.member?.nickname} avatar={card.member?.avatar} disabled={disabled || !form.game} onPress={() => onPickCompanion(card)} />
+        {/* 未选游戏时点击陪玩行直接提示「请先选择游戏」并阻止唤起选择框（chooseCompanion 内校验），不再静默置灰 */}
+        <FieldSelect label="陪玩" value={card.member?.nickname} avatar={card.member?.avatar} disabled={disabled} onPress={() => onPickCompanion(card)} />
         <FieldSelect label="模式" value={card.service?.displayName} disabled={disabled} onPress={() => onPickService(card)} />
         <View style={styles.fieldCenter}>
           <FieldTitle label="数量" centered />

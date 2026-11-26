@@ -66,11 +66,19 @@ function LobbyCapsule({ icon, label, accessibilityLabel, onPress }: { icon: numb
 // Animated 包装以支持 onPageScroll worklet：驱动 tab 下划线跟手滑动
 const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
 
-/** 消息发送者展示信息兜底：服务端代发的公屏卡片（如接待非指定派单的代客下单通知）不带融云 userInfo，
- *  缺昵称头像时会显示「用户{id}」+默认头像；用房间成员资料补齐（接待必然在房，成员列表能命中）。 */
-function messageSenderInfo(item: VoiceRoomMessage, memberById: Map<string, { nickname?: string; headImage?: string }>) {
+/**
+ * 消息发送者展示信息。历史气泡是发出那一刻的定格，昵称、头像、角色一律以消息自身携带的快照为准；
+ * 仅当消息没有任何快照（早期缓存，或服务端代发的公屏消息未带资料）时，才回退查当前在房成员——
+ * 这类消息的展示会随成员进出变化，属于数据缺失下的兜底，新产生的消息都会带上快照。
+ */
+function messageSenderInfo(item: VoiceRoomMessage, memberById: Map<string, { nickname?: string; headImage?: string; roleName?: string; roleCode?: string }>) {
   const member = item.userId ? memberById.get(String(item.userId)) : undefined;
-  return { nickname: item.nickname || member?.nickname || (item.userId ? `用户${item.userId}` : "房间消息"), avatar: item.avatar || member?.headImage };
+  return {
+    nickname: item.nickname || member?.nickname || (item.userId ? `用户${item.userId}` : "房间消息"),
+    avatar: item.avatar || member?.headImage,
+    roleName: item.roleName || member?.roleName,
+    roleCode: item.roleCode || member?.roleCode,
+  };
 }
 
 // 深色房间背景沿用俱乐部详情骨架的半透明配色。
@@ -112,7 +120,7 @@ function LobbyLoadingSkeleton({ bottomInset }: { bottomInset: number }) {
   );
 }
 
-export default function ChannelLobbyScreen({ windowParams }: { windowParams?: ChannelWindowParams } = {}) {
+export default function ChannelLobbyScreen({ windowParams, routeDiverged = false }: { windowParams?: ChannelWindowParams; routeDiverged?: boolean } = {}) {
   const insets = useSafeAreaInsets();
   const routeParams = useLocalSearchParams<{ clubId?: string; channelId?: string; roomId?: string }>();
   const { clubId, channelId, roomId } = windowParams ?? routeParams;
@@ -321,7 +329,8 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
   const isAdminRole = Boolean(permissions?.canManageRoom);
   // 麦位审批权限（会长/语聊接待）：连麦管理入口与弹窗内审批开关同口径（对齐 PC 端 canApproveMic）
   const canApproveMic = Boolean(permissions?.canApproveMic);
-  // 代客派单权限（俱乐部接待岗位）：订单气泡「取消订单」按钮的展示口径；后端以同口径复核
+  // 代客派单权限位（服务端按俱乐部岗位下发，仅语聊接待）：「代客派单」入口与订单气泡「取消订单」按钮的展示口径，
+  // 与 PC 端入口、服务端代客下单准入一致；后端以同口径复核
   const canDispatchOrder = Boolean(permissions?.canDispatchOrder);
   // 排队人数：对齐 PC 端 currentQueueCount，取当前麦序队列整体长度
   const queueCount = mic?.queue.length ?? 0;
@@ -339,6 +348,18 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
       return [];
     }
     return [message];
+  });
+  // 公屏聊天列表：代客下单气泡仅订单参与方可见——orders 轮询已按 canViewRoomOrder（创建人/买家/被指定陪玩）过滤，
+  // 查得到邀请即本人可见；邀请未命中时保留给发单本人（本地即时上屏不等轮询）与接待/联盟管理
+  // （保留他人订单的摘要气泡与取消入口）；其余成员（含未参与派单的陪玩）整条隐藏，不在消息列表看到别人的下单卡片
+  const chatMessages = messages.filter((message) => {
+    if (!message.orderInviteId) {
+      return true;
+    }
+    if (orderById.has(String(message.orderInviteId))) {
+      return true;
+    }
+    return canDispatchOrder || String(message.userId ?? "") === selfId;
   });
 
   const close = useCallback(async () => {
@@ -392,7 +413,10 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
     setCommentOpen(false);
   }, []);
   useEffect(() => {
-    if (windowParams && (windowMode !== "open" || pathname.startsWith("/club/channel-room-management") || pathname.startsWith("/club/channel-dispatch"))) {
+    // 窗口模式下栈顶偏离锚点（routeDiverged，与 ChannelWindowHost 隐藏窗口同一判定）= 二级页已压栈，
+    // 返回键必须归二级页默认返回（弹出该页），不能被这里吞掉做无视觉变化的缩小——
+    // 否则订单页等二级页第一次按返回没反应，要按两次才能离开（房间管理/代客派单二级页同理不接管）
+    if (windowParams && (routeDiverged || windowMode !== "open" || pathname.startsWith("/club/channel-room-management") || pathname.startsWith("/club/channel-dispatch"))) {
       return;
     }
     if (!windowParams && !pathname.startsWith("/club/channel-lobby")) {
@@ -417,7 +441,7 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
       return true;
     });
     return () => listener.remove();
-  }, [commentOpen, closeComment, close, minimize, room, windowParams, windowMode, pathname]);
+  }, [commentOpen, closeComment, close, minimize, room, routeDiverged, windowParams, windowMode, pathname]);
   async function performSeatOperation(action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string }) {
     if (seatPendingRef.current) {
       return;
@@ -705,7 +729,7 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
           </View>
           <AnimatedPagerView ref={tabPagerRef} style={styles.pager} initialPage={0} onPageScroll={onTabPagerScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>} onPageSelected={(event) => setTab(event.nativeEvent.position === 1 ? "orders" : "chat")}>
             <View style={styles.pagerPage} collapsable={false}>
-              <FlatList ref={listRef} onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; if (nearBottom.current && hasNewMessages) { setHasNewMessages(false); } }} onContentSizeChange={() => { if (nearBottom.current) { listRef.current?.scrollToEnd({ animated: false }); } }} style={styles.messages} data={messages} keyExtractor={(item) => item.id} ListHeaderComponent={<><View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>官方不会以任何名义引导线下交易、索要账号密码或验证码，请仅在平台内完成支付。</Text></View>{room.notice?.trim() ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => { const sender = messageSenderInfo(item, memberById); return <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: sender.nickname, avatar: sender.avatar, roleCode: memberById.get(String(item.userId))?.roleCode })}><Image source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><View style={styles.messageName}>{(() => { const role = memberById.get(String(item.userId)); const color = role?.roleCode ? ROLE_TAG_COLORS[role.roleCode] : undefined; return role?.roleName && color ? <View style={[styles.roleTag, { backgroundColor: color.bg }]}><Text style={[styles.roleTagText, { color: color.text }]}>{role.roleName}</Text></View> : null; })()}<Text numberOfLines={1} style={styles.messageNameText}>{sender.nickname}</Text></View><View style={item.orderInviteId ? undefined : [styles.bubble, styles.bubbleHug]}>{item.orderInviteId && orderById.get(String(item.orderInviteId)) ? <RoomOrderNoticeCard invite={orderById.get(String(item.orderInviteId))!} canCancelOrder={canDispatchOrder} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} canCancelOrder={canDispatchOrder} orderInviteId={item.orderInviteId} token={token} /> : item.imageUrl ? <Pressable accessibilityLabel="查看图片" onPress={() => openMessageImage(String(item.imageUrl))}><Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /></Pressable> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>; } } />
+              <FlatList ref={listRef} onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; if (nearBottom.current && hasNewMessages) { setHasNewMessages(false); } }} onContentSizeChange={() => { if (nearBottom.current) { listRef.current?.scrollToEnd({ animated: false }); } }} style={styles.messages} data={chatMessages} keyExtractor={(item) => item.id} ListHeaderComponent={<><View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>官方不会以任何名义引导线下交易、索要账号密码或验证码，请仅在平台内完成支付。</Text></View>{room.notice?.trim() ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => { const sender = messageSenderInfo(item, memberById); return <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: sender.nickname, avatar: sender.avatar, roleCode: sender.roleCode })}><Image source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><View style={styles.messageName}>{(() => { const color = sender.roleCode ? ROLE_TAG_COLORS[sender.roleCode] : undefined; return sender.roleName && color ? <View style={[styles.roleTag, { backgroundColor: color.bg }]}><Text style={[styles.roleTagText, { color: color.text }]}>{sender.roleName}</Text></View> : null; })()}<Text numberOfLines={1} style={styles.messageNameText}>{sender.nickname}</Text></View><View style={item.orderInviteId ? undefined : [styles.bubble, styles.bubbleHug]}>{item.orderInviteId && orderById.get(String(item.orderInviteId)) ? <RoomOrderNoticeCard invite={orderById.get(String(item.orderInviteId))!} canCancelOrder={canDispatchOrder} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} canCancelOrder={canDispatchOrder} orderInviteId={item.orderInviteId} token={token} /> : item.imageUrl ? <Pressable accessibilityLabel="查看图片" onPress={() => openMessageImage(String(item.imageUrl))}><Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /></Pressable> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>; } } />
               {hasNewMessages ? <Pressable accessibilityLabel="查看新消息" onPress={() => { nearBottom.current = true; setHasNewMessages(false); listRef.current?.scrollToEnd({ animated: true }); }} style={styles.newMessages}><Text style={styles.newMessagesText}>查看新消息 ↓</Text></Pressable> : null}
             </View>
             <View style={styles.pagerPage} collapsable={false}>
@@ -716,7 +740,9 @@ export default function ChannelLobbyScreen({ windowParams }: { windowParams?: Ch
           {/* 底部胶囊组：静态渲染，无入场/布局动画——LinearTransition/FadeIn 的动画中间态在消息
               高频重渲染下会卡在旧位置，画到聊天滚动区上造成重叠；静态布局天然由 flex 让位互不重叠 */}
           <View style={styles.capsules}>
-            {isAdminRole ? <LobbyCapsule icon={dispatchIcon} label="代客派单" accessibilityLabel="代客派单" onPress={() => router.push({ pathname: "/club/channel-dispatch", params: { roomId: String(room.id) } })} /> : null}
+            {/* 代客派单：对齐 PC 端，只对本俱乐部语聊接待展示（canDispatchOrder），负责人不展示——
+                负责人兼任接待时才可见；不能用 isAdminRole，否则负责人点进去会被服务端拒绝 */}
+            {canDispatchOrder ? <LobbyCapsule icon={dispatchIcon} label="代客派单" accessibilityLabel="代客派单" onPress={() => router.push({ pathname: "/club/channel-dispatch", params: { roomId: String(room.id) } })} /> : null}
             {/* 连麦管理：有审批权限的角色（会长/语聊接待）可见可拉起审批面板，人数为当前排队长度；普通用户可见「排队中」 */}
             {canApproveMic ? <LobbyCapsule icon={micCapsuleIcon} label={`连麦管理 ${queueCount}`} accessibilityLabel="连麦管理" onPress={() => setMicManageVisible(true)} /> : permissionsReady && !isAdminRole && queueCount > 0 ? <LobbyCapsule icon={micCapsuleIcon} label={`排队中 ${queueCount}`} accessibilityLabel="排队中" onPress={() => setQueueSheetVisible(true)} /> : null}
             <LobbyCapsule icon={roomListIcon} label="房间列表" accessibilityLabel="打开房间列表" onPress={() => setRoomListVisible(true)} />

@@ -10,7 +10,6 @@ import {
   Text,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
   Easing,
   interpolateColor,
@@ -155,15 +154,11 @@ type ChannelVoiceSettingsSheetProps = {
 };
 
 /**
- * 频道大厅「更多设置」语音设置面板（Figma 3141-154792）。
- * 语义对齐 PC 端 ChannelAudioSettings：音量/降噪/路由拖动即实时生效并落盘本地偏好，
- * 「取消」回滚到打开面板时的快照，「完成」保留当前设置。
+ * 频道大厅「更多设置」语音设置面板（设计稿 3308-141517，无底部按钮）。
+ * 语义对齐 PC 端 ChannelAudioSettings：音量/降噪/路由调节即实时生效并落盘本地偏好，无需确认按钮。
  */
 export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSettingsSheetProps) {
-  const insets = useSafeAreaInsets();
   const [prefs, setPrefs] = useState<VoiceAudioPrefs | null>(null);
-  // 打开面板时的快照：「取消」回滚基准
-  const snapshotRef = useRef<VoiceAudioPrefs | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [openDropdown, setOpenDropdown] = useState<"speaker" | null>(null);
 
@@ -175,7 +170,6 @@ export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSett
     setOpenDropdown(null);
     loadVoiceAudioPrefs().then((loaded) => {
       if (!active) return;
-      snapshotRef.current = loaded;
       setPrefs(loaded);
     });
     return () => {
@@ -232,46 +226,12 @@ export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSett
     persistNow(next);
   }
 
-  /** 取消：把实时改过的设置回放到打开面板时的快照 */
-  function revertToSnapshot() {
-    const snapshot = snapshotRef.current;
-    if (prefs && snapshot) {
-      if (prefs.micVolume !== snapshot.micVolume) setVoiceMicVolume(snapshot.micVolume);
-      if (prefs.playbackVolume !== snapshot.playbackVolume) setVoicePlaybackVolume(snapshot.playbackVolume);
-      if (prefs.noiseSuppression !== snapshot.noiseSuppression) setVoiceNoiseSuppression(snapshot.noiseSuppression);
-      if (prefs.speakerphone !== snapshot.speakerphone) setVoiceSpeakerphone(snapshot.speakerphone);
-    }
-    if (snapshot) {
-      persistNow(snapshot);
-      setPrefs(snapshot);
-    }
-    onClose();
-  }
-
   return (
     <ChannelSheet
       visible={visible && prefs !== null}
-      onClose={revertToSnapshot}
+      onClose={onClose}
       contentStyle={styles.sheet}
       scrollable
-      footer={prefs ? (
-        // 底部操作区贴着面板底部，按钮下方留 insets.bottom + 16
-        <View style={[styles.buttonRow, { paddingBottom: 16 + insets.bottom }]}>
-          <Pressable accessibilityLabel="取消" onPress={revertToSnapshot} style={[styles.button, styles.cancelButton]}>
-            <Text style={styles.cancelText}>取消</Text>
-          </Pressable>
-          <Pressable
-            accessibilityLabel="完成"
-            onPress={() => {
-              persistNow(prefs);
-              onClose();
-            }}
-            style={[styles.button, styles.confirmButton]}
-          >
-            <Text style={styles.confirmText}>完成</Text>
-          </Pressable>
-        </View>
-      ) : null}
     >
       {prefs ? (
         <View style={styles.container}>
@@ -282,7 +242,7 @@ export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSett
 
           <View style={styles.titleRow}>
             <Text style={styles.title}>更多设置</Text>
-            <Pressable accessibilityLabel="关闭更多设置" hitSlop={8} onPress={revertToSnapshot} style={styles.closeButton}>
+            <Pressable accessibilityLabel="关闭更多设置" hitSlop={8} onPress={onClose} style={styles.closeButton}>
               <Dismiss24Regular color="#0D0D0F" />
             </Pressable>
           </View>
@@ -500,43 +460,5 @@ const styles = StyleSheet.create({
     height: 16,
     borderRadius: 8,
     backgroundColor: "#FFFFFF",
-  },
-  buttonRow: {
-    flexDirection: "row",
-    gap: 12,
-    // Figma 按钮区 padding "8px 16px 0px"：白区内按钮上方留 8pt 内边距
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    // 与上方内容的灰色间隔必须用 marginTop（背景外），padding 会被白底盖住；设计稿 3308-141517 内容底到按钮区为 20
-    marginTop: 20,
-    backgroundColor: "#FFFFFF",
-    zIndex: 2,
-  },
-  button: {
-    flex: 1,
-    height: 42,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  cancelButton: {
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#E9E9EB",
-  },
-  cancelText: {
-    color: "#0D0D0F",
-    fontSize: 14,
-    lineHeight: 22,
-    fontWeight: "500",
-  },
-  confirmButton: {
-    backgroundColor: "#FE1F4C",
-  },
-  confirmText: {
-    color: "#FFFFFF",
-    fontSize: 14,
-    lineHeight: 22,
-    fontWeight: "500",
   },
 });

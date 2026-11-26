@@ -1,4 +1,4 @@
-import { ChevronDown16Regular, Person12Regular } from "@fluentui/react-native-icons";
+import { ChevronDown16Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useMemo, useState } from "react";
@@ -10,6 +10,8 @@ import { buildChannelGroups } from "./channel-directory";
 import { useClubChannelDirectory } from "./hooks/use-club-channel";
 
 const defaultCover = require("../../../assets/images/channel/room-cover-default.svg");
+// 人数图标：设计稿 3308-139466 切图（描边小人，fluent Person 造型不符）
+const onlineCountIcon = require("../../../assets/svgs/channel/channel-online-count.svg");
 type Row =
   | { kind: "group"; key: string; title: string }
   | { kind: "room"; key: string; node: ClubChannelNode }
@@ -67,7 +69,7 @@ export function ClubRoomList({ clubId, onEnterRoom }: { clubId: string; onEnterR
       <View style={styles.info}>
         <View style={styles.titleRow}><Text numberOfLines={1} style={styles.title}>{item.node.nodeName}</Text><View style={[styles.tag, locked ? styles.locked : styles.public]}><Text style={[styles.tagText, locked ? styles.lockedText : styles.publicText]}>{locked ? "密码" : "公开"}</Text></View></View>
         {room.notice ? <Text numberOfLines={2} style={styles.notice}>{room.notice}</Text> : null}
-        <View style={styles.count}><Person12Regular color="#7F7F80" /><Text style={styles.countText}>{count == null ? "--" : count}人</Text></View>
+        <View style={styles.count}><Image source={onlineCountIcon} style={styles.countIcon} contentFit="contain" /><Text style={styles.countText}>{count == null ? "--" : count}人</Text></View>
       </View>
     </Pressable>;
   }} />;
@@ -91,5 +93,5 @@ const styles = StyleSheet.create({
   public: { backgroundColor: "#E6FAEF" }, locked: { backgroundColor: "#FFF4EB" },
   tagText: { fontSize: 10, lineHeight: 14, fontWeight: "600" }, publicText: { color: "#2FC273" }, lockedText: { color: "#FF943D" },
   notice: { color: "#979799", fontSize: 11, lineHeight: 16 },
-  count: { flexDirection: "row", alignItems: "center", gap: 4 }, countText: { color: "#7F7F80", fontSize: 11, lineHeight: 16 },
+  count: { flexDirection: "row", alignItems: "center", gap: 4 }, countIcon: { width: 12, height: 12 }, countText: { color: "#7F7F80", fontSize: 11, lineHeight: 16 },
 });

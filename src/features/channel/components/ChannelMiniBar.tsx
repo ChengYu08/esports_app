@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { usePathname } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { clamp, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -16,6 +16,7 @@ import { leaveVoiceChatRoom } from "@/features/voice-room/voice-room-rongcloud";
 import { leaveVoiceRtc, muteVoiceRtc } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
 import { beginChannelMediaExit, resumeChannelMedia } from "../channel-media-exit";
+import { layout } from "@/shared/theme/tokens";
 
 function saveMiniBarPoint(x: number, y: number) {
   useChannelWindow.getState().setPoint({ x, y });
@@ -32,8 +33,6 @@ const MINI_BAR_HIDDEN_PATH_PREFIXES = [
   "/image-preview",
 ] as const;
 
-/** 与语聊房悬浮球同款默认悬浮位：距屏幕底 204（Figma 2364:96434 体系），贴右缘留 12 间距 */
-const MINI_BAR_BOTTOM = 204;
 /** logo 32 + 上下 padding 4 → 胶囊高 40 */
 const BAR_HEIGHT = 40;
 /** 拖动吸附时距屏幕左右边缘的间距 */
@@ -84,9 +83,12 @@ export function ChannelMiniBar() {
   const dragStartX = useSharedValue(0);
   const dragStartY = useSharedValue(0);
 
-  const defaultY = Math.max(insets.top, screenHeight - MINI_BAR_BOTTOM - BAR_HEIGHT);
+  // 默认出现位置 = 拖动最低位：胶囊底边贴 APP 底部 tab 栏顶边（tab 栏总高 = 内容高 58 + 底部安全区，与 AppTabBar 同算法），
+  // 往上可拖到状态栏下方，往下不超过 tab 栏顶边
+  const tabTopY = screenHeight - layout.tabBarHeight - insets.bottom;
+  const defaultY = Math.max(insets.top, tabTopY - BAR_HEIGHT);
   const minY = insets.top - defaultY;
-  const maxY = Math.max(0, screenHeight - insets.bottom - BAR_HEIGHT - defaultY);
+  const maxY = Math.max(0, tabTopY - BAR_HEIGHT - defaultY);
 
   // 只挂 Pan 手势（阈值 6px）：未达阈值时原生点击照常落到 Pressable（打开/退出），拖动时手势接管并取消按压。
   // 注意：手势回调是 UI 线程 worklet，不能调用 JS 侧闭包函数，可拖区间表达式须内联（sharedValue.get 与数值捕获合法）
@@ -165,6 +167,37 @@ export function ChannelMiniBar() {
     setLeaving(false);
   }
 
+  // 胶囊本体：双端同一样式，投影参数见 barInner（Android 走 elevation，iOS 走原生阴影）
+  const barNode = (
+    <Pressable
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel={`返回${room.roomName || "频道大厅"}`}
+      accessibilityHint="语音连接保持中，点击展开频道大厅，可拖动吸附屏幕左右边缘"
+      onPress={openRoom}
+      style={styles.barInner}
+    >
+      <Image
+        source={clubQuery.data?.logoUrl ? { uri: clubQuery.data.logoUrl } : fallbackClubIcon}
+        style={styles.logo}
+        contentFit="cover"
+      />
+      <View style={styles.copy}>
+        <Text numberOfLines={1} style={styles.roomName}>{Array.from(room.roomName || "频道大厅").slice(0, 4).join("")}{Array.from(room.roomName || "频道大厅").length > 4 ? "…" : ""}</Text>
+        {clubQuery.data?.name ? <Text numberOfLines={1} style={styles.clubName}>{clubQuery.data.name}</Text> : null}
+      </View>
+      <Pressable
+        accessibilityLabel="退出频道房"
+        accessibilityState={{ busy: leaving }}
+        onPress={leaving ? undefined : leaveRoom}
+        style={styles.close}
+        hitSlop={8}
+      >
+        <Dismiss16Regular color="#7F7F80" />
+      </Pressable>
+    </Pressable>
+  );
+
   return (
     <View pointerEvents={windowMode === "open" ? "none" : "box-none"} style={styles.overlay}>
       <GestureDetector gesture={gesture}>
@@ -173,33 +206,7 @@ export function ChannelMiniBar() {
           barWidth.set(width);
           useChannelWindow.getState().setPoint({ x: screenWidth - EDGE_MARGIN - width / 2 + offsetX.get(), y: defaultY + offsetY.get() + BAR_HEIGHT / 2 });
         }} style={[styles.bar, positionStyle, visibilityStyle]}>
-          <Pressable
-            accessible
-            accessibilityRole="button"
-            accessibilityLabel={`返回${room.roomName || "频道大厅"}`}
-            accessibilityHint="语音连接保持中，点击展开频道大厅，可拖动吸附屏幕左右边缘"
-            onPress={openRoom}
-            style={styles.barInner}
-          >
-            <Image
-              source={clubQuery.data?.logoUrl ? { uri: clubQuery.data.logoUrl } : fallbackClubIcon}
-              style={styles.logo}
-              contentFit="cover"
-            />
-            <View style={styles.copy}>
-              <Text numberOfLines={1} style={styles.roomName}>{Array.from(room.roomName || "频道大厅").slice(0, 4).join("")}{Array.from(room.roomName || "频道大厅").length > 4 ? "…" : ""}</Text>
-              {clubQuery.data?.name ? <Text numberOfLines={1} style={styles.clubName}>{clubQuery.data.name}</Text> : null}
-            </View>
-            <Pressable
-              accessibilityLabel="退出频道房"
-              accessibilityState={{ busy: leaving }}
-              onPress={leaving ? undefined : leaveRoom}
-              style={styles.close}
-              hitSlop={8}
-            >
-              <Dismiss16Regular color="#7F7F80" />
-            </Pressable>
-          </Pressable>
+          {barNode}
         </Animated.View>
       </GestureDetector>
     </View>
@@ -214,7 +221,7 @@ const styles = StyleSheet.create({
     top: 0,
     right: EDGE_MARGIN,
   },
-  // 设计稿 3308-139616：padding 4px 8px 4px 4px，gap 12，白底圆角 50 描边 0.5 灰
+  // 设计稿 3308-139616：padding 4px 8px 4px 4px，gap 12，白底圆角 50 描边 0.5 灰；投影参数见 barInner
   barInner: {
     flexDirection: "row",
     alignItems: "center",
@@ -227,15 +234,15 @@ const styles = StyleSheet.create({
     borderWidth: 0.5,
     borderColor: "#CECECE",
     minHeight: BAR_HEIGHT,
-    // 投影 0 4 20 rgba(0,0,0,0.15)（设计稿 3308-139402）：必须挂在带背景+圆角的视图本体上——
+    // 投影 0 4 50 rgba(0,0,0,0.075)：必须挂在带背景+圆角的视图本体上——
     // 挂在透明包装层时 Android elevation 不渲染、iOS 阴影跟随内容也不稳定。
-    // iOS shadowRadius 20 与设计模糊半径一致（半径越大阴影越柔）；Android elevation 无模糊参数，
-    // 8 观感过重，压到 4 对齐设计的轻投影
+    // iOS shadowRadius 为设计模糊半径（可见范围 ≈ 2×半径），产品要求有效范围×4 → 50×4=200；
+    // Android elevation 无模糊参数，范围随 elevation 增大；×4=8 观感过重，按产品要求定为 5
     shadowColor: "#000000",
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 20,
-    elevation: 4,
+    shadowOpacity: 0.075,
+    shadowRadius: 200,
+    elevation: 5,
   },
   logo: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#F5F6F7" },
   copy: { maxWidth: 150, gap: 2, justifyContent: "center" },

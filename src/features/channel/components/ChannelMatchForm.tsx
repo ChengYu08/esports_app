@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchClubGameLevels, fetchClubGameModes, fetchClubGameServices } from "@/features/match/api/match.api";
+import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { ChannelSheet } from "./ChannelSheet";
 import { DispatchStepper } from "./DispatchStepper";
 
@@ -58,8 +59,16 @@ export function ChannelMatchForm({ clubId, gameId, token, disabled, onChange }: 
   const stepItems = sheet === "mode" ? modes.data ?? [] : sheet === "level" ? levels.data ?? [] : services.data ?? [];
   const stepLoading = sheet === "mode" ? modes.isLoading : sheet === "level" ? levels.isLoading : services.isLoading;
   const stepError = sheet === "mode" ? modes.error : sheet === "level" ? levels.error : services.error;
+  // 模式行的前置依赖在点击时校验：未选游戏直接弹提示并阻止唤起选择弹层，不再静默置灰
+  const openModeSheet = () => {
+    if (!gameId) {
+      void useAppConfirm.getState().confirm({ title: "提示", message: "请先选择游戏", messageAlign: "center", confirmText: "确定" });
+      return;
+    }
+    setSheet("mode");
+  };
   return <>
-    <MatchSelect label="模式" value={modes.data?.find((item) => item.id === mode)?.name} placeholder="请选择模式" disabled={disabled || !gameId} onPress={() => setSheet("mode")} />
+    <MatchSelect label="模式" value={modes.data?.find((item) => item.id === mode)?.name} placeholder="请选择模式" disabled={disabled} onPress={openModeSheet} />
     {mode ? <MatchSelect label="等级" value={levels.data?.find((item) => item.id === level)?.name} placeholder="请选择等级" disabled={disabled} onPress={() => setSheet("level")} /> : null}
     {level ? <MatchSelect label="服务" value={selected?.name} placeholder="请选择服务" disabled={disabled} onPress={() => setSheet("service")} /> : null}
     {service && display ? <View style={styles.field}>

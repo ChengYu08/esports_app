@@ -73,7 +73,17 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   const user = useAuthStore((state) => state.user);
   const [room, setRoom] = useState<ChannelRoom | null>(null);
   const [mic, setMic] = useState<ChannelMicState | null>(null);
-  const [members, setMembers] = useState<Member[]>([]);
+  const [members, setMembersState] = useState<Member[]>([]);
+  // 成员表镜像：消息到达的事件回调是长驻闭包，读 state 只能拿到旧值；
+  // 代发的公屏消息不带资料，需要在到达的这一刻读「此刻」的成员表把昵称/头像/角色定格到消息上
+  const membersRef = useRef<Member[]>([]);
+  const setMembers = useCallback((update: SetStateAction<Member[]>) => {
+    setMembersState((prev) => {
+      const next = typeof update === "function" ? update(prev) : update;
+      membersRef.current = next;
+      return next;
+    });
+  }, []);
   const [messages, setMessagesState] = useState<VoiceRoomMessage[]>([]);
   // 消息状态镜像进会话级缓存：发送回执按 localId 查缓存替换本地回显，
   // 不同步的话自己发的消息会一直停留在客户端临时 id 上（对齐语聊房 useVoiceRoomMessages）
@@ -538,7 +548,16 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     // 进房不拉云端历史（对齐 PC 端 CHANNEL 房跳过 fetchRoomMessages）；会话内重进
     // 同房从模块缓存整体恢复，首进/切到新缓存为空时只展示进房后的实时消息
     const stopCachedAppends = subscribeCachedVoiceChatAppends(chatroomId, (message) => {
-      setMessages((items) => [...items.filter((item) => item.id !== message.id && !(message.orderInviteId && item.orderInviteId === message.orderInviteId)), message].slice(-500));
+      setMessages((items) => {
+        // 同一订单被新消息顶替时继承旧消息的资料快照，避免资料完整的消息被空资料消息覆盖
+        const previous = message.orderInviteId
+          ? items.find((item) => item.orderInviteId && item.orderInviteId === message.orderInviteId)
+          : undefined;
+        const merged = previous
+          ? { ...message, nickname: message.nickname || previous.nickname, avatar: message.avatar || previous.avatar, roleName: message.roleName || previous.roleName, roleCode: message.roleCode || previous.roleCode }
+          : message;
+        return [...items.filter((item) => item.id !== merged.id && !(message.orderInviteId && item.orderInviteId === message.orderInviteId)), merged].slice(-500);
+      });
     });
     // 清除旧版本按订单列表补出的历史卡片，只保留房间实际收到的消息。
     const cachedMessages = getCachedVoiceChatMessages(chatroomId).filter((message) =>
@@ -675,8 +694,25 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         if (message.orderInviteId) {
           queryClient.invalidateQueries({ queryKey: ["room-order-invite", message.orderInviteId, user?.id] });
         }
-        // localId 一并去重：自己发送的消息回执到达时替换掉本地回显，避免重复
-        setMessages((items) => [...items.filter((item) => item.id !== message.id && item.id !== message.localId && !(message.orderInviteId && item.orderInviteId === message.orderInviteId)), { ...message, kind: "chat" as const }].slice(-500));
+        // localId 一并去重：自己发送的消息回执到达时替换掉本地回显，避免重复。
+        // 历史气泡是发出那一刻的定格：服务端代发的公屏消息只带 senderUserId、不带昵称头像，
+        // 必须在消息到达的这一刻把当时的资料（同订单旧消息的快照 → 当前在房成员）固化到消息上，
+        // 之后渲染只读消息自身，不再查「当前在房成员」——否则接待退房后历史气泡的头像/角色标签会跟着消失
+        setMessages((items) => {
+          const previous = message.orderInviteId
+            ? items.find((item) => item.orderInviteId && item.orderInviteId === message.orderInviteId)
+            : undefined;
+          const member = message.userId ? membersRef.current.find((entry) => String(entry.userId) === String(message.userId)) : undefined;
+          const merged: VoiceRoomMessage = {
+            ...message,
+            kind: "chat" as const,
+            nickname: message.nickname || previous?.nickname || member?.nickname,
+            avatar: message.avatar || previous?.avatar || member?.headImage,
+            roleName: previous?.roleName || member?.roleName,
+            roleCode: previous?.roleCode || member?.roleCode,
+          };
+          return [...items.filter((item) => item.id !== merged.id && item.id !== message.localId && !(message.orderInviteId && item.orderInviteId === message.orderInviteId)), merged].slice(-500);
+        });
       }
     });
     return () => { active = false; messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopCachedAppends(); stopEntries(); stopMembers(); stopPrivateOrderMessages(); unsubscribe(); };
@@ -1267,6 +1303,42 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   // 麦克风开关状态（对齐 PC 端 micOpen）：在麦以席位闭麦状态为准，未在麦看开麦偏好
   const selfSeat = mic?.seats.find((item) => String(item.userId) === String(user?.id));
   const micOpen = selfSeat ? (!selfSeat.muted && !micSuppressed) : micOpenPreference;
+
+  // 历史气泡的资料回填：屏幕卸载期间到达的消息（最小化时的公屏消息、代发的下单通知）不经过屏内的到达处理，
+  // 可能没带上发送者资料。成员表每次更新后，把仍缺资料的消息用「此刻」的成员资料补齐并写死到消息上；
+  // 只补缺的字段、不覆盖已有快照，所以气泡一旦有了资料就不再随成员进出变化
+  useEffect(() => {
+    if (!members.length) {
+      return;
+    }
+    setMessages((items) => {
+      let changed = false;
+      const byId = new Map(members.map((member) => [String(member.userId), member]));
+      const next = items.map((item) => {
+        if (!item.userId || (item.nickname && item.avatar && item.roleName && item.roleCode)) {
+          return item;
+        }
+        const member = byId.get(String(item.userId));
+        if (!member) {
+          return item;
+        }
+        const filled = {
+          ...item,
+          nickname: item.nickname || member.nickname,
+          avatar: item.avatar || member.headImage,
+          roleName: item.roleName || member.roleName,
+          roleCode: item.roleCode || member.roleCode,
+        };
+        if (filled.nickname === item.nickname && filled.avatar === item.avatar && filled.roleName === item.roleName && filled.roleCode === item.roleCode) {
+          return item;
+        }
+        changed = true;
+        return filled;
+      });
+      return changed ? next : items;
+    });
+  }, [members, setMessages]);
+
   return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, voiceConnection, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword: (value: string, blockedRoomId?: string) => { if (blockedRoomId) { setTargetRoomId(blockedRoomId); } setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1), targetRoomId, passwordBlockedRoom };
 }
 
