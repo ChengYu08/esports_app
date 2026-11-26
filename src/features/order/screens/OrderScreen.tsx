@@ -75,6 +75,7 @@ import type {
   OrderScope,
 } from "../order.types";
 import { getPaymentDeadline } from "../payment-countdown";
+import { canRunOrderAction } from "../order-permissions";
 import type { ExamOrderFilter, ExamRole } from "../exam-order-query";
 import {
   buildOrderTopTabs,
@@ -256,6 +257,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   // 用 useCallback 固定回调引用，保证 OrderCard 的 memo 不被每次渲染的新闭包击穿
   const handleOrderAction = useCallback(
     async (item: OrderItemModel, action: OrderActionKey) => {
+      if (!canRunOrderAction(item, useAuthStore.getState().user?.id)) {
+        return;
+      }
       if (action === "transferApply") {
         await openTransferApplication(item.id);
         return;
@@ -387,7 +391,7 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   /** 一单多陪选人确认：提交参与陪玩后立即开始服务，就地刷新该单卡片 */
   const confirmMultiCompanions = async (userIds: number[]) => {
     const target = multiSelectTarget;
-    if (!target || !token || multiSelectSubmitting) {
+    if (!target || !token || multiSelectSubmitting || !canRunOrderAction(target, useAuthStore.getState().user?.id)) {
       return;
     }
     setMultiSelectSubmitting(true);
@@ -409,6 +413,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
 
   const confirmReject = async () => {
     if (!rejectTarget || !token || pendingOrderRef.current) {
+      return;
+    }
+    if (!canRunOrderAction(rejectTarget, useAuthStore.getState().user?.id)) {
       return;
     }
     if (useAuthStore.getState().accessToken !== token) {
@@ -445,7 +452,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   };
 
   const confirmCancel = async () => {
-    if (!cancelTarget || !token) return;
+    if (!cancelTarget || !token || !canRunOrderAction(cancelTarget, useAuthStore.getState().user?.id)) {
+      return;
+    }
     const target = cancelTarget;
     setCancelTarget(null);
     try {
@@ -468,6 +477,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
     if (!completeTarget || !token || completing) {
       return;
     }
+    if (!canRunOrderAction(completeTarget, useAuthStore.getState().user?.id)) {
+      return;
+    }
     const target = completeTarget;
     setCompleting(true);
     try {
@@ -488,6 +500,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
 
   const confirmFree = async (freeHours?: number) => {
     if (!freeTarget || !token || freeSubmitting) {
+      return;
+    }
+    if (!canRunOrderAction(freeTarget, useAuthStore.getState().user?.id)) {
       return;
     }
     if (freeHours == null) {
@@ -524,9 +539,11 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   // 点击卡片跳转：签名接收 item，保持稳定引用以配合 OrderCard 的 memo
   const handleOrderPress = useCallback(
     (order: OrderItemModel) => {
-      if (scope !== "accept" && order.requestNo)
+      if (order.requestNo && (order.scope ?? scope) === "dispatch") {
         router.push(`/order/dispatch/${encodeURIComponent(order.requestNo)}`);
-      else router.push(`/order/${order.id}?scope=${scope}`);
+      } else {
+        router.push(`/order/${order.id}?scope=${order.scope ?? scope}`);
+      }
     },
     [scope],
   );

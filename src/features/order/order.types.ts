@@ -46,6 +46,8 @@ export type MultiCompanionCandidateModel = {
 
 export type OrderItemModel = {
   id: string;
+  /** 保留订单视角，确认弹窗切换标签后仍按原视角校验操作权限。 */
+  scope?: OrderScope;
   orderNo?: string;
   status: OrderStatus;
   statusLabel: string;
