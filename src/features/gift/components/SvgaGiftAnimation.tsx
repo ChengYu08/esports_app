@@ -1,50 +1,31 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
-import { createSvgaGiftDocument } from "../svga-gift-document";
+import { getCachedSvgaDocument, loadSvgaDocument } from "../svga-gift-cache";
 
 const LOAD_TIMEOUT_MS = 5000;
 const PLAYBACK_TIMEOUT_MS = 30_000;
 
-async function loadSvgaDocument(url: string, signal: AbortSignal) {
-  if (!/^https?:\/\//i.test(url)) {
-    throw new Error("无效的礼物动效资源地址");
-  }
-  // 通过原生网络下载素材，播放不依赖 CDN 的跨域配置。
-  const response = await fetch(url, { signal, credentials: "omit" });
-  if (!response.ok) {
-    throw new Error("礼物动效下载失败");
-  }
-  const blob = await response.blob();
-  try {
-    const base64 = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(reader.error);
-      reader.onload = () => {
-        const dataUrl = reader.result;
-        if (typeof dataUrl === "string" && dataUrl.includes(";base64,")) {
-          resolve(dataUrl.slice(dataUrl.indexOf(",") + 1));
-        } else {
-          reject(new Error("礼物动效资源读取失败"));
-        }
-      };
-      reader.readAsDataURL(blob);
-    });
-    return createSvgaGiftDocument(base64);
-  } finally {
-    (blob as Blob & { close?: () => void }).close?.();
-  }
-}
-
-export function SvgaGiftAnimation({ url, onFinished, onUnavailable }: {
+type Props = {
   url: string;
   onFinished: () => void;
   onUnavailable: () => void;
-}) {
-  const [html, setHtml] = useState<string>();
+};
+
+export function SvgaGiftAnimation(props: Props) {
+  return <SvgaGiftPlayer key={props.url} {...props} />;
+}
+
+function SvgaGiftPlayer({ url, onFinished, onUnavailable }: Props) {
+  const [html, setHtml] = useState<string | undefined>(() => getCachedSvgaDocument(url));
+  const source = useMemo(() => html ? { html } : undefined, [html]);
   const state = useRef<"loading" | "playing" | "settled">("loading");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const callbacks = useRef({ onFinished, onUnavailable });
+  useEffect(() => {
+    callbacks.current = { onFinished, onUnavailable };
+  }, [onFinished, onUnavailable]);
   const settle = useCallback((failed: boolean) => {
     if (state.current === "settled") {
       return;
@@ -53,26 +34,27 @@ export function SvgaGiftAnimation({ url, onFinished, onUnavailable }: {
     state.current = "settled";
     clearTimeout(timer.current);
     if (useFallback) {
-      onUnavailable();
+      callbacks.current.onUnavailable();
     } else {
-      onFinished();
+      callbacks.current.onFinished();
     }
-  }, [onFinished, onUnavailable]);
+  }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
     timer.current = setTimeout(() => settle(true), LOAD_TIMEOUT_MS);
-    loadSvgaDocument(url, controller.signal).then((document) => {
-      if (!controller.signal.aborted && state.current === "loading") {
+    loadSvgaDocument(url).then((document) => {
+      if (active && state.current === "loading") {
         setHtml(document);
       }
     }).catch(() => {
-      if (!controller.signal.aborted) {
+      if (active) {
         settle(true);
       }
     });
     return () => {
-      controller.abort();
+      // 下载由预加载与播放共享；关闭当前舞台不能取消其他使用者的素材请求。
+      active = false;
       clearTimeout(timer.current);
     };
   }, [settle, url]);
@@ -87,12 +69,12 @@ export function SvgaGiftAnimation({ url, onFinished, onUnavailable }: {
     }
   }
 
-  if (!html) {
+  if (!source) {
     return null;
   }
   return (
     <WebView
-      source={{ html }}
+      source={source}
       style={styles.webview}
       containerStyle={StyleSheet.absoluteFill}
       originWhitelist={["*"]}

@@ -1,5 +1,6 @@
 import type { RoomGiftOrder } from "@/features/gift/gift.api";
 import { useRoomGifts } from "@/features/gift/use-room-gifts";
+import { useRoomGiftPreview } from "@/features/gift/use-room-gift-preview";
 import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
 import type { PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
 import { RoomGiftPlayback, measureGiftPoint, type RoomGiftPlaybackEntry } from "@/features/gift/components/RoomGiftPlayback";
@@ -354,6 +355,7 @@ export default function VoiceRoomScreen() {
   const roomTitle = room?.roomName || "语聊房";
   const roomGiftKey = roomId && room && room.roomType !== "CHANNEL" ? `${roomId}:${room.roomVersion}` : "";
   const canOpenRoomGift = Boolean(roomGiftKey && currentUser?.id && accessToken);
+  const giftPreview = useRoomGiftPreview(isFocused && canOpenRoomGift ? `${roomGiftKey}:${currentUser?.id}` : "", giftOriginRef);
   const roomGiftVisible = canOpenRoomGift && openedRoomGift?.roomKey === roomGiftKey;
   const roomGiftEntries = giftPlayback?.roomKey === roomGiftKey ? giftPlayback.entries : EMPTY_GIFT_PLAYBACK;
   const micGiftRecipientIds = useMemo(() => new Set(members.filter(({ userId }) => userId !== "invite").map(({ userId }) => userId)), [members]);
@@ -434,16 +436,16 @@ export default function VoiceRoomScreen() {
     });
   }, [followLatestMessage, roomGiftKey]);
   const roomGifts = useRoomGifts(roomGiftKey, chatroomId, handleRoomGiftSent);
-  const roomGiftOrders = roomGifts.orders;
+  const roomGiftNotices = roomGifts.notices;
   const messagesWithGifts = useMemo(() => {
-    if (!roomGiftOrders.length) {
+    if (!roomGiftNotices.length) {
       return messages;
     }
-    const gifts = roomGiftOrders.slice(-80).map((gift): VoiceRoomMessage => ({
+    const gifts = roomGiftNotices.map((gift): VoiceRoomMessage => ({
       id: gift.id, kind: "gift", text: gift.gift.name, sentAt: gift.sentAt, gift,
     }));
     return [...messages, ...gifts].sort((left, right) => left.sentAt - right.sentAt).slice(-80);
-  }, [messages, roomGiftOrders]);
+  }, [messages, roomGiftNotices]);
 
 
   const isOwner =
@@ -1351,7 +1353,7 @@ export default function VoiceRoomScreen() {
           />
         ) : roomGiftVisible && room && currentUser && accessToken ? (
           <VoiceRoomGiftPanel
-            key={roomGiftKey}
+            key={`gift-panel:${roomGiftKey}`}
             ref={giftPanelRef}
             giftOriginRef={giftOriginRef}
             roomId={String(room.id)}
@@ -1364,6 +1366,7 @@ export default function VoiceRoomScreen() {
             onClose={closeRoomGift}
             onRecharge={openRoomGiftRecharge}
             onSent={roomGifts.acceptGift}
+            onSendStart={giftPreview.start}
           />
         ) : (
           <VoiceRoomToolbar
@@ -1399,10 +1402,14 @@ export default function VoiceRoomScreen() {
             onSelectCompanion={openSelectCompanion}
           />
         )}
-        {canOpenRoomGift && isFocused && (roomGiftVisible || roomGiftEntries.length > 0) ? (
+        {canOpenRoomGift && isFocused && (roomGiftVisible || roomGiftEntries.length > 0 || giftPreview.entries.length > 0) ? (
           <RoomGiftPlayback
-            key={roomGiftKey}
+            key={`gift-playback:${roomGiftKey}`}
             entries={roomGiftEntries}
+            previewEntries={giftPreview.entries}
+            previewedIds={giftPreview.ids}
+            onPreviewStarted={giftPreview.markStarted}
+            onPreviewFinished={giftPreview.finish}
             scene="voice-room"
             viewport={giftViewport}
             senderId={String(currentUser?.id)}

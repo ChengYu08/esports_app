@@ -1,22 +1,18 @@
-import { Image } from "expo-image";
-import { useCallback, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
-import { Animated, Easing, StyleSheet, View, type ViewStyle } from "react-native";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { StyleSheet, View, type ViewStyle } from "react-native";
 
 import type { RoomGiftOrder } from "../gift.api";
-import { GiftAnimation, StaticGiftEffect } from "./GiftAnimation";
+import { GIFT_FLIGHT_LIFETIME_MS, type GiftPoint } from "../gift-trajectory";
+import { GiftAnimation } from "./GiftAnimation";
+import { RoomGiftFlight } from "./RoomGiftFlight";
 
-const FLIGHT_MS = 900;
-const AFTER_ANIMATION_MS = 200;
-const HALO_MS = 400;
-
-type Point = { x: number; y: number };
-type Flight = { from: Point; to: Point; userId: string };
+type Flight = { from: GiftPoint; to: GiftPoint; userId: string };
 export type RoomGiftPlaybackEntry = {
   order: RoomGiftOrder;
-  origin: Promise<Point | null>;
+  origin: Promise<GiftPoint | null>;
 };
 
-export function measureGiftPoint(view: View | null, center = true): Promise<Point | null> {
+export function measureGiftPoint(view: View | null, center = true): Promise<GiftPoint | null> {
   if (!view) {
     return Promise.resolve(null);
   }
@@ -31,6 +27,10 @@ export function measureGiftPoint(view: View | null, center = true): Promise<Poin
 
 type Props = {
   entries: RoomGiftPlaybackEntry[];
+  previewEntries?: RoomGiftPlaybackEntry[];
+  previewedIds?: ReadonlySet<string>;
+  onPreviewStarted?: (id: string) => void;
+  onPreviewFinished?: (id: string) => void;
   scene: "channel-room" | "voice-room";
   viewport: Pick<ViewStyle, "top" | "bottom" | "height">;
   senderId: string;
@@ -41,7 +41,7 @@ type Props = {
   onFinished: (id: string) => void;
 };
 
-export function RoomGiftPlayback({ entries, scene, viewport, onFinished, ...props }: Props) {
+export function RoomGiftPlayback({ entries, previewEntries, previewedIds, onPreviewStarted, onPreviewFinished, scene, viewport, onFinished, ...props }: Props) {
   const [finishedEffects, setFinishedEffects] = useState<ReadonlySet<string>>(() => new Set());
   const playing = entries.find(({ order }) => order.gift.mobileAnimationUrl && !finishedEffects.has(order.id))?.order;
   const playingId = playing?.id;
@@ -63,10 +63,19 @@ export function RoomGiftPlayback({ entries, scene, viewport, onFinished, ...prop
   }, [onFinished]);
   return (
     <>
+      {onPreviewFinished ? previewEntries?.map((entry) => (
+        <GiftFlightLayer key={`preview:${entry.order.id}`} entry={entry} effectFinished onStarted={onPreviewStarted} onFinished={onPreviewFinished} {...props} />
+      )) : null}
       {entries.map((entry) => (
-        !entry.order.gift.mobileAnimationUrl || finishedEffects.has(entry.order.id) ? (
-          <GiftFlightLayer key={entry.order.id} entry={entry} viewport={viewport} onFinished={finishGift} {...props} />
-        ) : null
+        <GiftFlightLayer
+          key={entry.order.id}
+          entry={entry}
+          effectFinished={!entry.order.gift.mobileAnimationUrl || finishedEffects.has(entry.order.id)}
+          skipFlight={previewedIds?.has(entry.order.id)}
+          waitForPreview={previewEntries?.some(({ order }) => order.id === entry.order.id)}
+          onFinished={finishGift}
+          {...props}
+        />
       ))}
       {playing ? (
         <View pointerEvents="box-none" style={[styles.stage, viewport]}>
@@ -78,33 +87,52 @@ export function RoomGiftPlayback({ entries, scene, viewport, onFinished, ...prop
 }
 
 function GiftFlightLayer({
-  entry, viewport, senderId, getSeat, micRecipientIds, giftButtonRef, panelVisible, onFinished,
-}: Omit<Props, "entries" | "scene"> & { entry: RoomGiftPlaybackEntry }) {
+  entry, effectFinished, skipFlight = false, waitForPreview = false, onStarted, senderId, getSeat, micRecipientIds, giftButtonRef, panelVisible, onFinished,
+}: Pick<Props, "senderId" | "getSeat" | "micRecipientIds" | "giftButtonRef" | "panelVisible" | "onFinished"> & {
+  entry: RoomGiftPlaybackEntry; effectFinished: boolean; skipFlight?: boolean; waitForPreview?: boolean; onStarted?: (id: string) => void;
+}) {
   const { order } = entry;
   const root = useRef<View>(null);
-  const hasAnimation = Boolean(order.gift.mobileAnimationUrl);
-  const [effectFinished, setEffectFinished] = useState(hasAnimation);
-  const [flightFinished, setFlightFinished] = useState(order.sender.userId !== senderId);
-  const [flight, setFlight] = useState<Flight | null>(null);
-  const finishLightEffect = useCallback(() => setEffectFinished(true), []);
-  const measureFlight = useEffectEvent(async (userId: string) => {
-    const seat = getSeat(userId);
-    if (!seat) {
-      return null;
+  const [finishedFlying, setFlightFinished] = useState(order.sender.userId !== senderId);
+  const flightFinished = skipFlight || finishedFlying;
+  const [flights, setFlights] = useState<Flight[]>([]);
+  const imageUrl = order.gift.iconUrl || order.gift.staticResourceUrl;
+  const measureFlights = useEffectEvent(async (): Promise<Flight[] | null> => {
+    if (!imageUrl) {
+      return [];
     }
-    const [from, to, offset] = await Promise.all([
+    const targets = [...new Set(order.recipients.map(({ userId }) => userId))]
+      .filter((userId) => micRecipientIds.has(userId))
+      .flatMap((userId) => {
+        const seat = getSeat(userId);
+        return seat ? [{ userId, seat }] : [];
+      });
+    if (!targets.length) {
+      return [];
+    }
+    const [from, offset, seats] = await Promise.all([
       panelVisible
         ? entry.origin.then((origin) => origin ?? measureGiftPoint(giftButtonRef.current))
         : measureGiftPoint(giftButtonRef.current).then((origin) => origin ?? entry.origin),
-      measureGiftPoint(seat),
       measureGiftPoint(root.current, false),
+      Promise.all(targets.map(async ({ userId, seat }) => ({ userId, seat, to: await measureGiftPoint(seat) }))),
     ]);
-    if (!from || !to || !offset || getSeat(userId) !== seat) {
+    if (!from || !offset) {
       return null;
     }
-    const relative = (point: Point) => ({ x: point.x - offset.x, y: point.y - offset.y });
-    return { from: relative(from), to: relative(to), userId };
+    if (seats.every(({ to }) => !to)) {
+      return null;
+    }
+    const relative = (point: GiftPoint) => ({ x: point.x - offset.x, y: point.y - offset.y });
+    return seats.flatMap(({ userId, seat, to }) => to && getSeat(userId) === seat && micRecipientIds.has(userId)
+      ? [{ from: relative(from), to: relative(to), userId }] : []);
   });
+
+  useEffect(() => {
+    if (flights.length > 0) {
+      onStarted?.(order.id);
+    }
+  }, [flights.length, onStarted, order.id]);
 
   useEffect(() => {
     if (!effectFinished || !flightFinished) {
@@ -113,102 +141,50 @@ function GiftFlightLayer({
     onFinished(order.id);
   }, [effectFinished, flightFinished, onFinished, order.id]);
 
-  useEffect(() => {
-    if (order.sender.userId !== senderId) {
+  useLayoutEffect(() => {
+    if (skipFlight || waitForPreview || order.sender.userId !== senderId) {
       return;
     }
     let active = true;
-    let recipientIndex = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    async function nextRecipient() {
-      const recipient = order.recipients[recipientIndex++];
-      if (!recipient) {
-        setFlight(null);
-        setFlightFinished(true);
-        return;
-      }
-      const points = await measureFlight(recipient.userId);
+    async function startFlights(attempt = 0) {
+      const next = await measureFlights();
       if (!active) {
         return;
       }
-      if (points) {
-        setFlight(points);
-        timer = setTimeout(nextRecipient, FLIGHT_MS + HALO_MS);
+      // 刚挂载的原生节点可能尚未给出尺寸，短暂重试，不能把未播放误记成已播放。
+      if (next === null && attempt < 3) {
+        timer = setTimeout(() => { startFlights(attempt + 1); }, 50);
         return;
       }
-      nextRecipient();
+      if (!next?.length) {
+        setFlightFinished(true);
+        return;
+      }
+      // 同笔赠送的所有麦上目标同时飞行，不等待素材舞台播完，也不按数量重复轨迹。
+      setFlights(next);
+      timer = setTimeout(() => {
+        setFlights([]);
+        setFlightFinished(true);
+      }, GIFT_FLIGHT_LIFETIME_MS);
     }
-    timer = setTimeout(nextRecipient, hasAnimation ? AFTER_ANIMATION_MS : 0);
+    startFlights();
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [hasAnimation, order.recipients, order.sender.userId, senderId]);
+  }, [order.sender.userId, senderId, skipFlight, waitForPreview]);
 
   return (
     <View ref={root} collapsable={false} pointerEvents="box-none" style={styles.overlay}>
-      {flight && micRecipientIds.has(flight.userId) ? <FlyingGift key={flight.userId} flight={flight} gift={order.gift} /> : null}
-      {!effectFinished ? (
-        <View pointerEvents="none" style={[styles.lightStage, viewport]}>
-          <StaticGiftEffect gift={{ ...order.gift, id: order.id }} onFinished={finishLightEffect} />
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-function FlyingGift({ flight, gift }: { flight: Flight; gift: RoomGiftOrder["gift"] }) {
-  const [travel] = useState(() => new Animated.Value(0));
-  const [halo] = useState(() => new Animated.Value(0));
-  const { from, to } = flight;
-  const midX = (from.x + to.x) / 2 + 28;
-  const midY = (from.y + to.y) / 2 - 38;
-
-  useEffect(() => {
-    const animation = Animated.sequence([
-      Animated.timing(travel, { toValue: 1, duration: FLIGHT_MS, easing: Easing.inOut(Easing.quad), useNativeDriver: true, isInteraction: false }),
-      Animated.timing(halo, { toValue: 1, duration: HALO_MS, useNativeDriver: true, isInteraction: false }),
-    ]);
-    animation.start();
-    return () => animation.stop();
-  }, [halo, travel]);
-
-  function translate(offset: number, delay: number) {
-    return [
-      { translateX: travel.interpolate({ inputRange: [delay, 0.5, 1], outputRange: [from.x - offset, midX - offset, to.x - offset], extrapolate: "clamp" }) },
-      { translateY: travel.interpolate({ inputRange: [delay, 0.5, 1], outputRange: [from.y - offset, midY - offset, to.y - offset], extrapolate: "clamp" }) },
-    ];
-  }
-
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {[0.24, 0.16, 0.08].map((delay, index) => (
-        <Animated.View key={delay} style={[styles.spark, {
-          opacity: travel.interpolate({ inputRange: [0, delay, 0.5, 1], outputRange: [0, 0, 0.34 + index * 0.2, 0] }),
-          transform: translate(4, delay),
-        }]} />
-      ))}
-      <Animated.View style={[styles.flying, {
-        opacity: travel.interpolate({ inputRange: [0, 0.88, 1], outputRange: [1, 1, 0] }),
-        transform: translate(18, 0),
-      }]}>
-        <Image source={gift.iconUrl} style={styles.picture} contentFit="contain" />
-      </Animated.View>
-      <Animated.View style={[styles.halo, {
-        left: to.x - 20, top: to.y - 20,
-        opacity: halo.interpolate({ inputRange: [0, 0.14, 1], outputRange: [0, 1, 0] }),
-        transform: [{ scale: halo.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1.48] }) }],
-      }]} />
+      {imageUrl && !skipFlight ? flights.filter(({ userId }) => micRecipientIds.has(userId)).map((flight) => (
+        <RoomGiftFlight key={flight.userId} from={flight.from} to={flight.to} imageUrl={imageUrl} />
+      )) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, zIndex: 5 },
+  overlay: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, zIndex: 7 },
   stage: { position: "absolute", left: 0, right: 0, zIndex: 6 },
-  lightStage: { position: "absolute", left: 0, right: 0, justifyContent: "center", alignItems: "center" },
-  flying: { position: "absolute", top: 0, left: 0 },
-  picture: { width: 36, height: 36 },
-  spark: { position: "absolute", top: 0, left: 0, width: 8, height: 8, borderRadius: 4, backgroundColor: "#FFD269" },
-  halo: { position: "absolute", width: 40, height: 40, borderRadius: 20, borderWidth: 2, borderColor: "#FFD878", backgroundColor: "#FFE9A321" },
 });

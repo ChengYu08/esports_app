@@ -1,5 +1,6 @@
 import { fetchRoomGiftRecords, nextGiftPage, type RoomGiftOrder, type RoomGiftRecipient } from "@/features/gift/gift.api";
 import { useRoomGifts } from "@/features/gift/use-room-gifts";
+import { useRoomGiftPreview } from "@/features/gift/use-room-gift-preview";
 import { useAuthStore } from "@esports/auth";
 import { ChevronRight16Regular, Dismiss24Regular, Gift20Regular } from "@fluentui/react-native-icons";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -154,6 +155,7 @@ export default function ChannelLobbyScreen() {
   const [giftPlayback, setGiftPlayback] = useState<RoomGiftPlaybackEntry[]>([]);
   const giftPanelRef = useRef<PrivateGiftSheetHandle>(null);
   const giftOriginRef = useRef<View>(null);
+  const giftPreview = useRoomGiftPreview(isFocused && giftRoomKey ? `${giftRoomKey}:${selfUserId}` : "", giftOriginRef);
   const giftButtonRef = useRef<View>(null);
   const giftSeats = useRef(new Map<string, View>());
   const roomMembers = useMemo(() => new Map(members.map((member) => [String(member.userId), member])), [members]);
@@ -700,6 +702,7 @@ export default function ChannelLobbyScreen() {
                 onClose={closeGiftPanel}
                 onRecharge={openGiftRecharge}
                 onSent={roomGifts.acceptGift}
+                onSendStart={giftPreview.start}
               />
             </>
           ) : null}
@@ -757,6 +760,10 @@ export default function ChannelLobbyScreen() {
           {giftRoomKey && isFocused ? (
             <RoomGiftPlayback
               entries={giftPlayback}
+              previewEntries={giftPreview.entries}
+              previewedIds={giftPreview.ids}
+              onPreviewStarted={giftPreview.markStarted}
+              onPreviewFinished={giftPreview.finish}
               scene="channel-room"
               viewport={{ top: insets.top + 44, bottom: toolbarBottom + 48 }}
               senderId={String(selfUserId)}

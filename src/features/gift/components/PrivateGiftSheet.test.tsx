@@ -6,12 +6,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { showToast } from "@/shared/ui/app-toast";
-import type { GiftReceipt, PrivateGiftShop } from "../gift.api";
+import type { GiftReceipt, PrivateGiftShop, RoomGiftOrder } from "../gift.api";
 import type { PrivateGiftSheetHandle } from "./PrivateGiftSheet";
 
-const { send, sendRoom, exchange, invalidateQueries, randomUUID, wallet, refetchShop, catalog, profile } = vi.hoisted(() => ({
+const { send, sendRoom, exchange, invalidateQueries, randomUUID, wallet, refetchShop, catalog, profile, preloadSvgaGift } = vi.hoisted(() => ({
   send: vi.fn(),
   sendRoom: vi.fn(),
+  preloadSvgaGift: vi.fn(),
   exchange: vi.fn(),
   invalidateQueries: vi.fn(),
   randomUUID: vi.fn(() => "gift-request-1"),
@@ -38,6 +39,9 @@ vi.mock("../gift.api", async (importOriginal) => ({
   exchangeGiftBamboo: exchange,
 }));
 vi.mock("expo-crypto", () => ({ randomUUID }));
+vi.mock("../svga-gift-cache", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../svga-gift-cache")>(), preloadSvgaGift,
+}));
 vi.mock("expo-image", () => ({ Image: "AnimationImage" }));
 vi.mock("react-native-webview", () => ({ WebView: "WebView" }));
 vi.mock("expo-linear-gradient", () => ({ LinearGradient: "LinearGradient" }));
@@ -69,7 +73,7 @@ vi.mock("react-native", () => ({
   ActivityIndicator: "Indicator",
   AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
   BackHandler: { addEventListener: () => ({ remove: vi.fn() }) },
-  Easing: { linear: vi.fn(), quad: vi.fn(), inOut: vi.fn() },
+  Easing: { linear: vi.fn(), quad: vi.fn(), inOut: vi.fn(), bezier: vi.fn() },
   Keyboard: { dismiss: vi.fn(), addListener: () => ({ remove: vi.fn() }) },
   FlatList: "List", KeyboardAvoidingView: "KeyboardAvoider", Modal: "Modal", Pressable: "Pressable",
   ScrollView: "ScrollView", Text: "Text", TextInput: "TextInput", View: "View",
@@ -84,10 +88,14 @@ vi.mock("react-native", () => ({
     Value: class { interpolate() { return 0; } },
     View: "AnimatedView",
     sequence: () => ({ start: vi.fn(), stop: vi.fn() }),
-    timing: (_: unknown, { duration }: { duration: number }) => {
+    parallel: (animations: { start: () => void; stop: () => void }[]) => ({
+      start: () => animations.forEach((animation) => animation.start()),
+      stop: () => animations.forEach((animation) => animation.stop()),
+    }),
+    timing: (_: unknown, { duration, delay = 0 }: { duration: number; delay?: number }) => {
       let timer: ReturnType<typeof setTimeout>;
       return {
-        start: (done: (result: { finished: boolean }) => void) => { timer = setTimeout(() => done({ finished: true }), duration); },
+        start: (done?: (result: { finished: boolean }) => void) => { timer = setTimeout(() => done?.({ finished: true }), delay + duration); },
         stop: () => clearTimeout(timer),
       };
     },
@@ -185,6 +193,74 @@ async function tapRoomGift(label = "赠送礼物") {
     await control.onPress();
   });
 }
+
+const roomRecipients = [{ userId: "71", nickname: "小菲" }, { userId: "82", nickname: "小周" }];
+
+function roomSheet(active = true, recipients = roomRecipients, onSendStart?: (order: RoomGiftOrder) => () => void) {
+  return <PrivateGiftSheet
+    active={active}
+    token={props.token}
+    senderId={props.senderId}
+    senderName={props.senderName}
+    onClose={props.onClose}
+    onRecharge={props.onRecharge}
+    room={{ roomId: "88", source: "ROOM_BAR", recipients, recipientBar: null, bottomInset: 16, onSent: props.onSent, onSendStart }}
+  />;
+}
+
+it("打开面板和切换礼物时提前加载 SVGA，不触发送礼请求", async () => {
+  const second = { ...defaultCatalog.categories[0].gifts[0], giftId: "43", mobileAnimationUrl: "https://example.test/next.svga" };
+  catalog.data = { ...defaultCatalog, categories: [{ ...defaultCatalog.categories[0], gifts: [...defaultCatalog.categories[0].gifts, second] }] };
+  await act(async () => { renderer = create(<PrivateGiftSheet {...props} />); });
+  expect(preloadSvgaGift).toHaveBeenCalledWith("https://example.test/gift.svga");
+  await act(async () => { giftTile("43").onPress(); });
+  expect(preloadSvgaGift).toHaveBeenLastCalledWith(second.mobileAnimationUrl);
+  expect(send).not.toHaveBeenCalled();
+  expect(sendRoom).not.toHaveBeenCalled();
+  preloadSvgaGift.mockClear();
+  await act(async () => { renderer!.update(<PrivateGiftSheet {...props} active={false} />); });
+  expect(preloadSvgaGift).not.toHaveBeenCalled();
+});
+
+it("点击赠送时先触发飞行，接口未返回不展示成功公屏", async () => {
+  useRoomCatalog();
+  let resolve!: (sent: Map<string, string>) => void;
+  sendRoom.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+  const cancel = vi.fn();
+  const start = vi.fn(() => cancel);
+  await act(async () => { renderer = create(roomSheet(true, roomRecipients, start)); });
+  let pending: Promise<void> | undefined;
+  await act(async () => {
+    const control = button("赠送礼物").props;
+    control.onPressIn();
+    pending = control.onPress();
+  });
+  expect(start).toHaveBeenCalledOnce();
+  expect(start.mock.invocationCallOrder[0]).toBeLessThan(sendRoom.mock.invocationCallOrder[0]);
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({ id: "gift-room-gift-request-1", quantity: 1, recipients: roomRecipients }));
+  expect(props.onSent).not.toHaveBeenCalled();
+  await act(async () => {
+    resolve(new Map(roomRecipients.map(({ userId }) => [userId, `order-${userId}`])));
+    await pending;
+  });
+  expect(props.onSent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "gift-room-gift-request-1", quantity: 1 }));
+  expect(cancel).not.toHaveBeenCalled();
+});
+
+it("请求失败取消即时飞行，不写入成功公屏或重复扣费", async () => {
+  useRoomCatalog();
+  const { GiftSendRejectedError } = await import("../gift.api");
+  sendRoom.mockRejectedValueOnce(new GiftSendRejectedError("收礼人已离开房间"));
+  const cancel = vi.fn();
+  const start = vi.fn(() => cancel);
+  await act(async () => { renderer = create(roomSheet(true, roomRecipients, start)); });
+  await tapRoomGift();
+  expect(start).toHaveBeenCalledOnce();
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(sendRoom).toHaveBeenCalledOnce();
+  expect(props.onSent).not.toHaveBeenCalled();
+  expect(wallet.balance).toBe(9999);
+});
 
 it("合并连续点击，结果未知后即使余额已变动仍用原请求号重试", async () => {
   send.mockRejectedValueOnce(new Error("连接超时")).mockResolvedValueOnce(undefined);
@@ -548,6 +624,140 @@ it("语聊房面板打开后首批成员同步时默认选中，主动取消后�
   expect(props.onSent).toHaveBeenCalledWith(expect.objectContaining({ recipients: [recipient], quantity: 66 }));
 });
 
+it("语聊房长按礼物图标每秒给选中成员各送一个，松手停止并保留单击数量", async () => {
+  vi.useFakeTimers();
+  useRoomCatalog();
+  randomUUID.mockReturnValueOnce("room-gesture").mockReturnValueOnce("tile-1")
+    .mockReturnValueOnce("tile-2").mockReturnValueOnce("tile-3").mockReturnValueOnce("tap-after-tile");
+  const { VoiceRoomGiftPanel } = await import("@/features/voice-room/components/VoiceRoomGiftPanel");
+  const sender = { userId: props.senderId, nickname: props.senderName };
+  await act(async () => { renderer = create(
+    <VoiceRoomGiftPanel {...props} sender={sender} members={[sender, ...roomRecipients]} roomId="88" bottomInset={16} />,
+  ); });
+  await press("赠送数量，当前1");
+  await press(10);
+  const tile = giftTile("102");
+  expect(tile.accessibilityHint).toBe("长按每秒向选中成员各赠送一个");
+  expect(tile.delayLongPress).toBe(1000);
+  setTimeout(tile.onLongPress, tile.delayLongPress);
+  await act(async () => { await vi.advanceTimersByTimeAsync(999); });
+  expect(sendRoom).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(sendRoom).toHaveBeenCalledExactlyOnceWith("token", expect.objectContaining({
+    roomId: "88", source: "ROOM_BAR", giftId: "102", receiverIds: ["71", "82"], quantity: 1, requestNo: "tile-1",
+  }));
+  expect(giftTile("102").disabled).toBe(false);
+  expect(giftTile("101").disabled).toBe(true);
+  expect(button("连送中").props.disabled).toBe(true);
+  expect(button("赠送数量，当前10").props.disabled).toBe(true);
+  await act(async () => { await vi.advanceTimersByTimeAsync(999); });
+  expect(sendRoom).toHaveBeenCalledOnce();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1001); });
+  expect(sendRoom.mock.calls.map(([, action]) => [action.quantity, action.requestNo])).toEqual([
+    [1, "tile-1"], [1, "tile-2"], [1, "tile-3"],
+  ]);
+  expect(wallet.balance).toBe(9405);
+  expect(props.onSent).toHaveBeenCalledTimes(3);
+  expect(props.onSent).toHaveBeenLastCalledWith(expect.objectContaining({ recipients: roomRecipients, quantity: 1 }));
+  await act(async () => { tile.onPressOut(); tile.onPress(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(sendRoom).toHaveBeenCalledTimes(3);
+  expect(props.onClose).not.toHaveBeenCalled();
+  await tapRoomGift();
+  expect(sendRoom).toHaveBeenLastCalledWith("token", expect.objectContaining({ giftId: "102", quantity: 10 }));
+});
+
+it("语聊房图标连送在余额尚未刷新时也按收礼人数扣减手势预算", async () => {
+  vi.useFakeTimers();
+  useRoomCatalog(500);
+  sendRoom.mockImplementation(async () => new Map(roomRecipients.map(({ userId }) => [userId, `order-${userId}`])));
+  await act(async () => { renderer = create(roomSheet()); });
+  await press("赠送数量，当前1");
+  await press(10);
+  await act(async () => { await giftTile("102").onLongPress(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(sendRoom).toHaveBeenCalledTimes(2);
+  expect(sendRoom.mock.calls.every(([, action]) => action.quantity === 1 && action.receiverIds.length === 2)).toBe(true);
+  expect(renderer!.root.findByType(AppPrompt).props.message).toBe("钻石余额不足");
+  expect(props.onRecharge).not.toHaveBeenCalled();
+});
+
+it("语聊房图标连送请求未返回时不叠加请求，松手后只处理已发出的订单", async () => {
+  vi.useFakeTimers();
+  useRoomCatalog();
+  let confirmOrder: (orders: Map<string, string>) => void = () => undefined;
+  sendRoom.mockReturnValueOnce(new Promise<Map<string, string>>((resolve) => { confirmOrder = resolve; }));
+  await act(async () => { renderer = create(roomSheet()); });
+  const tile = giftTile("102");
+  await act(async () => { tile.onLongPress(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+  expect(sendRoom).toHaveBeenCalledOnce();
+  expect(giftTile("102").disabled).toBe(false);
+  await act(async () => {
+    tile.onPressOut();
+    confirmOrder(new Map([["71", "order-71"], ["82", "order-82"]]));
+  });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(sendRoom).toHaveBeenCalledOnce();
+  expect(props.onSent).toHaveBeenCalledOnce();
+  expect(props.onClose).not.toHaveBeenCalled();
+});
+
+it("语聊房没有选中收礼人时长按礼物不创建订单", async () => {
+  vi.useFakeTimers();
+  useRoomCatalog();
+  await act(async () => { renderer = create(roomSheet(true, [])); });
+  await act(async () => { await giftTile("102").onLongPress(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(sendRoom).not.toHaveBeenCalled();
+  expect(randomUUID).not.toHaveBeenCalled();
+  expect(showToast).toHaveBeenCalledWith("请先选择收礼人");
+});
+
+it.each(["离开页面", "切换收礼人"])("语聊房图标连送在%s后停止，恢复原状态也不会自动续送", async (change) => {
+  vi.useFakeTimers();
+  useRoomCatalog();
+  await act(async () => { renderer = create(roomSheet()); });
+  await act(async () => { await giftTile("102").onLongPress(); });
+  expect(sendRoom).toHaveBeenCalledOnce();
+  await act(async () => {
+    renderer!.update(change === "离开页面" ? roomSheet(false) : roomSheet(true, [roomRecipients[0]]));
+  });
+  await act(async () => { renderer!.update(roomSheet()); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(sendRoom).toHaveBeenCalledOnce();
+  expect(button("赠送礼物").props.disabled).toBe(false);
+});
+
+it("语聊房图标连送部分成功后停止，并只播放成功收礼人的礼物", async () => {
+  vi.useFakeTimers();
+  useRoomCatalog();
+  sendRoom.mockResolvedValueOnce(new Map([["71", "order-71"]]));
+  await act(async () => { renderer = create(roomSheet()); });
+  await act(async () => { await giftTile("102").onLongPress(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(sendRoom).toHaveBeenCalledOnce();
+  expect(renderer!.root.findByType(AppPrompt).props.message).toBe("已成功赠送给1人，1人赠送失败");
+  expect(props.onSent).toHaveBeenCalledWith(expect.objectContaining({ recipients: [roomRecipients[0]], quantity: 1 }));
+});
+
+it("语聊房图标连送结果未知时停止，重试沿用同一请求号核对订单", async () => {
+  vi.useFakeTimers();
+  useRoomCatalog();
+  randomUUID.mockReturnValueOnce("first-gesture").mockReturnValueOnce("unknown-order").mockReturnValueOnce("retry-gesture");
+  sendRoom.mockRejectedValueOnce(new Error("请求超时"));
+  await act(async () => { renderer = create(roomSheet()); });
+  await act(async () => { await giftTile("102").onLongPress(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(sendRoom).toHaveBeenCalledOnce();
+  expect(renderer!.root.findByType(AppPrompt).props.message).toContain("暂未确认送礼结果");
+  await act(async () => { renderer!.root.findByType(AppPrompt).props.onConfirm(); });
+  await act(async () => { await giftTile("102").onLongPress(); });
+  await act(async () => { giftTile("102").onPressOut(); });
+  expect(sendRoom.mock.calls[1]).toEqual(sendRoom.mock.calls[0]);
+  expect(props.onSent).toHaveBeenCalledOnce();
+});
+
 it("语聊房长按每半秒连送，松手立即停止且不会额外送出一笔", async () => {
   vi.useFakeTimers();
   randomUUID.mockReturnValueOnce("hold-1").mockReturnValueOnce("hold-2").mockReturnValueOnce("hold-3").mockReturnValueOnce("tap-1");
@@ -727,7 +937,7 @@ it("频道房取消已下麦的预选，离房弹窗要求重新确认", async (
 it.each([
   { room: "频道房", scene: "channel-room", panelVisible: true },
   { room: "语聊房", scene: "voice-room", panelVisible: false },
-] as const)("$room 跳过大动效后仍飞向麦位，只测量在麦成员的落点", async ({ scene, panelVisible }) => {
+] as const)("$room 飞行与大动效同步开始，跳过素材不打断飞行和七瓣礼物圈", async ({ scene, panelVisible }) => {
   vi.useFakeTimers();
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => undefined)));
   const { RoomGiftPlayback } = await import("./RoomGiftPlayback");
@@ -764,16 +974,16 @@ it.each([
         : null },
     );
   });
-  expect(getSeat).not.toHaveBeenCalled();
-  await press("跳过礼物动效");
-  await act(async () => { await vi.advanceTimersByTimeAsync(199); });
-  expect(getSeat).not.toHaveBeenCalled();
-  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-  expect(getSeat).toHaveBeenCalledWith("71");
+  expect(getSeat).not.toHaveBeenCalledWith("71");
   expect(getSeat).toHaveBeenCalledWith("82");
   expect(seat.measureInWindow).toHaveBeenCalledOnce();
   expect(buttonAnchor.measureInWindow).toHaveBeenCalledTimes(panelVisible ? 0 : 1);
-  expect(renderer!.root.findAllByType(AnimationImageHost).some(({ props: image }) => image.style?.width === 36)).toBe(true);
-  await act(async () => { await vi.advanceTimersByTimeAsync(1300); });
+  expect(renderer!.root.findAllByType(AnimationImageHost).some(({ props: image }) => image.style?.width === 68)).toBe(true);
+  expect(renderer!.root.findAllByType(AnimationImageHost)).toHaveLength(8);
+  await press("跳过礼物动效");
+  expect(renderer!.root.findAllByType(AnimationImageHost)).toHaveLength(8);
+  await act(async () => { await vi.advanceTimersByTimeAsync(2399); });
+  expect(onFinished).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   expect(onFinished).toHaveBeenCalledWith("local-order");
 });

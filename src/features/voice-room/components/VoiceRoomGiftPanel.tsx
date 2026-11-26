@@ -18,11 +18,12 @@ type VoiceRoomGiftPanelProps = Pick<ComponentProps<typeof PrivateGiftSheet>, "ac
   members: RoomGiftRecipient[];
   initialRecipientId?: string;
   bottomInset: number;
+  onSendStart?: (order: RoomGiftOrder) => (() => void) | undefined;
   onSent: (order: RoomGiftOrder) => void;
 };
 
 export function VoiceRoomGiftPanel({
-  ref, giftOriginRef, roomId, sender, members, initialRecipientId, bottomInset, active, token, onClose, onRecharge, onSent,
+  ref, giftOriginRef, roomId, sender, members, initialRecipientId, bottomInset, active, token, onClose, onRecharge, onSendStart, onSent,
 }: VoiceRoomGiftPanelProps) {
   const recipients = useMemo(() => {
     const unique = new Map<string, RoomGiftRecipient>();
@@ -107,7 +108,7 @@ export function VoiceRoomGiftPanel({
         senderName={sender.nickname}
         onClose={onClose}
         onRecharge={onRecharge}
-        room={{ roomId, source: initialRecipientId ? "ROOM_MEMBER_CARD" : "ROOM_BAR", senderAvatar: sender.avatar, recipients: selected, recipientBar, bottomInset, giftOriginRef, onSent }}
+        room={{ roomId, source: initialRecipientId ? "ROOM_MEMBER_CARD" : "ROOM_BAR", senderAvatar: sender.avatar, recipients: selected, recipientBar, bottomInset, giftOriginRef, onSendStart, onSent }}
       />
     </KeyboardAvoidingView>
   );

@@ -24,12 +24,13 @@ type Props = {
   token: string;
   onClose: () => void;
   onRecharge: () => void;
+  onSendStart?: (order: RoomGiftOrder) => (() => void) | undefined;
   onSent: (order: RoomGiftOrder) => void;
 };
 
 export function ChannelGiftPanel({
   ref, giftOriginRef, roomId, sender, micRecipients, memberIds, initialRecipient, initialRecipientOnMic,
-  active, token, onClose, onRecharge, onSent,
+  active, token, onClose, onRecharge, onSendStart, onSent,
 }: Props) {
   // 全麦只选点击当下的麦位，后续新上麦的成员需要手动加入。
   const [selectedIds, setSelectedIds] = useState(() => initialRecipient
@@ -147,7 +148,7 @@ export function ChannelGiftPanel({
         senderName={sender.nickname}
         onClose={onClose}
         onRecharge={onRecharge}
-        room={{ roomId, source: initialRecipient ? "ROOM_MEMBER_CARD" : "ROOM_BAR", channel: true, senderAvatar: sender.avatar, recipients, recipientBar, bottomInset: 0, giftOriginRef, onSent }}
+        room={{ roomId, source: initialRecipient ? "ROOM_MEMBER_CARD" : "ROOM_BAR", channel: true, senderAvatar: sender.avatar, recipients, recipientBar, bottomInset: 0, giftOriginRef, onSendStart, onSent }}
       />
       <AppPrompt
         visible={active && memberLeft}

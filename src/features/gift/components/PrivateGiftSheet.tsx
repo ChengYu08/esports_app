@@ -10,11 +10,12 @@ import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { showToast } from "@/shared/ui/app-toast";
 import { fetchGiftShop, fetchGiftWallet, GIFT_WALLET_QUERY, GiftSendRejectedError, MAX_GIFT_QUANTITY, roomGiftMessageId, sendGift, sendPrivateGift, type RoomGiftOrder, type RoomGiftRecipient, type ShopGift } from "../gift.api";
+import { preloadSvgaGift } from "../svga-gift-cache";
 
 const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
 const ROOM_GIFT_LONG_PRESS_MS = 450;
 const ROOM_GIFT_REPEAT_MS = 500;
-const PRIVATE_GIFT_REPEAT_MS = 1000;
+const GIFT_TILE_REPEAT_MS = 1000;
 
 export type PrivateGiftSheetHandle = { dismiss: () => void };
 type PendingGiftRequest = { requestNo: string; holdId?: string };
@@ -28,6 +29,7 @@ type RoomGiftPanelOptions = {
   bottomInset: number;
   channel?: boolean;
   giftOriginRef?: Ref<View>;
+  onSendStart?: (order: RoomGiftOrder) => (() => void) | undefined;
   onSent: (order: RoomGiftOrder) => void;
 };
 
@@ -94,12 +96,12 @@ function PrivateGiftPanel({
   const [selectedQuantity, setSelectedQuantity] = useState(1);
   const [quantityOpen, setQuantityOpen] = useState(false);
   const [sending, setSending] = useState(false);
-  const [repeating, setRepeating] = useState(false);
+  const [repeatMode, setRepeatMode] = useState<"tile" | "button" | null>(null);
   const [customQuantity, setCustomQuantity] = useState<string | null>(null);
   const [prompt, setPrompt] = useState<{ message: string; recharge?: boolean } | null>(null);
   const sendingRef = useRef(false);
   const roomGiftPress = useRef<"tap" | "holding" | "held">("tap");
-  const privateHold = useRef<{ id: string; giftId: string; recipientKey: string; remainingBalance: number } | null>(null);
+  const tileHold = useRef<{ id: string; giftId: string; recipientKey: string; remainingBalance: number } | null>(null);
 
   const shopType = room ? "ROOM" : "IM";
   const shop = useQuery({
@@ -122,6 +124,12 @@ function PrivateGiftPanel({
   const gifts = category?.gifts ?? [];
   const defaultGift = gifts.find((item) => !item.memberExclusiveLabel);
   const gift = giftId === null ? defaultGift : gifts.find((item) => item.giftId === giftId && !item.memberExclusiveLabel);
+  const animationUrl = gift?.mobileAnimationUrl;
+  useEffect(() => {
+    if (active) {
+      preloadSvgaGift(animationUrl);
+    }
+  }, [active, animationUrl]);
   const quantities = catalog?.quantities ?? [];
   const recipientCount = room?.recipients.length ?? 1;
   const total = gift ? gift.price * selectedQuantity * recipientCount : 0;
@@ -134,7 +142,9 @@ function PrivateGiftPanel({
   const needsRecharge = balance !== undefined && balance < total && !pendingRequests.has(requestKey);
   const canRepeatRoom = Boolean(room && active && !prompt && gift && recipientCount
     && balance !== undefined && balance >= total && Number.isSafeInteger(total));
-  const privateRepeating = !room && repeating;
+  const repeating = repeatMode !== null;
+  const tileRepeating = repeatMode === "tile";
+  const tileLongPressEnabled = !room?.channel;
   const customValue = Number(customQuantity);
   const customValid = customQuantity !== null && /^[0-9]+$/.test(customQuantity)
     && Number.isInteger(customValue) && customValue >= 1 && customValue <= MAX_GIFT_QUANTITY;
@@ -193,15 +203,18 @@ function PrivateGiftPanel({
   }
 
   const stopRepeating = useCallback(() => {
-    if (roomGiftPress.current !== "holding" && !privateHold.current) {
+    if (roomGiftPress.current !== "holding" && !tileHold.current) {
       return;
     }
     if (roomGiftPress.current === "holding") {
       roomGiftPress.current = "held";
     }
-    privateHold.current = null;
-    setRepeating(false);
+    tileHold.current = null;
+    setRepeatMode(null);
   }, []);
+
+  // 离开页面、切换账号或收礼对象时结束当前手势，返回后须重新长按。
+  useEffect(() => () => stopRepeating(), [active, recipientKey, senderId, stopRepeating, token]);
 
   async function send(fromHold: boolean, sendingGift = gift, quantity = selectedQuantity) {
     if (!active || !sendingGift || !recipientCount || sendingRef.current) {
@@ -214,7 +227,7 @@ function PrivateGiftPanel({
     closeQuantities();
     const sendingKey = getRequestKey(sendingGift.giftId, quantity);
     const existingRequest = requests.current.get(sendingKey);
-    const hold = fromHold ? privateHold.current : null;
+    const hold = fromHold ? tileHold.current : null;
     // 响应丢失后用同一请求号核对订单，即使第一次扣款后余额已不足。
     if (!existingRequest) {
       if (balance === undefined) {
@@ -244,10 +257,18 @@ function PrivateGiftPanel({
     setSending(true);
     let message: ManagedGiftMessage | undefined;
     let roomOrder: RoomGiftOrder | undefined;
+    let cancelFlight: (() => void) | undefined;
     try {
+      preloadSvgaGift(sendingGift.mobileAnimationUrl);
       const action = { giftId: sendingGift.giftId, quantity, requestNo };
       if (room) {
         const recipients = room.recipients;
+        const requestedAt = new Date();
+        // 点击反馈独立于成功订单，接口和 IM 确认后才更新公屏及成功动效。
+        cancelFlight = room.onSendStart?.({
+          id: roomGiftMessageId(requestNo), sender: { userId: senderId, nickname: senderName, avatar: room.senderAvatar },
+          recipients, gift: sendingGift, quantity, sentAt: requestedAt.getTime(),
+        });
         const sent = await sendGift(token, {
           ...action, shopType: "ROOM", roomId: room.roomId, source: room.source,
           receiverIds: recipients.map(({ userId }) => userId),
@@ -276,6 +297,7 @@ function PrivateGiftPanel({
         void queryClient.invalidateQueries({ queryKey: ["gift", "wall", receiverId] });
       }
     } catch (error) {
+      cancelFlight?.();
       releaseEchoes?.();
       sendingRef.current = false;
       setSending(false);
@@ -304,9 +326,9 @@ function PrivateGiftPanel({
     requests.current.delete(sendingKey);
     setPendingRequests(new Set(requests.current.keys()));
     refreshBalance();
-    if (hold && privateHold.current === hold) {
+    if (hold && tileHold.current === hold) {
       // 钱包刷新可能还在路上，连送期间也要扣减本次手势的可用余额。
-      privateHold.current = { ...hold, remainingBalance: hold.remainingBalance - cost };
+      tileHold.current = { ...hold, remainingBalance: hold.remainingBalance - cost };
     }
     if (fromHold || room) {
       sendingRef.current = false;
@@ -331,7 +353,7 @@ function PrivateGiftPanel({
   }
 
   function sendOnce() {
-    if (roomGiftPress.current === "tap" && !privateHold.current) {
+    if (roomGiftPress.current === "tap" && !tileHold.current) {
       return send(false);
     }
   }
@@ -343,22 +365,26 @@ function PrivateGiftPanel({
       return;
     }
     roomGiftPress.current = "holding";
-    setRepeating(true);
+    setRepeatMode("button");
     return send(true);
   }
 
-  function startPrivateRepeating(item: ShopGift) {
-    if (!active || prompt || item.memberExclusiveLabel || sendingRef.current || privateHold.current || AppState.currentState !== "active") {
+  function startTileRepeating(item: ShopGift) {
+    if (!active || prompt || item.memberExclusiveLabel || sendingRef.current || tileHold.current || AppState.currentState !== "active") {
+      return;
+    }
+    if (!recipientCount) {
+      showToast("请先选择收礼人");
       return;
     }
     setGiftId(item.giftId);
-    privateHold.current = { id: randomUUID(), giftId: item.giftId, recipientKey, remainingBalance: balance ?? 0 };
-    setRepeating(true);
+    tileHold.current = { id: randomUUID(), giftId: item.giftId, recipientKey, remainingBalance: balance ?? 0 };
+    setRepeatMode("tile");
     return send(true, item, 1);
   }
 
   const repeatSend = useEffectEvent(() => {
-    const hold = privateHold.current;
+    const hold = tileHold.current;
     if (hold) {
       if (!active || prompt || gift?.giftId !== hold.giftId || recipientKey !== hold.recipientKey || AppState.currentState !== "active") {
         stopRepeating();
@@ -377,7 +403,7 @@ function PrivateGiftPanel({
     send(true);
   });
 
-  const repeatMs = room ? ROOM_GIFT_REPEAT_MS : PRIVATE_GIFT_REPEAT_MS;
+  const repeatMs = tileRepeating ? GIFT_TILE_REPEAT_MS : ROOM_GIFT_REPEAT_MS;
   useEffect(() => {
     if (!repeating) {
       return;
@@ -394,8 +420,8 @@ function PrivateGiftPanel({
     };
   }, [repeatMs, repeating, stopRepeating]);
 
-  const sendDisabled = privateRepeating || (sending && !repeating) || !gift || !recipientCount || !Number.isSafeInteger(total);
-  const sendLabel = !recipientCount ? "请选择收礼人" : needsRecharge && !privateRepeating ? "充值后赠送" : repeating ? "连送中" : sending ? "赠送中" : "赠送";
+  const sendDisabled = tileRepeating || (sending && !repeating) || !gift || !recipientCount || !Number.isSafeInteger(total);
+  const sendLabel = !recipientCount ? "请选择收礼人" : needsRecharge && !tileRepeating ? "充值后赠送" : repeating ? "连送中" : sending ? "赠送中" : "赠送";
   const quantityOptionStyle = room?.channel ? [styles.quantityOption, styles.channelQuantityOption] : styles.quantityOption;
   const emptyText = catalog && !catalog.enabled ? "礼物商店暂未开放" : "暂无可赠送的礼物";
 
@@ -409,7 +435,7 @@ function PrivateGiftPanel({
               key={item.categoryId}
               accessibilityRole="tab"
               accessibilityState={{ selected: item === category }}
-              disabled={sending || privateRepeating}
+              disabled={sending || tileRepeating}
               onPress={() => {
                 setCategoryId(item.categoryId);
                 setGiftId(null);
@@ -434,7 +460,7 @@ function PrivateGiftPanel({
           <Pressable
             accessibilityLabel="充值"
             accessibilityRole="button"
-            disabled={sending || privateRepeating}
+            disabled={sending || tileRepeating}
             onPress={recharge}
             style={styles.recharge}
           >
@@ -466,37 +492,43 @@ function PrivateGiftPanel({
             contentContainerStyle={styles.grid}
             renderItem={({ item }) => {
               const selected = item.giftId === gift?.giftId;
-              const tileDisabled = Boolean(item.memberExclusiveLabel) || ((sending || privateRepeating) && !(privateRepeating && selected));
+              const tileDisabled = Boolean(item.memberExclusiveLabel) || ((sending || tileRepeating) && !(tileRepeating && selected));
               const imageUrl = item.iconUrl || item.staticResourceUrl;
               const imageSource = imageUrl ? { uri: imageUrl } : undefined;
               return (
                 <View style={styles.cell}>
                   <Pressable
-                    ref={selected ? room?.giftOriginRef : undefined}
-                    collapsable={selected && room?.giftOriginRef ? false : undefined}
                     accessibilityRole="button"
                     accessibilityLabel={`${item.name}，${item.price}钻石${item.memberExclusiveLabel ? `，${item.memberExclusiveLabel}` : ""}`}
-                    accessibilityHint={!room && !item.memberExclusiveLabel ? "长按每秒赠送一个" : undefined}
+                    accessibilityHint={tileLongPressEnabled && !item.memberExclusiveLabel
+                      ? room ? "长按每秒向选中成员各赠送一个" : "长按每秒赠送一个"
+                      : undefined}
                     accessibilityState={{ selected, disabled: tileDisabled }}
                     disabled={tileDisabled}
                     onPress={() => {
                       setGiftId(item.giftId);
                       closeQuantities();
                     }}
-                    onLongPress={room ? undefined : () => startPrivateRepeating(item)}
-                    onPressOut={room ? undefined : () => {
-                      if (privateHold.current?.giftId === item.giftId) {
+                    onLongPress={tileLongPressEnabled ? () => startTileRepeating(item) : undefined}
+                    onPressOut={tileLongPressEnabled ? () => {
+                      if (tileHold.current?.giftId === item.giftId) {
                         stopRepeating();
                       }
-                    }}
-                    delayLongPress={room ? undefined : PRIVATE_GIFT_REPEAT_MS}
+                    } : undefined}
+                    delayLongPress={tileLongPressEnabled ? GIFT_TILE_REPEAT_MS : undefined}
                     style={[styles.gift, selected && styles.selectedGift, item.memberExclusiveLabel && styles.lockedGift]}
                   >
-                    {imageSource ? (
-                      <CachedImage contentFit="contain" source={imageSource} style={styles.giftImage} />
-                    ) : (
-                      <View style={styles.missingImage}><GiftRegular color={colors.brand} width={30} height={30} /></View>
-                    )}
+                    <View
+                      ref={selected ? room?.giftOriginRef : undefined}
+                      collapsable={selected && room?.giftOriginRef ? false : undefined}
+                      style={styles.giftImage}
+                    >
+                      {imageSource ? (
+                        <CachedImage contentFit="contain" source={imageSource} style={styles.giftImage} />
+                      ) : (
+                        <View style={styles.missingImage}><GiftRegular color={colors.brand} width={30} height={30} /></View>
+                      )}
+                    </View>
                     {item.tagImageUrl ? (
                       <CachedImage contentFit="contain" source={{ uri: item.tagImageUrl }} style={styles.tag} />
                     ) : null}
@@ -533,7 +565,7 @@ function PrivateGiftPanel({
             accessibilityLabel={`赠送数量，当前${selectedQuantity}`}
             accessibilityRole="button"
             accessibilityState={{ expanded: quantityOpen }}
-            disabled={!gift || sending || privateRepeating}
+            disabled={!gift || sending || tileRepeating}
             onPress={quantityOpen ? closeQuantities : () => setQuantityOpen(true)}
             style={styles.quantity}
           >
