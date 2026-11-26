@@ -111,6 +111,8 @@ export const OrderNotifyCard = memo(function OrderNotifyCard({
               ))}
             </View>
           ) : null}
+          {item.payMethodDesc ? <Text style={styles.metadataText}>支付方式 {item.payMethodDesc}</Text> : null}
+          {item.discountAmountDesc ? <Text style={styles.metadataText}>优惠 {item.discountAmountDesc}</Text> : null}
           {item.totalPriceDesc ? (
             <View style={styles.price}>
               <Text style={styles.amount}>{item.totalPriceDesc}</Text>

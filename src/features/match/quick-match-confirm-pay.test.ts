@@ -89,6 +89,21 @@ describe("confirmQuickMatchPay", () => {
     });
   });
 
+  it("按选中的持卡实例建单，使用卡实付金额核对再支付", async () => {
+    const deps = makeDeps({ userCardId: "9007199254740993", balance: 75 });
+    mocks.fetchQuickMatchPayable.mockResolvedValue({
+      orderCount: 1,
+      totalPrice: 100,
+      realPayAmount: 75,
+    });
+
+    await confirmQuickMatchPay(initialState({ expectedTotal: 75 }), deps);
+
+    expect(mocks.selectAndCreateOrder).toHaveBeenCalledWith("QM1", ["g1", "g2"], "token", 10, "9007199254740993");
+    expect(deps.onBalanceInsufficient).not.toHaveBeenCalled();
+    expect(deps.onPaid).toHaveBeenCalledWith(CREATED_ORDERS);
+  });
+
   it("已建单状态重试支付不再建单", async () => {
     const deps = makeDeps();
 

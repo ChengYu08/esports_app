@@ -69,6 +69,8 @@ export type OrderNotifyCardMessage = {
   serviceDesc?: string;
   numDesc?: string;
   totalPriceDesc?: string;
+  payMethodDesc?: string;
+  discountAmountDesc?: string;
   createTime?: string;
   time: string;
   isMine: boolean;
@@ -262,6 +264,8 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
       serviceDesc: payload.serviceDesc == null ? undefined : String(payload.serviceDesc),
       numDesc: payload.numDesc == null ? undefined : String(payload.numDesc),
       totalPriceDesc: payload.totalPriceDesc == null ? undefined : String(payload.totalPriceDesc),
+      ...(payload.payMethodDesc ? { payMethodDesc: String(payload.payMethodDesc) } : {}),
+      ...(payload.discountAmountDesc ? { discountAmountDesc: String(payload.discountAmountDesc) } : {}),
       createTime: payload.createTime == null ? undefined : String(payload.createTime),
       time,
       isMine,

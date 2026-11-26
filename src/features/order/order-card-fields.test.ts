@@ -69,3 +69,14 @@ it("下单侧展示陪玩和俱乐部，接单侧展示老板，并保留完整�
     });
   }
 });
+
+it.each([true, false, undefined, null])("保留原卡标识和续存开关：%s", (allowRecharge) => {
+  const order = mapOrder({
+    id: 42,
+    payMethodCode: "PANXIANG_CARD",
+    userCardId: "9007199254740993",
+    allowRecharge,
+  }, 0, "place");
+  expect(order.userCardId).toBe("9007199254740993");
+  expect(order.allowRecharge).toBe(allowRecharge ?? undefined);
+});

@@ -1,3 +1,4 @@
+import { confirmCardRechargeDelivery } from "@/features/panxiang-card/card-recharge-return";
 import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
@@ -77,7 +78,8 @@ export default function StarRechargeAndroidScreen() {
   const insets = useSafeAreaInsets();
   const token = useAuthStore((state) => state.accessToken);
   const profileBalance = useAuthStore((state) => state.user?.starBalance);
-  const route = useLocalSearchParams<{ shortfall?: string | string[] }>();
+  const route = useLocalSearchParams<{ shortfall?: string | string[]; cardRechargeId?: string }>();
+  const { cardRechargeId } = route;
   const rawShortfall = Array.isArray(route.shortfall)
     ? route.shortfall[0]
     : route.shortfall;
@@ -248,6 +250,7 @@ export default function StarRechargeAndroidScreen() {
         false,
       );
       if (result.code === "SUCCESS") {
+        confirmCardRechargeDelivery(cardRechargeId);
         setPrompt({ title: "支付成功", message: "钻石已到账。" });
         fetchStarBalance(token)
           .then((nextBalance) => setBalance(nextBalance))
@@ -493,13 +496,17 @@ export default function StarRechargeAndroidScreen() {
         }
         onCancel={() => setPrompt(null)}
         confirmText={
-          requiresSelfRealNameVerification(prompt?.message ?? "")
-            ? "去实名"
-            : undefined
+          cardRechargeId && prompt?.title === "支付成功"
+            ? "继续"
+            : requiresSelfRealNameVerification(prompt?.message ?? "")
+              ? "去实名"
+              : undefined
         }
         onConfirm={() => {
           setPrompt(null);
-          if (requiresSelfRealNameVerification(prompt?.message ?? "")) {
+          if (cardRechargeId && prompt?.title === "支付成功") {
+            router.back();
+          } else if (requiresSelfRealNameVerification(prompt?.message ?? "")) {
             router.push("/real-name-verification");
           }
         }}

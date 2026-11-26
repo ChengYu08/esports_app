@@ -1,5 +1,7 @@
 import { apiClient } from "@/core/network/api-client";
 import { isUserBlacklisted } from "@/features/mine/blacklist";
+import type { CardId } from "@/features/panxiang-card/panxiang-card.api";
+import type { CardPayment } from "@/features/panxiang-card/panxiang-card";
 import { StarNotEnoughError } from "@/features/match/api/match.api";
 import { buildCreateOrderAction } from "./companion-order.payload";
 import type { CompanionOrderContext, CompanionServiceOption } from "./companion-order.types";
@@ -13,6 +15,15 @@ export type CreatedOrder = {
   orderId: number;
   orderNo?: string;
   totalPrice?: number | string;
+  realPayAmount?: number | string | null;
+  cardDeductAmount?: number | string | null;
+};
+
+export type PendingCompanionPayment = {
+  orderId: number;
+  total: number;
+  originalTotal?: number;
+  card?: CardPayment;
 };
 
 type ApiService = {
@@ -61,7 +72,7 @@ export async function fetchCompanionServices(
 }
 
 export async function createCompanionOrder(
-  action: ReturnType<typeof buildCreateOrderAction>,
+  action: ReturnType<typeof buildCreateOrderAction> & { userCardId?: CardId },
   token: string,
 ): Promise<CreatedOrder> {
   if (await isUserBlacklisted(action.serviceUserId)) {

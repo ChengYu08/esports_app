@@ -60,6 +60,7 @@ export const OrderCard = memo(function OrderCard({
   gameIcon,
 }: OrderCardProps) {
   const paymentDeadline = getPaymentDeadline(item);
+  const cardPayment = scope === "place" && item.payMethodCode === "PANXIANG_CARD";
   const freeSummary = formatOrderFreeSummary(item);
   const isActivityOrder = item.orderType === "ACTIVITY";
   const billingUnit = item.billingUnitName ?? "小时";
@@ -188,6 +189,18 @@ export const OrderCard = memo(function OrderCard({
                 </Text>
               </OrderDetailRow>
             )}
+            {cardPayment ? (
+              <>
+                <OrderDetailRow label="支付方式" labelWide>
+                  <Text numberOfLines={2} style={styles.detailValue}>
+                    {item.cardName ? `盼享卡「${item.cardName}」` : "盼享卡"}
+                  </Text>
+                </OrderDetailRow>
+                <OrderDetailRow label="优惠减免" labelWide>
+                  <Text style={styles.detailValue}>{formatStar(item.discountAmount ?? 0)} 钻石</Text>
+                </OrderDetailRow>
+              </>
+            ) : null}
             {scope === "dispatch" ? <OrderDetailRow label="订单号">
               <View style={styles.orderNoValue}>
                 <Text numberOfLines={1} style={styles.detailValue}>
@@ -228,7 +241,7 @@ export const OrderCard = memo(function OrderCard({
             </View>
             <View style={styles.totalValue}>
               <Text style={[styles.totalLabel, styles.totalCaption]}>
-                {freeSummary ? "免单后" : "合计"}
+                {freeSummary ? "免单后" : cardPayment ? "实付" : "合计"}
               </Text>
               {freeSummary ? (
                 <Text style={styles.originalTotal}>{item.totalPrice}</Text>
@@ -236,7 +249,9 @@ export const OrderCard = memo(function OrderCard({
               <Text style={styles.totalPrice}>
                 {freeSummary
                   ? formatStar(computeOrderPayableStars(item))
-                  : item.totalPrice}
+                  : cardPayment && item.cardDeductAmount != null
+                    ? formatStar(item.cardDeductAmount)
+                    : item.totalPrice}
               </Text>
               <Text style={styles.diamondUnit}>钻石</Text>
             </View>

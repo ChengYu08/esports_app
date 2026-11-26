@@ -149,9 +149,15 @@ export type QuickMatchPaymentMethodItem = {
   balance: number;
   discountAmount: number;
   payableAmount: number;
+  selected?: boolean;
+  userCardId?: string | number;
+  cardName?: string;
+  bgUrl?: string;
+  textColor?: string;
+  discountText?: string;
 };
 
-/** 建单前支付明细预览（/client/v1/pay/preview），仅 DIAMOND 单项 */
+/** 建单前支付明细预览（/client/v1/pay/preview） */
 export type QuickMatchPaymentPreview = {
   totalPrice: number;
   paymentMethods: QuickMatchPaymentMethodItem[];

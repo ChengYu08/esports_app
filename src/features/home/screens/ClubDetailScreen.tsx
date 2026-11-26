@@ -1208,7 +1208,7 @@ export default function ClubDetailScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-      {/* 底部操作栏：价目表 + 接待派单 + 一键匹配 */}
+      {/* 底部操作栏 */}
       <View
         style={[
           styles.bottomBar,
@@ -1216,7 +1216,8 @@ export default function ClubDetailScreen() {
         ]}
       >
         <Pressable
-          style={styles.priceButton}
+          accessibilityRole="button"
+          style={[styles.bottomAction, styles.secondaryAction]}
           onPress={() => {
             // 未配置价目表链接，或链接指向的页面配置已删除/停用（预拉结果为空）时，弹"暂无价目表"提示
             if (
@@ -1232,23 +1233,31 @@ export default function ClubDetailScreen() {
             });
           }}
         >
-          <Text style={styles.priceButtonText}>价目表</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.bottomActionText}>价目表</Text>
         </Pressable>
         <Pressable
-          style={styles.matchButton}
-          onPress={() => {
-            void handleReceptionPress();
-          }}
+          accessibilityRole="button"
+          style={[styles.bottomAction, styles.secondaryAction]}
+          onPress={() => router.push({
+            pathname: "/panxiang-card",
+            params: { clubId: String(club.id) },
+          })}
         >
-          <Text style={styles.matchButtonText}>接待派单</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.bottomActionText}>盼享卡</Text>
         </Pressable>
         <Pressable
-          style={styles.matchButton}
-          onPress={() => {
-            void handleQuickMatchPress();
-          }}
+          accessibilityRole="button"
+          style={[styles.bottomAction, styles.primaryAction]}
+          onPress={handleReceptionPress}
         >
-          <Text style={styles.matchButtonText}>一键匹配</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.bottomActionText, styles.primaryActionText]}>接待派单</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.bottomAction, styles.primaryAction]}
+          onPress={handleQuickMatchPress}
+        >
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.bottomActionText, styles.primaryActionText]}>一键匹配</Text>
         </Pressable>
       </View>
       <ClubQuickMatchSheet
@@ -2199,7 +2208,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontWeight: "600",
   },
-  // 底部操作栏（次按钮 104 宽 + 主按钮撑满）
+  // 底部四个操作等宽，窄屏时文字在各自按钮内缩放。
   bottomBar: {
     position: "absolute",
     left: 0,
@@ -2210,38 +2219,31 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 8,
   },
-  priceButton: {
-    width: 104,
+  bottomAction: {
+    flex: 1,
+    minWidth: 0,
     height: 42,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    paddingHorizontal: 4,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
+  },
+  secondaryAction: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
     backgroundColor: COLORS.white,
   },
-  priceButtonText: {
+  primaryAction: {
+    backgroundColor: COLORS.brand,
+  },
+  bottomActionText: {
     color: COLORS.textDark,
     fontFamily: SYSTEM_FONT,
     fontSize: 14,
     fontWeight: "500",
     lineHeight: 22,
   },
-  matchButton: {
-    flex: 1,
-    height: 42,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: COLORS.brand,
-  },
-  matchButtonText: {
-    color: COLORS.white,
-    fontFamily: SYSTEM_FONT,
-    fontSize: 14,
-    fontWeight: "500",
-    lineHeight: 22,
-  },
+  primaryActionText: { color: COLORS.white },
 });
