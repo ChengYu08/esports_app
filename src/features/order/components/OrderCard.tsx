@@ -62,6 +62,10 @@ export const OrderCard = memo(function OrderCard({
   const paymentDeadline = getPaymentDeadline(item);
   const freeSummary = formatOrderFreeSummary(item);
   const isActivityOrder = item.orderType === "ACTIVITY";
+  const companions = item.companions ?? [];
+  const hasSecondaryCompanion = companions.some(
+    (companion) => companion.userId && companion.userId !== item.receiverUserId,
+  );
   const billingUnit = item.billingUnitName ?? "小时";
   const qty = Math.max(1, item.quantity);
   // 活动单三行按单价口径展示；优惠/实付为订单合计时按数量折算
@@ -158,11 +162,11 @@ export const OrderCard = memo(function OrderCard({
                 </Text>
               </View>
             </OrderDetailRow>
-            {scope === "dispatch" ? <OrderDetailRow label="时间">
+            <OrderDetailRow label="时间">
               <Text style={styles.detailValue}>
                 {formatOrderTime(item.createTime)}
               </Text>
-            </OrderDetailRow> : null}
+            </OrderDetailRow>
             {isActivityOrder ? (
               <>
                 <OrderDetailRow label="原价" labelWide>
@@ -188,9 +192,9 @@ export const OrderCard = memo(function OrderCard({
                 </Text>
               </OrderDetailRow>
             )}
-            {scope === "dispatch" ? <OrderDetailRow label="订单号">
+            <OrderDetailRow label="订单号">
               <View style={styles.orderNoValue}>
-                <Text numberOfLines={1} style={styles.detailValue}>
+                <Text numberOfLines={1} style={[styles.detailValue, styles.orderNoText]}>
                   {item.orderNo ?? item.id}
                 </Text>
                 <Pressable
@@ -203,12 +207,30 @@ export const OrderCard = memo(function OrderCard({
                   <Copy16Regular color="#999999" width={14} height={14} />
                 </Pressable>
               </View>
-            </OrderDetailRow> : null}
+            </OrderDetailRow>
             <OrderDetailRow label="备注">
               <Text numberOfLines={2} style={styles.detailValue}>
                 {item.remark || "-"}
               </Text>
             </OrderDetailRow>
+            {scope !== "dispatch" && hasSecondaryCompanion ? (
+              <OrderDetailRow label="多人陪玩" labelWide>
+                <View style={styles.companions}>
+                  {companions.map((companion, index) => (
+                    <View key={`${companion.userId}-${index}`} style={styles.companion}>
+                      <CachedImage
+                        source={companion.headImage ? { uri: companion.headImage } : require("../../../../assets/images/avatar_default.webp")}
+                        contentFit="cover"
+                        style={styles.companionAvatar}
+                      />
+                      <Text style={[styles.detailValue, styles.companionText]}>
+                        {companion.nickname || `陪玩${companion.userId}`}（{companion.userId}）
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </OrderDetailRow>
+            ) : null}
             {freeSummary ? (
               <OrderDetailRow label="免单">
                 <Text style={[styles.detailValue, styles.freeSummary]}>
@@ -514,6 +536,11 @@ const styles = StyleSheet.create({
   gameValue: { flexDirection: "row", alignItems: "center", gap: 6 },
   gameIcon: { width: 14, height: 14, borderRadius: 4, backgroundColor: "lightgray", overflow: "hidden" },
   orderNoValue: { flexDirection: "row", alignItems: "center", gap: 4 },
+  orderNoText: { flexShrink: 1 },
+  companions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  companion: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
+  companionText: { flexShrink: 1 },
+  companionAvatar: { width: 20, height: 20, borderRadius: 10 },
   copyButton: {
     width: 20,
     height: 20,

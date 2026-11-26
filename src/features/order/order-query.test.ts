@@ -11,10 +11,20 @@ const { apiClient } = await import("@/core/network/api-client");
 const { mapOrder } = await import("./order.api");
 const { invalidateOrderQueries, refreshOrdersForRemoteChange, refreshOrderAfterAction } = await import("./order-query");
 
-const raw = { id: 42, orderStatus: "ACCEPTED", quantity: 10, price: 330 };
+const raw = { id: 42, orderStatus: "ACCEPTED", quantity: 10, price: 330, receiverUserId: 51, buyerUserId: 10 };
 const key = ["orders", "accept", "all", "51"];
-const seed = () => ({ pages: [{ items: [mapOrder(raw, 0, "accept")], hasMore: false }], pageParams: [1] });
+const seed = () => ({ pages: [{ items: [mapOrder(raw, 0, "accept", "51")], hasMore: false }], pageParams: [1] });
 afterEach(() => { queryClient.clear(); vi.resetAllMocks(); });
+
+it("刷新副陪订单时保留只读权限和实际下一页", async () => {
+  const secondaryKey = ["orders", "accept", "all", "52"];
+  queryClient.setQueryData(secondaryKey, { ...seed(), pages: [{ ...seed().pages[0], nextPage: 4 }] });
+  vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS", data: { ...raw, orderStatus: "IN_SERVICE" } });
+  await refreshOrderAfterAction("42", "token", "52");
+  const data = queryClient.getQueryData<{ pages: { items: ReturnType<typeof mapOrder>[]; nextPage: number }[] }>(secondaryKey)!;
+  expect(data.pages[0].items[0].actions).toEqual([]);
+  expect(data.pages[0].nextPage).toBe(4);
+});
 
 it("updates status and actions from detail even when list refresh still returns ACCEPTED", async () => {
   queryClient.setQueryData(key, seed());

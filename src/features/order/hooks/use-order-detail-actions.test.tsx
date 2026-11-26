@@ -1,11 +1,13 @@
 import { useEffect } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { router } from "expo-router";
 
 import type { OrderItemModel } from "../order.types";
 import { useOrderDetailActions } from "./use-order-detail-actions";
 
 const { completeOrder, refresh, toast, freeOrderService, selectMultiCompanions, startOrderService } = vi.hoisted(() => ({ completeOrder: vi.fn(), refresh: vi.fn(), toast: vi.fn(), freeOrderService: vi.fn(), selectMultiCompanions: vi.fn(), startOrderService: vi.fn() }));
+const authState = vi.hoisted(() => ({ accessToken: "token", user: { id: "u1" } }));
 vi.mock("@/features/order/order.api", () => ({ completeOrder, freeOrderService, selectMultiCompanions, startOrderService }));
 vi.mock("@/features/order/order-query", () => ({ refreshOrderAfterAction: refresh, invalidateOrderQueries: vi.fn() }));
 vi.mock("@/features/order/order-detail-format", () => ({ imageSourceUri: vi.fn() }));
@@ -17,21 +19,65 @@ vi.mock("@/shared/ui/app-toast", () => ({ showToast: toast }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
 vi.mock("@esports/auth", () => ({
-  useAuthStore: (selector: (state: unknown) => unknown) => selector({ accessToken: "token", user: { id: "u1" } }),
+  useAuthStore: Object.assign(
+    (selector: (state: unknown) => unknown) => selector(authState),
+    { getState: () => authState },
+  ),
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let actions: ReturnType<typeof useOrderDetailActions>;
 let renderer: ReactTestRenderer;
-function Harness({ scope }: { scope: "accept" | "place" }) {
-  const value = useOrderDetailActions({ order: { id: "1", quantity: 1, totalPrice: "100" } as OrderItemModel, scope, refetch: vi.fn().mockResolvedValue(undefined) });
+function Harness({ scope, receiverUserId = "u1" }: { scope: "accept" | "place"; receiverUserId?: string }) {
+  const value = useOrderDetailActions({ order: { id: "1", receiverUserId, buyerUserId: "buyer", quantity: 1, totalPrice: "100" } as OrderItemModel, scope, refetch: vi.fn().mockResolvedValue(undefined) });
   useEffect(() => { actions = value; });
   return null;
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  authState.user.id = "u1";
   completeOrder.mockResolvedValue(undefined);
   refresh.mockResolvedValue(undefined);
+});
+
+it("副陪即使直接触发详情操作及弹窗确认也不提交业务接口", async () => {
+  await act(async () => { renderer = create(<Harness scope="accept" receiverUserId="other" />); });
+  await act(async () => {
+    for (const key of ["accept", "reject", "start", "complete", "free"] as const) {
+      await actions.handleDetailAction({ key, label: "操作", variant: "primary" });
+    }
+    await actions.confirmMultiCompanions([2]);
+    await actions.runFreeOrder(0.5);
+    await actions.confirmCompleteAccept();
+    actions.confirmCompletePlace();
+    actions.confirmCancelOrder();
+    actions.confirmRejectOrder();
+  });
+  expect(actions.completePromptVisible).toBe(false);
+  expect(actions.multiSelectVisible).toBe(false);
+  expect(actions.actionPrompt).toBeNull();
+  expect(completeOrder).not.toHaveBeenCalled();
+  expect(selectMultiCompanions).not.toHaveBeenCalled();
+  expect(startOrderService).not.toHaveBeenCalled();
+  expect(freeOrderService).not.toHaveBeenCalled();
+  await act(async () => { actions.handleChat(); });
+  expect(router.push).toHaveBeenCalledWith(expect.objectContaining({
+    pathname: "/chat/[id]", params: expect.objectContaining({ id: "buyer" }),
+  }));
+});
+
+it("主陪打开确认弹窗后切换账号，旧回调不能继续提交", async () => {
+  await act(async () => { renderer = create(<Harness scope="accept" />); });
+  await act(async () => { actions.setCompletePromptVisible(true); });
+  authState.user.id = "other";
+  await act(async () => {
+    await actions.confirmCompleteAccept();
+    await actions.runFreeOrder(0.5);
+    await actions.confirmMultiCompanions([2]);
+  });
+  expect(completeOrder).not.toHaveBeenCalled();
+  expect(freeOrderService).not.toHaveBeenCalled();
+  expect(selectMultiCompanions).not.toHaveBeenCalled();
 });
 afterEach(async () => {
   if (renderer) {

@@ -125,7 +125,7 @@ export async function refreshOrderAfterAction(
     const [, scope, filter, accountId] = queryKey;
     if (accountId !== userId || (scope !== "accept" && scope !== "place"))
       continue;
-    const updated = mapOrder(raw, 0, scope);
+    const updated = mapOrder(raw, 0, scope, userId);
     const statusFilter = statusFilterOf(updated.status);
     queryClient.setQueryData<
       InfiniteData<{ items: OrderItemModel[]; hasMore: boolean }>
