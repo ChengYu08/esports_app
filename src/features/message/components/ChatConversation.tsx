@@ -7,6 +7,7 @@ import {
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { router } from "expo-router";
+import { useNotificationNavigation } from "@/shared/navigation/notification-navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -401,17 +402,16 @@ export function ChatConversation({
       router.push({ pathname: "/order/[id]", params: { id: orderId } });
     });
   }, [navigateWithSheetDismiss]);
+  const { openTransferTask: navigateToTransferTask } = useNotificationNavigation();
   const openTransferTask = useCallback((item: OrderNotifyCardMessage) => {
     if (!useAuthStore.getState().isCompanion) {
       showToast("当前账号无法查看转单任务");
       return;
     }
     navigateWithSheetDismiss(() => {
-      router.push({ pathname: "/order/list", params: {
-        scope: "dispatch", transferId: item.transferId, transferOrderId: item.orderId, transferOrderNo: item.orderNo,
-      } });
+      navigateToTransferTask(item);
     });
-  }, [navigateWithSheetDismiss]);
+  }, [navigateWithSheetDismiss, navigateToTransferTask]);
   const openTransferManage = useCallback((item: TransferManageTarget) => {
     if (Platform.OS === "ios") {
       showToast("请去 PC 上俱乐部后台处理");

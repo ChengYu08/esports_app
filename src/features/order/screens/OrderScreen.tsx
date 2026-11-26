@@ -100,9 +100,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   const gameIconsById = useMemo(() => new Map((games.data ?? []).filter((game) => game.iconUrl).map((game) => [String(game.id), game.iconUrl!])), [games.data]);
   const insets = useSafeAreaInsets();
   const {
-    scope: requestedScope, examRole: requestedExamRole, transferId, transferOrderId, transferOrderNo,
+    scope: requestedScope, examRole: requestedExamRole, transferId, transferOrderId, transferOrderNo, transferRequestId,
   } = useLocalSearchParams<{
-    scope?: string; examRole?: string; transferId?: string; transferOrderId?: string; transferOrderNo?: string;
+    scope?: string; examRole?: string; transferId?: string; transferOrderId?: string; transferOrderNo?: string; transferRequestId?: string;
   }>();
   const isCompanion = useAuthStore((state) => state.isCompanion);
   const isExaminer = useAuthStore((state) => state.user?.positions?.some((position) => position.code === "EXAMINER") ?? false);
@@ -177,9 +177,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
         setSelectedScope("dispatch");
         changeScopeFilter("dispatch", "transfer");
         setTransferTarget(transferId || transferOrderId || transferOrderNo
-          ? { transferId, orderId: transferOrderId, orderNo: transferOrderNo }
+          ? { transferId, orderId: transferOrderId, orderNo: transferOrderNo, requestId: transferRequestId }
           : undefined);
-        router.setParams({ scope: undefined, transferId: undefined, transferOrderId: undefined, transferOrderNo: undefined });
+        router.setParams({ scope: undefined, transferId: undefined, transferOrderId: undefined, transferOrderNo: undefined, transferRequestId: undefined });
         return;
       }
       if (requestedScope === "place" || (requestedScope === "accept" && isCompanion)) {
@@ -195,7 +195,7 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
         setExamRole(requestedExamRole);
         router.setParams({ examRole: undefined });
       }
-    }, [requestedScope, requestedExamRole, isCompanion, changeScopeFilter, transferId, transferOrderId, transferOrderNo]),
+    }, [requestedScope, requestedExamRole, isCompanion, changeScopeFilter, transferId, transferOrderId, transferOrderNo, transferRequestId]),
   );
   useEffect(() => {
     if (activeIndex >= 0 && pagerIndexRef.current !== activeIndex) {

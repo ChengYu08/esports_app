@@ -17,7 +17,7 @@ import type { OrderActionKey } from "../order.types";
 import { formatPaymentCountdown } from "../payment-countdown";
 import { OrderCard } from "./OrderCard";
 
-export type TransferTaskTarget = { transferId?: string; orderId?: string; orderNo?: string };
+export type TransferTaskTarget = { transferId?: string; orderId?: string; orderNo?: string; requestId?: string };
 type Decision = "accept" | "reject";
 
 function matchesTarget(task: TransferTask, target: TransferTaskTarget) {

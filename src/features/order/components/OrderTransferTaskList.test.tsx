@@ -91,3 +91,14 @@ it("布局滚动失败后重试，不提前消费定位请求", async () => {
   expect(scroll).toHaveBeenCalledTimes(2);
   expect(renderer.root.findByType("div").props.extraData).toBe("1:2:PENDING");
 });
+
+it("复用页面再次查看同一订单时，新定位请求仍会执行", async () => {
+  await act(async () => { renderer = create(<OrderTransferTaskList active target={{ ...target, requestId: "first" }} gameIconsByName={new Map()} />); });
+  await load();
+  await tick();
+  expect(scroll).toHaveBeenCalledOnce();
+  await act(async () => { renderer.update(<OrderTransferTaskList active target={{ ...target, requestId: "second" }} gameIconsByName={new Map()} />); });
+  await tick();
+  expect(scroll).toHaveBeenCalledTimes(2);
+  expect(renderer.root.findByType("div").props.extraData).toBe("1:2:PENDING");
+});
