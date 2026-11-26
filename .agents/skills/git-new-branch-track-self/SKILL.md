@@ -62,11 +62,13 @@ git push -u origin HEAD:<新分支名>
 
 ```bash
 git status -sb
-git rev-parse --abbrev-ref --symbolic-full-name @{u}
+git rev-parse --abbrev-ref --symbolic-full-name '@{u}'
 ```
 
+**Shell 注意（Windows PowerShell）**：`@{u}` 必须写成 `'@{u}'`（单引号）。PowerShell 会把未加引号的 `@{...}` 解析成哈希表字面量，导致整条命令在执行前就失败；bash/zsh 下加单引号同样合法。
+
 期望：`## <新分支名>...origin/<新分支名>`，且 upstream 为 `origin/<新分支名>`。  
-若仍指向其他分支：立刻 `git branch -u origin/<新分支名>` 并再次校验。
+若仍指向其他分支（常见于 `checkout -b` 远程基线时自动 track 了 `origin/<基线>`）：立刻 `git branch -u origin/<新分支名>` 并再次校验。
 
 ### 6. 向用户汇报
 

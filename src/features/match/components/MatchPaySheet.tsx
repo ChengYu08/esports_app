@@ -1,6 +1,6 @@
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
-import { router } from "expo-router";
-import { useRef, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@esports/auth";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -81,6 +81,7 @@ export function MatchPaySheet({
   const [paying, setPaying] = useState(false);
   const [switching, setSwitching] = useState(false);
   const busy = useRef(false);
+  const [recharging, setRecharging] = useState(false);
   const [prompt, setPrompt] = useState<{
     title?: string;
     message: string;
@@ -89,7 +90,11 @@ export function MatchPaySheet({
   // 初始余额取预览快照；充值返回后由 useStarBalance 在页面 focus 时刷新
   const cardId = method?.code === "PANXIANG_CARD" ? method.userCardId : undefined;
   const cardPayment = cardId != null;
-  const starBalance = useStarBalance(token, visible && Boolean(preview) && !cardPayment, {
+  useFocusEffect(useCallback(() => {
+    setRecharging(false);
+  }, []));
+
+  const starBalance = useStarBalance(token, visible && !recharging && Boolean(preview) && !cardPayment, {
     initialBalance: preview?.paymentMethods.find((item) => item.code === "DIAMOND")?.balance ?? null,
   });
   const balance = cardPayment ? method?.balance ?? null : starBalance;
@@ -183,7 +188,7 @@ export function MatchPaySheet({
   return (
     <>
       <BottomSheet
-        visible={visible}
+        visible={visible && !recharging}
         onClose={() => {
           if (!busy.current) {
             onClose(state.ordersCreated ? "ordersCreated" : "previewing");
@@ -211,8 +216,8 @@ export function MatchPaySheet({
               if (!goRecharge) {
                 return;
               }
-              // 去充值前先关掉支付弹窗，否则原生 Modal 会盖住跳转后的充值页
-              onClose(state.ordersCreated ? "ordersCreated" : "previewing");
+              // 暂时隐藏原生弹窗，保留已建订单和支付状态，充值返回后继续支付。
+              setRecharging(true);
               router.push("/star-recharge");
             }}
           />

@@ -3,12 +3,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { Buffer } = require('node:buffer');
-const { parseEnv } = require('node:util');
 const { spawn, spawnSync } = require('node:child_process');
 const { checkBundle } = require('./check-ota-async-arrows.cjs');
 
 const root = path.resolve(path.dirname(module.filename), '..');
-const environmentFiles = { prod: '.env.production', test: '.env.development' };
+const environmentFiles = { prod: true, test: true };
 
 function parseArgs(args) {
   let environment = 'prod';
@@ -29,22 +28,7 @@ function parseArgs(args) {
 
 /** 仅影响本次子进程，不改写本地 dotenv 文件，不接受残留的 EXPO_PUBLIC_* 覆盖。 */
 function buildEnvironment(environment, inherited = process.env, projectRoot = root) {
-  if (typeof parseEnv !== 'function') {
-    throw new Error('PPK 构建需要 Node.js 22 或更高版本。');
-  }
-  const values = parseEnv(fs.readFileSync(path.join(projectRoot, environmentFiles[environment]), 'utf8'));
-  const env = { ...inherited, NODE_ENV: 'production', __EXPO_ENV_LOADED: '[]' };
-  for (const key of Object.keys(env)) {
-    if (key.startsWith('EXPO_PUBLIC_')) {
-      delete env[key];
-    }
-  }
-  for (const [key, value] of Object.entries(values)) {
-    if (key.startsWith('EXPO_PUBLIC_')) {
-      env[key] = value;
-    }
-  }
-  return env;
+  return { ...require('./platform-env.cjs').loadPlatformEnvironment(environment, 'android', inherited, projectRoot), NODE_ENV: 'production' };
 }
 
 /** 使用当前 Node/npm 的全局安装位置，兼容 Windows、macOS、Linux 和 nvm。 */

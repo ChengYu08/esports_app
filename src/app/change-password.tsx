@@ -27,6 +27,7 @@ export default function ChangePasswordRoute() {
             os: Platform.OS === "ios" ? "iOS" : "Android",
             sourceType:
               Platform.OS === "ios" ? "dianjing-ios" : "dianjing-android",
+            referer: env.referer,
           })
         : null,
     [],
