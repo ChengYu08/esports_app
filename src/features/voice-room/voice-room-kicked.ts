@@ -1,5 +1,5 @@
 import type { RongCommand } from '@/features/message/rongcloud-command';
-import { leaveVoiceRtc } from './voice-room-rtc';
+import { invalidateVoiceRtcOperations, leaveVoiceRtc } from './voice-room-rtc';
 import { leaveVoiceChatRoom } from './voice-room-rongcloud';
 import { isVoiceRoomIntentionalExit, useVoiceRoomSessionStore, type ActiveVoiceRoom } from './voice-room-session';
 
@@ -8,6 +8,8 @@ async function dismissKickedRoom(room: ActiveVoiceRoom, notify: () => void) {
   // call leave/destroy again. Start both SDK cleanups before navigation;
   // consume the session immediately so a second event or a late join cannot
   // restore it or show another alert.
+  // 先让在途的进房、续期与切角色失效：迟到的结果不能复活已被清理的会话
+  invalidateVoiceRtcOperations();
   const cleanup = Promise.allSettled([leaveVoiceRtc(), leaveVoiceChatRoom(room.rongChatroomId)]);
   useVoiceRoomSessionStore.setState({ activeRoom: null, joiningRoom: null, lastKickedRoom: room, microphoneMuted: true });
   notify();

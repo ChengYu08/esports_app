@@ -1,0 +1,8 @@
+<svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="23.6666" cy="24" r="18" fill="white" fill-opacity="0.15"/>
+<circle cx="23.6666" cy="24" r="17.5" stroke="white" stroke-opacity="0.5"/>
+<path d="M17.1666 21C17.1666 19.6022 17.1666 18.9033 17.395 18.3519C17.6995 17.6169 18.2835 17.0328 19.0186 16.7284C19.5699 16.5 20.2688 16.5 21.6666 16.5H25.6666C27.0645 16.5 27.7634 16.5 28.3147 16.7284C29.0498 17.0328 29.6338 17.6169 29.9383 18.3519C30.1666 18.9033 30.1666 19.6022 30.1666 21" stroke-width="1.4" stroke-linejoin="round" stroke="white"/>
+<path d="M17.6666 30V31.5" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke="white"/>
+<path d="M29.6666 30V31.5" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke="white"/>
+<path d="M16.9166 20.5C15.9501 20.5 15.1666 21.2835 15.1666 22.25V27.5C15.1666 28.6046 16.0621 29.5 17.1666 29.5H30.1666C31.2712 29.5 32.1666 28.6046 32.1666 27.5V22.25C32.1666 21.2835 31.3831 20.5 30.4166 20.5C29.4501 20.5 28.6666 21.2835 28.6666 22.25V25.5C28.6666 25.7761 28.4428 26 28.1666 26H19.1666C18.8905 26 18.6666 25.7761 18.6666 25.5V22.25C18.6666 21.2835 17.8831 20.5 16.9166 20.5Z" stroke-width="1.4" stroke-linejoin="round" stroke="white"/>
+</svg>

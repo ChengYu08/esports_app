@@ -126,7 +126,8 @@ export function VoiceRoomMiniPlayer() {
     };
   });
 
-  if (!room || shouldHideMiniPlayer(pathname)) return null;
+  // 频道房的最小化由 ChannelMiniBar 悬浮胶囊承接（Figma 3308:139616），悬浮球只负责个人语聊房
+  if (!room || room.roomType === 'CHANNEL' || shouldHideMiniPlayer(pathname)) return null;
 
   const avatar = room.ownerAvatar?.trim();
 

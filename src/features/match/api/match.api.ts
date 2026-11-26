@@ -105,6 +105,8 @@ type ApiRequestDetail = {
 };
 
 type ApiPayable = {
+  requestNo?: string;
+  orders?: { orderId: string | number; companionNickname?: string; companionAvatar?: string; gameName?: string; gameModeName?: string; gameLevelName?: string; serviceName?: string; quantity?: number; billingUnitName?: string; totalPrice?: number | string; realPayAmount?: number | string }[];
   orderCount?: number;
   totalPrice?: number | string;
   discountAmount?: number | string;
@@ -394,6 +396,7 @@ export async function publishQuickMatch(
   const data = requireSuccess(response, "发布失败，请重试");
   return {
     requestNo: String(data.requestNo),
+    inviteId: data.inviteId,
     roomId: data.roomId,
     roomVersion: data.roomVersion,
     expireTime: data.expireTime,
@@ -429,13 +432,18 @@ export async function fetchActiveQuickMatch(
   return mapRequestDetail(response.data ?? null);
 }
 
-/** 查询当前客服代发的进行中需求（不含本人作为老板发布的需求） */
+/** 查询当前客服代发的进行中需求（不含本人作为老板发布的需求）；传 buyerUserId 时只查给该老板的代发单 */
 export async function fetchDispatchActiveQuickMatch(
   token: string,
   signal?: AbortSignal,
+  buyerUserId?: string | number | null,
 ): Promise<QuickMatchRequestDetail | null> {
+  const query =
+    buyerUserId != null && buyerUserId !== ""
+      ? `?buyerUserId=${encodeURIComponent(String(buyerUserId))}`
+      : "";
   const response = await apiClient<ApiEnvelope<ApiRequestDetail | null>>(
-    "/client/v1/quickMatch/dispatch/active/detail",
+    `/client/v1/quickMatch/dispatch/active/detail${query}`,
     { method: "GET", token, signal },
   );
   if (response.code !== "SUCCESS") {
@@ -533,6 +541,8 @@ export async function fetchQuickMatchPayable(
   );
   const data = requireSuccess(response, "待支付金额查询失败");
   return {
+    requestNo: data.requestNo,
+    orders: (data.orders ?? []).map((order) => ({ ...order, orderId: String(order.orderId) })),
     orderCount: Number(data.orderCount) || 0,
     totalPrice: toNumber(data.totalPrice),
     discountAmount: toOptionalNumber(data.discountAmount),
