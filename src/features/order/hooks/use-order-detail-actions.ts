@@ -23,6 +23,7 @@ import {
   type MultiCompanionCandidate,
 } from "@/features/order/order.api";
 import { needsMultiCompanionSelect } from "@/features/order/multi-companion";
+import { canRunOrderAction } from "@/features/order/order-permissions";
 import { clearOrderReviewSnapshot } from "@/features/order/order-review-cache";
 import { canReselectTransferTeam, transferBlocksFulfillment } from "../order-transfer";
 import type { OrderAction, OrderItemModel } from "@/features/order/order.types";
@@ -147,7 +148,8 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
   }, [orderId, token]);
 
   const runAcceptAction = async (action: OrderAction["key"]) => {
-    if (!order || !token || transferBlocksFulfillment(order.orderTransferInfo)) {
+    if (!order || !token || !canRunOrderAction(order, useAuthStore.getState().user?.id, scope)
+      || transferBlocksFulfillment(order.orderTransferInfo)) {
       return;
     }
     if (action === "reject" || action === "free") {
@@ -181,7 +183,9 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
 
   /** 普通开始服务流程在选人后启动订单，转入订单只提交组队名单。 */
   const confirmMultiCompanions = async (userIds: number[]) => {
-    if (!order || !token || actionPending) return;
+    if (!order || !token || actionPending || !canRunOrderAction(order, useAuthStore.getState().user?.id, scope)) {
+      return;
+    }
     if (transferBlocksFulfillment(order.orderTransferInfo) || (multiSelectMode === "transfer" && !canReselectTransferTeam(order))) {
       throw new Error("订单状态已更新，请刷新后重试");
     }
@@ -202,7 +206,7 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
   };
 
   const runFreeOrder = async (freeHours?: number) => {
-    if (!order || !token || actionPending) {
+    if (!order || !token || actionPending || !canRunOrderAction(order, useAuthStore.getState().user?.id, scope)) {
       return;
     }
     if (freeHours == null) {
@@ -233,7 +237,9 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
   };
 
   const handleDetailAction = async (action: OrderAction) => {
-    if (!order) return;
+    if (!order) {
+      return;
+    }
     if (scope === "accept") {
       await runAcceptAction(action.key);
       return;
@@ -291,7 +297,9 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
 
   const confirmCancelOrder = () => {
     setCancelPromptVisible(false);
-    if (!order || !token) return;
+    if (!order || !token || !canRunOrderAction(order, useAuthStore.getState().user?.id, scope)) {
+      return;
+    }
     void cancelOrder(String(order.id), token)
       .then(syncAfterMutation)
       .catch((error) => {
@@ -305,7 +313,9 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
   /** 下单方视角的完成订单：走确认弹窗后仅失效缓存并刷新详情 */
   const confirmCompletePlace = () => {
     setCompletePromptVisible(false);
-    if (!order || !token) return;
+    if (!order || !token || !canRunOrderAction(order, useAuthStore.getState().user?.id, scope)) {
+      return;
+    }
     void completeOrder(order.id, token)
       .then(async () => {
         await invalidateOrderQueries(order.id);
@@ -321,7 +331,7 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
 
   /** 双方共用的完成服务：提交错误交给抽屉内提示，避免 iOS 原生弹窗叠加。 */
   const confirmCompleteAccept = async () => {
-    if (!order || !token || actionPending) {
+    if (!order || !token || actionPending || !canRunOrderAction(order, useAuthStore.getState().user?.id, scope)) {
       return;
     }
     setActionPending(true);
@@ -341,7 +351,9 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
   const confirmRejectOrder = () => {
     const action = actionPrompt;
     setActionPrompt(null);
-    if (!order || !token || !action) return;
+    if (!order || !token || !action || !canRunOrderAction(order, useAuthStore.getState().user?.id, scope)) {
+      return;
+    }
     setActionPending(true);
     void rejectOrder(order.id, token)
       .then(async () => {

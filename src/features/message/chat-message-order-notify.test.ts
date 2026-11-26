@@ -134,7 +134,12 @@ describe("order assistant history messages", () => {
       messageIdentifier: "RC:CustomMsg",
       fields: {
         name: "ORDER_NOTIFY",
-        data: JSON.stringify({ title: "订单已接单", orderNo: "PZ20261016001" }),
+        data: JSON.stringify({
+          title: "订单已接单",
+          orderNo: "PZ20261016001",
+          payMethodDesc: "盼享卡「双人卡」",
+          discountAmountDesc: "2.5钻石",
+        }),
       },
       sentTime: 1_792_128_600_000,
       direction: 1,
@@ -145,6 +150,8 @@ describe("order assistant history messages", () => {
       kind: "orderNotify",
       title: "订单已接单",
       orderNo: "PZ20261016001",
+      payMethodDesc: "盼享卡「双人卡」",
+      discountAmountDesc: "2.5钻石",
       isMine: false,
     });
   });

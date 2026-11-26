@@ -1,6 +1,7 @@
 import { apiClient } from "@/core/network/api-client";
 import { getOrderReviewSnapshot } from "./order-review-cache";
 import { readOrderTimeFields } from "./order-time-fields";
+import { isCurrentReceiver } from "./order-permissions";
 import { buyerTransferHint, companionTransferActions, type OrderTransferInfo } from "./order-transfer";
 import type {
   OrderFilter,
@@ -78,7 +79,7 @@ export function mapOrder(
   item: ApiOrder,
   index = 0,
   scope: OrderScope = "place",
-  viewerId?: string,
+  currentUserId?: string,
 ): OrderItemModel {
   const gameIcon = stringValue(item, "gameIconUrl");
   const receiverAvatar = stringValue(
@@ -212,10 +213,11 @@ export function mapOrder(
           Math.max(1, numberValue(item, "quantity", "count", "num") ?? 1) *
             3_600_000;
   const settled = item.isSettle === true;
+  const receiverUserId = stringValue(item, "receiverUserId");
+  const buyerUserId = stringValue(item, "buyerUserId");
   const orderTransferInfo = scope === "accept" && item.orderTransferInfo && typeof item.orderTransferInfo === "object"
     ? item.orderTransferInfo as OrderTransferInfo
     : undefined;
-  const receiverUserId = stringValue(item, "receiverUserId");
   // 对齐 Web acceptActions：已结账不再免单；未结账的已完成订单仍可免单。
   const acceptActions: OrderItemModel["actions"] = settled
     ? status === "inService" && serviceEnded
@@ -240,6 +242,7 @@ export function mapOrder(
             : [];
   return {
     id,
+    scope,
     orderNo,
     // 快速匹配单的派单号：支付抽屉取消分流（有 requestNo 只结束本次支付）依赖它
     requestNo: stringValue(item, "quickMatchRequestNo") ?? undefined,
@@ -247,7 +250,7 @@ export function mapOrder(
     statusLabel: orderTransferInfo?.viewerTransferredOut ? "已转出" : statusLabel,
     buyerTransferHint: scope === "place" ? buyerTransferHint(stringValue(item, "statusDesc")) : undefined,
     orderTransferInfo,
-    buyerUserId: stringValue(item, "buyerUserId"),
+    buyerUserId,
     receiverUserId,
     receiverName: stringValue(item, "receiverNickname", "companionName"),
     receiverAvatar: receiverAvatar ? { uri: receiverAvatar } : undefined,
@@ -298,6 +301,11 @@ export function mapOrder(
     productId: numberValue(item, "productId"),
     activityId: numberValue(item, "activityId"),
     discountAmount: numberValue(item, "discountAmount"),
+    payMethodCode: stringValue(item, "payMethodCode"),
+    userCardId: stringValue(item, "userCardId"),
+    allowRecharge: typeof item.allowRecharge === "boolean" ? item.allowRecharge : undefined,
+    cardName: stringValue(item, "cardName"),
+    cardDeductAmount: numberValue(item, "cardDeductAmount"),
     refundBaseAmount: numberValue(item, "refundBaseAmount"),
     freeAmount: isFreeOrder ? stringValue(item, "refundAmount") : undefined,
     remark: stringValue(item, "remark", "buyerRemark"),
@@ -324,7 +332,9 @@ export function mapOrder(
           : "用户派单"
         : undefined,
     actions: scope === "accept"
-      ? companionTransferActions(acceptActions, { status, orderType, orderTransferInfo, receiverUserId }, viewerId, settled)
+      ? isCurrentReceiver({ receiverUserId }, currentUserId)
+        ? companionTransferActions(acceptActions, { status, orderType, orderTransferInfo, receiverUserId }, currentUserId, settled)
+        : []
       : placeActions,
   };
 }
@@ -574,38 +584,62 @@ export async function fetchOrderPage(
 ) {
   const orderQryStatus = statusByFilter[filter];
   const userKey = scope === "accept" ? "receiverUserId" : "buyerUserId";
-  const response = await apiClient<ApiEnvelope<ApiPage<ApiOrder>>>(
-    "/client/v1/order/getPageList",
-    {
-      method: "POST",
-      token,
-      body: {
-        page,
-        pageSize,
-        action: {
-          [userKey]: Number(userId),
-          ...(orderQryStatus ? { orderQryStatus } : {}),
+  const items: OrderItemModel[] = [];
+  let requestPage = page;
+  let hasMore = false;
+  // RN 的 AbortSignal 没有 throwIfAborted，直接检查取消状态以兼容真机。
+  function assertNotAborted() {
+    if (signal?.aborted) {
+      const error = new Error("订单加载已取消");
+      error.name = "AbortError";
+      throw error;
+    }
+  }
+  // 副陪关联失效时服务端会过滤记录，短页或空页仍需按总页数继续补齐。
+  do {
+    assertNotAborted();
+    const response = await apiClient<ApiEnvelope<ApiPage<ApiOrder>>>(
+      "/client/v1/order/getPageList",
+      {
+        method: "POST",
+        token,
+        body: {
+          page: requestPage,
+          pageSize,
+          action: {
+            [userKey]: Number(userId),
+            ...(scope === "accept" ? { includeSecondaryCompanion: true } : {}),
+            ...(orderQryStatus ? { orderQryStatus } : {}),
+          },
         },
+        signal,
       },
-      signal,
-    },
-  );
-  if (response.code !== "SUCCESS" || response.data === undefined)
-    throw new Error(response.info || "订单加载失败");
-  const data = response.data;
-  const records = recordsFrom(data);
-  const total = Array.isArray(data) ? undefined : data.total;
-  const totalPages = Array.isArray(data)
-    ? undefined
-    : (data.totalPages ?? data.pages);
-  const hasMore =
-    totalPages !== undefined
-      ? (Array.isArray(data) ? page : (data.page ?? page)) < totalPages
-      : total !== undefined
-        ? page * pageSize < total
-        : records.length >= pageSize;
+    );
+    assertNotAborted();
+    if (response.code !== "SUCCESS" || response.data === undefined) {
+      throw new Error(response.info || "订单加载失败");
+    }
+    const data = response.data;
+    const records = recordsFrom(data);
+    const total = Array.isArray(data) ? undefined : data.total;
+    const totalPages = Array.isArray(data)
+      ? undefined
+      : (data.totalPages ?? data.pages);
+    hasMore =
+      totalPages !== undefined
+        ? requestPage < totalPages
+        : total !== undefined
+          ? requestPage * pageSize < total
+          : records.length >= pageSize;
+    items.push(...records.map((item, index) => mapOrder(item, index, scope, userId)));
+    if (!hasMore || scope !== "accept" || items.length >= pageSize) {
+      break;
+    }
+    requestPage++;
+  } while (hasMore);
   return {
-    items: records.map((item, index) => mapOrder(item, index, scope, userId)),
+    items,
     hasMore,
+    nextPage: hasMore ? requestPage + 1 : undefined,
   };
 }

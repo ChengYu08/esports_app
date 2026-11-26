@@ -63,8 +63,8 @@
     "react-native-agora": "4.6.4",
     "react-native-gesture-handler": "~2.32.0",
     "react-native-keyboard-controller": "1.21.9",
-    "react-native-pager-view": "8.0.2",
     "react-native-nitro-modules": "^0.37.2",
+    "react-native-pager-view": "8.0.2",
     "react-native-qrcode-svg": "^6.3.46",
     "react-native-reanimated": "4.5.1",
     "react-native-render-html": "^6.3.3",
@@ -92,7 +92,7 @@
     "vitest": "^5.0.3"
   },
   "scripts": {
-    "postinstall": "node scripts/patch-reanimated.cjs && node scripts/patch-video-first-frame.cjs",
+    "postinstall": "node scripts/patch-reanimated.cjs && node scripts/patch-video-first-frame.cjs && node scripts/patch-expo-router-linking.cjs",
     "start": "node scripts/with-env.cjs test android expo start",
     "start:test": "node scripts/with-env.cjs test android expo start",
     "start:prod": "node scripts/with-env.cjs prod android expo start",

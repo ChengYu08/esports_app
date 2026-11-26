@@ -67,8 +67,13 @@ export const OrderCard = memo(function OrderCard({
   gameIcon,
 }: OrderCardProps) {
   const paymentDeadline = getPaymentDeadline(item);
+  const cardPayment = scope === "place" && item.payMethodCode === "PANXIANG_CARD";
   const freeSummary = formatOrderFreeSummary(item);
   const isActivityOrder = item.orderType === "ACTIVITY";
+  const companions = item.companions ?? [];
+  const hasSecondaryCompanion = companions.some(
+    (companion) => companion.userId && companion.userId !== item.receiverUserId,
+  );
   const transfer = item.orderTransferInfo;
   const transferStatus = transfer && !transfer.viewerTransferredOut ? TRANSFER_STATUS_LABELS[transfer.status] : undefined;
   const dispatchTransferStatus = item.dispatchTransferStatus;
@@ -179,11 +184,11 @@ export const OrderCard = memo(function OrderCard({
                 </Text>
               </View>
             </OrderDetailRow>
-            {scope === "dispatch" ? <OrderDetailRow label="时间">
+            <OrderDetailRow label="时间">
               <Text style={styles.detailValue}>
                 {formatOrderTime(item.createTime)}
               </Text>
-            </OrderDetailRow> : null}
+            </OrderDetailRow>
             {isActivityOrder ? (
               <>
                 <OrderDetailRow label="原价" labelWide>
@@ -209,7 +214,19 @@ export const OrderCard = memo(function OrderCard({
                 </Text>
               </OrderDetailRow>
             )}
-            {scope === "dispatch" ? <OrderDetailRow label="订单号">
+            {cardPayment ? (
+              <>
+                <OrderDetailRow label="支付方式" labelWide>
+                  <Text numberOfLines={2} style={styles.detailValue}>
+                    {item.cardName ? `盼享卡「${item.cardName}」` : "盼享卡"}
+                  </Text>
+                </OrderDetailRow>
+                <OrderDetailRow label="优惠减免" labelWide>
+                  <Text style={styles.detailValue}>{formatStar(item.discountAmount ?? 0)} 钻石</Text>
+                </OrderDetailRow>
+              </>
+            ) : null}
+            <OrderDetailRow label="订单号">
               <View style={styles.orderNoValue}>
                 <Text numberOfLines={1} style={[styles.detailValue, styles.orderNoText]}>
                   {item.orderNo ?? item.id}
@@ -224,12 +241,30 @@ export const OrderCard = memo(function OrderCard({
                   <Copy16Regular color="#999999" width={14} height={14} />
                 </Pressable>
               </View>
-            </OrderDetailRow> : null}
+            </OrderDetailRow>
             <OrderDetailRow label="备注">
               <Text numberOfLines={2} style={styles.detailValue}>
                 {item.remark || "-"}
               </Text>
             </OrderDetailRow>
+            {scope !== "dispatch" && hasSecondaryCompanion ? (
+              <OrderDetailRow label="多人陪玩" labelWide>
+                <View style={styles.companions}>
+                  {companions.map((companion, index) => (
+                    <View key={`${companion.userId}-${index}`} style={styles.companion}>
+                      <CachedImage
+                        source={companion.headImage ? { uri: companion.headImage } : require("../../../../assets/images/avatar_default.webp")}
+                        contentFit="cover"
+                        style={styles.companionAvatar}
+                      />
+                      <Text style={[styles.detailValue, styles.companionText]}>
+                        {companion.nickname || `陪玩${companion.userId}`}（{companion.userId}）
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </OrderDetailRow>
+            ) : null}
             {freeSummary ? (
               <OrderDetailRow label="免单">
                 <Text style={[styles.detailValue, styles.freeSummary]}>
@@ -250,7 +285,7 @@ export const OrderCard = memo(function OrderCard({
             </View>
             <View style={styles.totalValue}>
               <Text style={[styles.totalLabel, styles.totalCaption]}>
-                {freeSummary ? "免单后" : "合计"}
+                {freeSummary ? "免单后" : cardPayment ? "实付" : "合计"}
               </Text>
               {freeSummary ? (
                 <Text style={styles.originalTotal}>{item.totalPrice}</Text>
@@ -258,7 +293,9 @@ export const OrderCard = memo(function OrderCard({
               <Text style={styles.totalPrice}>
                 {freeSummary
                   ? formatStar(computeOrderPayableStars(item))
-                  : item.totalPrice}
+                  : cardPayment && item.cardDeductAmount != null
+                    ? formatStar(item.cardDeductAmount)
+                    : item.totalPrice}
               </Text>
               <Text style={styles.diamondUnit}>钻石</Text>
             </View>
@@ -587,6 +624,10 @@ const styles = StyleSheet.create({
   gameIcon: { width: 14, height: 14, borderRadius: 4, backgroundColor: "lightgray", overflow: "hidden" },
   orderNoValue: { flexDirection: "row", alignItems: "center", gap: 4 },
   orderNoText: { flexShrink: 1 },
+  companions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  companion: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
+  companionText: { flexShrink: 1 },
+  companionAvatar: { width: 20, height: 20, borderRadius: 10 },
   copyButton: {
     width: 20,
     height: 20,

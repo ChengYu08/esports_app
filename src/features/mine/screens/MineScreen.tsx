@@ -5,6 +5,7 @@ import {
   ChevronRight16Regular,
   ChevronRight20Regular,
   Dismiss24Regular,
+  TicketDiagonal16Regular,
   Wallet16Regular,
 } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
@@ -309,6 +310,16 @@ export default function MineScreen() {
     ...resolveMineMenuKeys(user?.sidebarMenus, { hasClub, isCompanion }).map(
       dynamicMenuItem,
     ),
+    {
+      key: "my-cards",
+      title: "我的卡券",
+      icon: <TicketDiagonal16Regular width={styles.menuIcon.width} height={styles.menuIcon.height} color="#0D0D0F" />,
+      onPress: () => {
+        if (requireLogin()) {
+          router.push("/panxiang-card");
+        }
+      },
+    },
     {
       key: "settings",
       title: "基础设置",

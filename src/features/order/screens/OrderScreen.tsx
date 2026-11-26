@@ -49,6 +49,7 @@ import {
 import {
   afterOrderPaidOpenChat,
   afterQuickMatchPaidOpenRoom,
+  afterProxyMatchPaidInviteChannel,
 } from "../notify-order-paid";
 import {
   invalidateOrderQueries,
@@ -74,6 +75,7 @@ import type {
   OrderScope,
 } from "../order.types";
 import { getPaymentDeadline } from "../payment-countdown";
+import { canRunOrderAction } from "../order-permissions";
 import type { ExamOrderFilter, ExamRole } from "../exam-order-query";
 import {
   buildOrderTopTabs,
@@ -106,22 +108,23 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   }>();
   const isCompanion = useAuthStore((state) => state.isCompanion);
   const isExaminer = useAuthStore((state) => state.user?.positions?.some((position) => position.code === "EXAMINER") ?? false);
+  const isReception = useAuthStore((state) => state.user?.positions?.some((position) => position.code === "CLUB_SERVICE") ?? false);
   const token = useAuthStore((state) => state.accessToken);
   const currentUser = useAuthStore((state) => state.user);
   const currentUserId = currentUser?.id;
   // 顶部一级 tab：派单中心/我的接单/考官订单/我的订单/考生订单，与 pager 页一一对应
-  const topTabs = useMemo(() => buildOrderTopTabs(isCompanion, isExaminer), [isCompanion, isExaminer]);
+  const topTabs = useMemo(() => buildOrderTopTabs(isCompanion, isExaminer, isReception), [isCompanion, isExaminer, isReception]);
   const [examRole, setExamRole] = useState<ExamRole | null>(null);
   const [transferTarget, setTransferTarget] = useState<TransferTaskTarget>();
   const { transferApplyId, openTransferApplication, closeTransferApplication } = useOrderTransferApplication();
-  const [selectedScope, setSelectedScope] = useState<OrderScope>(() => (isCompanion ? "dispatch" : "place"));
+  const [selectedScope, setSelectedScope] = useState<OrderScope>(() => (isCompanion || isReception ? "dispatch" : "place"));
   // 每个范围独立记忆筛选，切走再切回不丢状态
   const [scopeFilters, setScopeFilters] = useState<Record<OrderScope, OrderFilter>>(() => ({
     dispatch: "grabbing",
     accept: "all",
     place: "all",
   }));
-  const scope = isCompanion ? selectedScope : "place";
+  const scope = selectedScope === "accept" && !isCompanion ? "place" : selectedScope === "dispatch" && !isCompanion && !isReception ? "place" : selectedScope;
   const { openCustomerService } = useCustomerServiceEntry();
   const activeTab = matchOrderTopTab(topTabs, examRole, scope);
   const activeIndex = activeTab ? topTabs.indexOf(activeTab) : 0;
@@ -254,6 +257,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   // 用 useCallback 固定回调引用，保证 OrderCard 的 memo 不被每次渲染的新闭包击穿
   const handleOrderAction = useCallback(
     async (item: OrderItemModel, action: OrderActionKey) => {
+      if (!canRunOrderAction(item, useAuthStore.getState().user?.id)) {
+        return;
+      }
       if (action === "transferApply") {
         await openTransferApplication(item.id);
         return;
@@ -385,7 +391,7 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   /** 一单多陪选人确认：提交参与陪玩后立即开始服务，就地刷新该单卡片 */
   const confirmMultiCompanions = async (userIds: number[]) => {
     const target = multiSelectTarget;
-    if (!target || !token || multiSelectSubmitting) {
+    if (!target || !token || multiSelectSubmitting || !canRunOrderAction(target, useAuthStore.getState().user?.id)) {
       return;
     }
     setMultiSelectSubmitting(true);
@@ -407,6 +413,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
 
   const confirmReject = async () => {
     if (!rejectTarget || !token || pendingOrderRef.current) {
+      return;
+    }
+    if (!canRunOrderAction(rejectTarget, useAuthStore.getState().user?.id)) {
       return;
     }
     if (useAuthStore.getState().accessToken !== token) {
@@ -443,7 +452,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   };
 
   const confirmCancel = async () => {
-    if (!cancelTarget || !token) return;
+    if (!cancelTarget || !token || !canRunOrderAction(cancelTarget, useAuthStore.getState().user?.id)) {
+      return;
+    }
     const target = cancelTarget;
     setCancelTarget(null);
     try {
@@ -466,6 +477,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
     if (!completeTarget || !token || completing) {
       return;
     }
+    if (!canRunOrderAction(completeTarget, useAuthStore.getState().user?.id)) {
+      return;
+    }
     const target = completeTarget;
     setCompleting(true);
     try {
@@ -486,6 +500,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
 
   const confirmFree = async (freeHours?: number) => {
     if (!freeTarget || !token || freeSubmitting) {
+      return;
+    }
+    if (!canRunOrderAction(freeTarget, useAuthStore.getState().user?.id)) {
       return;
     }
     if (freeHours == null) {
@@ -522,9 +539,11 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   // 点击卡片跳转：签名接收 item，保持稳定引用以配合 OrderCard 的 memo
   const handleOrderPress = useCallback(
     (order: OrderItemModel) => {
-      if (scope !== "accept" && order.requestNo)
+      if (order.requestNo && (order.scope ?? scope) === "dispatch") {
         router.push(`/order/dispatch/${encodeURIComponent(order.requestNo)}`);
-      else router.push(`/order/${order.id}?scope=${scope}`);
+      } else {
+        router.push(`/order/${order.id}?scope=${order.scope ?? scope}`);
+      }
     },
     [scope],
   );
@@ -780,6 +799,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
             if (paid.requestNo && token) {
               fetchDispatchDetail(paid.requestNo, token)
                 .then((detail) => {
+                  if (detail.publishType === "RECEPTION") {
+                    return afterProxyMatchPaidInviteChannel({ companionUserIds: [companionUserId], token });
+                  }
                   if (detail.needVoice === false) {
                     return afterQuickMatchPaidOpenRoom({
                       companionUserIds: [companionUserId],

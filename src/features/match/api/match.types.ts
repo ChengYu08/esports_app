@@ -47,6 +47,8 @@ export type PublishQuickMatchPayload = {
   publishType: "BUYER" | "RECEPTION";
   /** 接待代发时必填：老板（语聊房房主）用户 ID */
   buyerUserId?: number;
+  /** 频道房内发布时用于关联发单通知 */
+  roomId?: number;
   gameId: number;
   gameModeId: number;
   gameLevelId: number;
@@ -54,12 +56,15 @@ export type PublishQuickMatchPayload = {
   genderRequirement: number;
   quantity: number;
   needVoice: boolean;
+  voiceRequirement?: "NONE";
+  rankRequirement?: "UNLIMITED" | "STAR" | "KING" | "GLORY" | "PEAK";
   companionPreference?: 1 | 2;
   remark?: string;
 };
 
 export type QuickMatchPublishResult = {
   requestNo: string;
+  inviteId?: string | number | null;
   roomId?: number | string | null;
   roomVersion?: number | string | null;
   expireTime?: string;
@@ -134,6 +139,8 @@ export type QuickMatchRequestDetail = {
 };
 
 export type QuickMatchPayable = {
+  requestNo?: string;
+  orders?: { orderId: string; companionNickname?: string; companionAvatar?: string; gameName?: string; gameModeName?: string; gameLevelName?: string; serviceName?: string; quantity?: number; billingUnitName?: string; totalPrice?: number | string; realPayAmount?: number | string }[];
   orderCount: number;
   /** 订单原价合计 */
   totalPrice: number;
@@ -149,9 +156,15 @@ export type QuickMatchPaymentMethodItem = {
   balance: number;
   discountAmount: number;
   payableAmount: number;
+  selected?: boolean;
+  userCardId?: string | number;
+  cardName?: string;
+  bgUrl?: string;
+  textColor?: string;
+  discountText?: string;
 };
 
-/** 建单前支付明细预览（/client/v1/pay/preview），仅 DIAMOND 单项 */
+/** 建单前支付明细预览（/client/v1/pay/preview） */
 export type QuickMatchPaymentPreview = {
   totalPrice: number;
   paymentMethods: QuickMatchPaymentMethodItem[];

@@ -105,6 +105,8 @@ type ApiRequestDetail = {
 };
 
 type ApiPayable = {
+  requestNo?: string;
+  orders?: { orderId: string | number; companionNickname?: string; companionAvatar?: string; gameName?: string; gameModeName?: string; gameLevelName?: string; serviceName?: string; quantity?: number; billingUnitName?: string; totalPrice?: number | string; realPayAmount?: number | string }[];
   orderCount?: number;
   totalPrice?: number | string;
   discountAmount?: number | string;
@@ -117,6 +119,12 @@ type ApiPaymentMethodItem = {
   balance?: number | string;
   discountAmount?: number | string;
   payableAmount?: number | string;
+  selected?: boolean;
+  userCardId?: number | string | null;
+  cardName?: string | null;
+  bgUrl?: string | null;
+  textColor?: string | null;
+  discountText?: string | null;
 };
 
 type ApiPaymentPreview = {
@@ -388,6 +396,7 @@ export async function publishQuickMatch(
   const data = requireSuccess(response, "发布失败，请重试");
   return {
     requestNo: String(data.requestNo),
+    inviteId: data.inviteId,
     roomId: data.roomId,
     roomVersion: data.roomVersion,
     expireTime: data.expireTime,
@@ -423,13 +432,18 @@ export async function fetchActiveQuickMatch(
   return mapRequestDetail(response.data ?? null);
 }
 
-/** 查询当前客服代发的进行中需求（不含本人作为老板发布的需求） */
+/** 查询当前客服代发的进行中需求（不含本人作为老板发布的需求）；传 buyerUserId 时只查给该老板的代发单 */
 export async function fetchDispatchActiveQuickMatch(
   token: string,
   signal?: AbortSignal,
+  buyerUserId?: string | number | null,
 ): Promise<QuickMatchRequestDetail | null> {
+  const query =
+    buyerUserId != null && buyerUserId !== ""
+      ? `?buyerUserId=${encodeURIComponent(String(buyerUserId))}`
+      : "";
   const response = await apiClient<ApiEnvelope<ApiRequestDetail | null>>(
-    "/client/v1/quickMatch/dispatch/active/detail",
+    `/client/v1/quickMatch/dispatch/active/detail${query}`,
     { method: "GET", token, signal },
   );
   if (response.code !== "SUCCESS") {
@@ -483,6 +497,7 @@ export async function selectAndCreateOrder(
   grabIds: string[],
   token: string,
   surchargeAmount = 0,
+  userCardId?: number | string,
 ): Promise<QuickMatchCreatedOrders> {
   // 活动归属由后端按 requestNo 反查，请求不携带活动 ID。
   const response = await apiClient<ApiEnvelope<ApiCreatedOrders>>(
@@ -495,6 +510,7 @@ export async function selectAndCreateOrder(
           requestNo,
           grabIds,
           surchargeAmount,
+          ...(userCardId != null ? { userCardId } : {}),
         },
       },
     },
@@ -525,6 +541,8 @@ export async function fetchQuickMatchPayable(
   );
   const data = requireSuccess(response, "待支付金额查询失败");
   return {
+    requestNo: data.requestNo,
+    orders: (data.orders ?? []).map((order) => ({ ...order, orderId: String(order.orderId) })),
     orderCount: Number(data.orderCount) || 0,
     totalPrice: toNumber(data.totalPrice),
     discountAmount: toOptionalNumber(data.discountAmount),
@@ -536,11 +554,12 @@ export async function fetchQuickMatchPaymentPreview(
   requestNo: string,
   grabIds: string[],
   token: string,
+  payment?: { paymentMethodCode: "DIAMOND" | "PANXIANG_CARD"; userCardId?: number | string },
 ): Promise<QuickMatchPaymentPreview> {
   const response = await apiClient<ApiEnvelope<ApiPaymentPreview>>("/client/v1/pay/preview", {
     method: "POST",
     token,
-    body: { action: { requestNo, grabIds } },
+    body: { action: { requestNo, grabIds, ...payment } },
   });
   const data = requireSuccess(response, "支付明细预览获取失败");
   const paymentMethods = (data.paymentMethods ?? []).map((item) => ({
@@ -549,6 +568,12 @@ export async function fetchQuickMatchPaymentPreview(
     balance: toNumber(item.balance),
     discountAmount: toNumber(item.discountAmount),
     payableAmount: toNumber(item.payableAmount),
+    ...(item.selected !== undefined ? { selected: item.selected } : {}),
+    ...(item.userCardId != null ? { userCardId: item.userCardId } : {}),
+    ...(item.cardName ? { cardName: item.cardName } : {}),
+    ...(item.bgUrl ? { bgUrl: item.bgUrl } : {}),
+    ...(item.textColor ? { textColor: item.textColor } : {}),
+    ...(item.discountText ? { discountText: item.discountText } : {}),
   }));
   return { totalPrice: toNumber(data.totalPrice), paymentMethods };
 }

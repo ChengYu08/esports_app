@@ -24,6 +24,7 @@ import { OrderDetailStatusBar } from "@/features/order/components/OrderDetailSta
 import { OrderFreeConfirmFlow } from "@/features/order/components/OrderFreeConfirmFlow";
 import { useOrderDetailActions } from "@/features/order/hooks/use-order-detail-actions";
 import { multiCompanionNeedSelect } from "@/features/order/multi-companion";
+import { isCurrentReceiver } from "@/features/order/order-permissions";
 import { getOrderDetailAction } from "@/features/order/order-detail-actions";
 import { formatOrderTime } from "@/features/order/order-detail-format";
 import { orderClubQueryKey, orderDetailQueryKey } from "@/features/order/order-query";
@@ -163,7 +164,7 @@ export function OrderDetailScreen({
   const detailAction = getOrderDetailAction(order.actions);
   const detailActions =
     scope === "accept"
-      ? isCompleted
+      ? isCompleted || !isCurrentReceiver(order, currentUser?.id)
         ? []
         : order.actions
       : isCompleted

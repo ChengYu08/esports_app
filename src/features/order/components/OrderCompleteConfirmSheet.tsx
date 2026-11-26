@@ -73,7 +73,11 @@ export function OrderCompleteConfirmSheet({
   const submittingRef = useRef(false);
   const freeHours = freeOrder ? parseHoursLive(freeHoursText) : null;
   const freeStars = freeOrder ? computeFreeStarAmount(order, freeHours ?? 0) : null;
-  const basePayableStars = computeOrderPayableStars(order);
+  // 完成盼享卡订单显示折后实付；免单模式保留原价计算口径。
+  const totalPrice = !freeOrder && order.payMethodCode === "PANXIANG_CARD"
+    ? String(order.cardDeductAmount ?? order.realPayAmount ?? order.totalPrice)
+    : order.totalPrice;
+  const basePayableStars = computeOrderPayableStars({ totalPrice, freeAmount: order.freeAmount });
   const exceedsQuantity = freeHours != null && freeHours > order.quantity;
   const exceedsAmount = freeStars != null && freeStars > basePayableStars;
   const freeValid = freeOrder && freeStars != null && !exceedsQuantity && !exceedsAmount;
@@ -277,7 +281,7 @@ export function OrderCompleteConfirmSheet({
           <DetailRow label={hasFreeAmount ? "总价(免单后)" : "总价"}>
             <View style={styles.totalValue}>
               {hasFreeAmount ? (
-                <Text style={styles.originalTotal}>{order.totalPrice}</Text>
+                <Text style={styles.originalTotal}>{totalPrice}</Text>
               ) : null}
               <Text style={styles.total}>{formatStar(payableStars)}</Text>
               <Text style={styles.diamondUnit}>钻石</Text>

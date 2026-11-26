@@ -40,6 +40,9 @@ function mapJoinedToActiveRoom(
   const isOwner =
     Boolean(user?.id) && creatorUserId === String(user?.id ?? "");
   const base: ActiveVoiceRoom = {
+    roomType: detail.roomType,
+    clubId: detail.clubId == null ? undefined : String(detail.clubId),
+    channelId: detail.channelId == null ? undefined : String(detail.channelId),
     roomId,
     roomVersion: String(detail.roomVersion ?? current?.roomVersion ?? "1"),
     rongChatroomId: detail.rongChatroomId ?? current?.rongChatroomId ?? "",
