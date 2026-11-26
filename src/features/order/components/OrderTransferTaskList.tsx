@@ -200,8 +200,17 @@ const TransferTaskCard = memo(function TransferTaskCard({ task, active, highligh
       onRespond(task, action === "transferAccept" ? "accept" : "reject");
     }
   }, [task, onRespond]);
+  const openDetail = useCallback(() => {
+    if (task.taskStatus === "ACCEPTED") {
+      router.push({ pathname: "/order/[id]", params: { id: task.orderId, scope: "accept" } });
+      return;
+    }
+    router.push({ pathname: "/order/transfer-task", params: {
+      transferId: task.transferId, roundId: task.roundId, taskStatus: task.taskStatus,
+    } });
+  }, [task.orderId, task.transferId, task.roundId, task.taskStatus]);
   return <OrderCard item={card} scope="dispatch" active={active} highlighted={highlighted} gameIcon={gameIconUri ? { uri: gameIconUri } : undefined}
-    actionPending={busy} actionsDisabled={disabled} onAction={act}
+    actionPending={busy} actionsDisabled={disabled} onAction={act} onPress={openDetail}
     transferCountdown={pending && !expired && Number.isFinite(deadline) ? formatPaymentCountdown(deadline, now) : undefined} />;
 });
 
