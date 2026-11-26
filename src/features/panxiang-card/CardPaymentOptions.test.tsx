@@ -15,6 +15,7 @@ vi.mock("@/shared/theme/typography", () => ({ SYSTEM_FONT: "PingFang SC" }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const PressableHost = "Pressable" as unknown as ElementType;
 const TextHost = "Text" as unknown as ElementType;
+const ImageHost = "Image" as unknown as ElementType;
 const ScrollViewHost = "ScrollView" as unknown as ElementType;
 const scrollTo = vi.fn();
 const cards: CardPayment[] = [
@@ -45,11 +46,11 @@ describe("支付方式固定展示顺序", () => {
   it.each([
     [100, false],
     [0, true],
-  ])("余额为 %s 时卡片展示余额与折扣，不展示应付金额，并保持可选状态", async (balance, insufficient) => {
+  ])("余额为 %s 时保留背景和底部余额，不展示提示行，并保持禁选状态正确", async (balance, insufficient) => {
     await act(async () => {
       renderer = create(
         <CardPaymentOptions
-          cards={[{ ...cards[0], balance, discountText: "下单享受9折优惠" }]}
+          cards={[{ ...cards[0], balance, discountText: "下单享受9折优惠", bgUrl: "https://example.com/card.png" }]}
           diamondPayableAmount={50}
           selectedKey="DIAMOND"
           onSelect={vi.fn()}
@@ -60,10 +61,13 @@ describe("支付方式固定展示顺序", () => {
     const [diamondOption, cardOption] = renderer.root.findAllByType(PressableHost);
     const text = cardOption.findAllByType(TextHost).map((node) => node.children.join(""));
     expect(text).toEqual([
-      "第一张", "下单享受9折优惠", `余额 ${balance} 钻石`,
-      ...(insufficient ? ["余额不足"] : []),
+      "第一张", "下单享受9折优惠",
+      `余额 ${balance} 钻石`,
     ]);
-    expect(cardOption.props.accessibilityLabel).toContain(`下单享受9折优惠，余额 ${balance} 钻石`);
+    expect(cardOption.findByType(ImageHost).props.source).toBe("https://example.com/card.png");
+    expect(cardOption.props.accessibilityLabel).toBe([
+      "第一张", "下单享受9折优惠", ...(insufficient ? ["余额不足"] : []), `余额 ${balance} 钻石`,
+    ].join("，"));
     expect(cardOption.props.accessibilityLabel).not.toContain("应付");
     expect(cardOption.props.disabled).toBe(insufficient);
     expect(diamondOption.props.accessibilityLabel).toBe("账户钻石，应付 50 钻石");
