@@ -5,6 +5,7 @@ export type CardPayment = {
   cardName: string;
   bgUrl?: string | null;
   textColor?: string | null;
+  discountText?: string | null;
   balance: number;
   payableAmount: number;
 };
@@ -48,6 +49,7 @@ export function getCardPaymentOptions(cards: PanxiangCard[], total: number): Car
       cardName: card.cardName,
       bgUrl: card.bgUrl,
       textColor: card.textColor,
+      discountText: card.discountText?.trim() || (rate > 0 ? `下单享受${rate}折优惠` : undefined),
       balance,
       payableAmount,
     }];

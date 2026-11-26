@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { colors } from "@/shared/theme/tokens";
+import { SYSTEM_FONT } from "@/shared/theme/typography";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { isCardPaymentAvailable, type CardPayment } from "./panxiang-card";
 
@@ -17,33 +17,26 @@ export function CardPaymentOptions({
   disabled?: boolean;
   onSelect: (key: string) => void;
 }) {
-  const scrollRef = useRef<ScrollView>(null);
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ x: 0, animated: false });
-  }, [selectedKey]);
-
   if (cards.length === 0) {
     return null;
   }
 
   const twoOptions = cards.length === 1;
-  // 仅调整展示顺序：已选卡紧跟账户钻石，其余卡保留原顺序。
-  const selectedIndex = cards.findIndex((card) => String(card.userCardId) === selectedKey);
-  const orderedCards = selectedIndex > 0
-    ? [cards[selectedIndex], ...cards.slice(0, selectedIndex), ...cards.slice(selectedIndex + 1)]
-    : cards;
+  // 账户钻石固定在前，卡片沿用传入顺序，切换选中项不移动卡片。
   const paymentOptions = [
     { key: "DIAMOND", title: "账户钻石", card: null },
-    ...orderedCards.map((card) => ({ key: String(card.userCardId), title: card.cardName, card })),
+    ...cards.map((card) => ({ key: String(card.userCardId), title: card.cardName, card })),
   ];
   const choices = paymentOptions.map(({ key, title, card }) => {
     const selected = selectedKey === key;
     const insufficient = card !== null && !isCardPaymentAvailable(card);
+    const artwork = !insufficient ? card?.bgUrl : undefined;
+    const artworkTextStyle = artwork ? styles.artworkText : undefined;
     const payable = card?.payableAmount ?? diamondPayableAmount;
-    const summary = insufficient
-      ? `余额 ${card.balance} · 需 ${card.payableAmount} 钻石`
-      : payable == null ? undefined : `应付 ${payable} 钻石`;
-    const accessibilityLabel = [title, insufficient ? "余额不足" : undefined, summary].filter(Boolean).join("，");
+    const discount = card?.discountText?.trim();
+    const balance = card ? `余额 ${card.balance} 钻石` : undefined;
+    const summary = payable == null ? undefined : `应付 ${payable} 钻石`;
+    const accessibilityLabel = [title, discount, balance, summary, insufficient ? "余额不足" : undefined].filter(Boolean).join("，");
 
     return (
       <Pressable
@@ -58,22 +51,28 @@ export function CardPaymentOptions({
           twoOptions ? styles.fillOption : styles.scrollOption,
           insufficient && styles.unavailable,
           selected && styles.selected,
+          artwork && styles.artworkOption,
           pressed && styles.pressed,
         ]}
       >
-        {card?.bgUrl && !insufficient ? (
-          <CachedImage source={card.bgUrl} contentFit="cover" style={styles.artwork} />
+        {artwork ? (
+          <>
+            <CachedImage source={artwork} contentFit="cover" contentPosition="center" style={styles.artwork} />
+            <View pointerEvents="none" style={[styles.artwork, styles.artworkMask]} />
+          </>
         ) : null}
         <View style={styles.heading}>
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={[styles.title, insufficient && styles.mutedTitle]}>
+          <Text numberOfLines={1} adjustsFontSizeToFit={card === null} minimumFontScale={0.85} style={[styles.title, card && styles.cardTitle, insufficient && styles.mutedTitle, artworkTextStyle]}>
             {title}
           </Text>
-          <View style={[styles.radio, selected && styles.selectedRadio]}>
+          <View style={[styles.radio, artwork && styles.artworkRadio, selected && styles.selectedRadio]}>
             {selected ? <View style={styles.radioDot} /> : null}
           </View>
         </View>
-        {summary ? <Text style={styles.caption}>{summary}</Text> : null}
-        {insufficient ? <Text style={styles.warning}>余额不足</Text> : null}
+        {discount ? <Text numberOfLines={1} style={[styles.caption, styles.cardCaption, artworkTextStyle]}>{discount}</Text> : null}
+        {balance ? <Text style={[styles.caption, styles.cardCaption, styles.cardBalance, artworkTextStyle]}>{balance}</Text> : null}
+        {summary ? <Text style={[styles.caption, card && styles.cardCaption, artworkTextStyle]}>{summary}</Text> : null}
+        {insufficient ? <Text style={[styles.warning, styles.cardWarning]}>余额不足</Text> : null}
       </Pressable>
     );
   });
@@ -84,7 +83,7 @@ export function CardPaymentOptions({
       {twoOptions ? (
         <View style={styles.options}>{choices}</View>
       ) : (
-        <ScrollView ref={scrollRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.options}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.options}>
           {choices}
         </ScrollView>
       )}
@@ -112,9 +111,13 @@ const styles = StyleSheet.create({
   selected: { borderColor: colors.brand, backgroundColor: "#FFF3F6" },
   unavailable: { backgroundColor: "#F6F7F8" },
   pressed: { opacity: 0.8 },
-  artwork: { position: "absolute", top: 0, bottom: 0, right: 0, width: "45%", opacity: 0.12 },
+  artworkOption: { backgroundColor: "#2C3038" },
+  artwork: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0 },
+  artworkMask: { backgroundColor: "rgba(0, 0, 0, 0.3)" },
+  artworkText: { color: "#FFFFFF" },
   heading: { flexDirection: "row", alignItems: "center", gap: 4 },
   title: { flex: 1, fontSize: 14, lineHeight: 20, fontWeight: "600", color: colors.text },
+  cardTitle: { fontFamily: SYSTEM_FONT, fontSize: 12, lineHeight: 16 },
   mutedTitle: { color: colors.textSecondary },
   radio: {
     width: 14,
@@ -126,7 +129,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   selectedRadio: { borderColor: colors.brand },
+  artworkRadio: { backgroundColor: colors.surface },
   radioDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.brand },
   caption: { fontSize: 12, lineHeight: 16, color: colors.textSecondary },
+  cardCaption: { fontFamily: SYSTEM_FONT, fontSize: 11, lineHeight: 14, fontWeight: "400" },
+  cardBalance: { lineHeight: 12 },
   warning: { fontSize: 11, lineHeight: 16, color: "#9D4D22" },
+  cardWarning: { fontFamily: SYSTEM_FONT, fontSize: 10, lineHeight: 11, fontWeight: "400" },
 });

@@ -171,7 +171,6 @@ export default function PanxiangCardScreen() {
                 {!clubId ? (
                   <View style={styles.cardDetails}>
                     {card.clubName ? <CardInfoRow label="俱乐部" value={card.clubName} /> : null}
-                    {card.cardNo ? <CardInfoRow label="卡号" value={card.cardNo} /> : null}
                     <CardInfoRow label="购买时间" value={buyTime} />
                     {invalid ? (
                       <CardInfoRow label="状态" value={`已失效${card.invalidReason ? ` · ${card.invalidReason}` : ""}`} />
@@ -179,7 +178,6 @@ export default function PanxiangCardScreen() {
                   </View>
                 ) : (
                   <>
-                    {!showingSale && card.cardNo ? <Text style={styles.cardMeta}>卡号 {card.cardNo}</Text> : null}
                     {!showingSale ? <Text style={styles.cardMeta}>购买于 {buyTime}</Text> : null}
                   </>
                 )}

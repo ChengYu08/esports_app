@@ -31,6 +31,27 @@ describe("盼享卡续充", () => {
 });
 
 describe("盼享卡支付方式", () => {
+  it("选卡数据保留卡内余额和服务端折扣文案", () => {
+    const options = getCardPaymentOptions([
+      { ...card, balance: "128.5", discountText: "下单享受9.5折优惠" },
+    ], 20);
+
+    expect(options[0]).toMatchObject({
+      balance: 128.5,
+      discountText: "下单享受9.5折优惠",
+      payableAmount: 19,
+    });
+  });
+
+  it("折扣文案缺失时使用卡片折扣率，折扣未知时不编造优惠", () => {
+    const [withRate] = getCardPaymentOptions([{ ...card, discountText: "  ", discountRate: "9.50" }], 20);
+    const [withoutRate] = getCardPaymentOptions([{ ...card, discountText: null, discountRate: null }], 20);
+
+    expect(withRate.discountText).toBe("下单享受9.5折优惠");
+    expect(withoutRate.discountText).toBeUndefined();
+    expect(withoutRate.payableAmount).toBe(20);
+  });
+
   it("保留余额不足的生效卡供展示，且不可作为可选方式", () => {
     const options = getCardPaymentOptions([card], 20);
 

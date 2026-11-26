@@ -122,6 +122,7 @@ type ApiPaymentMethodItem = {
   cardName?: string | null;
   bgUrl?: string | null;
   textColor?: string | null;
+  discountText?: string | null;
 };
 
 type ApiPaymentPreview = {
@@ -562,6 +563,7 @@ export async function fetchQuickMatchPaymentPreview(
     ...(item.cardName ? { cardName: item.cardName } : {}),
     ...(item.bgUrl ? { bgUrl: item.bgUrl } : {}),
     ...(item.textColor ? { textColor: item.textColor } : {}),
+    ...(item.discountText ? { discountText: item.discountText } : {}),
   }));
   return { totalPrice: toNumber(data.totalPrice), paymentMethods };
 }

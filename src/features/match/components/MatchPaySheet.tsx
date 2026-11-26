@@ -103,6 +103,7 @@ export function MatchPaySheet({
       cardName: item.cardName ?? item.name,
       bgUrl: item.bgUrl,
       textColor: item.textColor,
+      discountText: item.discountText,
       balance: item.balance,
       payableAmount: item.payableAmount,
     }];

@@ -154,6 +154,7 @@ export type QuickMatchPaymentMethodItem = {
   cardName?: string;
   bgUrl?: string;
   textColor?: string;
+  discountText?: string;
 };
 
 /** 建单前支付明细预览（/client/v1/pay/preview） */
