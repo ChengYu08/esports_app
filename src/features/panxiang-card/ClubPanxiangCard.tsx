@@ -22,7 +22,7 @@ export function ClubPanxiangCard({
 }: Props) {
   const color = cardTextColor(card.textColor);
   const textStyle = { color };
-  const buyTime = card.buyTime?.replace("T", " ").slice(0, 16) || "-";
+  const buyTime = card.buyTime?.slice(0, 10) || "-";
   const disabled = showingSale && purchaseDisabled;
 
   return (
