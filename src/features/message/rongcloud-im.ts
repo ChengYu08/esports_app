@@ -44,6 +44,7 @@ const messageListeners = new Set<MessageListener>();
 const connectionStatusListeners = new Set<(signal: RongCloudConnectionSignal) => void>();
 const chatRoomMessageListeners = new Set<ChatRoomMessageListener>();
 const chatRoomMemberListeners = new Set<ChatRoomMemberListener>();
+const chatRoomEntryListeners = new Set<(roomId: string) => void>();
 const commandListeners = new Set<(command: RongCommand) => void>();
 const chatRoomBlockedListeners = new Set<(event: RCIMIWChatRoomMemberBlockEvent) => void>();
 const chatRoomDestroyedListeners = new Set<(chatroomId: string) => void>();
@@ -487,6 +488,12 @@ function installListeners() {
   });
   engine.setOnMessageReceivedListener((message, _left, offline) => {
     const sdk = loadSdk();
+    // 聊天室消息应先按房间分发，避免命令类型在私聊解析分支被丢弃。
+    if (sdk && message.conversationType === sdk.RCIMIWConversationType.CHATROOM) {
+      const roomId = String(message.targetId || '');
+      chatRoomMessageListeners.forEach((listener) => listener(roomId, message));
+      return;
+    }
     if (sdk && message.messageType === sdk.RCIMIWMessageType.COMMAND) {
       logger.info('rong_command.message_received', {
         name: (message as RongSdkMessage).name,
@@ -510,15 +517,19 @@ function installListeners() {
       }
       return;
     }
-    if (sdk && message.conversationType === sdk.RCIMIWConversationType.CHATROOM) {
-      const roomId = String(message.targetId || '');
-      chatRoomMessageListeners.forEach((listener) => listener(roomId, message));
-      return;
-    }
     void emitReceived(message, offline);
   });
   engine.setOnChatRoomMemberChangedListener((roomId, actions) => {
     chatRoomMemberListeners.forEach((listener) => listener(roomId, actions));
+  });
+  engine.setOnChatRoomEntriesChangedListener((_operation, roomId, entries) => {
+    const keys = entries instanceof Map ? [...entries.keys()] : Object.keys(entries || {});
+    if (keys.some((key) => key === 'mic_revision' || key === 'room_meta' || key.startsWith('member_role_'))) {
+      chatRoomEntryListeners.forEach((listener) => listener(roomId));
+    }
+  });
+  engine.setOnChatRoomEntriesSyncedListener((roomId) => {
+    chatRoomEntryListeners.forEach((listener) => listener(roomId));
   });
   engine.setOnChatRoomNotifyBlockListener((event) => {
     const sdk = loadSdk();
@@ -575,6 +586,11 @@ export function subscribeRongChatRoomMessages(listener: ChatRoomMessageListener)
 export function subscribeRongChatRoomMembers(listener: ChatRoomMemberListener) {
   chatRoomMemberListeners.add(listener);
   return () => chatRoomMemberListeners.delete(listener);
+}
+
+export function subscribeRongChatRoomEntries(listener: (roomId: string) => void) {
+  chatRoomEntryListeners.add(listener);
+  return () => { chatRoomEntryListeners.delete(listener); };
 }
 
 export function isRongCloudConnected() {

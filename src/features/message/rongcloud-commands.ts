@@ -100,6 +100,9 @@ export function parseQuickMatchExpired(
 export function parseOrderNotifyPopup(
   data: Record<string, unknown>,
 ): OrderNotifyPopupPayload | null {
+  if (data.transferNotifyType || parseCommandExtra(data.extra).transferNotifyType) {
+    return null;
+  }
   const orderId = Number(data.orderId);
   if (!Number.isFinite(orderId) || orderId <= 0) return null;
   const orderNo = stringField(data, "orderNo");
@@ -111,4 +114,15 @@ export function parseOrderNotifyPopup(
     buyerNickname: stringField(data, "buyerNickname"),
     buyerHeadImage: stringField(data, "buyerHeadImage"),
   };
+}
+
+function parseCommandExtra(value: unknown): Record<string, unknown> {
+  if (typeof value === "string") {
+    try {
+      return parseCommandExtra(JSON.parse(value));
+    } catch {
+      return {};
+    }
+  }
+  return value && typeof value === "object" ? value as Record<string, unknown> : {};
 }

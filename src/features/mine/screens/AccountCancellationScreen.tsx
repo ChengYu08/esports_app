@@ -24,6 +24,7 @@ import {
 } from "@/features/auth/cancellation-cooling";
 import { saveCoolingRecord } from "@/features/auth/cancellation-cooling-store";
 import { clearAuthSession } from "@/features/auth/session-persistence";
+import { useChannelWindow } from "@/features/channel/channel-window";
 import { clearActionCommandAccountState } from "@/features/message/action-command/action-command-handlers";
 import { messageStore } from "@/features/message/message-store";
 import { leaveVoiceRtc } from "@/features/voice-room/voice-room-rtc";
@@ -142,6 +143,8 @@ export default function AccountCancellationScreen() {
         : buildCoolingRecord(user?.phone ?? "", Date.now(), coolingDays);
       await saveCoolingRecord(record);
       // 注销等于强制登出,顺序对齐 PC forceLogout:先解绑实时资源,再清凭证。
+      // 先关闭频道大厅房间浮窗：避免 teardown 期间的连接回调弹出重连提示，登出后房间也不驻留
+      useChannelWindow.getState().close();
       const { activeRoom, joiningRoom, clearActiveRoom } =
         useVoiceRoomSessionStore.getState();
       clearActiveRoom();

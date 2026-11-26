@@ -1,4 +1,5 @@
 import { logger } from "@/core/logging/logger";
+import { queryClient } from "@/core/query/query-client";
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
 import { router } from "expo-router";
@@ -13,11 +14,12 @@ import {
 } from "@/features/message/rongcloud-commands";
 import { refreshDispatchForRemoteChange } from "@/features/order/order-query";
 import { acceptOrder } from "@/features/order/order.api";
-import { formatServerDateTime } from "@/shared/time/server-date";
+import { formatServerDateTime, parseServerDateTime } from "@/shared/time/server-date";
 import { actionNotice } from "@/shared/ui/action-notice/action-notice-store";
 import { TRADE_NOTICE_ICON } from "@/shared/ui/action-notice/trade-notice-icon";
 
 const QUICK_MATCH_NOTICE = "QUICK_MATCH_NOTICE";
+const QUICK_MATCH_CREATED = "QUICK_MATCH_CREATED";
 const QUICK_MATCH_EXPIRED = "QUICK_MATCH_EXPIRED";
 const QUICK_MATCH_CANCELLED = "QUICK_MATCH_CANCELLED";
 const ORDER_NOTIFY = "ORDER_NOTIFY";
@@ -29,6 +31,17 @@ const MAX_ACTION_NOTICE_DURATION_MS = 15_000;
 const COMMAND_STALE_MAX_MS = 15 * 60_000;
 
 type QuickMatchEndReason = "expired" | "cancelled";
+
+export function handleQuickMatchCreated(command: RongCommand) {
+  if (command.name !== QUICK_MATCH_CREATED || command.senderId !== PLATFORM_NOTICE_USER_ID) { return; }
+  const requestNo = String(command.data.requestNo ?? "");
+  if (!requestNo) { return; }
+  queryClient.invalidateQueries({ queryKey: ["orders", "buyer-active-match"], refetchType: "active" });
+  const expireTime = String(command.data.expireTime ?? "");
+  const expires = parseServerDateTime(expireTime);
+  if (Number.isFinite(expires) && expires <= Date.now()) { return; }
+  actionNotice.push({ id: `qm-created:${requestNo}`, text: "接待已为你发起派单", actionText: "查看进度", icon: TRADE_NOTICE_ICON, expireAt: Number.isFinite(expires) ? expires : Date.now() + MAX_ACTION_NOTICE_DURATION_MS, maxDurationMs: MAX_ACTION_NOTICE_DURATION_MS }, { onAction: () => router.push({ pathname: "/match/matching/[requestNo]", params: { requestNo, ...(expireTime ? { expireTime } : {}) } }) });
+}
 
 const QUICK_MATCH_END_REASON: Record<string, QuickMatchEndReason> = {
   [QUICK_MATCH_EXPIRED]: "expired",

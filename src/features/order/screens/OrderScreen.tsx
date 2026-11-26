@@ -27,6 +27,8 @@ import { OrderAfterSaleSheet } from "../components/OrderAfterSaleSheet";
 import { OrderMultiCompanionSheet } from "../components/OrderMultiCompanionSheet";
 import { ExamOrderPanel } from "../components/ExamOrderPanel";
 import { OrderListPage } from "../components/OrderListPage";
+import { OrderTransferApplySheet } from "../components/OrderTransferApplySheet";
+import { OrderTransferTaskList, type TransferTaskTarget } from "../components/OrderTransferTaskList";
 import { OrderCompleteConfirmSheet } from "../components/OrderCompleteConfirmSheet";
 import { OrderFreeConfirmFlow } from "../components/OrderFreeConfirmFlow";
 import { OrderHeader } from "../components/OrderHeader";
@@ -39,6 +41,7 @@ import {
   computeOrderPayableStars,
 } from "../free-amount";
 import { useExpiryRefetch } from "../hooks/use-expiry-refetch";
+import { useOrderTransferApplication } from "../hooks/use-order-transfer-application";
 import {
   multiCompanionNeedSelect,
   needsMultiCompanionSelect,
@@ -46,6 +49,7 @@ import {
 import {
   afterOrderPaidOpenChat,
   afterQuickMatchPaidOpenRoom,
+  afterProxyMatchPaidInviteChannel,
 } from "../notify-order-paid";
 import {
   invalidateOrderQueries,
@@ -97,23 +101,30 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   }, [games.data]);
   const gameIconsById = useMemo(() => new Map((games.data ?? []).filter((game) => game.iconUrl).map((game) => [String(game.id), game.iconUrl!])), [games.data]);
   const insets = useSafeAreaInsets();
-  const { scope: requestedScope, examRole: requestedExamRole } = useLocalSearchParams<{ scope?: string; examRole?: string }>();
+  const {
+    scope: requestedScope, examRole: requestedExamRole, transferId, transferOrderId, transferOrderNo, transferRequestId,
+  } = useLocalSearchParams<{
+    scope?: string; examRole?: string; transferId?: string; transferOrderId?: string; transferOrderNo?: string; transferRequestId?: string;
+  }>();
   const isCompanion = useAuthStore((state) => state.isCompanion);
   const isExaminer = useAuthStore((state) => state.user?.positions?.some((position) => position.code === "EXAMINER") ?? false);
+  const isReception = useAuthStore((state) => state.user?.positions?.some((position) => position.code === "CLUB_SERVICE") ?? false);
   const token = useAuthStore((state) => state.accessToken);
   const currentUser = useAuthStore((state) => state.user);
   const currentUserId = currentUser?.id;
   // 顶部一级 tab：派单中心/我的接单/考官订单/我的订单/考生订单，与 pager 页一一对应
-  const topTabs = useMemo(() => buildOrderTopTabs(isCompanion, isExaminer), [isCompanion, isExaminer]);
+  const topTabs = useMemo(() => buildOrderTopTabs(isCompanion, isExaminer, isReception), [isCompanion, isExaminer, isReception]);
   const [examRole, setExamRole] = useState<ExamRole | null>(null);
-  const [selectedScope, setSelectedScope] = useState<OrderScope>(() => (isCompanion ? "dispatch" : "place"));
+  const [transferTarget, setTransferTarget] = useState<TransferTaskTarget>();
+  const { transferApplyId, openTransferApplication, closeTransferApplication } = useOrderTransferApplication();
+  const [selectedScope, setSelectedScope] = useState<OrderScope>(() => (isCompanion || isReception ? "dispatch" : "place"));
   // 每个范围独立记忆筛选，切走再切回不丢状态
   const [scopeFilters, setScopeFilters] = useState<Record<OrderScope, OrderFilter>>(() => ({
     dispatch: "grabbing",
     accept: "all",
     place: "all",
   }));
-  const scope = isCompanion ? selectedScope : "place";
+  const scope = selectedScope === "accept" && !isCompanion ? "place" : selectedScope === "dispatch" && !isCompanion && !isReception ? "place" : selectedScope;
   const { openCustomerService } = useCustomerServiceEntry();
   const activeTab = matchOrderTopTab(topTabs, examRole, scope);
   const activeIndex = activeTab ? topTabs.indexOf(activeTab) : 0;
@@ -150,6 +161,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   }, []);
   const changeScopeFilter = useCallback((scopeKey: OrderScope, filter: OrderFilter) => {
     setScopeFilters((current) => (current[scopeKey] === filter ? current : { ...current, [scopeKey]: filter }));
+    if (scopeKey === "dispatch" && filter !== "transfer") {
+      setTransferTarget(undefined);
+    }
   }, []);
   // 考核订单筛选栏在 header 叠层中承载，面板只消费筛选值，每个角色独立记忆
   const [examFilters, setExamFilters] = useState<Record<ExamRole, ExamOrderFilter>>(() => ({
@@ -161,6 +175,16 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   }, []);
   useFocusEffect(
     useCallback(() => {
+      if (requestedScope === "dispatch" && isCompanion) {
+        setExamRole(null);
+        setSelectedScope("dispatch");
+        changeScopeFilter("dispatch", "transfer");
+        setTransferTarget(transferId || transferOrderId || transferOrderNo
+          ? { transferId, orderId: transferOrderId, orderNo: transferOrderNo, requestId: transferRequestId }
+          : undefined);
+        router.setParams({ scope: undefined, transferId: undefined, transferOrderId: undefined, transferOrderNo: undefined, transferRequestId: undefined });
+        return;
+      }
       if (requestedScope === "place" || (requestedScope === "accept" && isCompanion)) {
         const scopeKey = requestedScope as OrderScope;
         setExamRole(null);
@@ -174,7 +198,7 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
         setExamRole(requestedExamRole);
         router.setParams({ examRole: undefined });
       }
-    }, [requestedScope, requestedExamRole, isCompanion, changeScopeFilter]),
+    }, [requestedScope, requestedExamRole, isCompanion, changeScopeFilter, transferId, transferOrderId, transferOrderNo, transferRequestId]),
   );
   useEffect(() => {
     if (activeIndex >= 0 && pagerIndexRef.current !== activeIndex) {
@@ -234,6 +258,10 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   const handleOrderAction = useCallback(
     async (item: OrderItemModel, action: OrderActionKey) => {
       if (!canRunOrderAction(item, useAuthStore.getState().user?.id)) {
+        return;
+      }
+      if (action === "transferApply") {
+        await openTransferApplication(item.id);
         return;
       }
       if (action === "pay") {
@@ -357,7 +385,7 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
           },
         });
     },
-    [token, currentUser, handlePaymentExpired],
+    [token, currentUser, handlePaymentExpired, openTransferApplication],
   );
 
   /** 一单多陪选人确认：提交参与陪玩后立即开始服务，就地刷新该单卡片 */
@@ -594,10 +622,15 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
         >
           {topTabs.map((tab) => (
             <View key={tab.key} style={styles.pane} collapsable={false}>
-              {tab.kind === "scope" && shouldMountTab(tab) && (
-                <OrderListPage
+              {tab.kind === "scope" && shouldMountTab(tab) && (() => {
+                const filter = scopeFilters[tab.scope];
+                if (tab.scope === "dispatch" && filter === "transfer") {
+                  return <OrderTransferTaskList key={currentUserId} active={focused && tab.key === activeTab?.key}
+                    target={transferTarget} gameIconsByName={gameIconsByName} />;
+                }
+                return <OrderListPage
                   scope={tab.scope}
-                  filter={scopeFilters[tab.scope]}
+                  filter={filter}
                   active={tab.key === activeTab?.key}
                   focused={focused}
                   pendingOrderId={pendingOrderId}
@@ -605,8 +638,8 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
                   onAction={handleOrderAction}
                   onOrderPress={handleOrderPress}
                   onPaymentExpired={handlePaymentExpired}
-                />
-              )}
+                />;
+              })()}
               {tab.kind === "exam" && shouldMountTab(tab) && (
                 <ExamOrderPanel
                   role={tab.role}
@@ -621,6 +654,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
           ))}
         </AnimatedPagerView>
       </HorizontalSwipePriorityContext.Provider>
+      {transferApplyId && token && currentUserId ? (
+        <OrderTransferApplySheet key={`${currentUserId}:${transferApplyId}`} orderId={transferApplyId} onClose={closeTransferApplication} />
+      ) : null}
       <AppPrompt
         visible={Boolean(rejectTarget)}
         title="拒绝订单"
@@ -763,6 +799,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
             if (paid.requestNo && token) {
               fetchDispatchDetail(paid.requestNo, token)
                 .then((detail) => {
+                  if (detail.publishType === "RECEPTION") {
+                    return afterProxyMatchPaidInviteChannel({ companionUserIds: [companionUserId], token });
+                  }
                   if (detail.needVoice === false) {
                     return afterQuickMatchPaidOpenRoom({
                       companionUserIds: [companionUserId],

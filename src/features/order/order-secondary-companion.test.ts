@@ -17,8 +17,8 @@ afterEach(() => vi.resetAllMocks());
 describe("副陪可见，订单操作仅主陪可用", () => {
   it.each([
     ["PAID", ["reject", "accept"]],
-    ["ACCEPTED", ["start"]],
-    ["IN_SERVICE", ["free", "complete"]],
+    ["ACCEPTED", ["transferApply", "start"]],
+    ["IN_SERVICE", ["transferApply", "free", "complete"]],
     ["COMPLETED", ["free"]],
   ])("%s 主陪保留操作，副陪无卡片操作按钮", (orderStatus, expected) => {
     const data = { ...raw, orderStatus, serviceEndTime: "2020-01-01T00:00:00Z" };
@@ -42,6 +42,30 @@ describe("副陪可见，订单操作仅主陪可用", () => {
   it("大整数用户 ID 精确匹配，不能因数值精度误认主陪", () => {
     const data = { ...raw, receiverUserId: "9007199254740992", orderStatus: "ACCEPTED" };
     expect(keys(mapOrder(data, 0, "accept", "9007199254740993"))).toEqual([]);
+  });
+
+  it.each(["PENDING", "IN_PROGRESS", "TIMED_OUT"])("转单 %s 时主陪和副陪均无履约操作", (status) => {
+    const data = {
+      ...raw, orderStatus: "IN_SERVICE", serviceEndTime: "2020-01-01T00:00:00Z",
+      orderTransferInfo: { status, viewerIsCurrentReceiver: true },
+    };
+    expect(keys(mapOrder(data, 0, "accept", "51"))).toEqual([]);
+    expect(keys(mapOrder(data, 0, "accept", "52"))).toEqual([]);
+  });
+
+  it.each(["REVOKED", "SUCCEEDED"])("转单 %s 后仅当前主陪恢复操作", (status) => {
+    const data = { ...raw, orderStatus: "ACCEPTED", orderTransferInfo: { status, viewerIsCurrentReceiver: true } };
+    expect(keys(mapOrder(data, 0, "accept", "51"))).toEqual(["transferApply", "start"]);
+    expect(keys(mapOrder(data, 0, "accept", "52"))).toEqual([]);
+  });
+
+  it("已转出标记优先于主陪 ID，继续保持只读及已转出状态", () => {
+    const order = mapOrder({
+      ...raw, orderStatus: "ACCEPTED",
+      orderTransferInfo: { status: "SUCCEEDED", viewerTransferredOut: true },
+    }, 0, "accept", "51");
+    expect(keys(order)).toEqual([]);
+    expect(order.statusLabel).toBe("已转出");
   });
 });
 

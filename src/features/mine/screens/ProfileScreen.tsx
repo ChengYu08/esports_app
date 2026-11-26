@@ -81,6 +81,7 @@ import {
   ProfileGameSkeleton,
   ProfileSkeleton,
 } from "@/features/mine/components/ProfileSkeleton";
+import type { PendingCompanionPayment } from "@/features/mine/api/companion-order.api";
 import { StarPaymentSheet } from "@/features/mine/components/StarPaymentSheet";
 import {
   useProfileCirclePosts,
@@ -335,10 +336,7 @@ export default function ProfileScreen() {
   const [orderCard, setOrderCard] = useState<ProfileSkillCard | null>(null);
   const [reorderActive, setReorderActive] = useState(false);
   const reorderHandled = useRef(false);
-  const [paymentOrder, setPaymentOrder] = useState<{
-    orderId: number;
-    total: number;
-  } | null>(null);
+  const [paymentOrder, setPaymentOrder] = useState<PendingCompanionPayment | null>(null);
   const [paymentSheetVisible, setPaymentSheetVisible] = useState(false);
   const [profileActionsVisible, setProfileActionsVisible] = useState(false);
   const [blacklistPromptVisible, setBlacklistPromptVisible] = useState(false);

@@ -10,6 +10,7 @@ const SCOPE_FILTERS: Record<OrderScope, readonly { value: OrderFilter; label: st
   dispatch: [
     { value: "grabbing", label: "抢单中" },
     { value: "history", label: "抢单记录" },
+    { value: "transfer", label: "转单" },
   ],
   accept: [
     { value: "all", label: "全部" },
@@ -49,10 +50,13 @@ const TAB_PLACE: OrderTopTab = { key: "place", kind: "scope", scope: "place", la
 const TAB_EXAMINEE: OrderTopTab = { key: "exam-EXAMINEE", kind: "exam", role: "EXAMINEE", label: "考生订单", filters: examFiltersForRole("EXAMINEE") };
 
 /** 按身份构建顶部 tab 序列，顺序与原顶部栏一致：派单中心 / 我的接单 / 考官订单 / 我的订单 / 考生订单。 */
-export function buildOrderTopTabs(isCompanion: boolean, isExaminer: boolean): OrderTopTab[] {
+export function buildOrderTopTabs(isCompanion: boolean, isExaminer: boolean, isReception = false): OrderTopTab[] {
   const tabs: OrderTopTab[] = [];
+  if (isCompanion || isReception) {
+    tabs.push(TAB_DISPATCH);
+  }
   if (isCompanion) {
-    tabs.push(TAB_DISPATCH, TAB_ACCEPT);
+    tabs.push(TAB_ACCEPT);
   }
   if (isExaminer) {
     tabs.push(TAB_EXAMINER);

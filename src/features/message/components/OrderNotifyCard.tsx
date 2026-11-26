@@ -10,6 +10,9 @@ const fallbackGameIcon = require("../../../../assets/svgs/game.svg");
 type OrderNotifyCardProps = {
   item: OrderNotifyCardMessage;
   onOpenOrder?: (orderId: string) => void;
+  onOpenTransferTask?: (item: OrderNotifyCardMessage) => void;
+  onOpenTransferManage?: (item: OrderNotifyCardMessage) => void;
+  onContactTransferBuyer?: (item: OrderNotifyCardMessage) => void;
 };
 
 function formatOrderNotifyDate(value?: string) {
@@ -27,7 +30,49 @@ function formatNumDesc(value?: string) {
 export const OrderNotifyCard = memo(function OrderNotifyCard({
   item,
   onOpenOrder,
+  onOpenTransferTask,
+  onOpenTransferManage,
+  onContactTransferBuyer,
 }: OrderNotifyCardProps) {
+  if (item.transferNotifyType) {
+    const isSupport = ["APPLIED", "TIMED_OUT", "DESIGNATED_REJECTED"].includes(item.transferNotifyType);
+    const canOpenTask = item.transferNotifyType === "PUBLISHED" && onOpenTransferTask
+      && Boolean(item.transferId || item.orderId || item.orderNo);
+    return (
+      <View style={styles.card}>
+        <Text style={styles.title}>{item.title}</Text>
+        {isSupport ? <View style={styles.buyerRow}>
+          <CachedImage source={item.buyerHeadImage ? { uri: item.buyerHeadImage } : require("../../../../assets/images/avatar_default.webp")}
+            placeholder={require("../../../../assets/images/avatar_default.webp")} contentFit="cover" style={styles.buyerAvatar} />
+          <Text numberOfLines={1} style={styles.buyerName}>{item.buyerNickname || "老板"}</Text>
+          {item.transferStatusLabel ? <Text style={styles.transferStatus}>{item.transferStatusLabel}</Text> : null}
+        </View> : null}
+        <View style={styles.examDetails}>
+          {item.orderNo ? <TransferRow label="订单号" value={item.orderNo} /> : null}
+          {item.gameName ? <TransferRow label="游戏" value={item.gameName} /> : null}
+          {item.levelName ? <TransferRow label="模式" value={item.levelName} /> : null}
+          {item.serviceDesc ? <TransferRow label="服务" value={item.serviceDesc} /> : null}
+          {item.transferApplicantName ? <TransferRow label="申请陪玩" value={item.transferApplicantName} /> : null}
+          {item.transferReason ? <TransferRow label="转单原因" value={item.transferReason} /> : null}
+          {item.createTime ? <TransferRow label="时间" value={item.createTime.replace("T", " ").slice(0, 19)} /> : null}
+        </View>
+        {item.desc ? <Text style={styles.desc}>{item.desc}</Text> : null}
+        {canOpenTask ? (
+          <Pressable accessibilityRole="button" onPress={() => onOpenTransferTask(item)} style={styles.transferAction}>
+            <Text style={styles.transferActionText}>查看任务</Text>
+          </Pressable>
+        ) : null}
+        {isSupport ? <View style={styles.transferActions}>
+          {onOpenTransferManage && (item.orderNo || item.orderId) ? <Pressable accessibilityRole="button" onPress={() => onOpenTransferManage(item)} style={styles.manageButton}>
+            <Text style={styles.manageText}>去俱乐部后台处理</Text>
+          </Pressable> : null}
+          {onContactTransferBuyer && item.buyerUserId && /^\d+$/.test(item.buyerUserId) && item.buyerUserId !== "0" ? <Pressable accessibilityRole="button" onPress={() => onContactTransferBuyer(item)} style={styles.contactButton}>
+            <Text style={styles.contactText}>联系老板</Text>
+          </Pressable> : null}
+        </View> : null}
+      </View>
+    );
+  }
   const canOpenOrder = Boolean(item.orderId && onOpenOrder);
   // 考核取消等详情卡（后端带 cardTitle/desc）：灰块是表头 + 游戏/价格/考核人数信息行
   const isDetailCard = Boolean(item.cardTitle || item.desc);
@@ -82,9 +127,7 @@ export const OrderNotifyCard = memo(function OrderNotifyCard({
           {item.totalPriceDesc ? (
             <View style={styles.examRow}>
               <Text style={styles.examLabelShort}>价格</Text>
-              <Text style={styles.examValueText}>
-                {item.totalPriceDesc} 钻石
-              </Text>
+              <Text style={styles.examValueText}>{item.totalPriceDesc} 钻石</Text>
             </View>
           ) : null}
           <View style={styles.examRow}>
@@ -111,6 +154,8 @@ export const OrderNotifyCard = memo(function OrderNotifyCard({
               ))}
             </View>
           ) : null}
+          {item.payMethodDesc ? <Text style={styles.metadataText}>支付方式 {item.payMethodDesc}</Text> : null}
+          {item.discountAmountDesc ? <Text style={styles.metadataText}>优惠 {item.discountAmountDesc}</Text> : null}
           {item.totalPriceDesc ? (
             <View style={styles.price}>
               <Text style={styles.amount}>{item.totalPriceDesc}</Text>
@@ -121,6 +166,10 @@ export const OrderNotifyCard = memo(function OrderNotifyCard({
     </Pressable>
   );
 });
+
+function TransferRow({ label, value }: { label: string; value: string }) {
+  return <View style={styles.examRow}><Text style={styles.transferLabel}>{label}</Text><Text style={styles.examValueText}>{value}</Text></View>;
+}
 
 const styles = StyleSheet.create({
   card: {
@@ -133,6 +182,18 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   cardPressed: { opacity: 0.78 },
+  transferAction: { alignSelf: "flex-start", minHeight: 40, justifyContent: "center" },
+  transferActionText: { color: "#DF1744", fontSize: 14, fontWeight: "600" },
+  buyerRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  buyerAvatar: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#F1F1F1" },
+  buyerName: { flexShrink: 1, color: "#0A0A0A", fontSize: 13, fontWeight: "500" },
+  transferStatus: { color: "#FE1F4C", backgroundColor: "#FFF1F4", overflow: "hidden", borderRadius: 4, paddingHorizontal: 6, fontSize: 11, lineHeight: 20 },
+  transferLabel: { color: "#999", fontSize: 12, lineHeight: 18, width: 54 },
+  transferActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  manageButton: { minHeight: 36, paddingHorizontal: 12, borderRadius: 6, backgroundColor: "#FE1F4C", justifyContent: "center" },
+  manageText: { color: "#FFF", fontSize: 12, fontWeight: "500" },
+  contactButton: { minHeight: 36, paddingHorizontal: 12, borderRadius: 6, borderWidth: 1, borderColor: "#FE1F4C", justifyContent: "center" },
+  contactText: { color: "#FE1F4C", fontSize: 12, fontWeight: "500" },
   title: {
     color: "#0A0A0A",
     fontSize: 14,

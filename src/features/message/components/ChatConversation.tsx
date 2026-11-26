@@ -1,12 +1,16 @@
+import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
+import { useChannelWindow } from "@/features/channel/channel-window";
 import { useAuthStore } from "@esports/auth";
+import type { OrderNotifyCardMessage } from "../chat-message";
 import {
+  Channel20Regular,
   ChevronLeft24Regular,
   ChevronRight16Regular,
-  HeadphonesRegular,
 } from "@fluentui/react-native-icons";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { router } from "expo-router";
+import { useNotificationNavigation } from "@/shared/navigation/notification-navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -31,9 +35,9 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EmojiKeyboard, type EmojiType } from "rn-emoji-keyboard";
 import { colors } from "@/shared/theme/tokens";
+import { mergeOrderInvites } from "@/shared/messages/merge-order-invites";
 
 import type { AfterSaleCardPayload } from "@/features/order/after-sale-card";
-import { afterSaleCardRows } from "@/features/order/after-sale-card";
 import { beginMediaPick } from "@/shared/media-picker/media-picker-session";
 import { convertToJpeg, isGifImage, isGifMessageImage } from "@/shared/media-picker/image-compat";
 import { showToast } from "@/shared/ui/app-toast";
@@ -42,10 +46,14 @@ import { EmptyState } from "@/shared/ui/AsyncStates";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { enterRoomFromInvite } from "@/features/voice-room/enter-room-from-invite";
+import { resolveChannelInviteTarget } from "@/features/channel/channel-invite";
+import { leaveActiveRoomForChannelInvite } from "@/features/channel/channel-invite-entry";
 import { CsInviteCard } from "./CsInviteCard";
+import { AfterSaleOrderCard, type TransferManageTarget } from "./AfterSaleOrderCard";
 import { ExamNotifyCard } from "./ExamNotifyCard";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { OrderNotifyCard } from "./OrderNotifyCard";
+import { RoomOrderInviteCard } from "./RoomOrderInviteCard";
 import { openChatImagePreviewSession } from "../chat-image-preview-session";
 import { parseExamNotifyCard } from "../exam-notify-card";
 import { touchCustomerServiceSession } from "../customer-service.api";
@@ -233,10 +241,10 @@ export function ChatConversation({
     state.blacklistedUserIds.includes(conversationId),
   );
   const visibleMessages = useMemo(
-    () =>
-      isPeerBlacklisted
-        ? messages.filter((message) => message.isMine)
-        : messages,
+    () => mergeOrderInvites(
+      isPeerBlacklisted ? messages.filter((message) => message.isMine) : messages,
+      (message) => message.kind === "roomOrderInvite" ? message.inviteId : undefined,
+    ),
     [isPeerBlacklisted, messages],
   );
   const chatRows = useMemo(
@@ -401,6 +409,31 @@ export function ChatConversation({
       router.push({ pathname: "/order/[id]", params: { id: orderId } });
     });
   }, [navigateWithSheetDismiss]);
+  const { openTransferTask: navigateToTransferTask } = useNotificationNavigation();
+  const openTransferTask = useCallback((item: OrderNotifyCardMessage) => {
+    if (!useAuthStore.getState().isCompanion) {
+      showToast("当前账号无法查看转单任务");
+      return;
+    }
+    navigateWithSheetDismiss(() => {
+      navigateToTransferTask(item);
+    });
+  }, [navigateWithSheetDismiss, navigateToTransferTask]);
+  const openTransferManage = useCallback((item: TransferManageTarget) => {
+    if (Platform.OS === "ios") {
+      showToast("请去 PC 上俱乐部后台处理");
+      return;
+    }
+    navigateWithSheetDismiss(() => {
+      router.push({ pathname: "/order/transfer-manage", params: { orderId: item.orderId, orderNo: item.orderNo } });
+    });
+  }, [navigateWithSheetDismiss]);
+  const contactTransferBuyer = useCallback((item: OrderNotifyCardMessage) => {
+    if (!item.buyerUserId) return;
+    navigateWithSheetDismiss(() => {
+      router.push({ pathname: "/chat/[id]", params: { id: item.buyerUserId!, title: item.buyerNickname || "老板", avatar: item.buyerHeadImage || "" } });
+    });
+  }, [navigateWithSheetDismiss]);
   // 考核通知「去查看」：跳订单页并直接选中考生订单 tab（考核结果通知发给考生）
   const openExamOrders = useCallback(() => {
     navigateWithSheetDismiss(() => {
@@ -413,6 +446,34 @@ export function ChatConversation({
       navigateWithSheetDismiss(() => {
         void enterRoomFromInvite(roomId, roomVersion);
       }, false);
+    },
+    [navigateWithSheetDismiss],
+  );
+  // 频道大厅邀请卡：先处理在房会话（频道房免确认切、个人房确认后退），再解析频道上下文，
+  // 最后带目标房间进大厅；roomId 随路由透传，进房准入（密码/满员）由大厅 preflight 流程兜住
+  const handleEnterChannelInvite = useCallback(
+    (clubId: string, roomId: string) => {
+      void (async () => {
+        try {
+          const target = await resolveChannelInviteTarget(clubId, roomId);
+          const token = useAuthStore.getState().accessToken;
+          if (token) {
+            await checkChannelEntryCapacity(clubId, target.channelId, token, roomId);
+          }
+          const proceed = await leaveActiveRoomForChannelInvite(roomId);
+          if (!proceed) {
+            return;
+          }
+          navigateWithSheetDismiss(() => {
+            useChannelWindow.getState().open({ clubId, channelId: target.channelId, roomId });
+          }, false);
+        } catch (cause) {
+          void useAppConfirm.getState().confirm({
+            title: "无法进入频道大厅",
+            message: cause instanceof Error ? cause.message : "请稍后重试",
+          });
+        }
+      })();
     },
     [navigateWithSheetDismiss],
   );
@@ -546,10 +607,15 @@ export function ChatConversation({
           myName={myNickname || "我"}
           windowWidth={windowWidth}
           onEnterRoomInvite={handleEnterRoomInvite}
+          onEnterChannelInvite={handleEnterChannelInvite}
           onRetry={handleRetryMessage}
           onOpenProfile={canViewProfile ? openProfile : undefined}
           onOpenMyProfile={openMyProfile}
           onOpenOrder={isOrderAssistant ? openOrderDetail : undefined}
+          onOpenTransferTask={isOrderAssistant ? openTransferTask : undefined}
+          onOpenTransferManage={isOrderAssistant ? openTransferManage : undefined}
+          onOpenAfterSaleManage={openTransferManage}
+          onContactTransferBuyer={isOrderAssistant ? contactTransferBuyer : undefined}
           onOpenExamOrders={isSystemConversation ? openExamOrders : undefined}
           onPreviewImage={openImagePreview}
           onOpenCopyMenu={openCopyMenu}
@@ -560,8 +626,8 @@ export function ChatConversation({
       conversation?.title,
       conversationAvatar,
       handleEnterRoomInvite,
+      handleEnterChannelInvite,
       handleRetryMessage,
-      insets.top,
       isOrderAssistant,
       isSystemConversation,
       isPlatformNotification,
@@ -572,6 +638,9 @@ export function ChatConversation({
       openCopyMenu,
       openMyProfile,
       openOrderDetail,
+      openTransferTask,
+      openTransferManage,
+      contactTransferBuyer,
       openProfile,
       title,
       windowWidth,
@@ -1463,10 +1532,15 @@ const ChatBubble = memo(function ChatBubble({
   myName,
   windowWidth,
   onEnterRoomInvite,
+  onEnterChannelInvite,
   onRetry,
   onOpenProfile,
   onOpenMyProfile,
   onOpenOrder,
+  onOpenTransferTask,
+  onOpenTransferManage,
+  onOpenAfterSaleManage,
+  onContactTransferBuyer,
   onOpenExamOrders,
   onPreviewImage,
   onOpenCopyMenu,
@@ -1480,10 +1554,15 @@ const ChatBubble = memo(function ChatBubble({
   /** 窗口宽度：气泡/图片尺寸与复制菜单定位用，由父层订阅下传 */
   windowWidth: number;
   onEnterRoomInvite: (roomId: string, roomVersion: string) => void;
+  onEnterChannelInvite: (clubId: string, roomId: string) => void;
   onRetry: (clientId: string) => void;
   onOpenProfile?: () => void;
   onOpenMyProfile?: () => void;
   onOpenOrder?: (orderId: string) => void;
+  onOpenTransferTask?: (item: OrderNotifyCardMessage) => void;
+  onOpenTransferManage?: (item: TransferManageTarget) => void;
+  onOpenAfterSaleManage?: (item: TransferManageTarget) => void;
+  onContactTransferBuyer?: (item: OrderNotifyCardMessage) => void;
   onOpenExamOrders?: () => void;
   onPreviewImage: (message: ManagedMessage) => void;
   /** 长按文案消息：上报气泡窗口坐标与文本，由父层浮层挂复制菜单 */
@@ -1562,8 +1641,8 @@ const ChatBubble = memo(function ChatBubble({
           styles.bubble,
           item.isMine ? styles.mineBubble : styles.theirBubble,
           item.kind === "image" && styles.imageBubble,
-          item.kind === "roomInvite" && styles.roomInviteBubble,
-          (item.kind === "orderNotify" || item.kind === "csInvite") &&
+          (item.kind === "roomInvite" || item.kind === "channelInvite") && styles.roomInviteBubble,
+          (item.kind === "orderNotify" || item.kind === "csInvite" || item.kind === "roomOrderInvite") &&
             styles.orderNotifyBubble,
           examNotify && styles.examNotifyBubble,
           item.kind === "csInvite" && {
@@ -1637,30 +1716,43 @@ const ChatBubble = memo(function ChatBubble({
               <Text style={styles.roomInviteButtonText}>进入</Text>
             </View>
           </Pressable>
-        ) : item.kind === "afterSale" ? (
-          <View style={styles.afterSaleCard}>
-            <View style={styles.afterSaleCardHeader}>
-              <View style={styles.afterSaleCardIcon}>
-                <HeadphonesRegular color="#FE1F4C" width={18} height={18} />
+        ) : item.kind === "channelInvite" ? (
+          // 频道大厅邀请卡沿用语聊房邀请的配色
+          <Pressable
+            accessibilityLabel={`进入${item.isMine ? myName : peerName}分享的频道大厅`}
+            accessibilityRole="button"
+            onPress={() => onEnterChannelInvite(item.clubId, item.roomId)}
+            style={styles.roomInviteCard}
+          >
+            <View style={styles.roomInviteIconWrap}>
+              <Channel20Regular width={21} height={21} color="#FE1F4C" />
+            </View>
+            <View style={styles.roomInviteBody}>
+              <Text numberOfLines={1} style={styles.roomInviteTitle}>
+                频道大厅邀请
+              </Text>
+              <View style={styles.roomInviteSender}>
+                <CachedImage
+                  contentFit="cover"
+                  source={item.isMine ? myAvatar : peerAvatar}
+                  style={styles.roomInviteAvatar}
+                />
+                <Text numberOfLines={1} style={styles.roomInviteName}>
+                  {item.isMine ? myName : peerName}
+                </Text>
               </View>
-              <Text style={styles.afterSaleCardTitle}>{item.title}</Text>
             </View>
-            <View style={styles.afterSaleCardRows}>
-              {afterSaleCardRows(item.payload).map((row) => (
-                <View key={row.label} style={styles.afterSaleCardRow}>
-                  <Text style={styles.afterSaleCardLabel}>{row.label}：</Text>
-                  <Text
-                    numberOfLines={row.label === "备注" ? 2 : undefined}
-                    style={styles.afterSaleCardValue}
-                  >
-                    {row.value}
-                  </Text>
-                </View>
-              ))}
+            <View style={styles.roomInviteButton}>
+              <Text style={styles.roomInviteButtonText}>进入</Text>
             </View>
-          </View>
+          </Pressable>
+        ) : item.kind === "afterSale" ? (
+          <AfterSaleOrderCard item={item} onOpenManage={onOpenAfterSaleManage} />
+        ) : item.kind === "roomOrderInvite" ? (
+          <RoomOrderInviteCard inviteId={item.inviteId} />
         ) : item.kind === "orderNotify" ? (
-          <OrderNotifyCard item={item} onOpenOrder={onOpenOrder} />
+          <OrderNotifyCard item={item} onOpenOrder={onOpenOrder} onOpenTransferTask={onOpenTransferTask}
+            onOpenTransferManage={onOpenTransferManage} onContactTransferBuyer={onContactTransferBuyer} />
         ) : item.kind === "csInvite" ? (
           <CsInviteCard item={item} />
         ) : item.kind === "markdown" && examNotify ? (
@@ -2046,41 +2138,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   afterSaleGuideCloseText: { color: "#999", fontSize: 22, lineHeight: 24 },
-  afterSaleCard: {
-    width: 260,
-    maxWidth: "100%",
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: "#F5F5F5",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E7E7E7",
-    gap: 10,
-  },
-  afterSaleCardHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  afterSaleCardIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: "#FFE6EB",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  afterSaleCardTitle: {
-    flex: 1,
-    color: "#111",
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: "600",
-  },
-  afterSaleCardRows: { gap: 4 },
-  afterSaleCardRow: { flexDirection: "row", alignItems: "flex-start" },
-  afterSaleCardLabel: {
-    width: 48,
-    color: "#888",
-    fontSize: 11,
-    lineHeight: 16,
-  },
-  afterSaleCardValue: { flex: 1, color: "#555", fontSize: 11, lineHeight: 16 },
   orderNotifyBubble: {
     flex: 1,
     minWidth: 0,

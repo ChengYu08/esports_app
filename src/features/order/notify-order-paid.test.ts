@@ -4,7 +4,10 @@ const mocks = vi.hoisted(() => ({
   joined: vi.fn(), create: vi.fn(), send: vi.fn(), paidSend: vi.fn(), navigate: vi.fn(), toast: vi.fn(), dismissTo: vi.fn(),
 }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn(), replace: vi.fn(), dismissTo: mocks.dismissTo } }));
-vi.mock("@esports/auth", () => ({ useAuthStore: { getState: () => ({ user: { nickname: "老板" } }) } }));
+vi.mock("@esports/auth", () => ({ useAuthStore: { getState: () => ({ user: { nickname: "老板" }, accessToken: "token" }) } }));
+vi.mock("@/features/channel/channel-invite", () => ({ buildChannelRoomInviteLink: vi.fn() }));
+vi.mock("@/features/voice-room/voice-room-session", () => ({ useVoiceRoomSessionStore: { getState: () => ({ activeRoom: null }) } }));
+vi.mock("@/features/voice-room/voice-room-device", () => ({ checkVoiceOccupancy: async () => ({ room: await mocks.joined() }), ensureVoiceDevice: vi.fn() }));
 vi.mock("@/features/message/message-store", () => ({ messageStore: { getState: () => ({ connectionState: "ready", sendText: mocks.paidSend }) } }));
 vi.mock("@/features/message/rongcloud-im", () => ({ sendRongText: mocks.send }));
 vi.mock("@/features/voice-room/voice-room.api", () => ({

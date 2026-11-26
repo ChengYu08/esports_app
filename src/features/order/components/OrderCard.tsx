@@ -12,6 +12,7 @@ import {
   formatStar,
 } from "@/features/order/free-amount";
 import { formatOrderTime } from "@/features/order/order-detail-format";
+import { TRANSFER_STATUS_LABELS, transferApplicationRows, type OrderTransferInfo } from "../order-transfer";
 import { formatPaymentCountdown, getPaymentDeadline } from "../payment-countdown";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
 import { CachedImage } from "@/shared/ui/CachedImage";
@@ -43,6 +44,9 @@ type OrderCardProps = {
   onAction: (item: OrderItemModel, action: OrderActionKey) => void;
   onPress?: (item: OrderItemModel) => void;
   actionPending?: boolean;
+  actionsDisabled?: boolean;
+  highlighted?: boolean;
+  transferCountdown?: string;
   active?: boolean;
   onPaymentExpired?: () => void;
   scope: OrderScope;
@@ -54,18 +58,28 @@ export const OrderCard = memo(function OrderCard({
   onAction,
   onPress,
   actionPending = false,
+  actionsDisabled = false,
+  highlighted = false,
+  transferCountdown,
   active = true,
   onPaymentExpired,
   scope,
   gameIcon,
 }: OrderCardProps) {
   const paymentDeadline = getPaymentDeadline(item);
+  const cardPayment = scope === "place" && item.payMethodCode === "PANXIANG_CARD";
   const freeSummary = formatOrderFreeSummary(item);
   const isActivityOrder = item.orderType === "ACTIVITY";
   const companions = item.companions ?? [];
   const hasSecondaryCompanion = companions.some(
     (companion) => companion.userId && companion.userId !== item.receiverUserId,
   );
+  const transfer = item.orderTransferInfo;
+  const transferStatus = transfer && !transfer.viewerTransferredOut ? TRANSFER_STATUS_LABELS[transfer.status] : undefined;
+  const dispatchTransferStatus = item.dispatchTransferStatus;
+  const statusColor = dispatchTransferStatus === "ACCEPTED" ? "#14A357" :
+    dispatchTransferStatus === "REJECTED" || dispatchTransferStatus === "EXPIRED" || transfer?.viewerTransferredOut ? "#808080" :
+      item.sourceLabel && !dispatchTransferStatus ? item.sourceLabel === "客服派单" ? "#1B84E0" : "#FF943D" : STATUS_COLORS[item.status];
   const billingUnit = item.billingUnitName ?? "小时";
   const qty = Math.max(1, item.quantity);
   // 活动单三行按单价口径展示；优惠/实付为订单合计时按数量折算
@@ -85,10 +99,10 @@ export const OrderCard = memo(function OrderCard({
     }
   };
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, highlighted && styles.highlighted]}>
       <Pressable
         accessibilityRole={onPress ? "button" : undefined}
-        onPress={() => onPress?.(item)}
+        onPress={onPress ? () => onPress(item) : undefined}
         style={({ pressed }) => [styles.cardContent, pressed && styles.cardPressed]}
       >
         <View style={styles.sellerRow}>
@@ -122,20 +136,28 @@ export const OrderCard = memo(function OrderCard({
               </View>
             </View>
           </View>
-          <Text
-            style={[
-              styles.status,
-              {
-                color: item.sourceLabel
-                  ? item.sourceLabel === "客服派单"
-                    ? "#1B84E0"
-                    : "#FF943D"
-                  : STATUS_COLORS[item.status],
-              },
-            ]}
-          >
-            {item.sourceLabel ?? item.statusLabel}
-          </Text>
+          {dispatchTransferStatus || transfer || item.buyerTransferHint ? (
+            <View style={styles.transferHeader}>
+              {transferCountdown ? <Text style={styles.countdown}>剩余 {transferCountdown}</Text> : null}
+              <View style={styles.transferTags}>
+                {dispatchTransferStatus && item.sourceLabel ? (
+                  <Text style={[styles.transferTag, item.sourceLabel === "客服派单" ? styles.designatedTag : styles.activityTag]}>{item.sourceLabel}</Text>
+                ) : null}
+                {transfer?.transferInOrder && !transfer.viewerTransferredOut ? <Text style={[styles.transferTag, styles.activityTag]}>转入订单</Text> : null}
+                {transfer?.viewerTransferredOut ? <Text style={[styles.transferTag, styles.transferInactive]}>已转出</Text> : null}
+                {!transfer?.viewerTransferredOut ? (
+                  <Text style={[styles.statusText, { color: statusColor }]}>{item.buyerTransferHint || item.statusLabel}</Text>
+                ) : null}
+                {transferStatus ? (
+                  <Text style={[styles.transferTag,
+                    transfer?.status === "SUCCEEDED" ? styles.transferSucceeded :
+                      transfer?.status === "REVOKED" || transfer?.status === "TIMED_OUT" ? styles.transferInactive : styles.transferActive]}>{transferStatus}</Text>
+                ) : null}
+              </View>
+            </View>
+          ) : (
+            <Text style={[styles.statusText, styles.status, { color: statusColor }]}>{item.sourceLabel ?? item.statusLabel}</Text>
+          )}
         </View>
 
         <View style={styles.orderBody}>
@@ -192,6 +214,18 @@ export const OrderCard = memo(function OrderCard({
                 </Text>
               </OrderDetailRow>
             )}
+            {cardPayment ? (
+              <>
+                <OrderDetailRow label="支付方式" labelWide>
+                  <Text numberOfLines={2} style={styles.detailValue}>
+                    {item.cardName ? `盼享卡「${item.cardName}」` : "盼享卡"}
+                  </Text>
+                </OrderDetailRow>
+                <OrderDetailRow label="优惠减免" labelWide>
+                  <Text style={styles.detailValue}>{formatStar(item.discountAmount ?? 0)} 钻石</Text>
+                </OrderDetailRow>
+              </>
+            ) : null}
             <OrderDetailRow label="订单号">
               <View style={styles.orderNoValue}>
                 <Text numberOfLines={1} style={[styles.detailValue, styles.orderNoText]}>
@@ -238,6 +272,7 @@ export const OrderCard = memo(function OrderCard({
                 </Text>
               </OrderDetailRow>
             ) : null}
+            {transfer ? <TransferCardDetails info={transfer} /> : null}
           </View>
           <View style={styles.totalRow}>
             <View style={styles.quantitySummary}>
@@ -250,7 +285,7 @@ export const OrderCard = memo(function OrderCard({
             </View>
             <View style={styles.totalValue}>
               <Text style={[styles.totalLabel, styles.totalCaption]}>
-                {freeSummary ? "免单后" : "合计"}
+                {freeSummary ? "免单后" : cardPayment ? "实付" : "合计"}
               </Text>
               {freeSummary ? (
                 <Text style={styles.originalTotal}>{item.totalPrice}</Text>
@@ -258,7 +293,9 @@ export const OrderCard = memo(function OrderCard({
               <Text style={styles.totalPrice}>
                 {freeSummary
                   ? formatStar(computeOrderPayableStars(item))
-                  : item.totalPrice}
+                  : cardPayment && item.cardDeductAmount != null
+                    ? formatStar(item.cardDeductAmount)
+                    : item.totalPrice}
               </Text>
               <Text style={styles.diamondUnit}>钻石</Text>
             </View>
@@ -274,7 +311,7 @@ export const OrderCard = memo(function OrderCard({
               action={action}
               deadline={paymentDeadline}
               active={active}
-              disabled={actionPending}
+              disabled={actionPending || actionsDisabled}
               onPress={() => onAction(item, action.key)}
               onExpired={onPaymentExpired}
             />
@@ -282,7 +319,8 @@ export const OrderCard = memo(function OrderCard({
             <ActionButton
               action={action}
               key={action.key}
-              disabled={actionPending}
+              disabled={actionPending || actionsDisabled}
+              busy={actionPending}
               onPress={() => onAction(item, action.key)}
             />
           ))}
@@ -291,6 +329,37 @@ export const OrderCard = memo(function OrderCard({
     </View>
   );
 });
+
+function TransferCardDetails({ info }: { info: OrderTransferInfo }) {
+  const rows = transferApplicationRows(info);
+  return (
+    <>
+      {info.companions?.length ? (
+        <OrderDetailRow label="陪玩">
+          <View style={styles.transferPeople}>
+            {info.companions.map((person) => (
+              <View key={person.userId} style={styles.transferPerson}>
+                {person.headImage ? <CachedImage source={person.headImage} contentFit="cover" style={styles.transferAvatar} /> : null}
+                <Text style={[styles.detailValue, person.transferredOut && styles.transferredPerson]}>{person.nickname || "陪玩"}</Text>
+                <Text style={[styles.detailValue, styles.transferPersonRole]}>{person.current ? "（当前）" : "（已转出）"}</Text>
+              </View>
+            ))}
+          </View>
+        </OrderDetailRow>
+      ) : null}
+      {rows.length ? (
+        <View style={styles.transferApplication}>
+          <Text style={styles.transferApplicationTitle}>转单申请信息</Text>
+          {rows.map(({ label, value }) => (
+            <OrderDetailRow key={label} label={label} labelWide>
+              <Text style={styles.detailValue}>{value}</Text>
+            </OrderDetailRow>
+          ))}
+        </View>
+      ) : null}
+    </>
+  );
+}
 
 function OrderDetailRow({
   label,
@@ -377,17 +446,19 @@ function ActionButton({
   action,
   onPress,
   disabled,
+  busy = disabled,
 }: {
   action: OrderAction;
   onPress: () => void;
   disabled: boolean;
+  busy?: boolean;
 }) {
   if (action.variant === "primary") {
     return (
       <Pressable
         accessibilityLabel={action.label}
         accessibilityRole="button"
-        accessibilityState={{ disabled, busy: disabled }}
+        accessibilityState={{ disabled, busy }}
         disabled={disabled}
         hitSlop={6}
         onPress={onPress}
@@ -400,7 +471,7 @@ function ActionButton({
           style={styles.primaryButton}
         >
           <Text style={styles.primaryButtonText}>
-            {disabled ? "处理中…" : action.label}
+            {busy ? "处理中…" : action.label}
           </Text>
         </LinearGradient>
       </Pressable>
@@ -411,7 +482,7 @@ function ActionButton({
     <Pressable
       accessibilityLabel={action.label}
       accessibilityRole="button"
-      accessibilityState={{ disabled, busy: disabled }}
+      accessibilityState={{ disabled, busy }}
       disabled={disabled}
       // 按钮本体仅 26 高，热区向外扩 6px 便于点中，视觉不变
       hitSlop={6}
@@ -427,6 +498,15 @@ function ActionButton({
 }
 
 const styles = StyleSheet.create({
+  highlighted: { backgroundColor: "#FFF5F7" },
+  transferHeader: { maxWidth: "70%", alignItems: "flex-end", gap: 3, marginLeft: 8 },
+  transferTags: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 4 },
+  transferTag: { overflow: "hidden", borderRadius: 3, paddingHorizontal: 4, fontSize: 11, lineHeight: 18 },
+  designatedTag: { backgroundColor: "#EDF1FF", color: "#425AD6" },
+  transferActive: { backgroundColor: "#FFF0DE", color: "#BF6700" },
+  transferSucceeded: { backgroundColor: "#E9F7EF", color: "#18894D" },
+  transferInactive: { backgroundColor: "#EEEEEF", color: "#666666" },
+  countdown: { fontSize: 11, color: "#A9511B" },
   card: {
     width: "100%",
     paddingHorizontal: 16,
@@ -471,8 +551,8 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 14,
   },
-  status: {
-    marginLeft: 12,
+  status: { marginLeft: 12 },
+  statusText: {
     fontFamily: SYSTEM_FONT,
     fontSize: 11,
     lineHeight: 16,
@@ -533,6 +613,13 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
   },
+  transferPeople: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  transferPerson: { maxWidth: "100%", flexDirection: "row", alignItems: "center" },
+  transferAvatar: { width: 16, height: 16, borderRadius: 8, marginRight: 4 },
+  transferredPerson: { color: "#888888", textDecorationLine: "line-through" },
+  transferPersonRole: { color: "#888888" },
+  transferApplication: { paddingTop: 8, gap: 4, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#DEDEDE" },
+  transferApplicationTitle: { color: "#222222", fontSize: 12, lineHeight: 18, fontWeight: "600" },
   gameValue: { flexDirection: "row", alignItems: "center", gap: 6 },
   gameIcon: { width: 14, height: 14, borderRadius: 4, backgroundColor: "lightgray", overflow: "hidden" },
   orderNoValue: { flexDirection: "row", alignItems: "center", gap: 4 },

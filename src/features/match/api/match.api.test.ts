@@ -8,6 +8,7 @@ import {
   fetchQuickMatchDetail,
   fetchQuickMatchPaymentPreview,
   raiseQuickMatchPrice,
+  publishQuickMatch,
   selectAndCreateOrder,
   StarNotEnoughError,
 } from "./match.api";
@@ -158,6 +159,35 @@ describe("selectAndCreateOrder：提交选人及加价快照", () => {
 });
 
 describe("fetchQuickMatchPaymentPreview", () => {
+  it("盼享卡预览保留余额、折扣文案及大整数持卡 ID", async () => {
+    vi.mocked(apiClient).mockResolvedValue({
+      code: "SUCCESS",
+      data: {
+        totalPrice: "100",
+        paymentMethods: [{
+          code: "PANXIANG_CARD",
+          name: "盼享卡",
+          userCardId: "9007199254740993",
+          cardName: "专属卡",
+          balance: "128.5",
+          discountText: "下单享受9.5折优惠",
+          discountAmount: "5",
+          payableAmount: "95",
+        }],
+      },
+    });
+
+    const result = await fetchQuickMatchPaymentPreview("QM1", ["g1"], "token");
+    expect(result.paymentMethods[0]).toMatchObject({
+      userCardId: "9007199254740993",
+      cardName: "专属卡",
+      balance: 128.5,
+      discountText: "下单享受9.5折优惠",
+      discountAmount: 5,
+      payableAmount: 95,
+    });
+  });
+
   it("映射 totalPrice 与 paymentMethods 金额字段", async () => {
     vi.mocked(apiClient).mockResolvedValue({
       code: "SUCCESS",
@@ -250,4 +280,11 @@ describe("快速匹配加价", () => {
     });
     expect(result.surchargeAmount).toBe(20.5);
   });
+});
+
+
+it("保留代客匹配发单返回的邀请 ID", async () => {
+  vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS", data: { requestNo: "QM1", inviteId: "321" } });
+  const result = await publishQuickMatch({ clubId: 1, publishType: "RECEPTION", gameId: 2, gameModeId: 3, gameLevelId: 4, gameServiceId: 5, genderRequirement: 0, quantity: 1, needVoice: false }, "token");
+  expect(result.inviteId).toBe("321");
 });

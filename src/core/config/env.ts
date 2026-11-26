@@ -4,6 +4,7 @@ import { z } from "zod";
 
 const envSchema = z.object({
   apiBaseUrl: z.string().url().default("https://djapi.jlgkj.top"),
+  clubAdminUrlAndroid: z.string().url().optional(),
   ssoBaseUrl: z.string().url().default("https://auth.jlgkj.top"),
   protocolBaseUrlIos: z.string().url(),
   protocolBaseUrlAndroid: z.string().url(),
@@ -34,6 +35,7 @@ const referer = isIos ? refererBase : `${refererBase}/`;
 
 export const env = envSchema.parse({
   apiBaseUrl: isIos ? platformValues.EXPO_PUBLIC_API_BASE_URL_IOS : platformValues.EXPO_PUBLIC_API_BASE_URL_ANDROID,
+  clubAdminUrlAndroid: platformValues.EXPO_PUBLIC_CLUB_ADMIN_URL_ANDROID,
   ssoBaseUrl: isIos ? platformValues.EXPO_PUBLIC_SSO_BASE_URL_IOS : platformValues.EXPO_PUBLIC_SSO_BASE_URL_ANDROID,
   protocolBaseUrlIos: protocolBaseUrl,
   protocolBaseUrlAndroid: protocolBaseUrl,

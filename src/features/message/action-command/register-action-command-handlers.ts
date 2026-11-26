@@ -14,6 +14,7 @@ import {
   handleOrderNotifyPopup,
   handleQuickMatchExpired,
   handleQuickMatchNotice,
+  handleQuickMatchCreated,
 } from "./action-command-handlers";
 
 export function registerActionCommandHandlers(): () => void {
@@ -21,6 +22,7 @@ export function registerActionCommandHandlers(): () => void {
     id: "action-command",
     handle(command) {
       handleQuickMatchNotice(command);
+      handleQuickMatchCreated(command);
       handleOrderNotifyPopup(command);
       handleActivityRoomNotice(command);
       handleQuickMatchExpired(command, {

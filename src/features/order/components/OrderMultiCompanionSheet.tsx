@@ -31,6 +31,7 @@ type OrderMultiCompanionSheetProps = {
   candidates: MultiCompanionCandidate[];
   loading?: boolean;
   submitting?: boolean;
+  confirmLabel?: string;
   onClose: () => void;
   onConfirm: (userIds: number[]) => void | Promise<void>;
 };
@@ -44,6 +45,7 @@ export function OrderMultiCompanionSheet({
   candidates,
   loading = false,
   submitting = false,
+  confirmLabel = "确认并开始服务",
   onClose,
   onConfirm,
 }: OrderMultiCompanionSheetProps) {
@@ -228,7 +230,7 @@ export function OrderMultiCompanionSheet({
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="确认并开始服务"
+              accessibilityLabel={confirmLabel}
               disabled={confirmDisabled}
               onPress={handleConfirm}
               style={[
@@ -243,7 +245,7 @@ export function OrderMultiCompanionSheet({
                 style={styles.confirmGradient}
               >
                 <Text style={styles.confirmText}>
-                  {submitting ? "提交中..." : "确认并开始服务"}
+                  {submitting ? "提交中..." : confirmLabel}
                 </Text>
               </LinearGradient>
             </Pressable>

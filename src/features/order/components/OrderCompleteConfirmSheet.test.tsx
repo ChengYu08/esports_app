@@ -61,6 +61,51 @@ function Harness({ submit, close, freeOrder = false }: { submit: () => Promise<v
   return <OrderCompleteConfirmSheet visible freeOrder={freeOrder} order={order} companionName="陪玩" serviceTime="" loading={loading} onClose={close} onConfirm={confirm} onConfirmFree={confirm} />;
 }
 
+describe("确认完成订单的盼享卡折后金额", () => {
+  const cardOrder: OrderItemModel = {
+    ...order,
+    totalPrice: "100",
+    unitPrice: "100",
+    payMethodCode: "PANXIANG_CARD",
+    cardDeductAmount: 90,
+    realPayAmount: "90",
+    discountAmount: 10,
+  };
+  const TextHost = "Text" as unknown as ElementType;
+
+  it.each([
+    { name: "总价显示卡内扣减金额，不显示原价", fields: {}, values: ["90", "钻石"] },
+    { name: "优先使用订单卡内扣减快照", fields: { realPayAmount: "100" }, values: ["90", "钻石"] },
+    { name: "缺少扣减字段时使用实付金额", fields: { cardDeductAmount: undefined }, values: ["90", "钻石"] },
+    { name: "旧订单缺少折后字段时兼容原总价", fields: { cardDeductAmount: undefined, realPayAmount: undefined }, values: ["100", "钻石"] },
+    { name: "零扣减金额不会回退到原价", fields: { cardDeductAmount: 0 }, values: ["0", "钻石"] },
+    { name: "零实付金额不会回退到原价", fields: { cardDeductAmount: undefined, realPayAmount: "0" }, values: ["0", "钻石"] },
+    { name: "加价订单使用整单折后金额，不重复加价或打折", fields: { totalPrice: "199", surchargeAmount: 99, cardDeductAmount: 179.1, realPayAmount: "179.10", discountAmount: 19.9 }, values: ["179.1", "钻石"] },
+    { name: "部分免单从折后金额扣减", fields: { freeAmount: "20" }, values: ["90", "70", "钻石"] },
+    { name: "全额免单后金额为零", fields: { freeAmount: "90" }, values: ["90", "0", "钻石"] },
+    { name: "普通钻石订单保持原总价口径", fields: { payMethodCode: "DIAMOND" }, values: ["100", "钻石"] },
+  ] satisfies { name: string; fields: Partial<OrderItemModel>; values: string[] }[])("$name", async ({ fields, values }) => {
+    const currentOrder = { ...cardOrder, ...fields };
+    await act(async () => {
+      renderer = create(<OrderCompleteConfirmSheet visible order={currentOrder} companionName="陪玩" serviceTime="" loading={false} onClose={vi.fn()} />);
+    });
+    const label = Number(currentOrder.freeAmount) > 0 ? "总价(免单后)" : "总价";
+    const row = renderer.root.findByProps({ label });
+    expect(row.findAllByType(TextHost).map((node) => node.props.children)).toEqual([label, ...values]);
+  });
+
+  it("共用抽屉的免单模式仍按原价计算免单时长与金额", async () => {
+    await act(async () => {
+      renderer = create(<OrderCompleteConfirmSheet visible freeOrder order={cardOrder} companionName="陪玩" serviceTime="" loading={false} onClose={vi.fn()} onConfirmFree={vi.fn()} />);
+    });
+    await act(async () => {
+      renderer.root.findByType("TextInput" as unknown as ElementType).props.onChangeText("0.5");
+    });
+    const row = renderer.root.findByProps({ label: "总价(免单后)" });
+    expect(row.findAllByType(TextHost).map((node) => node.props.children)).toEqual(["总价(免单后)", "100", "50", "钻石"]);
+  });
+});
+
 describe("完成订单失败提示与恢复操作", () => {
   it("免单失败在抽屉内提示，保留输入并可重试", async () => {
     const submit = vi.fn().mockRejectedValueOnce(new Error("免单失败，请稍后重试")).mockResolvedValueOnce(undefined);

@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleVoiceRoomKicked, handleVoiceRoomBlocked, handleVoiceRoomDestroyed } from './voice-room-kicked';
 import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from './voice-room-session';
 import { markVoiceRoomIntentionalExit } from './voice-room-session';
-import { leaveVoiceRtc } from './voice-room-rtc';
+import { invalidateVoiceRtcOperations, leaveVoiceRtc } from './voice-room-rtc';
 import { leaveVoiceChatRoom } from './voice-room-rongcloud';
 import { voiceRoomApi } from './voice-room.api';
 
-vi.mock('./voice-room-rtc', () => ({ leaveVoiceRtc: vi.fn(async () => undefined) }));
+vi.mock('./voice-room-rtc', () => ({ leaveVoiceRtc: vi.fn(async () => undefined), invalidateVoiceRtcOperations: vi.fn() }));
 vi.mock('./voice-room-rongcloud', () => ({ leaveVoiceChatRoom: vi.fn(async () => undefined) }));
 vi.mock('./voice-room.api', () => ({ voiceRoomApi: { leave: vi.fn(), destroy: vi.fn() } }));
 
@@ -36,6 +36,8 @@ describe('being removed from a voice room', () => {
     expect(leaveVoiceChatRoom).toHaveBeenCalledWith('voice_12_3');
     expect(voiceRoomApi.leave).not.toHaveBeenCalled();
     expect(voiceRoomApi.destroy).not.toHaveBeenCalled();
+    // 在途的进房、续期与切角色先于清理失效，迟到的结果不能复活会话
+    expect(vi.mocked(invalidateVoiceRtcOperations).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(leaveVoiceRtc).mock.invocationCallOrder[0]);
   });
 
   it.each([
