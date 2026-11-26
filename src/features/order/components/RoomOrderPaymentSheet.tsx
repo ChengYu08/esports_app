@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { storage } from "@/core/storage/storage";
 import { channelRoomApi, type ChannelOrderInvite } from "@/features/channel/api/channel.api";
 import { afterProxyMatchPaidInviteChannel } from "@/features/order/notify-order-paid";
+import { proxyBillingLabel } from "@/features/order/proxy-order-presentation";
 import { showToast } from "@/shared/ui/app-toast";
 import { roomOrderApi, type RoomOrderRechargeCommand } from "@/features/channel/api/room-order.api";
 import { roomOrderPresentation } from "@/features/channel/room-order-status";
@@ -169,7 +170,7 @@ export function RoomOrderPaymentSheet({ inviteId, onClose }: { inviteId: string 
               </View>
             </View>
             <View style={styles.quantityColumn}>
-              <Text style={styles.itemLabel}>{item.unitName === "局" ? "对局数" : "数量"}</Text>
+              <Text style={styles.itemLabel}>{proxyBillingLabel(item.unitName)}</Text>
               <Text style={styles.itemValue} numberOfLines={1}>{item.quantity}{item.unitName === "局" ? "" : item.unitName}</Text>
             </View>
             <View style={styles.amountColumn}>
