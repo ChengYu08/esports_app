@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { proxyBillingLabel, proxyBillingValue, proxyOrderStatus } from "./proxy-order-presentation";
+import { proxyBillingLabel, proxyBillingValue, proxyItemTitle, proxyOrderStatus } from "./proxy-order-presentation";
 import type { ProxyOrderRecord } from "./proxy-order.api";
 
 const record: ProxyOrderRecord = {
@@ -27,5 +27,15 @@ describe("派单记录展示", () => {
     expect(proxyBillingValue(1, "小时")).toBe("1 小时");
     expect(proxyBillingValue(1)).toBe("1（单位未提供）");
     expect(proxyBillingValue(null, "局")).toBe("-");
+  });
+  it("明细标题取「游戏/模式」，缺字段时从展示名拆前两段", () => {
+    expect(proxyItemTitle({ gameName: "三角洲行动", modeName: "绝密护航" })).toBe("三角洲行动/绝密护航");
+    expect(proxyItemTitle({ displayName: "三角洲行动 / 绝密护航 / 航天基地 / 陪玩服务" })).toBe("三角洲行动/绝密护航");
+    // 不足四段时不硬拆，原样拼接展示
+    expect(proxyItemTitle({ displayName: "游戏 / 模式" })).toBe("游戏/模式");
+    expect(proxyItemTitle({ displayName: "自定义服务" })).toBe("自定义服务");
+    expect(proxyItemTitle({ gameName: "仅游戏" })).toBe("仅游戏");
+    expect(proxyItemTitle({})).toBeNull();
+    expect(proxyItemTitle({ displayName: "  " })).toBeNull();
   });
 });

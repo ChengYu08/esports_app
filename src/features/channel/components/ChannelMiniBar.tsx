@@ -227,13 +227,15 @@ const styles = StyleSheet.create({
     borderWidth: 0.5,
     borderColor: "#CECECE",
     minHeight: BAR_HEIGHT,
-    // 投影 0 4 20 rgba(0,0,0,0.15)：必须挂在带背景+圆角的视图本体上——
-    // 挂在透明包装层时 Android elevation 不渲染、iOS 阴影跟随内容也不稳定
+    // 投影 0 4 20 rgba(0,0,0,0.15)（设计稿 3308-139402）：必须挂在带背景+圆角的视图本体上——
+    // 挂在透明包装层时 Android elevation 不渲染、iOS 阴影跟随内容也不稳定。
+    // iOS shadowRadius 20 与设计模糊半径一致（半径越大阴影越柔）；Android elevation 无模糊参数，
+    // 8 观感过重，压到 4 对齐设计的轻投影
     shadowColor: "#000000",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.15,
-    shadowRadius: 10,
-    elevation: 8,
+    shadowRadius: 20,
+    elevation: 4,
   },
   logo: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#F5F6F7" },
   copy: { maxWidth: 150, gap: 2, justifyContent: "center" },

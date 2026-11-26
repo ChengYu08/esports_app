@@ -1,5 +1,5 @@
 import { parseServerDateTime } from "@/shared/time/server-date";
-import type { ProxyFilter, ProxyOrderRecord } from "./proxy-order.api";
+import type { ProxyFilter, ProxyOrderItem, ProxyOrderRecord } from "./proxy-order.api";
 
 /** 仅按接口明确返回的状态分类，已建单不能推断为已支付。 */
 export function proxyOrderStatus(item: ProxyOrderRecord, now: number): { label: string; filter: ProxyFilter } {
@@ -48,4 +48,21 @@ export function proxyBillingValue(quantity?: number | null, unit?: string | null
   }
   const normalizedUnit = unit?.trim();
   return normalizedUnit ? `${quantity} ${normalizedUnit}` : `${quantity}（单位未提供）`;
+}
+
+/**
+ * 指定派单明细的加粗标题：「游戏/模式」（设计稿 3308-145506，两段之间不留空格）。
+ * 游戏名、模式名优先取服务端下发值；缺失时按报价服务固定的「游戏 / 模式 / 等级 / 服务名」规则
+ * 从展示名取前两段，展示名也没有时返回 null（不渲染标题）。
+ */
+export function proxyItemTitle(item: Pick<ProxyOrderItem, "displayName" | "gameName" | "modeName">): string | null {
+  const title = [item.gameName?.trim(), item.modeName?.trim()].filter(Boolean).join("/");
+  if (title) {
+    return title;
+  }
+  const segments = (item.displayName ?? "").split(" / ").map((segment) => segment.trim()).filter(Boolean);
+  if (segments.length === 0) {
+    return null;
+  }
+  return segments.length > 2 ? segments.slice(0, 2).join("/") : segments.join("/");
 }

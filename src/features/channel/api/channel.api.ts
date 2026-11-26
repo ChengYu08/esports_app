@@ -224,6 +224,14 @@ export const channelRoomApi = {
     }
     return response.data;
   },
+  /** 接待取消整组代客订单（后端校验接待岗位、在房与未支付状态）；成功后气泡随房间轮询/事件刷新 */
+  async cancelOrderInvite(inviteId: string, token: string) {
+    const response = await apiClient<ApiEnvelope<unknown>>(`/client/v1/room-order/invites/${encodeURIComponent(inviteId)}/cancel`, { method: "POST", token });
+    if (response.code !== "SUCCESS") {
+      throw new Error(response.info || "取消订单失败，请稍后重试");
+    }
+    return response;
+  },
   async stats(clubId: string) {
     const response = await apiClient<ApiEnvelope<{ rooms: { roomId: string; roomVersion: string | number | null; onlineCount: number | null }[] }>>(`/client/v1/channel/stats?clubId=${encodeURIComponent(clubId)}`, { method: "GET" });
     if (response.code !== "SUCCESS") {

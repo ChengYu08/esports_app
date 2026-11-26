@@ -187,7 +187,6 @@ export function MemberMoveSheet({ visible, clubId, room, member, onClose }: Prop
       onClose={onClose}
       contentStyle={styles.sheet}
       backdropStyle={styles.backdrop}
-      keyboardAvoiding
       footer={(
         // 底部操作区常驻并贴着面板底部（未选择房间时移动按钮置灰不可点，对齐设计稿 3308-143932 禁用态），
         // 按钮下方留 insets.bottom + 16

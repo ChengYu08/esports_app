@@ -8,7 +8,7 @@ import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-sessi
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
-import { AddCircle24Regular, Checkmark16Regular, ChevronDown16Regular, Dismiss24Regular } from "@fluentui/react-native-icons";
+import { Add24Regular, Checkmark16Regular, ChevronDown16Regular, Dismiss24Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { Image } from "expo-image";
@@ -438,7 +438,8 @@ export default function ChannelDispatchScreen() {
             onRemoveCard={(key) => { if (!disabled) { patchDesignatedForm({ cards: designatedForm.cards.filter((card) => card.key !== key) }); } }}
             onAddCard={() => {
               if (disabled) { return; }
-              if (designatedForm.cards.length >= Math.min(5, context.data.maxItems || 5)) { Alert.alert("提示", "超过指定陪玩数量上限"); return; }
+              // 上限时按钮已置灰不可点，这里仅兜底并发竞态，不再弹提示
+              if (designatedForm.cards.length >= Math.min(5, context.data.maxItems || 5)) { return; }
               patchDesignatedForm({ cards: [...designatedForm.cards, newCard()] });
             }}
           />
@@ -564,6 +565,8 @@ function DesignatedFormPage({ form, patch, games, disabled, keyboardVisible, max
   onAddCard: () => void;
 }) {
   // 设计稿该 tab 无备注项（草稿 remark 传空）；页面也没有输入框，无需键盘滚动适配
+  // 指定陪玩数量上限（与服务端 maxItems 一致）：超限后「增加派单大神」置灰不可点，不再依赖弹窗提示
+  const atLimit = form.cards.length >= Math.min(5, maxItems || 5);
   return <ScrollView style={styles.page} contentContainerStyle={[styles.content, keyboardVisible && styles.contentKeyboard]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
     {/* 设计稿结构：公共字段一张白卡，每个订单独立白卡，块间 8px 灰色间隔 */}
     <View style={styles.cardStack}>
@@ -590,9 +593,10 @@ function DesignatedFormPage({ form, patch, games, disabled, keyboardVisible, max
           </View>
         </View>
       </View>)}
-      <Pressable style={styles.addBar} onPress={onAddCard}>
-        <AddCircle24Regular color="#0D0D0F" width={18} height={18} />
-        <Text style={styles.addText}>增加派单大神</Text>
+      {/* 设计稿 list/operation：通栏白色操作条（padding 12/16，图标 18 + 文字 14/500）；置灰态图标文字均为 #DEDEE0 且不可点 */}
+      <Pressable style={styles.addBar} disabled={disabled || atLimit} onPress={onAddCard}>
+        <Add24Regular color={atLimit ? "#DEDEE0" : "#0D0D0F"} width={18} height={18} />
+        <Text style={[styles.addText, atLimit && styles.addTextDisabled]}>增加派单大神</Text>
       </Pressable>
     </View>
   </ScrollView>;
@@ -645,6 +649,8 @@ const styles = StyleSheet.create({
   // 设计稿 list/operation：通栏白色操作条（padding 12/16，图标 18 + 文字 14/500），无独立圆角按钮造型
   addBar: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 12, paddingHorizontal: 16, backgroundColor: "white" },
   addText: { fontSize: 14, lineHeight: 22, fontWeight: "500", color: "#0D0D0F" },
+  // 设计稿置灰态：图标文字统一 Gray-06-disable #DEDEE0
+  addTextDisabled: { color: "#DEDEE0" },
   bottom: { backgroundColor: "white" },
   agreement: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 16, paddingVertical: 8 },
   // 设计稿 Checkbox/Small-16：圆形勾选框（16），选中红底白勾

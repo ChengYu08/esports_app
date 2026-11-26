@@ -191,7 +191,7 @@ const styles = StyleSheet.create({
   list: { flexGrow: 0, flexShrink: 1, backgroundColor: "#F5F6F7" },
   listContent: { paddingBottom: 8 },
   // 组内零间隔：组头与卡片、卡片之间均不留白（设计稿 3308-141138），组间由 gap 行撑出 8px 灰条
-  groupHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 8, backgroundColor: "#fff" },
+  groupHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", height: 48, paddingHorizontal: 16, backgroundColor: "#fff" },
   groupName: { color: "#656566", fontSize: 12, lineHeight: 18, fontWeight: "500" },
   groupGap: { height: 8 },
   chevronFolded: { transform: [{ rotate: "-90deg" }] },
@@ -199,7 +199,8 @@ const styles = StyleSheet.create({
   cover: { width: 48, height: 48, borderRadius: 8, backgroundColor: "#D9D9D9" },
   info: { flex: 1, minWidth: 0, gap: 4 },
   titleArea: { flexDirection: "row", alignItems: "center", gap: 4 },
-  roomName: { flex: 1, minWidth: 0, color: "#0A0A0A", fontSize: 16, lineHeight: 24, fontWeight: "500" },
+  // 对齐联盟首页房间卡（club-room-list）：房名 flexShrink 收缩，公开/密码标签紧跟房名左对齐，不推到卡片最右
+  roomName: { flexShrink: 1, minWidth: 0, color: "#0A0A0A", fontSize: 16, lineHeight: 24, fontWeight: "500" },
   roomNameCurrent: { color: "#FE1F4C" },
   tag: { borderRadius: 3, paddingHorizontal: 4, paddingVertical: 1 },
   tagText: { fontSize: 10, lineHeight: 14, fontWeight: "600" },
