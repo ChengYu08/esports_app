@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { router } from "expo-router";
+import { useNotificationNavigation } from "@/shared/navigation/notification-navigation";
 import { memo, useEffect, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, {
@@ -19,6 +19,7 @@ const AUTO_DISMISS_MS = 4000;
 
 function InAppNotificationBannerImpl({ visible = true }: { visible?: boolean }) {
   const insets = useSafeAreaInsets();
+  const { openChat } = useNotificationNavigation();
   const notification = useInAppNotification((state) => state.notification);
   const dismiss = useInAppNotification((state) => state.dismiss);
   const [failedAvatarKey, setFailedAvatarKey] = useState<string | null>(null);
@@ -33,13 +34,7 @@ function InAppNotificationBannerImpl({ visible = true }: { visible?: boolean }) 
 
   const handlePress = () => {
     dismiss();
-    router.push({
-      pathname: "/chat/[id]",
-      params: {
-        id: notification.peerId,
-        title: notification.title,
-      },
-    });
+    openChat(notification.peerId, notification.title);
   };
 
   const fallback = notification.isSystem ? systemNotificationAvatar : defaultAvatar;

@@ -1,12 +1,13 @@
 import { useAuthStore } from "@esports/auth";
+import type { OrderNotifyCardMessage } from "../chat-message";
 import {
   ChevronLeft24Regular,
   ChevronRight16Regular,
-  HeadphonesRegular,
 } from "@fluentui/react-native-icons";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { router } from "expo-router";
+import { useNotificationNavigation } from "@/shared/navigation/notification-navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -33,7 +34,6 @@ import { EmojiKeyboard, type EmojiType } from "rn-emoji-keyboard";
 import { colors } from "@/shared/theme/tokens";
 
 import type { AfterSaleCardPayload } from "@/features/order/after-sale-card";
-import { afterSaleCardRows } from "@/features/order/after-sale-card";
 import { beginMediaPick } from "@/shared/media-picker/media-picker-session";
 import { convertToJpeg, isGifImage, isGifMessageImage } from "@/shared/media-picker/image-compat";
 import { showToast } from "@/shared/ui/app-toast";
@@ -43,6 +43,7 @@ import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { enterRoomFromInvite } from "@/features/voice-room/enter-room-from-invite";
 import { CsInviteCard } from "./CsInviteCard";
+import { AfterSaleOrderCard, type TransferManageTarget } from "./AfterSaleOrderCard";
 import { ExamNotifyCard } from "./ExamNotifyCard";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { OrderNotifyCard } from "./OrderNotifyCard";
@@ -401,6 +402,31 @@ export function ChatConversation({
       router.push({ pathname: "/order/[id]", params: { id: orderId } });
     });
   }, [navigateWithSheetDismiss]);
+  const { openTransferTask: navigateToTransferTask } = useNotificationNavigation();
+  const openTransferTask = useCallback((item: OrderNotifyCardMessage) => {
+    if (!useAuthStore.getState().isCompanion) {
+      showToast("当前账号无法查看转单任务");
+      return;
+    }
+    navigateWithSheetDismiss(() => {
+      navigateToTransferTask(item);
+    });
+  }, [navigateWithSheetDismiss, navigateToTransferTask]);
+  const openTransferManage = useCallback((item: TransferManageTarget) => {
+    if (Platform.OS === "ios") {
+      showToast("请去 PC 上俱乐部后台处理");
+      return;
+    }
+    navigateWithSheetDismiss(() => {
+      router.push({ pathname: "/order/transfer-manage", params: { orderId: item.orderId, orderNo: item.orderNo } });
+    });
+  }, [navigateWithSheetDismiss]);
+  const contactTransferBuyer = useCallback((item: OrderNotifyCardMessage) => {
+    if (!item.buyerUserId) return;
+    navigateWithSheetDismiss(() => {
+      router.push({ pathname: "/chat/[id]", params: { id: item.buyerUserId!, title: item.buyerNickname || "老板", avatar: item.buyerHeadImage || "" } });
+    });
+  }, [navigateWithSheetDismiss]);
   // 考核通知「去查看」：跳订单页并直接选中考生订单 tab（考核结果通知发给考生）
   const openExamOrders = useCallback(() => {
     navigateWithSheetDismiss(() => {
@@ -550,6 +576,10 @@ export function ChatConversation({
           onOpenProfile={canViewProfile ? openProfile : undefined}
           onOpenMyProfile={openMyProfile}
           onOpenOrder={isOrderAssistant ? openOrderDetail : undefined}
+          onOpenTransferTask={isOrderAssistant ? openTransferTask : undefined}
+          onOpenTransferManage={isOrderAssistant ? openTransferManage : undefined}
+          onOpenAfterSaleManage={openTransferManage}
+          onContactTransferBuyer={isOrderAssistant ? contactTransferBuyer : undefined}
           onOpenExamOrders={isSystemConversation ? openExamOrders : undefined}
           onPreviewImage={openImagePreview}
           onOpenCopyMenu={openCopyMenu}
@@ -561,7 +591,6 @@ export function ChatConversation({
       conversationAvatar,
       handleEnterRoomInvite,
       handleRetryMessage,
-      insets.top,
       isOrderAssistant,
       isSystemConversation,
       isPlatformNotification,
@@ -572,6 +601,9 @@ export function ChatConversation({
       openCopyMenu,
       openMyProfile,
       openOrderDetail,
+      openTransferTask,
+      openTransferManage,
+      contactTransferBuyer,
       openProfile,
       title,
       windowWidth,
@@ -1467,6 +1499,10 @@ const ChatBubble = memo(function ChatBubble({
   onOpenProfile,
   onOpenMyProfile,
   onOpenOrder,
+  onOpenTransferTask,
+  onOpenTransferManage,
+  onOpenAfterSaleManage,
+  onContactTransferBuyer,
   onOpenExamOrders,
   onPreviewImage,
   onOpenCopyMenu,
@@ -1484,6 +1520,10 @@ const ChatBubble = memo(function ChatBubble({
   onOpenProfile?: () => void;
   onOpenMyProfile?: () => void;
   onOpenOrder?: (orderId: string) => void;
+  onOpenTransferTask?: (item: OrderNotifyCardMessage) => void;
+  onOpenTransferManage?: (item: TransferManageTarget) => void;
+  onOpenAfterSaleManage?: (item: TransferManageTarget) => void;
+  onContactTransferBuyer?: (item: OrderNotifyCardMessage) => void;
   onOpenExamOrders?: () => void;
   onPreviewImage: (message: ManagedMessage) => void;
   /** 长按文案消息：上报气泡窗口坐标与文本，由父层浮层挂复制菜单 */
@@ -1638,29 +1678,10 @@ const ChatBubble = memo(function ChatBubble({
             </View>
           </Pressable>
         ) : item.kind === "afterSale" ? (
-          <View style={styles.afterSaleCard}>
-            <View style={styles.afterSaleCardHeader}>
-              <View style={styles.afterSaleCardIcon}>
-                <HeadphonesRegular color="#FE1F4C" width={18} height={18} />
-              </View>
-              <Text style={styles.afterSaleCardTitle}>{item.title}</Text>
-            </View>
-            <View style={styles.afterSaleCardRows}>
-              {afterSaleCardRows(item.payload).map((row) => (
-                <View key={row.label} style={styles.afterSaleCardRow}>
-                  <Text style={styles.afterSaleCardLabel}>{row.label}：</Text>
-                  <Text
-                    numberOfLines={row.label === "备注" ? 2 : undefined}
-                    style={styles.afterSaleCardValue}
-                  >
-                    {row.value}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </View>
+          <AfterSaleOrderCard item={item} onOpenManage={onOpenAfterSaleManage} />
         ) : item.kind === "orderNotify" ? (
-          <OrderNotifyCard item={item} onOpenOrder={onOpenOrder} />
+          <OrderNotifyCard item={item} onOpenOrder={onOpenOrder} onOpenTransferTask={onOpenTransferTask}
+            onOpenTransferManage={onOpenTransferManage} onContactTransferBuyer={onContactTransferBuyer} />
         ) : item.kind === "csInvite" ? (
           <CsInviteCard item={item} />
         ) : item.kind === "markdown" && examNotify ? (
@@ -2046,41 +2067,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   afterSaleGuideCloseText: { color: "#999", fontSize: 22, lineHeight: 24 },
-  afterSaleCard: {
-    width: 260,
-    maxWidth: "100%",
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: "#F5F5F5",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E7E7E7",
-    gap: 10,
-  },
-  afterSaleCardHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  afterSaleCardIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: "#FFE6EB",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  afterSaleCardTitle: {
-    flex: 1,
-    color: "#111",
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: "600",
-  },
-  afterSaleCardRows: { gap: 4 },
-  afterSaleCardRow: { flexDirection: "row", alignItems: "flex-start" },
-  afterSaleCardLabel: {
-    width: 48,
-    color: "#888",
-    fontSize: 11,
-    lineHeight: 16,
-  },
-  afterSaleCardValue: { flex: 1, color: "#555", fontSize: 11, lineHeight: 16 },
   orderNotifyBubble: {
     flex: 1,
     minWidth: 0,

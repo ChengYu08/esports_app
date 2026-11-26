@@ -3,17 +3,24 @@ import { useEffect } from "react";
 import { logger } from "@/core/logging/logger";
 import type { ManagedMessage } from "@/features/message/message-state";
 import { subscribeRongMessageEvents } from "@/features/message/rongcloud-im";
+import { isPlatformNotificationConversationId } from "@/features/message/system-conversations";
 import { refreshOrdersForRemoteChange } from "./order-query";
 
 /** 从订单状态变更消息中取订单标识（id 与单号都返回，覆盖两种缓存 key）。 */
 export function orderNotifyTargets(message: ManagedMessage): string[] {
-  if (message.kind !== "orderNotify") return [];
-  return [message.orderId, message.orderNo]
+  const order = message.kind === "orderNotify" ? message : message.kind === "markdown" ? message.transferOrder : undefined;
+  if (!order) {
+    return [];
+  }
+  return [order.orderId, order.orderNo]
     .filter((value): value is string => Boolean(value));
 }
 
 /** 收到订单状态变更消息后刷新订单缓存（列表 + 当前打开的详情）。 */
 export function handleOrderNotifyMessage(peerId: string, message: ManagedMessage) {
+  if (message.kind === "markdown" && !isPlatformNotificationConversationId(peerId)) {
+    return;
+  }
   const targets = orderNotifyTargets(message);
   if (targets.length === 0) return;
   logger.info("order_notify.received", { peerId, orderIds: targets.join(",") });

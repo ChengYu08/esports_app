@@ -15,6 +15,7 @@ export type ChatMarkdownMessage = {
   text: string;
   time: string;
   isMine: boolean;
+  transferOrder?: Pick<OrderNotifyCardMessage, "orderId" | "orderNo">;
 };
 
 export type ChatImageMessage = {
@@ -70,6 +71,14 @@ export type OrderNotifyCardMessage = {
   numDesc?: string;
   totalPriceDesc?: string;
   createTime?: string;
+  transferNotifyType?: string;
+  transferId?: string;
+  buyerUserId?: string;
+  buyerNickname?: string;
+  buyerHeadImage?: string;
+  transferStatusLabel?: string;
+  transferApplicantName?: string;
+  transferReason?: string;
   time: string;
   isMine: boolean;
 };
@@ -157,9 +166,19 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? value as Record<string, unknown> : {};
 }
 
-function parsePayload(value: unknown): Record<string, unknown> {
+function parsePayload(value: unknown, preserveTransferIds = false): Record<string, unknown> {
   if (typeof value === "string") {
-    try { return asRecord(JSON.parse(value)); } catch { return {}; }
+    try {
+      // 完整匹配 JSON 字符串，避免把说明文字中出现的 ID 误当作字段。
+      const json = preserveTransferIds ? value.replace(
+        /("(?:[^"\\]|\\.)*")(?:(\s*:\s*)(\d{16,})(?=\s*[,}]))?/g,
+        (token, key, separator, digits) => digits && (key === '"orderId"' || key === '"transferId"')
+          ? `${key}${separator}"${digits}"` : token,
+      ) : value;
+      return asRecord(JSON.parse(json));
+    } catch {
+      return {};
+    }
   }
   return asRecord(value);
 }
@@ -168,6 +187,15 @@ function mergeCustomPayload(fields: Record<string, unknown>, payload: Record<str
   const metadata = new Set(["name", "data", "identifier", "messageIdentifier"]);
   const businessFields = Object.fromEntries(Object.entries(fields).filter(([key]) => !metadata.has(key)));
   return { ...businessFields, ...payload };
+}
+
+function optionalText(value: unknown) {
+  return typeof value === "string" || typeof value === "number" ? String(value).trim() || undefined : undefined;
+}
+
+function transferIdentifier(value: unknown) {
+  // 融云可能直出 Java Long。未加引号且超出 JS 安全整数时，改用同一消息中的订单号定位。
+  return typeof value === "number" && !Number.isSafeInteger(value) ? undefined : optionalText(value);
 }
 
 /** 融云给的是裸 base64，拼成 data URI 供图片组件直接渲染；空值表示该消息没有缩略图 */
@@ -238,7 +266,7 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
   // Commands are transient signals, not persisted chat content.
   if (customIdentifier === "RC:CmdMsg") return null;
   const customName = customIdentifier === "RC:CustomMsg" ? String(message.name || fields.name || "") : customIdentifier;
-  const customPayload = parsePayload(message.data ?? fields.data);
+  const customPayload = parsePayload(message.data ?? fields.data, customName === "ORDER_NOTIFY" || customName === "TEXT_NOTIFY_MSG");
 
   if (customName === "PZAfterSaleApply") {
     const payload = mergeCustomPayload(fields, customPayload) as Partial<AfterSaleCardPayload>;
@@ -247,14 +275,16 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
 
   if (customName === "ORDER_NOTIFY") {
     const payload = mergeCustomPayload(fields, customPayload);
+    const transfer = { ...parsePayload(payload.extra, true), ...payload };
+    const transferNotifyType = optionalText(transfer.transferNotifyType);
     return {
       id,
       kind: "orderNotify",
       title: `${Number(payload.surchargeAmount || 0) > 0 ? "【加价单】" : ""}${String(payload.title || "订单状态通知")}`,
       desc: payload.desc == null ? undefined : String(payload.desc),
       cardTitle: payload.cardTitle == null ? undefined : String(payload.cardTitle),
-      orderId: payload.orderId == null ? undefined : String(payload.orderId),
-      orderNo: payload.orderNo == null ? undefined : String(payload.orderNo),
+      orderId: transferNotifyType ? transferIdentifier(transfer.orderId) : optionalText(transfer.orderId),
+      orderNo: optionalText(transfer.orderNo),
       gameName: payload.gameName == null ? undefined : String(payload.gameName),
       gameIconUrl: payload.gameIconUrl == null ? undefined : String(payload.gameIconUrl),
       levelName: payload.levelName == null ? undefined : String(payload.levelName),
@@ -263,6 +293,16 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
       numDesc: payload.numDesc == null ? undefined : String(payload.numDesc),
       totalPriceDesc: payload.totalPriceDesc == null ? undefined : String(payload.totalPriceDesc),
       createTime: payload.createTime == null ? undefined : String(payload.createTime),
+      ...(transferNotifyType ? {
+        transferNotifyType,
+        transferId: transferIdentifier(transfer.transferId),
+        buyerUserId: optionalText(transfer.buyerUserId),
+        buyerNickname: optionalText(transfer.buyerNickname),
+        buyerHeadImage: optionalText(transfer.buyerHeadImage),
+        transferStatusLabel: optionalText(transfer.transferStatusLabel),
+        transferApplicantName: optionalText(transfer.transferApplicantName),
+        transferReason: optionalText(transfer.transferReason),
+      } : {}),
       time,
       isMine,
     };
@@ -293,12 +333,18 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
 
   // The SDK can unwrap RC:CustomMsg.data into fields instead of fields.data.
   const isCustomNotification = customIdentifier === "RC:CustomMsg" || customName === "TEXT_NOTIFY_MSG";
-  const notificationText = isCustomNotification
-    ? mergeCustomPayload(fields, customPayload).content
-    : undefined;
+  const notification = isCustomNotification ? mergeCustomPayload(fields, customPayload) : undefined;
+  const notificationText = notification?.content;
   const text = message.text || message.content || (typeof notificationText === "string" ? notificationText : undefined);
   // 平台通知等自定义消息与 Web 端一致，按 markdown 渲染（纯文本是 markdown 子集）。
-  if (isCustomNotification && text) return { id, kind: "markdown", text, time, isMine };
+  if (isCustomNotification && text) {
+    const extra = { ...parsePayload(notification?.extra, true), ...notification };
+    const structuredOrder = extra.transferNotifyType ? { orderId: transferIdentifier(extra.orderId), orderNo: optionalText(extra.orderNo) } : undefined;
+    const buyerOrderNo = text.match(/^(?:### 订单服务人员变更\s+您的订单([\w-]+)已成功转给|订单([\w-]+)的本次服务人员更换已撤销)/);
+    const orderNo = buyerOrderNo?.[1] ?? buyerOrderNo?.[2];
+    const transferOrder = structuredOrder ?? (orderNo ? { orderNo } : undefined);
+    return { id, kind: "markdown", text, time, isMine, ...(transferOrder ? { transferOrder } : {}) };
+  }
   const roomInvite = text ? parseRoomInviteLink(text) : null;
   if (roomInvite) return { id, kind: "roomInvite", ...roomInvite, time, isMine };
   return text ? { id, kind: "text", text, time, isMine } : null;

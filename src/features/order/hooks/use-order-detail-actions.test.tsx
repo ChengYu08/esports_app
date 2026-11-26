@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OrderItemModel } from "../order.types";
 import { useOrderDetailActions } from "./use-order-detail-actions";
 
-const { completeOrder, refresh, toast, freeOrderService, selectMultiCompanions, startOrderService } = vi.hoisted(() => ({ completeOrder: vi.fn(), refresh: vi.fn(), toast: vi.fn(), freeOrderService: vi.fn(), selectMultiCompanions: vi.fn(), startOrderService: vi.fn() }));
-vi.mock("@/features/order/order.api", () => ({ completeOrder, freeOrderService, selectMultiCompanions, startOrderService }));
+const { completeOrder, refresh, toast, freeOrderService, selectMultiCompanions, startOrderService, fetchMultiCompanionCandidates } = vi.hoisted(() => ({ completeOrder: vi.fn(), refresh: vi.fn(), toast: vi.fn(), freeOrderService: vi.fn(), selectMultiCompanions: vi.fn(), startOrderService: vi.fn(), fetchMultiCompanionCandidates: vi.fn() }));
+vi.mock("@/features/order/order.api", () => ({ completeOrder, freeOrderService, selectMultiCompanions, startOrderService, fetchMultiCompanionCandidates }));
 vi.mock("@/features/order/order-query", () => ({ refreshOrderAfterAction: refresh, invalidateOrderQueries: vi.fn() }));
 vi.mock("@/features/order/order-detail-format", () => ({ imageSourceUri: vi.fn() }));
 vi.mock("@/features/order/after-sale-card", () => ({ buildAfterSalePayload: vi.fn() }));
@@ -23,8 +23,15 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let actions: ReturnType<typeof useOrderDetailActions>;
 let renderer: ReactTestRenderer;
-function Harness({ scope }: { scope: "accept" | "place" }) {
-  const value = useOrderDetailActions({ order: { id: "1", quantity: 1, totalPrice: "100" } as OrderItemModel, scope, refetch: vi.fn().mockResolvedValue(undefined) });
+function Harness({ scope, transferred = false }: { scope: "accept" | "place"; transferred?: boolean }) {
+  const order = {
+    id: "1", quantity: 1, totalPrice: "100",
+    ...(transferred ? {
+      status: "inService", multiCompanion: true, multiCompanionCount: 2,
+      orderTransferInfo: { status: "SUCCEEDED", viewerIsCurrentReceiver: true, transferInOrder: true },
+    } : {}),
+  } as OrderItemModel;
+  const value = useOrderDetailActions({ order, scope, refetch: vi.fn().mockResolvedValue(undefined) });
   useEffect(() => { actions = value; });
   return null;
 }
@@ -37,6 +44,18 @@ afterEach(async () => {
   if (renderer) {
     await act(async () => renderer.unmount());
   }
+});
+
+it("转入服务中的订单重新选人，不再调用开始服务", async () => {
+  fetchMultiCompanionCandidates.mockResolvedValueOnce([{ userId: 2 }]);
+  selectMultiCompanions.mockResolvedValueOnce(undefined);
+  await act(async () => { renderer = create(<Harness scope="accept" transferred />); });
+  await act(async () => { actions.openMultiSelect("transfer"); });
+  expect(actions.multiSelectVisible).toBe(true);
+  await act(async () => { await actions.confirmMultiCompanions([2]); });
+  expect(selectMultiCompanions).toHaveBeenCalledWith("1", [2], "token");
+  expect(startOrderService).not.toHaveBeenCalled();
+  expect(actions.multiSelectVisible).toBe(false);
 });
 
 describe.each(["place", "accept"] as const)("%s 详情完成订单", (scope) => {

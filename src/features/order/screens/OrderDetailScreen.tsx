@@ -13,6 +13,11 @@ import { fetchProfileDetail } from "@/features/mine/api/profile.api";
 import { OrderAfterSaleSheet } from "@/features/order/components/OrderAfterSaleSheet";
 import { OrderCompleteConfirmSheet } from "@/features/order/components/OrderCompleteConfirmSheet";
 import { OrderMultiCompanionSheet } from "@/features/order/components/OrderMultiCompanionSheet";
+import { OrderTransferApplySheet } from "../components/OrderTransferApplySheet";
+import { OrderTransferInfoBlock } from "../components/OrderTransferInfoBlock";
+import { useOrderForegroundRefresh } from "../hooks/use-order-foreground-refresh";
+import { useOrderTransferApplication } from "../hooks/use-order-transfer-application";
+import { canReselectTransferTeam } from "../order-transfer";
 import { OrderDetailBottomBar } from "@/features/order/components/OrderDetailBottomBar";
 import { OrderDetailInfoBlocks } from "@/features/order/components/OrderDetailInfoBlocks";
 import { OrderDetailStatusBar } from "@/features/order/components/OrderDetailStatusBar";
@@ -32,9 +37,11 @@ type OrderDetailScope = "accept" | "place";
 export function OrderDetailScreen({
   id,
   scope,
+  selectTransferTeam,
 }: {
   id: string;
   scope: OrderDetailScope;
+  selectTransferTeam?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
@@ -42,9 +49,9 @@ export function OrderDetailScreen({
   const currentUser = useAuthStore((state) => state.user);
   const { openCustomerService } = useCustomerServiceEntry();
   const detail = useQuery({
-    queryKey: orderDetailQueryKey(id, scope),
+    queryKey: orderDetailQueryKey(id, scope, currentUser?.id),
     queryFn: async ({ signal }) =>
-      mapOrder(await fetchOrderDetail(id, token as string, signal), 0, scope),
+      mapOrder(await fetchOrderDetail(id, token as string, signal), 0, scope, currentUser?.id),
     enabled: Boolean(id && token),
     // 陪玩侧的接单/开始/完成随时推进订单；推送可能缺失（开始服务事件
     // 不一定下发 ORDER_NOTIFY），停留期间对活跃订单轮询兜底。
@@ -66,6 +73,7 @@ export function OrderDetailScreen({
   });
   const hasFocused = useRef(false);
   const refetchDetail = detail.refetch;
+  useOrderForegroundRefresh(focused && Boolean(id && token), refetchDetail);
   useFocusEffect(
     useCallback(() => {
       if (!hasFocused.current) {
@@ -82,6 +90,17 @@ export function OrderDetailScreen({
     scope,
     refetch: detail.refetch,
   });
+  const { transferApplyId, openTransferApplication, closeTransferApplication } = useOrderTransferApplication();
+  const canReselectTeam = scope === "accept" && canReselectTransferTeam(detail.data);
+  const { openMultiSelect } = actions;
+  const promptedTransferTeam = useRef(false);
+  useEffect(() => {
+    if (focused && selectTransferTeam && canReselectTeam && !promptedTransferTeam.current) {
+      promptedTransferTeam.current = true;
+      openMultiSelect("transfer");
+      router.setParams({ selectTransferTeam: undefined });
+    }
+  }, [canReselectTeam, focused, openMultiSelect, selectTransferTeam]);
   // 详情接口只回 companionClubId，俱乐部名另查公开详情（有缓存）。
   const clubId = detail.data?.clubId;
   const clubQuery = useQuery({
@@ -155,7 +174,7 @@ export function OrderDetailScreen({
           ? order.actions.filter((item) => item.key === detailAction).map((item) => item.key === "pay" ? { ...item, label: "立即支付" } : item)
           : [];
   const isPending = order.status === "pendingPayment";
-  const statusTitle =
+  const statusTitle = order.orderTransferInfo?.viewerTransferredOut ? "已转出" :
     scope === "accept"
       ? order.status === "paid"
         ? "待陪玩师抢单"
@@ -225,12 +244,19 @@ export function OrderDetailScreen({
           onCopy={actions.copyOrderNumber}
           onChat={actions.handleChat}
         />
+        {order.orderTransferInfo ? (
+          <OrderTransferInfoBlock info={order.orderTransferInfo} onReselectTeam={canReselectTeam ? () => openMultiSelect("transfer") : undefined} />
+        ) : null}
       </ScrollView>
       <OrderDetailBottomBar
         scope={scope}
         actions={detailActions}
         pending={actions.actionPending}
         onAction={(action) => {
+          if (action.key === "transferApply") {
+            openTransferApplication(order.id);
+            return;
+          }
           if (action.key === "pay") {
             const deadline = getPaymentDeadline(order);
             if (deadline !== null && Date.now() >= deadline) {
@@ -244,6 +270,9 @@ export function OrderDetailScreen({
           actions.handleDetailAction(action);
         }}
       />
+      {transferApplyId && token && currentUser?.id ? (
+        <OrderTransferApplySheet key={`${currentUser.id}:${transferApplyId}`} orderId={transferApplyId} onClose={closeTransferApplication} />
+      ) : null}
       <AppPrompt
         visible={actions.cancelPromptVisible}
         title="提示"
@@ -267,6 +296,7 @@ export function OrderDetailScreen({
         candidates={actions.multiSelectCandidates}
         loading={actions.multiSelectLoading}
         submitting={actions.actionPending}
+        confirmLabel={actions.multiSelectMode === "transfer" ? "确认组队" : undefined}
         onClose={() => actions.setMultiSelectVisible(false)}
         onConfirm={actions.confirmMultiCompanions}
       />

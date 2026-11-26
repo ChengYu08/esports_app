@@ -79,6 +79,20 @@ it("does not invent a started status when detail refresh fails", async () => {
   expect(queryClient.getQueryData<ReturnType<typeof seed>>(key)!.pages[0].items[0].status).toBe("waitingService");
 });
 
+it("申请前刷新返回详情中的转单状态，并替换列表里的旧申请入口", async () => {
+  queryClient.setQueryData(key, seed());
+  vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS", data: {
+    ...raw, orderType: "ACTIVITY", receiverUserId: "51",
+    orderTransferInfo: { status: "TIMED_OUT", viewerIsCurrentReceiver: true },
+  } });
+  const fresh = await refreshOrderAfterAction("42", "test-session", "51");
+  expect(fresh.orderTransferInfo?.status).toBe("TIMED_OUT");
+  expect(fresh.actions).toEqual([]);
+  const item = queryClient.getQueryData<ReturnType<typeof seed>>(key)!.pages[0].items[0];
+  expect(item.orderTransferInfo?.status).toBe("TIMED_OUT");
+  expect(item.actions).toEqual([]);
+});
+
 it("keeps the accepted order in the all list but drops it from mismatched filters", async () => {
   queryClient.setQueryData(key, seed());
   const completed = ["orders", "accept", "completed", "51"];
