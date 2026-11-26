@@ -62,7 +62,7 @@ function deviceLabel(value: VoiceAudioDevice) {
   return option ? option.label : "手机";
 }
 
-/** Figma 76:49074 Switch/Large-38：轨道 38x20、圆钮 16、内边距 2，开态品牌红 */
+/** 设计稿 3308-141517 降噪开关（Switch/Large-38）：轨道 38×20、圆钮 16、四周内边距 2；关态 #CCCCCC，开态品牌红 */
 function VoiceSwitch({ value, onToggle }: { value: boolean; onToggle: (next: boolean) => void }) {
   const progress = useSharedValue(value ? 1 : 0);
   useEffect(() => {
@@ -72,6 +72,7 @@ function VoiceSwitch({ value, onToggle }: { value: boolean; onToggle: (next: boo
     backgroundColor: interpolateColor(progress.value, [0, 1], ["#CCCCCC", "#FE1F4C"]),
   }));
   const knobStyle = useAnimatedStyle(() => ({
+    // 圆钮行程 = 轨道宽 38 − 左右内边距 2×2 − 圆钮宽 16，两端都停在内边距里
     transform: [{ translateX: progress.value * 18 }],
   }));
   return (
@@ -384,10 +385,12 @@ const styles = StyleSheet.create({
     gap: 8,
     zIndex: 2,
   },
+  // 卡片白底、左右内边距 16，上下不留内边距（设备行、滑条行各自带上下内边距 16，行高 54，设计稿 3308-141517）；
+  // zIndex 让卡片内向下溢出的设备下拉气泡盖住后面绘制的降噪行（RN 的 zIndex 只在同一父节点的兄弟间排序）
   card: {
+    zIndex: 1,
     backgroundColor: "#FFFFFF",
     paddingHorizontal: 16,
-    paddingVertical: 4,
   },
   deviceRow: {
     flexDirection: "row",
@@ -413,10 +416,12 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontWeight: "400",
   },
+  // 相对设备行定位（外层容器即整行，高 54）：气泡顶在行内文字下方 4（16 + 22 + 4），
+  // 右缘与卡片内容区右缘对齐，即距面板右边 16（设计稿 3308-141517：x=211、y=98）
   dropdown: {
     position: "absolute",
-    right: 16,
-    top: 58,
+    right: 0,
+    top: 42,
     width: DROPDOWN_WIDTH,
     backgroundColor: "#FFFFFF",
     borderRadius: 16,
@@ -478,25 +483,23 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontWeight: "500",
   },
+  // 触控区域与轨道同尺寸；背景色与圆角画在轨道上（见 switchTrack），圆钮始终在轨道内边距里
   switch: {
     width: 38,
     height: 20,
-    padding: 2,
   },
   switchTrack: {
     flex: 1,
     borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "flex-start",
+    padding: 2,
     flexDirection: "row",
-    overflow: "hidden",
+    alignItems: "center",
   },
   switchKnob: {
     width: 16,
     height: 16,
     borderRadius: 8,
     backgroundColor: "#FFFFFF",
-    marginLeft: 2,
   },
   buttonRow: {
     flexDirection: "row",
@@ -504,8 +507,8 @@ const styles = StyleSheet.create({
     // Figma 按钮区 padding "8px 16px 0px"：白区内按钮上方留 8pt 内边距
     paddingHorizontal: 16,
     paddingTop: 8,
-    // 与上方内容的灰色间隔必须用 marginTop（背景外），padding 会被白底盖住
-    marginTop: 16,
+    // 与上方内容的灰色间隔必须用 marginTop（背景外），padding 会被白底盖住；设计稿 3308-141517 内容底到按钮区为 20
+    marginTop: 20,
     backgroundColor: "#FFFFFF",
     zIndex: 2,
   },

@@ -1128,6 +1128,9 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       const kicked = useVoiceRoomSessionStore.getState().lastKickedRoom;
       setError((current) => current || (kicked?.roomId === roomId ? "你已被移出房间" : "已退出房间"));
       resetRoomView();
+      // 被踢/解散/多端接管：房间会话已不存在，直接关闭房间浮层——
+      // 与右上角关闭同效但无确认步骤（服务端成员已移除，不调 leave 接口）
+      useChannelWindow.getState().close();
       void Promise.allSettled([
         leaveVoiceRtc(),
         kickedRongChatroomId ? leaveVoiceChatRoom(kickedRongChatroomId) : Promise.resolve(),

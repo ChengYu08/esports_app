@@ -872,8 +872,9 @@ export default function VoiceRoomScreen() {
     return useVoiceRoomSessionStore.subscribe((state, previous) => {
       const kicked = state.lastKickedRoom;
       if (!kicked || kicked === previous.lastKickedRoom || kicked.roomId !== roomId) return;
-      const version = roomRef.current?.roomVersion ?? invitedRoomVersion;
-      if (version != null && String(version) !== kicked.roomVersion) return;
+      // 房间身份已在会话层校验（ROOM_KICKED 校验 roomId+roomVersion，拉黑/销毁按聊天室 ID 匹配），
+      // 这里不能再用可能滞后的详情快照版本二次把关：坐位等操作会推进会话版本而详情快照不跟随，
+      // 版本一漂移本订阅就静默返回，踢出/解散提醒后页面停留在房间不关闭
       kickedRef.current = true;
       setExitDialogVisible(false);
       setMemberSheetVisible(false);
@@ -886,7 +887,7 @@ export default function VoiceRoomScreen() {
       Keyboard.dismiss();
       if (focusedRef.current) minimize();
     });
-  }, [invitedRoomVersion, minimize, roomId, roomRef, setMicState, setRtcReadyRoomId]);
+  }, [minimize, roomId, roomRef, setMicState, setRtcReadyRoomId]);
 
   useEffect(() => {
     if (!chatroomId) return;
