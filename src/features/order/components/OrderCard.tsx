@@ -70,7 +70,7 @@ export const OrderCard = memo(function OrderCard({
   const freeSummary = formatOrderFreeSummary(item);
   const isActivityOrder = item.orderType === "ACTIVITY";
   const transfer = item.orderTransferInfo;
-  const transferStatus = transfer ? TRANSFER_STATUS_LABELS[transfer.status] : undefined;
+  const transferStatus = transfer && !transfer.viewerTransferredOut ? TRANSFER_STATUS_LABELS[transfer.status] : undefined;
   const dispatchTransferStatus = item.dispatchTransferStatus;
   const statusColor = dispatchTransferStatus === "ACCEPTED" ? "#14A357" :
     dispatchTransferStatus === "REJECTED" || dispatchTransferStatus === "EXPIRED" || transfer?.viewerTransferredOut ? "#808080" :

@@ -6,7 +6,7 @@ export function OrderTransferInfoBlock({ info, onReselectTeam }: { info: OrderTr
   return (
     <View style={styles.block}>
       <Text style={styles.title}>{info.transferInOrder ? "转入订单" : "转单信息"}</Text>
-      <Text style={styles.value}>{info.viewerTransferredOut ? "已转出 · " : ""}{TRANSFER_STATUS_LABELS[info.status]}</Text>
+      <Text style={styles.value}>{info.viewerTransferredOut ? "已转出" : TRANSFER_STATUS_LABELS[info.status]}</Text>
       {info.companions?.map((person) => (
         <Text key={person.userId} style={styles.value}>
           {person.current ? "当前主陪" : "已转出"} · {person.nickname || `陪玩 ${person.userId}`}
