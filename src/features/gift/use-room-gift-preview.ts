@@ -8,9 +8,22 @@ const EMPTY_ENTRIES: RoomGiftPlaybackEntry[] = [];
 const EMPTY_IDS: ReadonlySet<string> = new Set();
 const MAX_PREVIEWED_IDS = 256;
 
-/** 请求发起时的飞行反馈与成功公屏、SVGA 队列分开，避免先展示尚未成功的订单。 */
+function rememberPreviewId(previous: ReadonlySet<string>, id: string) {
+  const ids = new Set(previous).add(id);
+  if (ids.size > MAX_PREVIEWED_IDS) {
+    const oldest = ids.values().next().value;
+    if (oldest !== undefined) {
+      ids.delete(oldest);
+    }
+  }
+  return ids;
+}
+
+/** 请求发起时预览轨迹和特效；公屏与订单仍只接收服务端确认的结果。 */
 export function useRoomGiftPreview(roomKey: string, originRef: RefObject<View | null>) {
-  const [history, setHistory] = useState<{ key: string; entries: RoomGiftPlaybackEntry[]; ids: ReadonlySet<string> }>();
+  const [history, setHistory] = useState<{
+    key: string; entries: RoomGiftPlaybackEntry[]; ids: ReadonlySet<string>; effectIds: ReadonlySet<string>;
+  }>();
   if (history && history.key !== roomKey) {
     setHistory(undefined);
   }
@@ -23,14 +36,15 @@ export function useRoomGiftPreview(roomKey: string, originRef: RefObject<View | 
       if (current?.key !== roomKey || current.ids.has(id) || !current.entries.some(({ order }) => order.id === id)) {
         return current;
       }
-      const ids = new Set(current.ids).add(id);
-      if (ids.size > MAX_PREVIEWED_IDS) {
-        const oldest = ids.values().next().value;
-        if (oldest !== undefined) {
-          ids.delete(oldest);
-        }
+      return { ...current, ids: rememberPreviewId(current.ids, id) };
+    });
+  }, [roomKey]);
+  const markEffectFinished = useCallback((id: string) => {
+    setHistory((current) => {
+      if (current?.key !== roomKey || current.effectIds.has(id) || !current.entries.some(({ order }) => order.id === id)) {
+        return current;
       }
-      return { ...current, ids };
+      return { ...current, effectIds: rememberPreviewId(current.effectIds, id) };
     });
   }, [roomKey]);
   const start = useCallback((order: RoomGiftOrder) => {
@@ -39,18 +53,19 @@ export function useRoomGiftPreview(roomKey: string, originRef: RefObject<View | 
     }
     const origin = measureGiftPoint(originRef.current);
     setHistory((previous) => {
-      const current = previous?.key === roomKey ? previous : { key: roomKey, entries: [], ids: EMPTY_IDS };
+      const current = previous?.key === roomKey ? previous : { key: roomKey, entries: [], ids: EMPTY_IDS, effectIds: EMPTY_IDS };
       if (current.ids.has(order.id) || current.entries.some((entry) => entry.order.id === order.id)) {
         return current;
       }
       return { ...current, entries: [...current.entries, { order, origin }] };
     });
-    // 只有真正启动过的飞行才去重；布局未就绪的预览取消后，成功订单仍可补播。
+    // 失败时同时撤掉轨迹和特效；未播放完的部分仍允许成功订单补播。
     return () => finish(order.id);
   }, [finish, originRef, roomKey]);
   return {
     entries: history?.key === roomKey ? history.entries : EMPTY_ENTRIES,
     ids: history?.key === roomKey ? history.ids : EMPTY_IDS,
-    start, finish, markStarted,
+    effectIds: history?.key === roomKey ? history.effectIds : EMPTY_IDS,
+    start, finish, markStarted, markEffectFinished,
   };
 }

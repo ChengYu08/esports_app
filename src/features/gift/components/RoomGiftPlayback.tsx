@@ -29,7 +29,9 @@ type Props = {
   entries: RoomGiftPlaybackEntry[];
   previewEntries?: RoomGiftPlaybackEntry[];
   previewedIds?: ReadonlySet<string>;
+  previewedEffectIds?: ReadonlySet<string>;
   onPreviewStarted?: (id: string) => void;
+  onPreviewEffectFinished?: (id: string) => void;
   onPreviewFinished?: (id: string) => void;
   scene: "channel-room" | "voice-room";
   viewport: Pick<ViewStyle, "top" | "bottom" | "height">;
@@ -41,15 +43,39 @@ type Props = {
   onFinished: (id: string) => void;
 };
 
-export function RoomGiftPlayback({ entries, previewEntries, previewedIds, onPreviewStarted, onPreviewFinished, scene, viewport, onFinished, ...props }: Props) {
+export function RoomGiftPlayback({ entries, previewEntries, previewedIds, previewedEffectIds, onPreviewStarted, onPreviewEffectFinished, onPreviewFinished, scene, viewport, onFinished, ...props }: Props) {
   const [finishedEffects, setFinishedEffects] = useState<ReadonlySet<string>>(() => new Set());
-  const playing = entries.find(({ order }) => order.gift.mobileAnimationUrl && !finishedEffects.has(order.id))?.order;
+  const [effectPlayback, setEffectPlayback] = useState<{ id: string; started: boolean }>();
+  const effectQueue = [...(previewEntries ?? []), ...entries].filter(({ order }) => (
+    order.gift.mobileAnimationUrl && !finishedEffects.has(order.id) && !previewedEffectIds?.has(order.id)
+  ));
+  // 回包及 IM 回声不能替换正在播放的预览，也不能打断其他订单的舞台。
+  const playing = (effectQueue.find(({ order }) => order.id === effectPlayback?.id) ?? effectQueue[0])?.order;
   const playingId = playing?.id;
+  if (playingId !== effectPlayback?.id) {
+    setEffectPlayback(playingId ? { id: playingId, started: false } : undefined);
+  }
+  const startEffect = useCallback(() => {
+    setEffectPlayback((current) => current?.id === playingId && !current.started ? { ...current, started: true } : current);
+  }, [playingId]);
   const finishEffect = useCallback(() => {
     if (playingId) {
-      setFinishedEffects((finished) => new Set(finished).add(playingId));
+      setFinishedEffects((finished) => {
+        const next = new Set(finished).add(playingId);
+        // 未收到确认的已结束预览也必须有界，避免连续失败后累积历史。
+        if (next.size > 256) {
+          const oldest = next.values().next().value;
+          if (oldest !== undefined) {
+            next.delete(oldest);
+          }
+        }
+        return next;
+      });
+      if (previewEntries?.some(({ order }) => order.id === playingId)) {
+        onPreviewEffectFinished?.(playingId);
+      }
     }
-  }, [playingId]);
+  }, [onPreviewEffectFinished, playingId, previewEntries]);
   const finishGift = useCallback((id: string) => {
     setFinishedEffects((finished) => {
       if (!finished.has(id)) {
@@ -61,16 +87,26 @@ export function RoomGiftPlayback({ entries, previewEntries, previewedIds, onPrev
     });
     onFinished(id);
   }, [onFinished]);
+  const effectFinished = (order: RoomGiftOrder) => (
+    !order.gift.mobileAnimationUrl || finishedEffects.has(order.id) || Boolean(previewedEffectIds?.has(order.id))
+  );
+  const waitForEffect = (order: RoomGiftOrder) => (
+    !effectFinished(order) && !(effectPlayback?.id === order.id && effectPlayback.started)
+  );
   return (
     <>
       {onPreviewFinished ? previewEntries?.map((entry) => (
-        <GiftFlightLayer key={`preview:${entry.order.id}`} entry={entry} effectFinished onStarted={onPreviewStarted} onFinished={onPreviewFinished} {...props} />
+        <GiftFlightLayer
+          key={`preview:${entry.order.id}`} entry={entry} effectFinished={effectFinished(entry.order)}
+          waitForEffect={waitForEffect(entry.order)} onStarted={onPreviewStarted} onFinished={onPreviewFinished} {...props}
+        />
       )) : null}
       {entries.map((entry) => (
         <GiftFlightLayer
           key={entry.order.id}
           entry={entry}
-          effectFinished={!entry.order.gift.mobileAnimationUrl || finishedEffects.has(entry.order.id)}
+          effectFinished={effectFinished(entry.order)}
+          waitForEffect={waitForEffect(entry.order)}
           skipFlight={previewedIds?.has(entry.order.id)}
           waitForPreview={previewEntries?.some(({ order }) => order.id === entry.order.id)}
           onFinished={finishGift}
@@ -79,7 +115,7 @@ export function RoomGiftPlayback({ entries, previewEntries, previewedIds, onPrev
       ))}
       {playing ? (
         <View pointerEvents="box-none" style={[styles.stage, viewport]}>
-          <GiftAnimation gift={{ ...playing.gift, id: playing.id }} scene={scene} onFinished={finishEffect} />
+          <GiftAnimation gift={{ ...playing.gift, id: playing.id }} scene={scene} onStarted={startEffect} onFinished={finishEffect} />
         </View>
       ) : null}
     </>
@@ -87,9 +123,9 @@ export function RoomGiftPlayback({ entries, previewEntries, previewedIds, onPrev
 }
 
 function GiftFlightLayer({
-  entry, effectFinished, skipFlight = false, waitForPreview = false, onStarted, senderId, getSeat, micRecipientIds, giftButtonRef, panelVisible, onFinished,
+  entry, effectFinished, skipFlight = false, waitForPreview = false, waitForEffect = false, onStarted, senderId, getSeat, micRecipientIds, giftButtonRef, panelVisible, onFinished,
 }: Pick<Props, "senderId" | "getSeat" | "micRecipientIds" | "giftButtonRef" | "panelVisible" | "onFinished"> & {
-  entry: RoomGiftPlaybackEntry; effectFinished: boolean; skipFlight?: boolean; waitForPreview?: boolean; onStarted?: (id: string) => void;
+  entry: RoomGiftPlaybackEntry; effectFinished: boolean; skipFlight?: boolean; waitForPreview?: boolean; waitForEffect?: boolean; onStarted?: (id: string) => void;
 }) {
   const { order } = entry;
   const root = useRef<View>(null);
@@ -142,7 +178,7 @@ function GiftFlightLayer({
   }, [effectFinished, flightFinished, onFinished, order.id]);
 
   useLayoutEffect(() => {
-    if (skipFlight || waitForPreview || order.sender.userId !== senderId) {
+    if (skipFlight || waitForPreview || waitForEffect || order.sender.userId !== senderId) {
       return;
     }
     let active = true;
@@ -161,7 +197,7 @@ function GiftFlightLayer({
         setFlightFinished(true);
         return;
       }
-      // 同笔赠送的所有麦上目标同时飞行，不等待素材舞台播完，也不按数量重复轨迹。
+      // 素材首帧开始后，同笔所有麦上目标同时飞行，不等播放完成、不按数量重复轨迹。
       setFlights(next);
       timer = setTimeout(() => {
         setFlights([]);
@@ -173,7 +209,7 @@ function GiftFlightLayer({
       active = false;
       clearTimeout(timer);
     };
-  }, [order.sender.userId, senderId, skipFlight, waitForPreview]);
+  }, [order.sender.userId, senderId, skipFlight, waitForPreview, waitForEffect]);
 
   return (
     <View ref={root} collapsable={false} pointerEvents="box-none" style={styles.overlay}>

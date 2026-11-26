@@ -1,6 +1,6 @@
 import { GiftRegular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Animated, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 
 import { colors } from "@/shared/theme/tokens";
@@ -23,22 +23,23 @@ const voiceRoomViewports = StyleSheet.create<Record<GiftAnimationSize, ViewStyle
 });
 
 type PlaybackGift = Pick<GiftChatMessage, "id" | "iconUrl" | "mobileAnimationUrl" | "animationSize">;
-type PlaybackProps = { gift: PlaybackGift; onFinished: () => void };
+type PlaybackProps = { gift: PlaybackGift; onStarted?: () => void; onFinished: () => void };
 type GiftScene = "private-chat" | "voice-room" | "channel-room";
 
-export function GiftAnimation({ gift, onFinished, scene = "private-chat" }: PlaybackProps & { scene?: GiftScene }) {
+export function GiftAnimation({ gift, onStarted, onFinished, scene = "private-chat" }: PlaybackProps & { scene?: GiftScene }) {
   const viewports = scene === "voice-room" ? voiceRoomViewports : privateChatViewports;
   return (
     <GiftPlayback
       key={gift.id}
       gift={gift}
       viewport={viewports[gift.animationSize ?? "SMALL"] ?? viewports.SMALL}
+      onStarted={onStarted}
       onFinished={onFinished}
     />
   );
 }
 
-function GiftPlayback({ gift, viewport, onFinished }: PlaybackProps & { viewport: ViewStyle }) {
+function GiftPlayback({ gift, viewport, onStarted, onFinished }: PlaybackProps & { viewport: ViewStyle }) {
   const [failed, setFailed] = useState(false);
   const showFallback = useCallback(() => setFailed(true), []);
   const mobileAnimationUrl = !failed && Platform.OS !== "web" ? gift.mobileAnimationUrl : undefined;
@@ -47,9 +48,9 @@ function GiftPlayback({ gift, viewport, onFinished }: PlaybackProps & { viewport
     <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.stage]}>
       <View pointerEvents="none" style={[styles.viewport, viewport]}>
         {mobileAnimationUrl ? (
-          <SvgaGiftAnimation url={mobileAnimationUrl} onFinished={onFinished} onUnavailable={showFallback} />
+          <SvgaGiftAnimation url={mobileAnimationUrl} onStarted={onStarted} onFinished={onFinished} onUnavailable={showFallback} />
         ) : (
-          <StaticGiftEffect gift={gift} onFinished={onFinished} />
+          <StaticGiftEffect gift={gift} onStarted={onStarted} onFinished={onFinished} />
         )}
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel="跳过礼物动效" onPress={onFinished} style={styles.skip}>
@@ -59,22 +60,27 @@ function GiftPlayback({ gift, viewport, onFinished }: PlaybackProps & { viewport
   );
 }
 
-export function StaticGiftEffect({ gift, onFinished }: PlaybackProps) {
+export function StaticGiftEffect({ gift, onStarted, onFinished }: PlaybackProps) {
   const [failed, setFailed] = useState(false);
   const [progress] = useState(() => new Animated.Value(0));
+  const callbacks = useRef({ onStarted, onFinished });
   const source = gift.iconUrl;
 
   useEffect(() => {
+    callbacks.current = { onStarted, onFinished };
+  }, [onStarted, onFinished]);
+  useEffect(() => {
+    callbacks.current.onStarted?.();
     const effect = Animated.timing(progress, {
       toValue: 1, duration: STATIC_DURATION_MS, useNativeDriver: true, isInteraction: false,
     });
     effect.start(({ finished }) => {
       if (finished) {
-        onFinished();
+        callbacks.current.onFinished();
       }
     });
     return () => effect.stop();
-  }, [onFinished, progress]);
+  }, [progress]);
 
   return (
     <Animated.View

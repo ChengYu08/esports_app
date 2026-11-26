@@ -13,6 +13,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const WebView = "WebView" as ElementType;
 const url = "https://example.test/gift.svga";
 const finished = vi.fn();
+const started = vi.fn();
 const unavailable = vi.fn();
 let renderer: ReactTestRenderer | undefined;
 
@@ -21,6 +22,7 @@ beforeEach(() => {
   cached.clear();
   load.mockReset().mockImplementation(() => new Promise(() => {}));
   finished.mockClear();
+  started.mockClear();
   unavailable.mockClear();
 });
 afterEach(async () => {
@@ -30,7 +32,7 @@ afterEach(async () => {
 });
 
 async function mount() {
-  await act(async () => { renderer = create(<SvgaGiftAnimation url={url} onFinished={finished} onUnavailable={unavailable} />); });
+  await act(async () => { renderer = create(<SvgaGiftAnimation url={url} onStarted={started} onFinished={finished} onUnavailable={unavailable} />); });
 }
 function message(data: string) {
   act(() => { renderer!.root.findByType(WebView).props.onMessage({ nativeEvent: { data } }); });
@@ -41,7 +43,10 @@ describe("SVGA 缓存播放", () => {
     cached.set(url, "cached-html");
     await mount();
     expect(renderer!.root.findByType(WebView).props.source).toEqual({ html: "cached-html" });
+    expect(started).not.toHaveBeenCalled();
     message("started");
+    message("started");
+    expect(started).toHaveBeenCalledOnce();
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(unavailable).not.toHaveBeenCalled();
     expect(finished).not.toHaveBeenCalled();

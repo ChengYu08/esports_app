@@ -939,7 +939,14 @@ it.each([
   { room: "语聊房", scene: "voice-room", panelVisible: false },
 ] as const)("$room 飞行与大动效同步开始，跳过素材不打断飞行和七瓣礼物圈", async ({ scene, panelVisible }) => {
   vi.useFakeTimers();
-  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => undefined)));
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, blob: async () => ({}) })));
+  vi.stubGlobal("FileReader", class {
+    result = "data:application/octet-stream;base64,c3ZnYQ==";
+    onload?: () => void;
+    readAsDataURL() {
+      this.onload?.();
+    }
+  });
   const { RoomGiftPlayback } = await import("./RoomGiftPlayback");
   const sender = { userId: "52", nickname: "小泽" };
   const seat = { measureInWindow: vi.fn((measure) => measure(80, 200, 36, 36)) };
@@ -973,6 +980,10 @@ it.each([
         ? { measureInWindow: (measure: (x: number, y: number, width: number, height: number) => void) => measure(0, 0, 375, 812) }
         : null },
     );
+  });
+  expect(renderer!.root.findAllByType(AnimationImageHost)).toHaveLength(0);
+  await act(async () => {
+    renderer!.root.findByType("WebView" as ElementType).props.onMessage({ nativeEvent: { data: "started" } });
   });
   expect(getSeat).not.toHaveBeenCalledWith("71");
   expect(getSeat).toHaveBeenCalledWith("82");

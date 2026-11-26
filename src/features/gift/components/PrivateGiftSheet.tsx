@@ -264,7 +264,7 @@ function PrivateGiftPanel({
       if (room) {
         const recipients = room.recipients;
         const requestedAt = new Date();
-        // 点击反馈独立于成功订单，接口和 IM 确认后才更新公屏及成功动效。
+        // 本机先同步预览轨迹与特效，接口和 IM 确认后才更新公屏；失败时撤掉预览。
         cancelFlight = room.onSendStart?.({
           id: roomGiftMessageId(requestNo), sender: { userId: senderId, nickname: senderName, avatar: room.senderAvatar },
           recipients, gift: sendingGift, quantity, sentAt: requestedAt.getTime(),

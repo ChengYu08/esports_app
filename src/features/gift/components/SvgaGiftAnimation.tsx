@@ -9,6 +9,7 @@ const PLAYBACK_TIMEOUT_MS = 30_000;
 
 type Props = {
   url: string;
+  onStarted?: () => void;
   onFinished: () => void;
   onUnavailable: () => void;
 };
@@ -17,15 +18,15 @@ export function SvgaGiftAnimation(props: Props) {
   return <SvgaGiftPlayer key={props.url} {...props} />;
 }
 
-function SvgaGiftPlayer({ url, onFinished, onUnavailable }: Props) {
+function SvgaGiftPlayer({ url, onStarted, onFinished, onUnavailable }: Props) {
   const [html, setHtml] = useState<string | undefined>(() => getCachedSvgaDocument(url));
   const source = useMemo(() => html ? { html } : undefined, [html]);
   const state = useRef<"loading" | "playing" | "settled">("loading");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const callbacks = useRef({ onFinished, onUnavailable });
+  const callbacks = useRef({ onStarted, onFinished, onUnavailable });
   useEffect(() => {
-    callbacks.current = { onFinished, onUnavailable };
-  }, [onFinished, onUnavailable]);
+    callbacks.current = { onStarted, onFinished, onUnavailable };
+  }, [onStarted, onFinished, onUnavailable]);
   const settle = useCallback((failed: boolean) => {
     if (state.current === "settled") {
       return;
@@ -64,6 +65,7 @@ function SvgaGiftPlayer({ url, onFinished, onUnavailable }: Props) {
       clearTimeout(timer.current);
       state.current = "playing";
       timer.current = setTimeout(() => settle(false), PLAYBACK_TIMEOUT_MS);
+      callbacks.current.onStarted?.();
     } else if (nativeEvent.data === "finished" || nativeEvent.data === "unavailable") {
       settle(nativeEvent.data === "unavailable");
     }

@@ -1408,7 +1408,9 @@ export default function VoiceRoomScreen() {
             entries={roomGiftEntries}
             previewEntries={giftPreview.entries}
             previewedIds={giftPreview.ids}
+            previewedEffectIds={giftPreview.effectIds}
             onPreviewStarted={giftPreview.markStarted}
+            onPreviewEffectFinished={giftPreview.markEffectFinished}
             onPreviewFinished={giftPreview.finish}
             scene="voice-room"
             viewport={giftViewport}

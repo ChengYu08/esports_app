@@ -762,7 +762,9 @@ export default function ChannelLobbyScreen() {
               entries={giftPlayback}
               previewEntries={giftPreview.entries}
               previewedIds={giftPreview.ids}
+              previewedEffectIds={giftPreview.effectIds}
               onPreviewStarted={giftPreview.markStarted}
+              onPreviewEffectFinished={giftPreview.markEffectFinished}
               onPreviewFinished={giftPreview.finish}
               scene="channel-room"
               viewport={{ top: insets.top + 44, bottom: toolbarBottom + 48 }}
