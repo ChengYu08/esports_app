@@ -32,10 +32,9 @@ export function CardPaymentOptions({
     const insufficient = card !== null && !isCardPaymentAvailable(card);
     const artwork = !insufficient ? card?.bgUrl : undefined;
     const artworkTextStyle = artwork ? styles.artworkText : undefined;
-    const payable = card?.payableAmount ?? diamondPayableAmount;
     const discount = card?.discountText?.trim();
     const balance = card ? `余额 ${card.balance} 钻石` : undefined;
-    const summary = payable == null ? undefined : `应付 ${payable} 钻石`;
+    const summary = card === null && diamondPayableAmount != null ? `应付 ${diamondPayableAmount} 钻石` : undefined;
     const accessibilityLabel = [title, discount, balance, summary, insufficient ? "余额不足" : undefined].filter(Boolean).join("，");
 
     return (
@@ -70,9 +69,9 @@ export function CardPaymentOptions({
           </View>
         </View>
         {discount ? <Text numberOfLines={1} style={[styles.caption, styles.cardCaption, artworkTextStyle]}>{discount}</Text> : null}
-        {balance ? <Text style={[styles.caption, styles.cardCaption, styles.cardBalance, artworkTextStyle]}>{balance}</Text> : null}
-        {summary ? <Text style={[styles.caption, card && styles.cardCaption, artworkTextStyle]}>{summary}</Text> : null}
-        {insufficient ? <Text style={[styles.warning, styles.cardWarning]}>余额不足</Text> : null}
+        {balance ? <Text numberOfLines={1} style={[styles.caption, styles.cardCaption, styles.cardBalance, artworkTextStyle]}>{balance}</Text> : null}
+        {summary ? <Text numberOfLines={1} style={styles.caption}>{summary}</Text> : null}
+        {insufficient ? <Text numberOfLines={1} style={[styles.warning, styles.cardWarning]}>余额不足</Text> : null}
       </Pressable>
     );
   });
@@ -96,7 +95,8 @@ const styles = StyleSheet.create({
   label: { fontSize: 14, color: colors.textSecondary },
   options: { flexDirection: "row", gap: 8 },
   option: {
-    minHeight: 78,
+    // 预留余额不足提示的空间，切换数量时所有支付卡片保持等高。
+    height: 84,
     paddingHorizontal: 10,
     paddingVertical: 8,
     gap: 3,

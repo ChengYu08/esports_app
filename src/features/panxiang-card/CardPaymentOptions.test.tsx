@@ -45,7 +45,7 @@ describe("支付方式固定展示顺序", () => {
   it.each([
     [100, false],
     [0, true],
-  ])("余额为 %s 时展示余额、折扣和应付金额，并保持可选状态", async (balance, insufficient) => {
+  ])("余额为 %s 时卡片展示余额与折扣，不展示应付金额，并保持可选状态", async (balance, insufficient) => {
     await act(async () => {
       renderer = create(
         <CardPaymentOptions
@@ -60,12 +60,14 @@ describe("支付方式固定展示顺序", () => {
     const [diamondOption, cardOption] = renderer.root.findAllByType(PressableHost);
     const text = cardOption.findAllByType(TextHost).map((node) => node.children.join(""));
     expect(text).toEqual([
-      "第一张", "下单享受9折优惠", `余额 ${balance} 钻石`, "应付 45 钻石",
+      "第一张", "下单享受9折优惠", `余额 ${balance} 钻石`,
       ...(insufficient ? ["余额不足"] : []),
     ]);
-    expect(cardOption.props.accessibilityLabel).toContain(`下单享受9折优惠，余额 ${balance} 钻石，应付 45 钻石`);
+    expect(cardOption.props.accessibilityLabel).toContain(`下单享受9折优惠，余额 ${balance} 钻石`);
+    expect(cardOption.props.accessibilityLabel).not.toContain("应付");
     expect(cardOption.props.disabled).toBe(insufficient);
     expect(diamondOption.props.accessibilityLabel).toBe("账户钻石，应付 50 钻石");
+    expect(diamondOption.findAllByType(TextHost).map((node) => node.children.join(""))).toEqual(["账户钻石", "应付 50 钻石"]);
   });
 
   it.each([

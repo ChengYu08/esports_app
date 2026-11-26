@@ -57,8 +57,8 @@ export default function PanxiangCardRecordsScreen() {
         onEndReachedThreshold={0.35}
         ListHeaderComponent={enabled ? (
           <View style={styles.row}>
-            <Text style={styles.title}>{detail.data?.cardName || name || "盼享卡"}</Text>
-            {detail.data ? <Text style={styles.body}>余额 {diamond(detail.data.balance)} 钻石</Text> : null}
+            <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.title, styles.cardName]}>{detail.data?.cardName || name || "盼享卡"}</Text>
+            {detail.data ? <Text style={[styles.body, styles.balance]}>余额 {diamond(detail.data.balance)} 钻石</Text> : null}
           </View>
         ) : null}
         ListEmptyComponent={
@@ -71,10 +71,10 @@ export default function PanxiangCardRecordsScreen() {
           return (
             <View style={styles.row}>
               <View style={styles.record}>
-                <Text style={styles.title}>{item.typeDesc || recordLabels[item.type ?? ""] || item.type || "卡明细"}</Text>
+                <Text numberOfLines={1} ellipsizeMode="tail" style={styles.title}>{item.typeDesc || recordLabels[item.type ?? ""] || item.type || "卡明细"}</Text>
                 {item.createTime ? <Text style={styles.body}>{item.createTime.replace("T", " ").slice(0, 19)}</Text> : null}
-                {item.sourceInfo ? <Text style={styles.body}>{item.sourceInfo}</Text> : null}
-                {item.bizOrderNo ? <Text style={styles.body}>单号 {item.bizOrderNo}</Text> : null}
+                {item.sourceInfo ? <Text numberOfLines={1} ellipsizeMode="tail" style={styles.body}>{item.sourceInfo}</Text> : null}
+                {item.bizOrderNo ? <Text numberOfLines={1} ellipsizeMode="tail" style={styles.body}>单号 {item.bizOrderNo}</Text> : null}
               </View>
               <View style={styles.amount}>
                 <Text style={[styles.title, amount > 0 && styles.income]}>{amount > 0 ? "+" : ""}{amount}</Text>
@@ -94,8 +94,10 @@ export default function PanxiangCardRecordsScreen() {
 const styles = StyleSheet.create({
   list: { padding: 16, gap: 8 },
   row: { flexDirection: "row", justifyContent: "space-between", gap: 12, padding: 14, backgroundColor: "#FFFFFF", borderRadius: 10 },
-  record: { flex: 1, gap: 3 },
-  amount: { alignItems: "flex-end", gap: 3 },
+  cardName: { flex: 1, minWidth: 0 },
+  balance: { flexShrink: 0 },
+  record: { flex: 1, minWidth: 0, gap: 3 },
+  amount: { flexShrink: 0, alignItems: "flex-end", gap: 3 },
   title: { color: "#0D0D0F", fontSize: 14, fontWeight: "600" },
   body: { color: "#656566", fontSize: 12 },
   income: { color: "#0F8754" },
