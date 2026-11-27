@@ -375,18 +375,21 @@ async function postOrderAction(
   path: string,
   orderId: string | number,
   token: string,
+  companionUserIds?: number[],
 ): Promise<void> {
   const response = await apiClient<ApiEnvelope<unknown>>(path, {
     method: "POST",
     token,
-    body: { action: { orderId: orderActionId(orderId) } },
+    body: {
+      action: { orderId: orderActionId(orderId), ...(companionUserIds && { companionUserIds }) },
+    },
   });
   if (response.code !== "SUCCESS")
     throw new Error(response.info || "订单操作失败");
 }
 
-export function acceptOrder(orderId: string | number, token: string) {
-  return postOrderAction("/client/v1/order/accept", orderId, token);
+export function acceptOrder(orderId: string | number, token: string, companionUserIds?: number[]) {
+  return postOrderAction("/client/v1/order/accept", orderId, token, companionUserIds);
 }
 
 export function rejectOrder(orderId: string | number, token: string) {
@@ -415,24 +418,6 @@ export async function fetchMultiCompanionCandidates(
   if (response.code !== "SUCCESS")
     throw new Error(response.info || "获取可选陪玩失败");
   return Array.isArray(response.data) ? response.data : [];
-}
-
-/** 一单多陪：选择参与陪玩 */
-export async function selectMultiCompanions(
-  orderId: string | number,
-  companionUserIds: number[],
-  token: string,
-): Promise<void> {
-  const response = await apiClient<ApiEnvelope<unknown>>(
-    "/client/v1/order/multiCompanion/select",
-    {
-      method: "POST",
-      token,
-      body: { action: { orderId: orderActionId(orderId), companionUserIds } },
-    },
-  );
-  if (response.code !== "SUCCESS")
-    throw new Error(response.info || "选择陪玩失败");
 }
 
 export async function freeOrderService(

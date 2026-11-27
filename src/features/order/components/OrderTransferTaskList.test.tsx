@@ -1,22 +1,28 @@
+import { router } from "expo-router";
+import type { ElementType } from "react";
 import { createRequire } from "node:module";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OrderTransferTaskList } from "./OrderTransferTaskList";
 
-const { query, scroll, refetch, toast } = vi.hoisted(() => ({
+const { query, scroll, refetch, toast, acceptTeam, rejectTask } = vi.hoisted(() => ({
   query: { data: { pages: [{ items: [] as unknown[] }] }, isFetching: false, isError: false, hasNextPage: false },
-  scroll: vi.fn(), refetch: vi.fn(), toast: vi.fn(),
+  scroll: vi.fn(), refetch: vi.fn(), toast: vi.fn(), acceptTeam: vi.fn(), rejectTask: vi.fn(),
 }));
-vi.mock("@esports/auth", () => ({ useAuthStore: (select: (value: unknown) => unknown) => select({ accessToken: "token", user: { id: "7" } }) }));
+vi.mock("@esports/auth", () => ({ useAuthStore: Object.assign(
+  (select: (value: unknown) => unknown) => select({ accessToken: "token", user: { id: "7" } }),
+  { getState: () => ({ accessToken: "token", user: { id: "7" } }) },
+) }));
+vi.mock("../order-acceptance", () => ({ acceptTransferTaskWithTeam: acceptTeam }));
 vi.mock("@tanstack/react-query", () => ({ useInfiniteQuery: () => ({ ...query, refetch, fetchNextPage: vi.fn() }) }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn() }, useFocusEffect: vi.fn() }));
 vi.mock("react-native", () => ({ View: "View", StyleSheet: { create: <T,>(value: T) => value } }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("@shopify/flash-list", async () => {
   const { useImperativeHandle } = await import("react");
-  return { FlashList: function List({ ref, ...props }: { ref: React.Ref<unknown> }) {
+  return { FlashList: function List({ ref, ...props }: { ref: React.Ref<unknown>; data: unknown[]; renderItem: (args: { item: unknown }) => React.ReactNode }) {
     useImperativeHandle(ref, () => ({ scrollToIndex: scroll }));
-    return <div {...props} />;
+    return <div {...props}>{props.data.map((item, index) => <section key={index}>{props.renderItem({ item })}</section>)}</div>;
   } };
 });
 vi.mock("@/shared/ui/AsyncStates", () => ({ ListFallbackState: "Fallback", LoadingState: "Loading" }));
@@ -24,7 +30,7 @@ vi.mock("@/shared/ui/PaginationFooter", () => ({ PaginationFooter: "Footer" }));
 vi.mock("@/shared/ui/app-toast", () => ({ showToast: toast }));
 vi.mock("../hooks/use-order-foreground-refresh", () => ({ useOrderForegroundRefresh: vi.fn() }));
 vi.mock("../order-query", () => ({ refreshOrdersForRemoteChange: vi.fn() }));
-vi.mock("../order-transfer.api", () => ({ fetchTransferTasks: vi.fn(), respondToTransferTask: vi.fn() }));
+vi.mock("../order-transfer.api", () => ({ fetchTransferTasks: vi.fn(), respondToTransferTask: rejectTask }));
 vi.mock("./OrderCard", () => ({ OrderCard: "Card" }));
 const nodeRequire = createRequire(import.meta.url);
 nodeRequire.extensions[".webp"] = (module) => { module.exports = 1; };
@@ -101,4 +107,34 @@ it("复用页面再次查看同一订单时，新定位请求仍会执行", asyn
   await tick();
   expect(scroll).toHaveBeenCalledTimes(2);
   expect(renderer.root.findByType("div").props.extraData).toBe("1:2:PENDING");
+});
+
+
+it.each([true, false])("转单确认结果 %s 决定是否提示成功和跳转，接单前不导航", async (confirmed) => {
+  let finish!: (result: boolean) => void;
+  acceptTeam.mockReturnValueOnce(new Promise<boolean>((resolve) => { finish = resolve; }));
+  await act(async () => { renderer = create(render()); });
+  const card = () => renderer.root.findByType("Card" as ElementType);
+  await act(async () => { card().props.onAction(card().props.item, "transferAccept"); });
+  expect(acceptTeam).toHaveBeenCalledExactlyOnceWith(task, "token");
+  expect(card().props.actionPending).toBe(true);
+  expect(router.push).not.toHaveBeenCalled();
+  await act(async () => { finish(confirmed); });
+  expect(router.push).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+  if (confirmed) {
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/order/[id]", params: { id: "42", scope: "accept" } });
+  } else {
+    expect(toast).not.toHaveBeenCalled();
+  }
+  expect(card().props.actionPending).toBe(false);
+  expect(rejectTask).not.toHaveBeenCalled();
+});
+
+it("拒绝转单沿用拒单请求，不进入选人", async () => {
+  await act(async () => { renderer = create(render()); });
+  const card = renderer.root.findByType("Card" as ElementType);
+  await act(async () => { card.props.onAction(card.props.item, "transferReject"); });
+  expect(rejectTask).toHaveBeenCalledExactlyOnceWith("reject", task, "token");
+  expect(acceptTeam).not.toHaveBeenCalled();
+  expect(router.push).not.toHaveBeenCalled();
 });

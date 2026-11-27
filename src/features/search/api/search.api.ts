@@ -41,9 +41,9 @@ export async function searchClubs(keyword: string, page = 1, pageSize = 20, sign
   };
 }
 
-export async function searchUsers(keyword: string, page = 1, pageSize = 20, signal?: AbortSignal) {
+export async function searchUsers(keyword: string, page = 1, pageSize = 20, signal?: AbortSignal, clubId?: string | number) {
   const response = await apiClient<ApiEnvelope<{ page?: number; totalPages?: number; records?: ApiUser[] }>>(
-    `/client/v1/companion/public/search?keyword=${encodeURIComponent(keyword)}&page=${page}&pageSize=${pageSize}`,
+    `/client/v1/companion/public/search?keyword=${encodeURIComponent(keyword)}&page=${page}&pageSize=${pageSize}${clubId != null ? `&clubId=${encodeURIComponent(String(clubId))}` : ""}`,
     { signal },
   );
   if (response.code !== "SUCCESS" || !response.data) throw new Error(response.info || "用户搜索失败");

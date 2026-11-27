@@ -30,6 +30,12 @@ type OrderMultiCompanionSheetProps = {
   needSelect: number;
   candidates: MultiCompanionCandidate[];
   loading?: boolean;
+  loadError?: string;
+  emptyMessage?: string;
+  onRetry?: () => void;
+  onSearchChange?: (keyword: string) => void;
+  onLoadMore?: () => void;
+  loadingMore?: boolean;
   submitting?: boolean;
   confirmLabel?: string;
   onClose: () => void;
@@ -38,21 +44,28 @@ type OrderMultiCompanionSheetProps = {
 
 const DEFAULT_AVATAR = { uri: "" };
 
-/** 一单多陪订单开始服务前的选人弹窗：勾选参与陪玩，选满才能确认开始服务 */
+/** 一单多陪选人弹窗：选满参与陪玩后才能确认。 */
 export function OrderMultiCompanionSheet({
   visible,
   needSelect,
   candidates,
   loading = false,
+  loadError,
+  emptyMessage,
+  onRetry,
+  onSearchChange,
+  onLoadMore,
+  loadingMore = false,
   submitting = false,
-  confirmLabel = "确认并开始服务",
+  confirmLabel = "确认并接单",
   onClose,
   onConfirm,
 }: OrderMultiCompanionSheetProps) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const [keyword, setKeyword] = useState("");
-  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [selected, setSelected] = useState<MultiCompanionCandidate[]>([]);
+  const selectedIds = useMemo(() => selected.map((candidate) => candidate.userId), [selected]);
   const [lastVisible, setLastVisible] = useState(visible);
   const [error, setError] = useState("");
   const submittingRef = useRef(false);
@@ -61,7 +74,7 @@ export function OrderMultiCompanionSheet({
     setLastVisible(visible);
     if (visible) {
       setKeyword("");
-      setSelectedIds([]);
+      setSelected([]);
       setError("");
     }
   }
@@ -69,7 +82,7 @@ export function OrderMultiCompanionSheet({
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const filteredCandidates = useMemo(() => {
     const trimmed = keyword.trim().toLowerCase();
-    if (!trimmed) {
+    if (!trimmed || onSearchChange) {
       return candidates;
     }
     return candidates.filter((candidate) => {
@@ -79,19 +92,32 @@ export function OrderMultiCompanionSheet({
       const byId = String(candidate.userId).includes(trimmed);
       return byNickname || byId;
     });
-  }, [candidates, keyword]);
+  }, [candidates, keyword, onSearchChange]);
 
-  const toggleCandidate = (userId: number) => {
-    if (submitting) return;
-    if (selectedSet.has(userId)) {
-      setSelectedIds((ids) => ids.filter((id) => id !== userId));
+  const toggleCandidate = (candidate: MultiCompanionCandidate) => {
+    if (submitting || submittingRef.current) {
       return;
     }
-    if (selectedIds.length >= needSelect) return;
-    setSelectedIds((ids) => [...ids, userId]);
+    const { userId } = candidate;
+    if (selectedSet.has(userId)) {
+      setSelected((items) => items.filter((item) => item.userId !== userId));
+      return;
+    }
+    if (selectedIds.length >= needSelect) {
+      return;
+    }
+    setSelected((items) => items.length >= needSelect || items.some((item) => item.userId === userId)
+      ? items : [...items, candidate]);
   };
 
-  const confirmDisabled = submitting || selectedIds.length !== needSelect;
+  const confirmDisabled = loading || Boolean(loadError) || submitting || selectedIds.length !== needSelect;
+  const handleClose = () => {
+    if (error) {
+      setError("");
+    } else if (!submitting && !submittingRef.current) {
+      onClose();
+    }
+  };
   const handleConfirm = async () => {
     if (confirmDisabled || submittingRef.current) {
       return;
@@ -109,13 +135,7 @@ export function OrderMultiCompanionSheet({
   return (
     <BottomSheet
       visible={visible}
-      onClose={() => {
-        if (error) {
-          setError("");
-        } else if (!submitting && !submittingRef.current) {
-          onClose();
-        }
-      }}
+      onClose={handleClose}
       overlay={<AppPrompt inline visible={Boolean(error)} title="订单操作失败" message={error} onConfirm={() => setError("")} />}
       keyboardAvoiding
       contentStyle={[styles.sheet, { maxHeight: height * 0.78 }]}
@@ -130,7 +150,7 @@ export function OrderMultiCompanionSheet({
             accessibilityLabel="关闭选人弹窗"
             hitSlop={8}
             disabled={submitting}
-            onPress={onClose}
+            onPress={handleClose}
           >
             <Text style={styles.close}>×</Text>
           </Pressable>
@@ -150,8 +170,12 @@ export function OrderMultiCompanionSheet({
           <Search24Regular color="#B3B3B3" width={20} height={20} />
           <TextInput
             value={keyword}
-            onChangeText={setKeyword}
-            placeholder={`按昵称 / ID 筛选（已选 ${selectedIds.length}/${needSelect}）`}
+            onChangeText={(text) => {
+              setKeyword(text);
+              onSearchChange?.(text);
+            }}
+            maxLength={100}
+            placeholder={`按昵称 / ID ${onSearchChange ? "搜索" : "筛选"}（已选 ${selectedIds.length}/${needSelect}）`}
             placeholderTextColor="#CCCCCC"
             style={styles.searchInput}
             returnKeyType="search"
@@ -161,6 +185,17 @@ export function OrderMultiCompanionSheet({
             cursorColor="#FE1F4C"
           />
         </View>
+        {selected.length > 0 ? (
+          <View style={styles.selectedPeople}>
+            {selected.map((candidate) => (
+              <Pressable key={candidate.userId} accessibilityRole="button"
+                accessibilityLabel={`移除陪玩 ${candidate.nickname || candidate.userId}`}
+                disabled={submitting} onPress={() => toggleCandidate(candidate)} style={styles.selectedPerson}>
+                <Text style={styles.selectedName}>{candidate.nickname || candidate.userId} ×</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
         <FlatList
           data={filteredCandidates}
           keyExtractor={(item) => String(item.userId)}
@@ -168,30 +203,38 @@ export function OrderMultiCompanionSheet({
           contentContainerStyle={styles.listContent}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          onEndReached={onLoadMore}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={loadError ? (
+            <Pressable accessibilityRole="button" onPress={onRetry} style={styles.empty}>
+              <Text style={styles.emptyText}>{loadError}</Text>
+              <Text style={styles.retryText}>点击重试</Text>
+            </Pressable>
+          ) : loadingMore ? <Text style={styles.emptyText}>加载更多...</Text> : null}
           ListEmptyComponent={
             <View style={styles.empty}>
               <Text style={styles.emptyText}>
-                {loading ? "加载中..." : "暂无符合条件的陪玩"}
+                {loading ? "加载中..." : loadError ? "" : emptyMessage || "暂无符合条件的陪玩"}
               </Text>
             </View>
           }
           renderItem={({ item }) => {
-            const selected = selectedSet.has(item.userId);
-            const disabled = !selected && selectedIds.length >= needSelect;
+            const checked = selectedSet.has(item.userId);
+            const disabled = !checked && selectedIds.length >= needSelect;
             return (
               <Pressable
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: selected, disabled }}
+                accessibilityState={{ checked, disabled }}
                 disabled={disabled || submitting}
-                onPress={() => toggleCandidate(item.userId)}
+                onPress={() => toggleCandidate(item)}
                 style={[
                   styles.row,
-                  selected && styles.rowSelected,
+                  checked && styles.rowSelected,
                   disabled && styles.rowDisabled,
                 ]}
               >
-                <View style={[styles.check, selected && styles.checkSelected]}>
-                  {selected ? (
+                <View style={[styles.check, checked && styles.checkSelected]}>
+                  {checked ? (
                     <Checkmark16Regular
                       color="#FFFFFF"
                       width={12}
@@ -223,7 +266,7 @@ export function OrderMultiCompanionSheet({
               accessibilityRole="button"
               accessibilityLabel="取消选人"
               disabled={submitting}
-              onPress={onClose}
+              onPress={handleClose}
               style={styles.cancelButton}
             >
               <Text style={styles.cancelText}>取消</Text>
@@ -257,6 +300,10 @@ export function OrderMultiCompanionSheet({
 }
 
 const styles = StyleSheet.create({
+  selectedPeople: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 },
+  selectedPerson: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, backgroundColor: "#FFF1F4" },
+  selectedName: { color: "#DF1744", fontSize: 13 },
+  retryText: { color: "#DF1744", marginTop: 8 },
   sheet: {
     backgroundColor: "#FFFFFF",
     borderTopLeftRadius: 12,

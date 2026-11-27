@@ -1,26 +1,19 @@
 import type { OrderItemModel } from "./order.types";
 
-type MultiCompanionFields = Pick<
-  OrderItemModel,
-  "multiCompanion" | "multiCompanionCount" | "companions"
->;
-
-/** 一单多陪：开始服务前是否需要先选参与陪玩（对齐 Web 端判定口径） */
-export function needsMultiCompanionSelect(
-  order: MultiCompanionFields,
+/** 多陪订单必须在接单时选人，不沿用上一位主陪的名单。 */
+export function requiresMultiCompanionTeam(
+  order: Pick<OrderItemModel, "multiCompanion">,
 ): boolean {
-  const needCount = order.multiCompanionCount ?? 1;
-  const selectedCount = order.companions?.length ?? 0;
-  return (
-    order.multiCompanion === true &&
-    needCount >= 2 &&
-    selectedCount < needCount - 1
-  );
+  return order.multiCompanion === true;
 }
 
-/** 需选择的参与陪玩人数（配置总人数 - 1 主单） */
+/** 人数快照异常时阻止接单，不能把多陪订单降级为单陪。 */
 export function multiCompanionNeedSelect(
-  order: Pick<OrderItemModel, "multiCompanionCount">,
+  order: { multiCompanionCount?: number | null },
 ): number {
-  return Math.max(1, (order.multiCompanionCount ?? 1) - 1);
+  const count = order.multiCompanionCount;
+  if (count == null || !Number.isInteger(count) || count < 2) {
+    throw new Error("订单一单多陪人数信息异常，请刷新后重试");
+  }
+  return count - 1;
 }

@@ -12,6 +12,7 @@ import { showToast } from "@/shared/ui/app-toast";
 import { useOrderForegroundRefresh } from "../hooks/use-order-foreground-refresh";
 import { refreshOrdersForRemoteChange } from "../order-query";
 import { fetchTransferTasks, respondToTransferTask, type TransferTask } from "../order-transfer.api";
+import { acceptTransferTaskWithTeam } from "../order-acceptance";
 import { mapTransferTaskCard, transferTaskKey } from "../order-transfer";
 import type { OrderActionKey } from "../order.types";
 import { formatPaymentCountdown } from "../payment-countdown";
@@ -147,13 +148,19 @@ export const OrderTransferTaskList = memo(function OrderTransferTaskList({
     submitting.current = true;
     setBusyKey(transferTaskKey(task));
     try {
-      await respondToTransferTask(decision, task, token);
-      if (useAuthStore.getState().user?.id !== userId) {
+      if (decision === "accept") {
+        if (!(await acceptTransferTaskWithTeam(task, token))) {
+          return;
+        }
+      } else {
+        await respondToTransferTask(decision, task, token);
+      }
+      if (useAuthStore.getState().user?.id !== userId || useAuthStore.getState().accessToken !== token) {
         return;
       }
       showToast(decision === "accept" ? "已接受订单，订单已进入「我的接单」" : "已拒绝接单");
       if (decision === "accept") {
-        router.push({ pathname: "/order/[id]", params: { id: task.orderId, scope: "accept", selectTransferTeam: "1" } });
+        router.push({ pathname: "/order/[id]", params: { id: task.orderId, scope: "accept" } });
       }
     } catch (failure) {
       if (useAuthStore.getState().user?.id === userId) {

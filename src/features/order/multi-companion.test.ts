@@ -1,30 +1,17 @@
 import { describe, expect, it } from "vitest";
+import { multiCompanionNeedSelect, requiresMultiCompanionTeam } from "./multi-companion";
 
-import { multiCompanionNeedSelect, needsMultiCompanionSelect } from "./multi-companion";
-
-describe("一单多陪开始服务选人判定", () => {
-  it("普通单（非一单多陪）不需要选人", () => {
-    expect(needsMultiCompanionSelect({ multiCompanion: false, multiCompanionCount: 1, companions: [] })).toBe(false);
+describe("一单多陪接单前选人", () => {
+  it("单陪直接接单，多陪必须选人", () => {
+    expect(requiresMultiCompanionTeam({ multiCompanion: false })).toBe(false);
+    expect(requiresMultiCompanionTeam({})).toBe(false);
+    expect(requiresMultiCompanionTeam({ multiCompanion: true })).toBe(true);
   });
-
-  it("一单多陪且参与陪玩未选满时需要选人", () => {
-    expect(needsMultiCompanionSelect({ multiCompanion: true, multiCompanionCount: 3, companions: [] })).toBe(true);
-    expect(needsMultiCompanionSelect({ multiCompanion: true, multiCompanionCount: 3, companions: [{ userId: "2" }] })).toBe(true);
-  });
-
-  it("参与陪玩已选满（总人数 - 1）时不再选人", () => {
-    expect(needsMultiCompanionSelect({ multiCompanion: true, multiCompanionCount: 3, companions: [{ userId: "2" }, { userId: "3" }] })).toBe(false);
-    expect(needsMultiCompanionSelect({ multiCompanion: true, multiCompanionCount: 2, companions: [{ userId: "2" }] })).toBe(false);
-  });
-
-  it("多陪标记缺失或人数不足 2 时不弹选人", () => {
-    expect(needsMultiCompanionSelect({ multiCompanion: undefined, multiCompanionCount: 3, companions: [] })).toBe(false);
-    expect(needsMultiCompanionSelect({ multiCompanion: true, multiCompanionCount: 1, companions: [] })).toBe(false);
-  });
-
-  it("需选人数为总人数减一，至少 1", () => {
+  it("人数等于订单快照总人数减去当前主陪", () => {
     expect(multiCompanionNeedSelect({ multiCompanionCount: 4 })).toBe(3);
     expect(multiCompanionNeedSelect({ multiCompanionCount: 2 })).toBe(1);
-    expect(multiCompanionNeedSelect({})).toBe(1);
+  });
+  it.each([undefined, null, 0, 1, -1, 2.5, NaN, Infinity])("人数异常 %s 阻止接单", (count) => {
+    expect(() => multiCompanionNeedSelect({ multiCompanionCount: count })).toThrow("人数信息异常");
   });
 });
