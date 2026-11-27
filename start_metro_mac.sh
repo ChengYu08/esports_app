@@ -5,12 +5,12 @@
 #   ./start_metro_mac.sh                                   # 前台运行，Ctrl+C 退出（启动时可选是否回显 Metro 日志）
 #   bash start_metro_mac.sh                                # 同上，显式用 bash（推荐）
 #   sh start_metro_mac.sh                                  # 也支持，脚本会自动切换到 bash
-#   nohup ./start_metro_mac.sh >/dev/null 2>&1 &          # 后台常驻（stdin 不可读时走默认值：test 环境、不清缓存、不回显日志）
+#   nohup ./start_metro_mac.sh >/dev/null 2>&1 &          # 后台常驻（stdin 不可读时走默认值：test 环境、ios 平台、不清缓存、不回显日志）
 #   tail -f .expo/start_metro_mac.log                     # 另开窗口看实时日志
 #
 # 启动前交互选择（回车即默认）：
 #   1. 环境：test（默认）/ prod，对应 config/env/development.common.env / config/env/production.common.env
-#   2. 平台：android（默认）/ ios，Metro 按平台隔离，一个实例只服务一个平台
+#   2. 平台：ios（默认）/ android，输入 i 或 a 选择，Metro 按平台隔离，一个实例只服务一个平台
 #   3. 是否清理 Metro 缓存启动：默认不清理；只有首次启动应用该选择，保活/定时重启不清理
 #   4. 是否打开 Metro 日志：默认不打开，即不在终端回显 Metro 输出（日志文件始终写入）
 #   也可用环境变量跳过交互：METRO_ENV=test|prod、METRO_PLATFORM=android|ios、METRO_CLEAR_CACHE=1|0、METRO_ECHO_LOG=1|0
@@ -18,7 +18,7 @@
 # 行为：
 #   1. 单实例锁，避免多个守护进程互相抢占 8081；
 #   2. 启动前检查 8081 端口，被占用则先终止占用进程；
-#   3. 按所选环境/平台（默认 test + android，config/env/development.*.env）启动 Metro 到 8081（--host lan，真机可连）；
+#   3. 按所选环境/平台（默认 test + ios，config/env/development.*.env）启动 Metro 到 8081（--host lan，真机可连）；
 #   4. 每 10 秒检查服务可用性，端口/接口失联立即拉起（带重启退避）；
 #   5. 每 30 分钟体检一次：内存占用超上限则自动重启；
 #   6. 每 2 小时无条件启动一次 Metro，不依赖服务状态和内存占用；
@@ -27,7 +27,7 @@
 #
 # 可覆盖的环境变量：
 #   METRO_ENV=test|prod                 跳过环境交互选择（缺省走交互，回车= test）
-#   METRO_PLATFORM=android|ios          跳过平台交互选择（缺省走交互，回车= android）
+#   METRO_PLATFORM=ios|android          跳过平台交互选择（缺省走交互，回车= ios）
 #   METRO_CLEAR_CACHE=1|0               跳过缓存交互选择（缺省走交互，回车= 不清理）
 #   METRO_ECHO_LOG=1|0                  跳过日志交互选择（缺省走交互，回车= 不打开）
 #   METRO_PORT=8081                     监听端口
@@ -116,11 +116,11 @@ if [ -z "$ENVIRONMENT" ] || [ -z "$PLATFORM" ] || [ -z "$CLEAR_CACHE" ] || [ -z 
       esac
     fi
     if [ -z "$PLATFORM" ]; then
-      printf '选择平台 [android/ios]，回车默认 android: '
-      read -r input_platform || input_platform="android"
-      case "${input_platform:-android}" in
-        ios|IOS|i) PLATFORM="ios" ;;
-        *) PLATFORM="android" ;;
+      printf '选择平台 [i=ios/a=android]，回车默认 ios: '
+      read -r input_platform || input_platform="ios"
+      case "${input_platform:-ios}" in
+        a|A|android|ANDROID) PLATFORM="android" ;;
+        *) PLATFORM="ios" ;;
       esac
     fi
     if [ -z "$CLEAR_CACHE" ]; then
@@ -141,7 +141,7 @@ if [ -z "$ENVIRONMENT" ] || [ -z "$PLATFORM" ] || [ -z "$CLEAR_CACHE" ] || [ -z 
     fi
   else
     ENVIRONMENT="${ENVIRONMENT:-test}"
-    PLATFORM="${PLATFORM:-android}"
+    PLATFORM="${PLATFORM:-ios}"
     CLEAR_CACHE="${CLEAR_CACHE:-0}"
     ECHO_LOG="${METRO_ECHO_LOG:-0}"
   fi
