@@ -97,6 +97,8 @@ export type ClubDetail = {
   memberCount: number;
   followCount: number;
   pageConfigGroupId?: string;
+  /** 下单须知页面配置链接（形如 /page-config?groupId=xxx），未配置时为空；代客下单《下单须知》据此解析 groupId */
+  orderNoticeUrl?: string;
   /** 营业执照图片地址，未配置时为空（右上角「营业资质」入口据此隐藏） */
   businessLicenseUrl?: string;
   /** 开店时间（入驻成功时间），后端 LocalDateTime 序列化为 ISO 字符串；未入驻时为空 */

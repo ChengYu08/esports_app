@@ -12,7 +12,7 @@ import { colors } from "@/shared/theme/tokens";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { fetchGiftReceipts, fetchGiftWall, fetchGiftWallDetail, nextGiftPage, type GiftReceipt, type ShopGift } from "../gift.api";
 
-const diamond = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
+const diamond = require("../../../../assets/mine/star-recharge-diamond.png");
 const UNLIT_GIFT_FILTER: Filters = [{ name: "feColorMatrix", type: "saturate", values: 0 }];
 
 function formatGiftDate(timestamp: number | undefined, withSeconds = false) {

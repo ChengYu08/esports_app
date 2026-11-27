@@ -1,6 +1,7 @@
 import { useAuthStore } from "@esports/auth";
 
 import { queryClient } from "@/core/query/query-client";
+import { useChannelWindow } from "@/features/channel/channel-window";
 import { clearActionCommandAccountState } from "@/features/message/action-command/action-command-handlers";
 import { messageStore } from "@/features/message/message-store";
 import { leaveVoiceRtc } from "@/features/voice-room/voice-room-rtc";
@@ -36,6 +37,8 @@ export function getLogoutConfirmMessage(
 export async function signOut(): Promise<void> {
   const token = useAuthStore.getState().accessToken;
   try {
+    // 先关闭频道大厅房间浮窗：登出后房间不再驻留，也避免 teardown 期间的连接回调弹出重连提示
+    useChannelWindow.getState().close();
     if (token) {
       await leaveVoiceBeforeLogout(token).catch(() => undefined);
     }

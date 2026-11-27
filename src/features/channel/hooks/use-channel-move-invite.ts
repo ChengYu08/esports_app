@@ -65,14 +65,18 @@ export function useChannelMoveInvite({ room, switchRoom }: UseChannelMoveInviteA
   const switchRoomRef = useRef(switchRoom);
   switchRoomRef.current = switchRoom;
   // 已发起切房、等待进入目标房后回报的移动（对齐 PC 端「实际进入才回报成功」）
-  const pendingReportRef = useRef<{ move: ChannelMove; deadline: number } | null>(null);
+  const pendingReportRef = useRef<{ move: ChannelMove; deadline: number; ownerToken: string; ownerId: string } | null>(null);
+  const executeMoveRef = useRef<(move: ChannelMove) => Promise<void>>(async () => {});
+  const directMovesRef = useRef<ChannelMove[]>([]);
+  const pumpDirectRef = useRef<() => void>(() => {});
 
   // 邀请有效性：本人 + 仍在发起时的原房（id/version 一致）+ 未过期（对齐 PC 端 valid）
   const isValid = useCallback(
     (move: ChannelMove) => {
       const active = roomRef.current;
       return Boolean(
-        token && selfId
+        token && selfId && useAuthStore.getState().accessToken === token
+          && String(useAuthStore.getState().user?.id) === String(selfId)
           && String(move.userId) === String(selfId)
           && active
           && String(active.id) === move.fromRoomId
@@ -117,11 +121,11 @@ export function useChannelMoveInvite({ room, switchRoom }: UseChannelMoveInviteA
       return;
     }
     const unsubscribe = subscribeRongCommands((command) => {
-      if (command.name !== "CHANNEL_ROOM_MOVE_INVITATION") {
+      if (command.name !== "CHANNEL_ROOM_MOVE_INVITATION" && command.name !== "CHANNEL_ROOM_MOVE") {
         return;
       }
       const move = parseMove(command.data);
-      if (!move || !move.invitation || seenRef.current.has(move.token)) {
+      if (!move || move.invitation !== (command.name === "CHANNEL_ROOM_MOVE_INVITATION") || seenRef.current.has(move.token)) {
         return;
       }
       if (String(move.userId) !== String(selfId)) {
@@ -135,6 +139,11 @@ export function useChannelMoveInvite({ room, switchRoom }: UseChannelMoveInviteA
         return;
       }
       seenRef.current.set(move.token, move.expiresAt);
+      if (!move.invitation) {
+        directMovesRef.current.push(move);
+        pumpDirectRef.current();
+        return;
+      }
       queueRef.current.push(move);
       showNextRef.current();
     });
@@ -169,6 +178,11 @@ export function useChannelMoveInvite({ room, switchRoom }: UseChannelMoveInviteA
       if (!pending || executingRef.current) {
         return;
       }
+      if (useAuthStore.getState().accessToken !== pending.ownerToken || String(useAuthStore.getState().user?.id) !== pending.ownerId) {
+        pendingReportRef.current = null;
+        directMovesRef.current = [];
+        return;
+      }
       const { move, deadline } = pending;
       const active = roomRef.current;
       const reached = Boolean(active && String(active.id) === move.roomId && String(active.roomVersion) === move.roomVersion);
@@ -179,14 +193,25 @@ export function useChannelMoveInvite({ room, switchRoom }: UseChannelMoveInviteA
       channelRoomApi.completeMove(token, move.token, reached).catch(() => {
         showToast("移动结果回报失败，请房间管理员刷新成员确认");
       });
+      pumpDirectRef.current();
     }, 1000);
     return () => clearInterval(timer);
   }, [token]);
 
+  // 页面卸载时仍有已领取但尚未到达目标房的移动：回报失败，避免管理员一直等到凭证过期。
+  // 已到达或已超时的移动在上面的看护里回报过，这里不会重复。
+  useEffect(() => () => {
+    const pending = pendingReportRef.current;
+    if (!pending || useAuthStore.getState().accessToken !== pending.ownerToken) {
+      return;
+    }
+    pendingReportRef.current = null;
+    void channelRoomApi.completeMove(pending.ownerToken, pending.move.token, false).catch(() => {});
+  }, []);
+
   // 同意：领取令牌 → 带 moveToken 发起切房；实际进入目标房后由回报看护上报成功（claim 后必须回报，对齐 PC 端 finally completeMove）
-  const accept = useCallback(async () => {
-    const move = currentRef.current;
-    if (!move || busy || executingRef.current || !token) {
+  const executeMove = useCallback(async (move: ChannelMove) => {
+    if (executingRef.current || pendingReportRef.current || !token || !isValid(move)) {
       return;
     }
     setBusy(true);
@@ -208,11 +233,17 @@ export function useChannelMoveInvite({ room, switchRoom }: UseChannelMoveInviteA
       if (!started) {
         throw new Error("移动失败，请稍后重试");
       }
+      if (useAuthStore.getState().accessToken !== token || String(useAuthStore.getState().user?.id) !== String(selfId)) {
+        return;
+      }
       // 切房已发起：交给回报看护等待 enter 完成后上报（预检通过但进房失败时按超时回报失败）
-      pendingReportRef.current = { move, deadline: Date.now() + 30_000 };
+      pendingReportRef.current = { move, deadline: Date.now() + 30_000, ownerToken: token, ownerId: String(selfId) };
     } catch (cause) {
-      showToast(cause instanceof Error ? cause.message : "移动失败，请自行重新进入房间");
-      if (claimed) {
+      const sameAccount = useAuthStore.getState().accessToken === token && String(useAuthStore.getState().user?.id) === String(selfId);
+      if (sameAccount) {
+        showToast(cause instanceof Error ? cause.message : "移动失败，请自行重新进入房间");
+      }
+      if (claimed && sameAccount) {
         await channelRoomApi.completeMove(token, move.token, false).catch(() => {
           showToast("移动结果回报失败，请房间管理员刷新成员确认");
         });
@@ -222,8 +253,32 @@ export function useChannelMoveInvite({ room, switchRoom }: UseChannelMoveInviteA
       setBusy(false);
       setCurrent(null);
       showNextRef.current();
+      pumpDirectRef.current();
     }
-  }, [busy, token, isValid]);
+  }, [token, selfId, isValid]);
+  // 命令订阅与回报看护通过 ref 取最新实现：提交阶段写入，不在渲染期读写 ref
+  useEffect(() => {
+    executeMoveRef.current = executeMove;
+    pumpDirectRef.current = () => {
+      if (executingRef.current || pendingReportRef.current) {
+        return;
+      }
+      while (directMovesRef.current.length > 0) {
+        const move = directMovesRef.current.shift() as ChannelMove;
+        if (isValid(move)) {
+          executeMoveRef.current(move);
+          return;
+        }
+      }
+    };
+  });
+
+  const accept = useCallback(async () => {
+    const move = currentRef.current;
+    if (move && !busy) {
+      await executeMove(move);
+    }
+  }, [busy, executeMove]);
 
   // 拒绝只关闭当前弹窗，不回传服务端：邀请到期自动作废（对齐 PC 端 onClose）
   const reject = useCallback(() => {

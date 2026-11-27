@@ -1,15 +1,22 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { CachedImage } from "@/shared/ui/CachedImage";
-import type { MultiCompanionCandidateModel, OrderItemModel } from "@/features/order/order.types";
-import { SYSTEM_FONT } from "@/shared/theme/typography";
-import { computeOrderPayableStars, formatOrderFreeSummary, formatStar } from "@/features/order/free-amount";
 import { OrderDetailInfoRow } from "@/features/order/components/OrderDetailInfoRow";
+import {
+  computeOrderPayableStars,
+  formatOrderFreeSummary,
+  formatStar,
+} from "@/features/order/free-amount";
 import {
   formatOrderTime,
   formatServiceTime,
 } from "@/features/order/order-detail-format";
+import type {
+  MultiCompanionCandidateModel,
+  OrderItemModel,
+} from "@/features/order/order.types";
+import { SYSTEM_FONT } from "@/shared/theme/typography";
+import { CachedImage } from "@/shared/ui/CachedImage";
 
 /** 订单信息区：服务信息块（卖家 + 游戏服务单价）+ 订单信息块（编号 + 时间） */
 export function OrderDetailInfoBlocks({
@@ -33,6 +40,7 @@ export function OrderDetailInfoBlocks({
   onChat: (companion?: MultiCompanionCandidateModel) => void;
 }) {
   const freeSummary = formatOrderFreeSummary(order);
+  const cardPayment = scope === "place" && order.payMethodCode === "PANXIANG_CARD";
   const amountLabel = scope === "accept" ? "合计" : "实付款";
   const multiple = scope === "place" && (order.companions?.length ?? 0) > 0;
   return (
@@ -135,19 +143,31 @@ export function OrderDetailInfoBlocks({
             value={`x ${order.quantity}`}
           />
           {(order.surchargeAmount ?? 0) > 0 ? (
-            <OrderDetailInfoRow acceptStyle={scope === "accept"} label="加价" value={`${order.surchargeAmount}钻石`} />
+            <OrderDetailInfoRow
+              acceptStyle={scope === "accept"}
+              label="加价"
+              value={`${order.surchargeAmount}钻石`}
+            />
           ) : null}
           <OrderDetailInfoRow
             acceptStyle={scope === "accept"}
-            label={freeSummary ? `原${amountLabel}` : amountLabel}
+            label={cardPayment ? "订单金额" : freeSummary ? `原${amountLabel}` : amountLabel}
             value={`${order.totalPrice}钻石`}
           />
           {(order.discountAmount ?? 0) > 0 ? (
             <OrderDetailInfoRow
               acceptStyle={scope === "accept"}
               label="优惠"
-              value={`已优惠 ${formatStar(order.discountAmount ?? 0)} 星钻`}
+              value={`已优惠 ${formatStar(order.discountAmount ?? 0)} 钻石`}
             />
+          ) : null}
+          {cardPayment ? (
+            <>
+              <OrderDetailInfoRow label="支付方式" value={order.cardName ? `盼享卡「${order.cardName}」` : "盼享卡"} />
+              {order.cardDeductAmount != null ? (
+                <OrderDetailInfoRow label="卡内扣减" value={`${formatStar(order.cardDeductAmount)}钻石`} />
+              ) : null}
+            </>
           ) : null}
           {freeSummary ? (
             <>

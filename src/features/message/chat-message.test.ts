@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { latestMessagePreview, mapRongMessage, messagePreview } from "./chat-message";
 import { toManagedMessage } from "./rongcloud-im";
 
+vi.mock("@/core/network/api-client", () => ({ ApiError: class ApiError extends Error {} }));
 vi.mock("@/core/logging/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock("@/core/config/env", () => ({ env: { apiBaseUrl: "https://example.com" } }));
 vi.mock("@esports/auth", () => ({ useAuthStore: { getState: () => ({}) } }));

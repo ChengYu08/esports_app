@@ -1,3 +1,5 @@
+import { Platform } from "react-native";
+
 import { apiClient } from "@/core/network/api-client";
 import { followUser, unfollowUser } from "@/features/mine/api/user-follow.api";
 import { formatRelativeTime } from "@/shared/time/relative-time";
@@ -5,6 +7,22 @@ import type { CircleContentRef } from "@/features/circle/circle-publish.api";
 import type { CircleFeedKind, CircleVideoPost } from "@/features/circle/circle-data";
 
 const FEED_PAGE_SIZE = 10;
+
+const IOS_TOPIC_REQUEST_REPLACEMENTS = [
+  { display: "大神", source: "陪玩" },
+] as const;
+
+/** iOS 接口展示词仅用于界面，话题精确搜索时还原为后端存储的原始词。 */
+function resolveCircleSearchRequestKeyword(keyword: string, keywordType?: 1) {
+  if (Platform.OS !== "ios" || keywordType !== 1) {
+    return keyword;
+  }
+  return IOS_TOPIC_REQUEST_REPLACEMENTS.reduce(
+    (result, replacement) =>
+      result.replaceAll(replacement.display, replacement.source),
+    keyword,
+  );
+}
 
 export type CircleApiResponse<T> = {
   code: string;
@@ -196,7 +214,7 @@ export async function fetchCircleSearchPage({
       token,
       signal,
       body: {
-        keyword,
+        keyword: resolveCircleSearchRequestKeyword(keyword, keywordType),
         keywordType: keywordType ?? "",
         cursor: cursor ?? "",
         size: FEED_PAGE_SIZE,

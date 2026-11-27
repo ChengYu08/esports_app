@@ -66,6 +66,7 @@ const VISIBLE_REPLY_COUNT = 2;
 type CircleCommentSheetProps = {
   visible: boolean;
   onClose: () => void;
+  onExited?: () => void;
   post: CircleVideoPost;
   commentCount: number;
   onCommentPublished: () => void;
@@ -89,6 +90,7 @@ type CircleMentionUser = {
 export function CircleCommentSheet({
   visible,
   onClose,
+  onExited,
   post,
   commentCount,
   onCommentPublished,
@@ -442,6 +444,7 @@ export function CircleCommentSheet({
       visible={visible}
       onClose={handleClose}
       onClosed={handleClosed}
+      onExited={onExited}
       onRequestClose={() => {
         if (emojiPickerOpen) {
           setEmojiPickerOpen(false);

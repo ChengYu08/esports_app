@@ -13,11 +13,12 @@ export function useOrderPage(scope: OrderScope, filter: OrderFilter, active = tr
     initialPageParam: 1,
     queryFn: async ({ signal, pageParam }) => {
       if (scope === "dispatch") {
-        return fetchDispatchPage(filter === "history" ? "history" : "grabbing", token as string, gender, pageParam, 10, signal);
+        const result = await fetchDispatchPage(filter === "history" ? "history" : "grabbing", token as string, gender, pageParam, 10, signal);
+        return { ...result, nextPage: result.hasMore ? pageParam + 1 : undefined };
       }
       return fetchOrderPage(filter, token as string, userId as string, scope, pageParam, 20, signal);
     },
-    getNextPageParam: (lastPage, allPages) => lastPage.hasMore ? allPages.length + 1 : undefined,
+    getNextPageParam: (lastPage) => lastPage.nextPage,
     enabled: active && Boolean(token && (scope === "dispatch" || userId)),
   });
 }

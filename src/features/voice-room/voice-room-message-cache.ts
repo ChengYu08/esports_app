@@ -1,3 +1,5 @@
+import { mergeOrderInvites } from '@/shared/messages/merge-order-invites';
+
 import type { VoiceRoomMessage } from './voice-room.types';
 
 /** 每个房间保留最近的消息，限制长时间使用的内存占用。 */
@@ -12,13 +14,26 @@ const MAX_CACHED_MESSAGES = 500;
  * 屏幕卸载期间持续追加，重进房间时整体恢复。真正退房（leaveVoiceChatRoom）时清空。
  */
 const chatroomMessages = new Map<string, VoiceRoomMessage[]>();
+const appendListeners = new Map<string, Set<(message: VoiceRoomMessage) => void>>();
+
+export function subscribeCachedVoiceChatAppends(chatroomId: string, listener: (message: VoiceRoomMessage) => void) {
+  const listeners = appendListeners.get(chatroomId) ?? new Set();
+  listeners.add(listener);
+  appendListeners.set(chatroomId, listeners);
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) {
+      appendListeners.delete(chatroomId);
+    }
+  };
+}
 
 export function getCachedVoiceChatMessages(chatroomId: string): VoiceRoomMessage[] {
   return chatroomMessages.get(chatroomId) ?? [];
 }
 
 export function setCachedVoiceChatMessages(chatroomId: string, messages: VoiceRoomMessage[]) {
-  chatroomMessages.set(chatroomId, messages.slice(-MAX_CACHED_MESSAGES));
+  chatroomMessages.set(chatroomId, mergeOrderInvites(messages, (message) => message.orderInviteId).slice(-MAX_CACHED_MESSAGES));
 }
 
 /** 屏幕卸载期间由融云分发层调用；按消息 id 去重，防止重复投递 */
@@ -26,6 +41,7 @@ export function appendCachedVoiceChatMessage(chatroomId: string, message: VoiceR
   const current = chatroomMessages.get(chatroomId) ?? [];
   if (current.some((item) => item.id === message.id)) return;
   setCachedVoiceChatMessages(chatroomId, [...current, message]);
+  appendListeners.get(chatroomId)?.forEach((listener) => listener(message));
 }
 
 /** 发送回执可能在页面卸载后到达，直接替换会话缓存中的临时消息。 */

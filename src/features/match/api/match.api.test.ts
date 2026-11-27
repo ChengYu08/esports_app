@@ -8,6 +8,7 @@ import {
   fetchQuickMatchDetail,
   fetchQuickMatchPaymentPreview,
   raiseQuickMatchPrice,
+  publishQuickMatch,
   selectAndCreateOrder,
   StarNotEnoughError,
 } from "./match.api";
@@ -47,8 +48,8 @@ describe("快速匹配详情：活动字段透传", () => {
         activityCode: " SECKILL001 ",
         activityType: " SECKILL ",
         cardItems: [
-          { label: " 活动名称 ", value: { text: " 电竞陪玩秒杀 " } },
-          { label: "活动价", value: { text: "9.9 星钻/小时" } },
+          { label: " 活动名称 ", value: { text: " 电竞陪练秒杀 " } },
+          { label: "活动价", value: { text: "9.9 钻石/小时" } },
         ],
         discountAmount: "5.00",
         realPayAmount: "9.9",
@@ -67,8 +68,8 @@ describe("快速匹配详情：活动字段透传", () => {
     expect(result.activityType).toBe("SECKILL");
     expect(result.publishSource).toBe("ACTIVITY");
     expect(result.cardItems).toEqual([
-      { label: "活动名称", value: { text: "电竞陪玩秒杀" } },
-      { label: "活动价", value: { text: "9.9 星钻/小时" } },
+      { label: "活动名称", value: { text: "电竞陪练秒杀" } },
+      { label: "活动价", value: { text: "9.9 钻石/小时" } },
     ]);
     expect(result.discountAmount).toBe(5);
     expect(result.realPayAmount).toBe(9.9);
@@ -158,6 +159,35 @@ describe("selectAndCreateOrder：提交选人及加价快照", () => {
 });
 
 describe("fetchQuickMatchPaymentPreview", () => {
+  it("盼享卡预览保留余额、折扣文案及大整数持卡 ID", async () => {
+    vi.mocked(apiClient).mockResolvedValue({
+      code: "SUCCESS",
+      data: {
+        totalPrice: "100",
+        paymentMethods: [{
+          code: "PANXIANG_CARD",
+          name: "盼享卡",
+          userCardId: "9007199254740993",
+          cardName: "专属卡",
+          balance: "128.5",
+          discountText: "下单享受9.5折优惠",
+          discountAmount: "5",
+          payableAmount: "95",
+        }],
+      },
+    });
+
+    const result = await fetchQuickMatchPaymentPreview("QM1", ["g1"], "token");
+    expect(result.paymentMethods[0]).toMatchObject({
+      userCardId: "9007199254740993",
+      cardName: "专属卡",
+      balance: 128.5,
+      discountText: "下单享受9.5折优惠",
+      discountAmount: 5,
+      payableAmount: 95,
+    });
+  });
+
   it("映射 totalPrice 与 paymentMethods 金额字段", async () => {
     vi.mocked(apiClient).mockResolvedValue({
       code: "SUCCESS",
@@ -250,4 +280,11 @@ describe("快速匹配加价", () => {
     });
     expect(result.surchargeAmount).toBe(20.5);
   });
+});
+
+
+it("保留代客匹配发单返回的邀请 ID", async () => {
+  vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS", data: { requestNo: "QM1", inviteId: "321" } });
+  const result = await publishQuickMatch({ clubId: 1, publishType: "RECEPTION", gameId: 2, gameModeId: 3, gameLevelId: 4, gameServiceId: 5, genderRequirement: 0, quantity: 1, needVoice: false }, "token");
+  expect(result.inviteId).toBe("321");
 });

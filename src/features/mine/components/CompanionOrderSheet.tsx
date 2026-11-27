@@ -1,4 +1,5 @@
-import { Dismiss16Regular } from "@fluentui/react-native-icons";
+import { ChevronDown16Regular, Dismiss16Regular } from "@fluentui/react-native-icons";
+import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -23,6 +24,7 @@ import {
   createCompanionOrder,
   fetchCompanionServices,
   type CompanionOrderContext,
+  type PendingCompanionPayment,
   type CompanionServiceOption,
 } from "@/features/mine/api/companion-order.api";
 import type {
@@ -37,6 +39,9 @@ import {
 import { addSurcharge, filterSurchargeInput, isValidSurcharge } from "@/features/order/surcharge";
 import { calculateAge } from "@/features/mine/profile-utils";
 import { getDDinProStyle } from "@/shared/theme/typography";
+import { CardPaymentOptions } from "@/features/panxiang-card/CardPaymentOptions";
+import { getCardPaymentOptions, isCardPaymentAvailable } from "@/features/panxiang-card/panxiang-card";
+import { CARD_QUERY_KEY, panxiangCardApi } from "@/features/panxiang-card/panxiang-card.api";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { CachedImage } from "@/shared/ui/CachedImage";
 
@@ -44,8 +49,6 @@ const fallbackAvatar = require("../../../../assets/mine/mine-avatar.png");
 const maleIcon = require("../../../../assets/svgs/gender-male.svg");
 const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
 const clubIcon = require("../../../../assets/svgs/mine-club-flag.svg");
-const starDiamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
-
 const ORDER_QTY_MIN = 1;
 const ORDER_QTY_MAX = 99;
 const CONFIRM_GRADIENT = ["#FF1F2E", "#FF1F69"] as const;
@@ -63,9 +66,10 @@ type CompanionOrderSheetProps = {
   token: string | null;
   onClose: () => void;
   onRealNameVerificationRequired: () => void;
-  onOrderCreated: (order: { orderId: number; total: number }) => void;
+  onOrderCreated: (order: PendingCompanionPayment) => void;
   initialServiceName?: string;
   initialQuantity?: number;
+  choices?: { gameId: number; gameName: string; iconUrl?: string; card: ProfileSkillCard }[];
 };
 
 export function CompanionOrderSheet({
@@ -79,11 +83,33 @@ export function CompanionOrderSheet({
   onOrderCreated,
   initialServiceName,
   initialQuantity,
+  choices,
 }: CompanionOrderSheetProps) {
   const insets = useSafeAreaInsets();
+  const [openSelect, setOpenSelect] = useState<"game" | "level" | "service" | null>(null);
+  const [choice, setChoice] = useState(() => choices?.[0]);
+  const selectedCard = choice?.card ?? card;
+  const selectedContext = choice ? {
+    ...context,
+    gameId: choice.gameId,
+    gameLevelId: selectedCard.gameLevelId,
+    gameModeName: selectedCard.modeName,
+    gameLevelName: selectedCard.levelName,
+  } : context;
+  const [modalVisible, setModalVisible] = useState(true);
+  const afterDismiss = useRef<(() => void) | undefined>(undefined);
+  const dismissed = useRef(false);
+  function handleDismiss() {
+    if (dismissed.current) {
+      return;
+    }
+    dismissed.current = true;
+    onClose();
+    afterDismiss.current?.();
+  }
   const [services, setServices] = useState<CompanionServiceOption[]>([]);
   const [selectedServiceId, setSelectedServiceId] = useState(
-    card.companionServiceId,
+    selectedCard.companionServiceId,
   );
   const [quantity, setQuantity] = useState(() =>
     clampOrderQuantity(initialQuantity ?? ORDER_QTY_MIN),
@@ -92,6 +118,13 @@ export function CompanionOrderSheet({
   const [surcharge, setSurcharge] = useState("");
   const [loading, setLoading] = useState(Boolean(token));
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const [manualPaymentKey, setManualPaymentKey] = useState<string | null>(null);
+  const ownedCards = useQuery({
+    queryKey: [...CARD_QUERY_KEY, "owned", token, String(context.clubId)],
+    queryFn: ({ signal }) => panxiangCardApi.owned(context.clubId, token!, signal),
+    enabled: Boolean(token && context.clubId),
+  });
   const [prompt, setPrompt] = useState<{
     title?: string;
     message: string;
@@ -101,7 +134,7 @@ export function CompanionOrderSheet({
   const closing = useRef(false);
   const age = profile.birth ? calculateAge(profile.birth) : "";
   const submitDisabled =
-    submitting || loading || (Boolean(token) && !selectedServiceId);
+    submitting || loading || ownedCards.isLoading || (Boolean(token) && !selectedServiceId);
 
   useEffect(() => {
     Animated.parallel([
@@ -126,6 +159,7 @@ export function CompanionOrderSheet({
 
   useEffect(() => {
     if (!token) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 未登录态直接收起加载，刻意同步复位
       setLoading(false);
       return;
     }
@@ -133,9 +167,9 @@ export function CompanionOrderSheet({
     setLoading(true);
     void fetchCompanionServices(
       {
-        clubId: context.clubId,
-        serviceUserId: context.serviceUserId,
-        gameLevelId: context.gameLevelId,
+        clubId: selectedContext.clubId,
+        serviceUserId: selectedContext.serviceUserId,
+        gameLevelId: selectedContext.gameLevelId,
       },
       token,
     )
@@ -169,9 +203,11 @@ export function CompanionOrderSheet({
       active = false;
     };
   }, [
-    context.clubId,
-    context.gameLevelId,
-    context.serviceUserId,
+    selectedContext.clubId,
+    selectedContext.gameLevelId,
+    selectedContext.gameId,
+    selectedCard.gameModeId,
+    selectedContext.serviceUserId,
     initialServiceName,
     token,
   ]);
@@ -180,7 +216,13 @@ export function CompanionOrderSheet({
     (item) => item.companionServiceId === selectedServiceId,
   );
   const surchargeValid = isValidSurcharge(surcharge, true);
-  const total = addSurcharge((selectedService?.price ?? card.price) * quantity, surchargeValid ? Number(surcharge) : 0);
+  const total = addSurcharge((selectedService?.price ?? selectedCard.price) * quantity, surchargeValid ? Number(surcharge) : 0);
+
+  const cardPayments = getCardPaymentOptions(ownedCards.data ?? [], selectedService && surchargeValid ? total : 0);
+  const paymentCard = cardPayments.find(
+    (option) => isCardPaymentAvailable(option) &&
+      (manualPaymentKey === null || String(option.userCardId) === manualPaymentKey),
+  );
 
   async function submitOrder() {
     if (!token) {
@@ -195,30 +237,47 @@ export function CompanionOrderSheet({
       setPrompt({ message: "加价金额须为10～100万钻石，最多两位小数" });
       return;
     }
-    if (submitting) {
+    if (submittingRef.current) {
       return;
     }
+    submittingRef.current = true;
     setSubmitting(true);
+    let created = false;
     try {
       const action = buildCreateOrderAction(
-        context,
+        selectedContext,
         selectedService,
         quantity,
         remark,
         Number(surcharge),
       );
-      const order = await createCompanionOrder(action, token);
-      onOrderCreated({
+      const order = await createCompanionOrder(
+        paymentCard ? { ...action, userCardId: paymentCard.userCardId } : action,
+        token,
+      );
+      created = true;
+      const cardAmount = paymentCard ? order.cardDeductAmount ?? order.realPayAmount : undefined;
+      const cardTotal = cardAmount != null && Number.isFinite(Number(cardAmount)) && Number(cardAmount) > 0
+        ? Number(cardAmount)
+        : paymentCard?.payableAmount;
+      closeSheet(() => onOrderCreated({
         orderId: order.orderId,
-        total: Number(order.totalPrice) || action.total,
-      });
+        total: cardTotal ?? (Number(order.totalPrice) || action.total),
+        ...(paymentCard ? {
+          card: paymentCard,
+          originalTotal: Number(order.totalPrice ?? action.total),
+        } : {}),
+      }));
     } catch (error) {
       setPrompt({
         title: "订单创建失败",
         message: error instanceof Error ? error.message : "创建订单失败",
       });
     } finally {
-      setSubmitting(false);
+      submittingRef.current = false;
+      if (!created) {
+        setSubmitting(false);
+      }
     }
   }
 
@@ -240,8 +299,11 @@ export function CompanionOrderSheet({
       }),
     ]).start(({ finished }) => {
       if (finished) {
-        onClose();
-        afterClose?.();
+        afterDismiss.current = afterClose;
+        setModalVisible(false);
+        if (Platform.OS !== "ios") {
+          requestAnimationFrame(handleDismiss);
+        }
       }
     });
   }
@@ -260,8 +322,9 @@ export function CompanionOrderSheet({
     <Modal
       animationType="none"
       transparent
-      visible
-      onRequestClose={() => closeSheet()}
+      visible={modalVisible}
+      onDismiss={handleDismiss}
+      onRequestClose={() => { if (!submitting) { closeSheet(); } }}
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -272,6 +335,7 @@ export function CompanionOrderSheet({
         >
           <Pressable
             accessibilityLabel="关闭下单弹窗"
+            disabled={submitting}
             onPress={() => closeSheet()}
             style={StyleSheet.absoluteFill}
           />
@@ -288,6 +352,7 @@ export function CompanionOrderSheet({
               <Text style={styles.orderModalTitle}>陪玩下单</Text>
               <Pressable
                 accessibilityLabel="关闭"
+                disabled={submitting}
                 hitSlop={8}
                 onPress={() => closeSheet()}
                 style={styles.orderCloseButton}
@@ -345,16 +410,18 @@ export function CompanionOrderSheet({
                 </View>
               </View>
 
-              <OrderFieldRow label="游戏" required>
-                <Text style={styles.orderFieldValue}>{gameName}</Text>
+              <OrderFieldRow label="游戏" required align={choices ? "start" : "center"}>
+                {choices ? <OrderSelect label="游戏" value={choice?.gameName ?? "请选择游戏"} valueIconUrl={choice?.iconUrl} open={openSelect === "game"} disabled={submitting} onToggle={() => setOpenSelect(openSelect === "game" ? null : "game")}
+                  options={choices.filter((item, index) => choices.findIndex((other) => other.gameId === item.gameId) === index).map((item) => ({ key: String(item.gameId), label: item.gameName, iconUrl: item.iconUrl, selected: item.gameId === choice?.gameId, onPress: () => { if (choice?.gameId !== item.gameId) { setServices([]); setSelectedServiceId(0); setLoading(true); setChoice(item); } setOpenSelect(null); } }))} /> : <Text style={styles.orderFieldValue}>{gameName}</Text>}
               </OrderFieldRow>
-
-              <OrderFieldRow label="模式-等级" required>
-                <Text style={styles.orderFieldValue}>
-                  {card.modeName}-{card.levelName}
-                </Text>
+              <OrderFieldRow label="模式-等级" required align={choices ? "start" : "center"}>
+                {choices ? <OrderSelect label="模式-等级" value={choice ? `${choice.card.modeName}-${choice.card.levelName}` : "请选择模式-等级"} open={openSelect === "level"} disabled={submitting} onToggle={() => setOpenSelect(openSelect === "level" ? null : "level")}
+                  options={choices.filter((item) => item.gameId === choice?.gameId).filter((item, index, items) => items.findIndex((other) => other.card.gameLevelId === item.card.gameLevelId && other.card.gameModeId === item.card.gameModeId) === index).map((item) => ({ key: `${item.card.gameModeId}-${item.card.gameLevelId}`, label: `${item.card.modeName}-${item.card.levelName}`, selected: item.card.gameLevelId === choice?.card.gameLevelId && item.card.gameModeId === choice?.card.gameModeId, onPress: () => { if (item.card.gameLevelId !== choice?.card.gameLevelId || item.card.gameModeId !== choice?.card.gameModeId) { setServices([]); setSelectedServiceId(0); setLoading(true); setChoice(item); } setOpenSelect(null); } }))} /> : <Text style={styles.orderFieldValue}>{card.modeName}-{card.levelName}</Text>}
               </OrderFieldRow>
-
+              {choices ? <OrderFieldRow label="服务" required align="start">
+                <OrderSelect label="服务" value={loading ? "服务加载中..." : selectedService?.name ?? "暂无可选服务"} open={openSelect === "service"} disabled={submitting || loading || services.length === 0} onToggle={() => setOpenSelect(openSelect === "service" ? null : "service")}
+                  options={services.map((service) => ({ key: String(service.companionServiceId), label: service.name, selected: selectedServiceId === service.companionServiceId, onPress: () => { setSelectedServiceId(service.companionServiceId); setOpenSelect(null); } }))} />
+              </OrderFieldRow> : (
               <OrderFieldRow label="服务" required align="start">
                 {loading ? (
                   <Text style={styles.orderHint}>服务加载中...</Text>
@@ -368,6 +435,7 @@ export function CompanionOrderSheet({
                       return (
                         <Pressable
                           key={service.companionServiceId}
+                          disabled={submitting}
                           onPress={() =>
                             setSelectedServiceId(service.companionServiceId)
                           }
@@ -391,11 +459,13 @@ export function CompanionOrderSheet({
                 )}
               </OrderFieldRow>
 
+              )}
+
               <OrderFieldRow label="数量" required>
                 <View style={styles.qtyStepper}>
                   <Pressable
                     accessibilityLabel="减少数量"
-                    disabled={quantity <= ORDER_QTY_MIN}
+                    disabled={submitting || quantity <= ORDER_QTY_MIN}
                     onPress={() =>
                       setQuantity((value) => clampOrderQuantity(value - 1))
                     }
@@ -411,7 +481,7 @@ export function CompanionOrderSheet({
                   <View style={styles.qtyDivider} />
                   <Pressable
                     accessibilityLabel="增加数量"
-                    disabled={quantity >= ORDER_QTY_MAX}
+                    disabled={submitting || quantity >= ORDER_QTY_MAX}
                     onPress={() =>
                       setQuantity((value) => clampOrderQuantity(value + 1))
                     }
@@ -429,6 +499,7 @@ export function CompanionOrderSheet({
                 <View>
                   <TextInput
                     accessibilityLabel="加价金额"
+                    editable={!submitting}
                     placeholder="输入10～1000000钻石数量"
                     placeholderTextColor="#CACACC"
                     keyboardType="decimal-pad"
@@ -443,6 +514,7 @@ export function CompanionOrderSheet({
 
               <OrderFieldRow label="备注" align="start">
                 <TextInput
+                  editable={!submitting}
                   placeholder="填写要求"
                   placeholderTextColor="#CACACC"
                   value={remark}
@@ -452,13 +524,25 @@ export function CompanionOrderSheet({
                 />
               </OrderFieldRow>
 
-              <OrderFieldRow label="预估价格" required>
+              <CardPaymentOptions
+                cards={cardPayments}
+                diamondPayableAmount={total}
+                selectedKey={paymentCard ? String(paymentCard.userCardId) : "DIAMOND"}
+                disabled={submitting}
+                onSelect={setManualPaymentKey}
+              />
+              {paymentCard ? (
+                <OrderFieldRow label="盼享卡减免">
+                  <View style={styles.orderPriceRow}>
+                    <Text style={styles.orderPriceValue}>{Number((total - paymentCard.payableAmount).toFixed(2))}</Text>
+                    <Text style={styles.diamondUnit}>钻石</Text>
+                  </View>
+                </OrderFieldRow>
+              ) : null}
+              <OrderFieldRow label={paymentCard ? "预计实付" : "预估价格"} required>
                 <View style={styles.orderPriceRow}>
-                  <Text style={styles.orderPriceValue}>{total}</Text>
-                  <Image
-                    source={starDiamondIcon}
-                    style={styles.orderPriceDiamond}
-                  />
+                  <Text style={styles.orderPriceValue}>{paymentCard?.payableAmount ?? total}</Text>
+                  <Text style={styles.diamondUnit}>钻石</Text>
                 </View>
               </OrderFieldRow>
             </ScrollView>
@@ -468,7 +552,7 @@ export function CompanionOrderSheet({
               accessibilityLabel="立即下单"
               accessibilityState={{ disabled: submitDisabled }}
               disabled={submitDisabled}
-              onPress={() => void submitOrder()}
+              onPress={submitOrder}
               style={({ pressed }) => [
                 styles.orderSubmitWrap,
                 pressed && !submitDisabled && styles.orderPressed,
@@ -513,6 +597,31 @@ export function CompanionOrderSheet({
   );
 }
 
+function OrderSelect({ label, value, valueIconUrl, open, disabled, onToggle, options }: {
+  label: string;
+  value: string;
+  /** 已选/默认项的图标：展示在值文字左侧（如游戏下拉的游戏图标） */
+  valueIconUrl?: string;
+  open: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+  options: { key: string; label: string; iconUrl?: string; selected: boolean; onPress: () => void }[];
+}) {
+  return <View style={styles.selectWrap}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`选择${label}`} accessibilityState={{ expanded: open, disabled }} disabled={disabled} onPress={onToggle} style={styles.selectButton}>
+      {valueIconUrl ? <Image source={{ uri: valueIconUrl }} style={styles.selectOptionIcon} contentFit="cover" /> : null}
+      <Text numberOfLines={1} style={styles.selectValue}>{value}</Text>
+      <ChevronDown16Regular color="#979799" width={16} height={16} />
+    </Pressable>
+    {open ? <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={styles.selectOptions}>
+      {options.map((option) => <Pressable key={option.key} accessibilityRole="button" accessibilityState={{ selected: option.selected }} onPress={option.onPress} style={styles.selectOption}>
+        {option.iconUrl ? <Image source={{ uri: option.iconUrl }} style={styles.selectOptionIcon} contentFit="cover" /> : null}
+        <Text style={[styles.selectOptionText, option.selected && styles.selectOptionSelected]}>{option.label}</Text>
+      </Pressable>)}
+    </ScrollView> : null}
+  </View>;
+}
+
 function OrderFieldRow({
   label,
   required = false,
@@ -541,6 +650,14 @@ function OrderFieldRow({
 }
 
 const styles = StyleSheet.create({
+  selectWrap: { width: "100%" },
+  selectButton: { minHeight: 38, borderWidth: 1, borderColor: "#E9E9EB", borderRadius: 6, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  selectValue: { color: "#0D0D0F", fontSize: 14, flex: 1 },
+  selectOptions: { maxHeight: 180, marginTop: 4, borderWidth: 1, borderColor: "#E9E9EB", borderRadius: 6, backgroundColor: "#FFFFFF" },
+  selectOption: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
+  selectOptionIcon: { width: 20, height: 20, borderRadius: 4, backgroundColor: "#F2F2F2" },
+  selectOptionText: { color: "#0D0D0F", fontSize: 14 },
+  selectOptionSelected: { color: "#FE1F4C" },
   orderModalBackdrop: {
     flex: 1,
     justifyContent: "flex-end",
@@ -771,9 +888,12 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     ...getDDinProStyle(600),
   },
-  orderPriceDiamond: {
-    width: 16,
-    height: 16,
+  diamondUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
   },
   orderSubmitWrap: {
     marginHorizontal: 16,

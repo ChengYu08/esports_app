@@ -55,7 +55,7 @@ const { refreshDispatchForRemoteChange } = await import("@/features/order/order-
 const { logger } = await import("@/core/logging/logger");
 const { router } = await import("expo-router");
 const { acceptOrder } = await import("@/features/order/order.api");
-const Toast = (await import("react-native-root-toast")).default;
+const { useGlobalToast } = await import("@/shared/ui/app-toast");
 
 const NOW = new Date("2026-10-20T12:00:00").getTime();
 const PLATFORM = "50000000";
@@ -546,6 +546,7 @@ describe("handleQuickMatchExpired", () => {
 describe("handleActivityRoomNotice", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useGlobalToast.setState({ toast: null });
   });
 
   it("带 roomId 的活动发布成功 Toast", () => {
@@ -559,10 +560,10 @@ describe("handleActivityRoomNotice", () => {
       }),
       NOW,
     );
-    expect(Toast.show).toHaveBeenCalledWith(
+    expect(useGlobalToast.getState().toast?.message).toBe(
       "恭喜参与秒杀活动，请尽快在语聊房中选定陪玩并支付，锁定秒杀名额",
-      expect.objectContaining({ duration: 10000 }),
     );
+    expect(useGlobalToast.getState().toast?.options.duration).toBe(10000);
   });
 
   it("不带 roomId 的扩大匹配范围 Toast", () => {
@@ -574,10 +575,8 @@ describe("handleActivityRoomNotice", () => {
       }),
       NOW,
     );
-    expect(Toast.show).toHaveBeenCalledWith(
-      "已为您扩大匹配范围",
-      expect.objectContaining({ duration: 10000 }),
-    );
+    expect(useGlobalToast.getState().toast?.message).toBe("已为您扩大匹配范围");
+    expect(useGlobalToast.getState().toast?.options.duration).toBe(10000);
   });
 
   it("非平台 sender 忽略", () => {
@@ -589,7 +588,7 @@ describe("handleActivityRoomNotice", () => {
       ),
       NOW,
     );
-    expect(Toast.show).not.toHaveBeenCalled();
+    expect(useGlobalToast.getState().toast).toBeNull();
   });
 
   it("空 content 忽略", () => {
@@ -597,7 +596,7 @@ describe("handleActivityRoomNotice", () => {
       command("ACTIVITY_ROOM_NOTICE", { content: "   " }),
       NOW,
     );
-    expect(Toast.show).not.toHaveBeenCalled();
+    expect(useGlobalToast.getState().toast).toBeNull();
   });
 
   it("其它命令名忽略", () => {
@@ -605,7 +604,7 @@ describe("handleActivityRoomNotice", () => {
       command("ORDER_NOTIFY", { content: "已为您扩大匹配范围" }),
       NOW,
     );
-    expect(Toast.show).not.toHaveBeenCalled();
+    expect(useGlobalToast.getState().toast).toBeNull();
   });
 
   it("sentTime 距今超过 15 分钟的离线重放通知不 Toast", () => {
@@ -618,7 +617,7 @@ describe("handleActivityRoomNotice", () => {
       ),
       NOW,
     );
-    expect(Toast.show).not.toHaveBeenCalled();
+    expect(useGlobalToast.getState().toast).toBeNull();
     expect(logger.warn).toHaveBeenCalledWith(
       "activity_room_notice.stale_dropped",
       expect.objectContaining({ skewMs: 901_000 }),
@@ -635,7 +634,7 @@ describe("handleActivityRoomNotice", () => {
       ),
       NOW,
     );
-    expect(Toast.show).toHaveBeenCalledTimes(1);
+    expect(useGlobalToast.getState().toast?.message).toBe("已为您扩大匹配范围");
   });
 
   it("sentTime 缺失不拦截", () => {
@@ -648,6 +647,6 @@ describe("handleActivityRoomNotice", () => {
       ),
       NOW,
     );
-    expect(Toast.show).toHaveBeenCalledTimes(1);
+    expect(useGlobalToast.getState().toast?.message).toBe("已为您扩大匹配范围");
   });
 });

@@ -23,7 +23,9 @@ import {
   type MultiCompanionCandidate,
 } from "@/features/order/order.api";
 import { needsMultiCompanionSelect } from "@/features/order/multi-companion";
+import { canRunOrderAction } from "@/features/order/order-permissions";
 import { clearOrderReviewSnapshot } from "@/features/order/order-review-cache";
+import { canReselectTransferTeam, transferBlocksFulfillment } from "../order-transfer";
 import type { OrderAction, OrderItemModel } from "@/features/order/order.types";
 import { requireLogin } from "@/shared/navigation/require-login";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
@@ -31,7 +33,7 @@ import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 type OrderDetailScope = "accept" | "place";
 
@@ -53,10 +55,12 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
   );
   const [afterSaleLoading, setAfterSaleLoading] = useState(false);
   const [multiSelectVisible, setMultiSelectVisible] = useState(false);
+  const [multiSelectMode, setMultiSelectMode] = useState<"start" | "transfer">("start");
   const [multiSelectCandidates, setMultiSelectCandidates] = useState<
     MultiCompanionCandidate[]
   >([]);
   const [multiSelectLoading, setMultiSelectLoading] = useState(false);
+  const multiSelectRequest = useRef(0);
   const [actionPrompt, setActionPrompt] = useState<"reject" | "free" | null>(
     null,
   );
@@ -115,8 +119,39 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
     }
   };
 
+  const orderId = order?.id;
+  const openMultiSelect = useCallback((mode: "start" | "transfer") => {
+    if (!orderId || !token) {
+      return;
+    }
+    setMultiSelectMode(mode);
+    setMultiSelectVisible(true);
+    setMultiSelectLoading(true);
+    setMultiSelectCandidates([]);
+    const request = ++multiSelectRequest.current;
+    void fetchMultiCompanionCandidates(orderId, token)
+      .then((candidates) => {
+        if (request === multiSelectRequest.current) {
+          setMultiSelectCandidates(candidates);
+        }
+      })
+      .catch(() => {
+        if (request === multiSelectRequest.current) {
+          showToast("获取可选陪玩失败，请稍后重试");
+        }
+      })
+      .finally(() => {
+        if (request === multiSelectRequest.current) {
+          setMultiSelectLoading(false);
+        }
+      });
+  }, [orderId, token]);
+
   const runAcceptAction = async (action: OrderAction["key"]) => {
-    if (!order || !token) return;
+    if (!order || !token || !canRunOrderAction(order, useAuthStore.getState().user?.id, scope)
+      || transferBlocksFulfillment(order.orderTransferInfo)) {
+      return;
+    }
     if (action === "reject" || action === "free") {
       setActionPrompt(action);
       return;
@@ -127,15 +162,7 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
     }
     // 一单多陪且参与陪玩未选满：先弹选人弹窗，确认后再开始服务
     if (action === "start" && needsMultiCompanionSelect(order)) {
-      setMultiSelectVisible(true);
-      setMultiSelectLoading(true);
-      void fetchMultiCompanionCandidates(order.id, token)
-        .then(setMultiSelectCandidates)
-        .catch(() => {
-          setMultiSelectCandidates([]);
-          showToast("获取可选陪玩失败，请稍后重试");
-        })
-        .finally(() => setMultiSelectLoading(false));
+      openMultiSelect("start");
       return;
     }
     setActionPending(true);
@@ -154,15 +181,22 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
     }
   };
 
-  /** 一单多陪选人确认：提交参与陪玩后立即开始服务 */
+  /** 普通开始服务流程在选人后启动订单，转入订单只提交组队名单。 */
   const confirmMultiCompanions = async (userIds: number[]) => {
-    if (!order || !token || actionPending) return;
+    if (!order || !token || actionPending || !canRunOrderAction(order, useAuthStore.getState().user?.id, scope)) {
+      return;
+    }
+    if (transferBlocksFulfillment(order.orderTransferInfo) || (multiSelectMode === "transfer" && !canReselectTransferTeam(order))) {
+      throw new Error("订单状态已更新，请刷新后重试");
+    }
     setActionPending(true);
     try {
       await selectMultiCompanions(order.id, userIds, token);
-      await startOrderService(order.id, token);
+      if (multiSelectMode === "start") {
+        await startOrderService(order.id, token);
+      }
       setMultiSelectVisible(false);
-      showToast("操作成功");
+      showToast(multiSelectMode === "transfer" ? "组队已更新" : "操作成功");
       syncAfterMutation().catch(() => {
         showToast("操作已成功，列表刷新失败，请稍后刷新");
       });
@@ -172,7 +206,7 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
   };
 
   const runFreeOrder = async (freeHours?: number) => {
-    if (!order || !token || actionPending) {
+    if (!order || !token || actionPending || !canRunOrderAction(order, useAuthStore.getState().user?.id, scope)) {
       return;
     }
     if (freeHours == null) {
@@ -203,7 +237,9 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
   };
 
   const handleDetailAction = async (action: OrderAction) => {
-    if (!order) return;
+    if (!order) {
+      return;
+    }
     if (scope === "accept") {
       await runAcceptAction(action.key);
       return;
@@ -261,7 +297,9 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
 
   const confirmCancelOrder = () => {
     setCancelPromptVisible(false);
-    if (!order || !token) return;
+    if (!order || !token || !canRunOrderAction(order, useAuthStore.getState().user?.id, scope)) {
+      return;
+    }
     void cancelOrder(String(order.id), token)
       .then(syncAfterMutation)
       .catch((error) => {
@@ -275,7 +313,9 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
   /** 下单方视角的完成订单：走确认弹窗后仅失效缓存并刷新详情 */
   const confirmCompletePlace = () => {
     setCompletePromptVisible(false);
-    if (!order || !token) return;
+    if (!order || !token || !canRunOrderAction(order, useAuthStore.getState().user?.id, scope)) {
+      return;
+    }
     void completeOrder(order.id, token)
       .then(async () => {
         await invalidateOrderQueries(order.id);
@@ -291,7 +331,7 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
 
   /** 双方共用的完成服务：提交错误交给抽屉内提示，避免 iOS 原生弹窗叠加。 */
   const confirmCompleteAccept = async () => {
-    if (!order || !token || actionPending) {
+    if (!order || !token || actionPending || !canRunOrderAction(order, useAuthStore.getState().user?.id, scope)) {
       return;
     }
     setActionPending(true);
@@ -311,7 +351,9 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
   const confirmRejectOrder = () => {
     const action = actionPrompt;
     setActionPrompt(null);
-    if (!order || !token || !action) return;
+    if (!order || !token || !action || !canRunOrderAction(order, useAuthStore.getState().user?.id, scope)) {
+      return;
+    }
     setActionPending(true);
     void rejectOrder(order.id, token)
       .then(async () => {
@@ -360,6 +402,8 @@ export function useOrderDetailActions({ order, scope, refetch }: Args) {
     afterSaleMembers,
     afterSaleLoading,
     multiSelectVisible,
+    multiSelectMode,
+    openMultiSelect,
     setMultiSelectVisible,
     multiSelectCandidates,
     multiSelectLoading,

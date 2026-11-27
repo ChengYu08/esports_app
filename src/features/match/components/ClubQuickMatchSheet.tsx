@@ -1,6 +1,5 @@
 import { useAuthStore } from "@esports/auth";
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
-import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -58,8 +57,6 @@ import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { LightOptionChip } from "@/shared/ui/LightOptionChip";
 import { showToast } from "@/shared/ui/app-toast";
-
-const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
 
 const PUBLISH_GRADIENT = ["#FF1F2E", "#FF1F69"] as const;
 
@@ -422,7 +419,7 @@ export function ClubQuickMatchSheet({
     isReception,
     onClose,
     submitting,
-    user?.id,
+    user,
   ]);
 
   const handlePublish = useCallback(async () => {
@@ -720,7 +717,7 @@ export function ClubQuickMatchSheet({
             <LightFieldLabel label="预估价格" required />
             <View style={styles.priceRow}>
               <Text style={styles.priceText}>{form.estimatedPriceText}</Text>
-              <Image source={diamondIcon} style={styles.diamondIcon} />
+              <Text style={styles.diamondUnit}>钻石</Text>
             </View>
           </View>
         </ScrollView>
@@ -943,9 +940,12 @@ const styles = StyleSheet.create({
     color: "#0D0D0F",
     ...getDDinProStyle(600),
   },
-  diamondIcon: {
-    width: 16,
-    height: 16,
+  diamondUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
   },
   footer: {
     paddingTop: 8,

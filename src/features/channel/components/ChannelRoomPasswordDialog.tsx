@@ -2,7 +2,7 @@ import { DismissCircle16Filled } from "@fluentui/react-native-icons";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { type ChannelPasswordRejection } from "../channel-password";
+import { parseChannelPasswordRejection, type ChannelPasswordRejection } from "../channel-password";
 
 const BRAND = "#FE1F4C";
 const TEXT = "#0D0D0F";
@@ -13,10 +13,12 @@ type Props = {
   /** 提交密码校验：null 表示通过（由调用方负责关闭弹窗并进房），失败返回结构化错误 */
   onSubmit: (password: string) => Promise<ChannelPasswordRejection | null>;
   onClose: () => void;
+  /** 打开时已处于密码锁定的剩余秒数（锁定登记跨弹窗开关保持）：>0 时弹窗直接以锁定态打开 */
+  initialLockSeconds?: number;
 };
 
 /** 频道密码房输密弹窗（常态对齐设计稿 3231-122113：宽 295 白底圆角 12、遮罩 70%、placeholder「密码」；错误/锁定态沿用 3308-140567/140574） */
-export function ChannelRoomPasswordDialog({ visible, onSubmit, onClose }: Props) {
+export function ChannelRoomPasswordDialog({ visible, onSubmit, onClose, initialLockSeconds }: Props) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ChannelPasswordRejection | null>(null);
@@ -46,17 +48,27 @@ export function ChannelRoomPasswordDialog({ visible, onSubmit, onClose }: Props)
   }, []);
 
   // 弹窗每次打开/关闭都复位本地状态（对齐 PC 端 watch visible 清理逻辑）；关闭时顺带收起软键盘，
-  // 避免 Modal 关闭后键盘残留遮挡下层页面
+  // 避免 Modal 关闭后键盘残留遮挡下层页面。
+  // 打开时带锁定登记（锁内重开弹窗）：直接进锁定态（输入禁用+倒计时），不放行输密——
+  // 后端锁定期内连正确密码也会拒绝，放行输入只会让用户输完再被拦
   useEffect(() => {
-    if (visible) {
+    if (!visible) {
+      Keyboard.dismiss();
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 弹窗关闭即同步复位输入态，刻意为之
+      setPassword("");
+      setBusy(false);
+      setError(null);
+      setSecondsLeft(0);
       return;
     }
-    Keyboard.dismiss();
-    setPassword("");
-    setBusy(false);
-    setError(null);
-    setSecondsLeft(0);
-  }, [visible]);
+    if (initialLockSeconds != null && initialLockSeconds > 0) {
+      const rejection = parseChannelPasswordRejection(`房间密码已锁定，剩余${initialLockSeconds}秒`);
+      if (rejection.kind === "locked") {
+        setSecondsLeft(rejection.secondsLeft);
+        setError(rejection);
+      }
+    }
+  }, [visible, initialLockSeconds]);
 
   // 锁定倒计时：到点清掉错误恢复可输入（对齐 PC 端 unlockAt 定时器）
   useEffect(() => {

@@ -5,17 +5,18 @@ import { useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { BottomSheet } from "@/shared/ui/BottomSheet";
-
 import { channelRoomApi, type ClubChannelNode, type ChannelRoom } from "../api/channel.api";
 import { buildChannelGroups, type ChannelDirectoryGroup } from "../channel-directory";
 import { useClubChannelDirectory } from "../hooks/use-club-channel";
+import { ChannelSheet } from "./ChannelSheet";
 
 type DirectoryGroup = ChannelDirectoryGroup;
 
 type ListRow =
   | { key: string; kind: "group"; group: DirectoryGroup }
-  | { key: string; kind: "room"; group: DirectoryGroup; node: ClubChannelNode };
+  | { key: string; kind: "room"; group: DirectoryGroup; node: ClubChannelNode }
+  /** 组间灰色间隔条（设计稿 3308-141138：组内零间隔，组间 8px 灰） */
+  | { key: string; kind: "gap" };
 
 /** 公开/密码打标配色，对齐设计稿 L2 Tag/bold（公开绿 / 密码橙） */
 const ACCESS_TAGS = {
@@ -25,7 +26,7 @@ const ACCESS_TAGS = {
 
 const defaultRoomCover = require("../../../../assets/images/channel/room-cover-default.svg");
 
-function RoomCover({ url }: { url?: string }) {
+function RoomCover({ url }: { url?: string | null }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const source = url && /^https?:\/\//i.test(url) && url !== failedUrl ? { uri: url } : defaultRoomCover;
   return <Image source={source} style={styles.cover} contentFit="cover" onError={() => { if (url) { setFailedUrl(url); } }} />;
@@ -63,12 +64,17 @@ export function ChannelRoomListSheet({ visible, clubId, currentRoomId, onEnterRo
   const countByRoom = new Map(
     (statsQuery.data?.rooms ?? []).map((item) => [String(item.roomId), item.onlineCount]),
   );
-  const rows: ListRow[] = groups.flatMap((group) => [
-    { key: `group-${group.id}`, kind: "group" as const, group },
-    ...group.rooms
+  // 组内零间隔（组头贴卡片、卡片贴卡片），组与组之间插入 8px 灰色间隔行（设计稿 3308-141138）
+  const rows: ListRow[] = [];
+  groups.forEach((group, groupIndex) => {
+    if (groupIndex > 0) {
+      rows.push({ key: `gap-${group.id}`, kind: "gap" });
+    }
+    rows.push({ key: `group-${group.id}`, kind: "group", group });
+    rows.push(...group.rooms
       .filter((node) => !collapsed.has(group.id))
-      .map((node) => ({ key: node.id, kind: "room" as const, group, node })),
-  ]);
+      .map((node) => ({ key: node.id, kind: "room" as const, group, node })));
+  });
 
   function toggleGroup(groupId: string) {
     setCollapsed((current) => {
@@ -96,7 +102,7 @@ export function ChannelRoomListSheet({ visible, clubId, currentRoomId, onEnterRo
   }
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} onExited={onExited} contentStyle={styles.sheet} backdropStyle={styles.backdrop}>
+    <ChannelSheet visible={visible} onClose={onClose} onExited={onExited} contentStyle={styles.sheet} backdropStyle={styles.backdrop}>
       <View style={[styles.container, { paddingBottom: insets.bottom + 8 }]}>
         <View style={styles.titleRow}>
           <Text style={styles.title}>房间列表</Text>
@@ -117,6 +123,9 @@ export function ChannelRoomListSheet({ visible, clubId, currentRoomId, onEnterRo
             style={styles.list}
             contentContainerStyle={styles.listContent}
             renderItem={({ item }) => {
+              if (item.kind === "gap") {
+                return <View style={styles.groupGap} />;
+              }
               if (item.kind === "group") {
                 const folded = collapsed.has(item.group.id);
                 return (
@@ -127,7 +136,8 @@ export function ChannelRoomListSheet({ visible, clubId, currentRoomId, onEnterRo
                     style={styles.groupHeader}
                   >
                     <Text style={styles.groupName}>{item.group.nodeName}</Text>
-                    <ChevronDown16Regular color="#656566" style={folded ? styles.chevronFolded : undefined} />
+                    {/* 设计稿下箭头 18×18（fluent 基础字形 16，显式放大对齐） */}
+                    <ChevronDown16Regular width={18} height={18} color="#656566" style={folded ? styles.chevronFolded : undefined} />
                   </Pressable>
                 );
               }
@@ -137,16 +147,20 @@ export function ChannelRoomListSheet({ visible, clubId, currentRoomId, onEnterRo
               }
               const tag = room.accessType === "PASSWORD" ? ACCESS_TAGS.PASSWORD : ACCESS_TAGS.PUBLIC;
               const count = countByRoom.get(String(item.node.roomId)) ?? 0;
+              // 当前所在房间：房名品牌红高亮（设计稿 3308-141138 第二张卡片）
+              const isCurrent = Boolean(currentRoomId && String(currentRoomId) === String(item.node.roomId));
               return (
                 <Pressable
                   accessibilityLabel={`进入房间 ${item.node.nodeName}`}
                   onPress={() => pressRoom(item.node)}
                   style={styles.card}
                 >
-                  <RoomCover url={room.backgroundUrl} />
+                  {/* 房间头像取后台配置的房间封面 coverUrl（与俱乐部首页 ClubRoomList 同源）；
+                      backgroundUrl 是房内背景壁纸，一般不配置，误用它会导致列表全部显示占位图 */}
+                  <RoomCover url={room.coverUrl} />
                   <View style={styles.info}>
                     <View style={styles.titleArea}>
-                      <Text numberOfLines={1} style={styles.roomName}>{item.node.nodeName}</Text>
+                      <Text numberOfLines={1} style={[styles.roomName, isCurrent && styles.roomNameCurrent]}>{item.node.nodeName}</Text>
                       <View style={[styles.tag, { backgroundColor: tag.bg }]}>
                         <Text style={[styles.tagText, { color: tag.text }]}>{tag.label}</Text>
                       </View>
@@ -162,27 +176,32 @@ export function ChannelRoomListSheet({ visible, clubId, currentRoomId, onEnterRo
           />
         )}
       </View>
-    </BottomSheet>
+    </ChannelSheet>
   );
 }
 
 const styles = StyleSheet.create({
   sheet: { backgroundColor: "#fff", borderTopLeftRadius: 12, borderTopRightRadius: 12 },
   backdrop: { backgroundColor: "rgba(0,0,0,0.7)" },
-  container: { maxHeight: 550 },
+  // 撑满固定高度的弹层：房间不足时从顶部排布，超出时由下方列表收缩滚动
+  container: { flex: 1 },
   titleRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 16 },
   title: { flex: 1, color: "#0D0D0F", fontSize: 16, lineHeight: 24, fontWeight: "600" },
   close: { width: 32, height: 32, alignItems: "center", justifyContent: "center", marginRight: -8 },
   list: { flexGrow: 0, flexShrink: 1, backgroundColor: "#F5F6F7" },
   listContent: { paddingBottom: 8 },
-  groupHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 8, backgroundColor: "#fff", marginBottom: 8 },
+  // 组内零间隔：组头与卡片、卡片之间均不留白（设计稿 3308-141138），组间由 gap 行撑出 8px 灰条
+  groupHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", height: 48, paddingHorizontal: 16, backgroundColor: "#fff" },
   groupName: { color: "#656566", fontSize: 12, lineHeight: 18, fontWeight: "500" },
+  groupGap: { height: 8 },
   chevronFolded: { transform: [{ rotate: "-90deg" }] },
-  card: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: "#fff", marginBottom: 8 },
+  card: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: "#fff" },
   cover: { width: 48, height: 48, borderRadius: 8, backgroundColor: "#D9D9D9" },
   info: { flex: 1, minWidth: 0, gap: 4 },
-  titleArea: { flexDirection: "row", alignItems: "center", gap: 8 },
-  roomName: { flex: 1, minWidth: 0, color: "#0A0A0A", fontSize: 16, lineHeight: 24, fontWeight: "500" },
+  titleArea: { flexDirection: "row", alignItems: "center", gap: 4 },
+  // 对齐联盟首页房间卡（club-room-list）：房名 flexShrink 收缩，公开/密码标签紧跟房名左对齐，不推到卡片最右
+  roomName: { flexShrink: 1, minWidth: 0, color: "#0A0A0A", fontSize: 16, lineHeight: 24, fontWeight: "500" },
+  roomNameCurrent: { color: "#FE1F4C" },
   tag: { borderRadius: 3, paddingHorizontal: 4, paddingVertical: 1 },
   tagText: { fontSize: 10, lineHeight: 14, fontWeight: "600" },
   countRow: { flexDirection: "row", alignItems: "center", gap: 4 },

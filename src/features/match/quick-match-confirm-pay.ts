@@ -25,7 +25,8 @@ export type ConfirmPayDeps = {
   /** 预览时的选择快照，建单按快照执行 */
   grabIds: string[];
   surchargeAmount: number;
-  /** 当前钻石余额（打开弹窗时拉取） */
+  userCardId?: string | number;
+  /** 当前支付方式的余额 */
   balance: number;
   /** 当前选择是否仍与预览快照一致（防御：正常被冻结机制保证） */
   selectionMatchesSnapshot: () => boolean;
@@ -50,7 +51,7 @@ async function fetchPayable(deps: ConfirmPayDeps): Promise<QuickMatchPayable | n
 
 /**
  * 确认支付编排（对齐 PC OrderPayConfirmModal payNow 分支）：
- * 快照校验 → 未建单先建单 → payable 金额比对 → 余额检查 → 批量支付。
+ * 快照校验 → 按预览金额检查余额 → 建单 → payable 金额比对 → 余额检查 → 批量支付。
  * 任何中间失败都保持弹窗可重试，返回更新后的状态。
  */
 export async function confirmQuickMatchPay(
@@ -66,8 +67,16 @@ export async function confirmQuickMatchPay(
   let ordersCreated = state.ordersCreated;
   let orders = state.orders;
   if (!ordersCreated) {
+    // 预览金额足以判断余额不足时，避免提前建单并结束匹配。
+    if (deps.balance < state.expectedTotal) {
+      deps.onBalanceInsufficient();
+      return state;
+    }
     try {
-      const created = await selectAndCreateOrder(deps.requestNo, deps.grabIds, deps.token, deps.surchargeAmount);
+      const args = [deps.requestNo, deps.grabIds, deps.token, deps.surchargeAmount] as const;
+      const created = deps.userCardId == null
+        ? await selectAndCreateOrder(...args)
+        : await selectAndCreateOrder(...args, deps.userCardId);
       ordersCreated = true;
       orders = created.orders;
       deps.onOrdersCreated();

@@ -1,12 +1,15 @@
 import { useAuthStore } from "@esports/auth";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { storage } from "@/core/storage/storage";
-import { channelRoomApi } from "@/features/channel/api/channel.api";
+import { channelRoomApi, type ChannelOrderInvite } from "@/features/channel/api/channel.api";
+import { afterProxyMatchPaidInviteChannel } from "@/features/order/notify-order-paid";
+import { proxyBillingLabel } from "@/features/order/proxy-order-presentation";
+import { showToast } from "@/shared/ui/app-toast";
 import { roomOrderApi, type RoomOrderRechargeCommand } from "@/features/channel/api/room-order.api";
 import { roomOrderPresentation } from "@/features/channel/room-order-status";
 import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
@@ -17,6 +20,7 @@ import { CachedImage } from "@/shared/ui/CachedImage";
 type PaymentCommand = { requestId: string; expectedVersion: number };
 type Saved = { payment?: PaymentCommand; recharge?: RoomOrderRechargeCommand & { intentId?: string } };
 const runningCommands = new Set<string>();
+const notifiedPayments = new Set<string>();
 
 export function RoomOrderPaymentSheet({ inviteId, onClose }: { inviteId: string | null; onClose: () => void }) {
   const token = useAuthStore((state) => state.accessToken);
@@ -37,6 +41,23 @@ export function RoomOrderPaymentSheet({ inviteId, onClose }: { inviteId: string 
   const refetchBalance = balance.refetch;
   const invite = query.data;
   const key = `room-order-commands:${userId}:${inviteId}`;
+  const notifyPaidCompanions = useCallback((paidInvite: ChannelOrderInvite | undefined) => {
+    if (!token || !userId || !inviteId || paidInvite?.dispatchType !== "DESIGNATED") {
+      return;
+    }
+    const notificationKey = `${userId}:${inviteId}`;
+    if (notifiedPayments.has(notificationKey)) {
+      return;
+    }
+    notifiedPayments.add(notificationKey);
+    const companionUserIds = [...new Set((paidInvite.items ?? []).flatMap((item) => item.companionUserId != null && String(item.companionUserId) !== "0" ? [String(item.companionUserId)] : []))];
+    if (!companionUserIds.length) {
+      showToast("支付成功，未获取到陪玩信息，请手动邀请陪玩");
+      return;
+    }
+    afterProxyMatchPaidInviteChannel({ companionUserIds, token });
+  }, [token, userId, inviteId]);
+
   useEffect(() => {
     if (!inviteId || !userId || !token) { return; }
     let active = true;
@@ -68,16 +89,15 @@ export function RoomOrderPaymentSheet({ inviteId, onClose }: { inviteId: string 
       if (!active || useAuthStore.getState().accessToken !== token || String(useAuthStore.getState().user?.id) !== String(userId)) { return; }
       if (["SUCCEEDED", "CLOSED"].includes(result.autoPayStatus) && result.rechargeStatus !== "PENDING") {
         delete saved.recharge; await storage.set(key, JSON.stringify(saved));
-        setQr(""); await refetchInvite(); await refetchBalance();
-        if (result.autoPayStatus === "SUCCEEDED") { await client.invalidateQueries({ queryKey: ["orders"] }); onClose(); }
+        setQr(""); const latest = await refetchInvite(); await refetchBalance();
+        if (result.autoPayStatus === "SUCCEEDED") { await client.invalidateQueries({ queryKey: ["orders"] }); notifyPaidCompanions(latest.data ?? invite); onClose(); }
         else { setError("充值已结束，请查看订单状态"); }
       }
       } finally { runningCommands.delete(key); }
     };
     const timer = setInterval(() => { check().catch(() => {}); }, 5000);
     return () => { active = false; clearInterval(timer); };
-  }, [qr, token, userId, inviteId, key, refetchInvite, refetchBalance, client, onClose]);
-  const refresh = async () => { await Promise.all([query.refetch(), balance.refetch()]); };
+  }, [qr, token, userId, inviteId, key, refetchInvite, refetchBalance, client, onClose, notifyPaidCompanions, invite]);
   const load = async (): Promise<Saved> => { const value = await storage.get(key); return value ? JSON.parse(value) as Saved : {}; };
   const save = async (saved: Saved) => { await storage.set(key, JSON.stringify(saved)); };
   const confirm = async () => {
@@ -97,7 +117,11 @@ export function RoomOrderPaymentSheet({ inviteId, onClose }: { inviteId: string 
       }
       const latest = await query.refetch();
       const latestBalance = await balance.refetch();
-      if (result.outcome === "SUCCEEDED") { await client.invalidateQueries({ queryKey: ["orders"] }); onClose(); return; }
+      if (result.outcome === "SUCCEEDED" || latest.data?.tradeStatus === "PAID") {
+        delete saved.payment; await save(saved);
+        notifyPaidCompanions(latest.data ?? invite);
+        await client.invalidateQueries({ queryKey: ["orders"] }); onClose(); return;
+      }
       if (latest.data?.tradeStatus === "PENDING_PAY" && latestBalance.data != null && latestBalance.data < Number(latest.data.totalAmount)) { setShowRecharge(true); return; }
       setError(result.error?.message || "支付结果确认中，请稍后重试");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "支付结果未知，请重试原请求"); }
@@ -115,7 +139,8 @@ export function RoomOrderPaymentSheet({ inviteId, onClose }: { inviteId: string 
       saved.recharge = command; await save(saved);
       if (command.intentId) {
         const existing = await roomOrderApi.recharge(command.intentId, token);
-        if (existing.autoPayStatus === "SUCCEEDED") { delete saved.recharge; await save(saved); await refresh(); onClose(); return; }
+        if (useAuthStore.getState().accessToken !== token || String(useAuthStore.getState().user?.id) !== String(userId)) { return; }
+        if (existing.autoPayStatus === "SUCCEEDED") { delete saved.recharge; await save(saved); const latest = await query.refetch(); await balance.refetch(); await client.invalidateQueries({ queryKey: ["orders"] }); notifyPaidCompanions(latest.data ?? invite); onClose(); return; }
         if (existing.autoPayStatus === "CLOSED" && existing.rechargeStatus !== "PENDING") { delete saved.recharge; await save(saved); setError("充值已结束，请重新选择充值方式"); return; }
         if (existing.rechargeStatus === "PENDING" && existing.qrCode) { setQr(existing.qrCode); return; }
         setError("充值状态确认中，请稍后重试"); return;
@@ -145,7 +170,7 @@ export function RoomOrderPaymentSheet({ inviteId, onClose }: { inviteId: string 
               </View>
             </View>
             <View style={styles.quantityColumn}>
-              <Text style={styles.itemLabel}>{item.unitName === "局" ? "对局数" : "数量"}</Text>
+              <Text style={styles.itemLabel}>{proxyBillingLabel(item.unitName)}</Text>
               <Text style={styles.itemValue} numberOfLines={1}>{item.quantity}{item.unitName === "局" ? "" : item.unitName}</Text>
             </View>
             <View style={styles.amountColumn}>
@@ -155,8 +180,8 @@ export function RoomOrderPaymentSheet({ inviteId, onClose }: { inviteId: string 
           </View>
         </View>)}
       </View> : null}
-      <View style={styles.totalRow}><Text style={styles.totalLabel}>订单合计</Text><View style={styles.totalValue}><Text style={styles.totalAmount}>{invite?.totalAmount ?? "—"}</Text><CachedImage source={require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png")} style={styles.diamond} /></View></View>
-      <View style={styles.totalRow}><Text style={styles.totalLabel}>我的钻石</Text><View style={styles.totalValue}><Text style={styles.balanceAmount}>{balance.data ?? "加载中"}</Text><CachedImage source={require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png")} style={styles.diamond} /></View></View>
+      <View style={styles.totalRow}><Text style={styles.totalLabel}>订单合计</Text><View style={styles.totalValue}><Text style={styles.totalAmount}>{invite?.totalAmount ?? "—"}</Text></View></View>
+      <View style={styles.totalRow}><Text style={styles.totalLabel}>我的钻石</Text><View style={styles.totalValue}><Text style={styles.balanceAmount}>{balance.data ?? "加载中"}</Text></View></View>
       {showRecharge ? <><Text style={styles.line}>选择充值金额</Text><View style={styles.choices}>{config.data?.plans?.map((plan, index) => <Pressable key={String(plan.moneyAmount)} onPress={() => setPlanIndex(index)} style={[styles.choice, index === planIndex && styles.selected]}><Text>{plan.moneyAmount} 元</Text></Pressable>)}</View><Text style={styles.line}>选择支付方式</Text><View style={styles.choices}>{config.data?.channels?.map((channel, index) => <Pressable key={channel.key || String(index)} onPress={() => setChannelIndex(index)} style={[styles.choice, index === channelIndex && styles.selected]}><Text>{channel.label}</Text></Pressable>)}</View></> : null}
       {qr ? <View style={styles.qr}><QRCode value={qr} size={190} /><Text style={styles.hint}>请使用支付应用扫码，完成后返回查看状态</Text></View> : null}
       {error || query.isError || balance.isError || config.isError ? <Text style={styles.error}>{error || "加载失败，请关闭后重试"}</Text> : null}
@@ -185,7 +210,6 @@ const styles = StyleSheet.create({
   totalValue: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
   totalAmount: { color: "#0D0D0F", fontSize: 14, lineHeight: 22, fontWeight: "500" },
   balanceAmount: { color: "#FE1F4C", fontSize: 14, lineHeight: 22, fontWeight: "500" },
-  diamond: { width: 16, height: 16 },
   line: { fontSize: 14, color: "#0D0D0F" },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
   choice: { padding: 8, borderWidth: 1, borderColor: "#E9E9EB", borderRadius: 6 },

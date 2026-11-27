@@ -187,6 +187,7 @@ export function BottomSheet({
       // 等原生 Modal 显示后再启动入场，避免复杂弹窗跳过前半段动画。
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setMounted(true);
+
       if (modalShownRef.current) {
         startEntrance();
       }

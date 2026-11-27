@@ -47,7 +47,7 @@ export type CreateAppPayOrderAction = {
   payChannel?: string;
   payWay?: string;
   moneyAmount: number;
-  starAmount: number;
+  starAmount: number | string;
 };
 
 export type CreateAppPayOrderResult = {
@@ -78,7 +78,7 @@ export type CreatePayOrderAction = {
   payWay?: string;
   payTypeEnum?: string;
   moneyAmount: number;
-  starAmount: number;
+  starAmount: number | string;
 };
 
 export type CreatePayOrderResult = {

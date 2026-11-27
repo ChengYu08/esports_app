@@ -4,10 +4,10 @@ import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { channelRoomApi } from "@/features/channel/api/channel.api";
+import { useRoomOrderGrabCount } from "@/features/channel/hooks/use-room-order-grab-count";
 import { roomOrderPresentation } from "@/features/channel/room-order-status";
 import { RoomOrderPaymentSheet } from "@/features/order/room-order-payment";
 import { MatchBatchPaymentSheet } from "@/features/match/batch-payment";
-import { CachedImage } from "@/shared/ui/CachedImage";
 
 export function RoomOrderInviteCard({ inviteId }: { inviteId: string }) {
   const token = useAuthStore((state) => state.accessToken);
@@ -40,6 +40,8 @@ export function RoomOrderInviteCard({ inviteId }: { inviteId: string }) {
   const isBuyer = Boolean(userId && String(invite?.buyerUserId) === String(userId));
   const paid = invite?.tradeStatus === "PAID" || invite?.inviteStatus === "PAID";
   const matchRequestNo = invite?.dispatchType === "MATCH" ? invite.quickMatchRequestNo : null;
+  const canView = Boolean(userId && invite && (String(invite.buyerUserId) === String(userId) || String(invite.creatorUserId) === String(userId)));
+  const grabCount = useRoomOrderGrabCount(matchRequestNo, invite?.matchStatus === "MATCHING", canView);
   const matchUsable = Boolean(isBuyer && matchRequestNo && invite?.tradeStatus !== "CLOSED" && invite?.tradeStatus !== "RECONCILING" && (state?.remaining == null || state.remaining > 0));
   const open = () => {
     if (!isBuyer || !invite) { return; }
@@ -63,9 +65,8 @@ export function RoomOrderInviteCard({ inviteId }: { inviteId: string }) {
       {state?.title === "订单待支付" && remaining != null ? <Text style={styles.label}>剩余 {String(Math.floor(remaining / 60)).padStart(2, "0")}:{String(remaining % 60).padStart(2, "0")}</Text> : null}
       {query.isError ? <Text style={styles.label}>订单加载失败</Text> : (
         <View style={styles.row}>
-          <Text style={styles.label}>合计</Text>
-          <CachedImage source={require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png")} style={styles.diamond} />
-          <Text style={styles.amount}>{invite?.totalAmount ?? "--"}</Text>
+          <Text style={styles.label}>{invite?.dispatchType === "MATCH" ? "接单大神人数" : "合计"}</Text>
+          <Text style={styles.amount}>{invite?.dispatchType === "MATCH" ? grabCount ?? "--" : invite?.totalAmount ?? "--"}</Text>
         </View>
       )}
       {matchUsable && invite?.matchStatus === "MATCHING" ? <Text style={styles.action}>查看派单进度</Text> : null}
@@ -83,6 +84,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   label: { color: "#656566", fontSize: 12 },
   amount: { color: "#FE1F4C", fontSize: 18, fontWeight: "700" },
-  diamond: { width: 14, height: 14 },
   action: { color: "#FE1F4C", fontSize: 12, lineHeight: 18 },
 });

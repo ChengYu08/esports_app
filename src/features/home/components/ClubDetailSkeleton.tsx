@@ -105,8 +105,10 @@ export function ClubDetailSkeleton({ topInset = 0, bottomInset = 0 }: ClubDetail
         </ScrollView>
       </View>
       <View style={[styles.bottomBar, { paddingBottom: Math.max(bottomInset, 8) }]}>
-        <Skeleton width={104} height={42} radius={8} />
-        <Skeleton width="55%" height={42} radius={8} baseColor="#FFD3DB" highlightColor="#FFE9EC" />
+        <Skeleton height={42} radius={8} style={styles.bottomAction} />
+        <Skeleton height={42} radius={8} style={styles.bottomAction} />
+        <Skeleton height={42} radius={8} style={styles.bottomAction} baseColor="#FFD3DB" highlightColor="#FFE9EC" />
+        <Skeleton height={42} radius={8} style={styles.bottomAction} baseColor="#FFD3DB" highlightColor="#FFE9EC" />
       </View>
     </View>
   );
@@ -244,7 +246,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.md,
+    gap: spacing.sm,
     backgroundColor: colors.surface,
   },
+  bottomAction: { flex: 1, minWidth: 0 },
 });

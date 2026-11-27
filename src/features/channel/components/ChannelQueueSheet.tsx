@@ -5,10 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { BottomSheet } from "@/shared/ui/BottomSheet";
-
 import { channelRoomApi, type ChannelMicState } from "../api/channel.api";
 import { ChannelQueueRow } from "./ChannelQueueRow";
+import { ChannelSheet } from "./ChannelSheet";
 
 type LobbyMember = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; roleWeight: number };
 
@@ -66,7 +65,7 @@ export function ChannelQueueSheet({ visible, mic, members, selfUserId, refreshMi
   }
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} contentStyle={styles.sheet} backdropStyle={styles.backdrop}>
+    <ChannelSheet visible={visible} onClose={onClose} contentStyle={styles.sheet} backdropStyle={styles.backdrop}>
       <View style={[styles.container, { paddingBottom: insets.bottom + 16 }]}>
         <View style={styles.titleRow}>
           <Text style={styles.title}>麦序</Text>
@@ -109,14 +108,15 @@ export function ChannelQueueSheet({ visible, mic, members, selfUserId, refreshMi
           />
         )}
       </View>
-    </BottomSheet>
+    </ChannelSheet>
   );
 }
 
 const styles = StyleSheet.create({
   sheet: { backgroundColor: "#fff", borderTopLeftRadius: 12, borderTopRightRadius: 12 },
   backdrop: { backgroundColor: "rgba(0,0,0,0.7)" },
-  container: { maxHeight: 550 },
+  // 撑满固定高度的弹层：排队不足时从顶部排布，超出时由下方列表收缩滚动
+  container: { flex: 1 },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 8, height: 56, paddingHorizontal: 16 },
   title: { color: "#0A0A0A", fontSize: 16, lineHeight: 24, fontWeight: "500" },
   subtitle: { color: "#999999", fontSize: 14, lineHeight: 22 },

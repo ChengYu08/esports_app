@@ -1,12 +1,14 @@
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
-import { Image } from "expo-image";
-import { router } from "expo-router";
-import { useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useAuthStore } from "@esports/auth";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type {
   QuickMatchCreatedOrder,
+  QuickMatchPaymentMethodItem,
   QuickMatchPaymentPreview,
 } from "@/features/match/api/match.types";
 import { MatchLinearGradient } from "@/features/match/components/MatchLinearGradient";
@@ -14,14 +16,16 @@ import {
   confirmQuickMatchPay,
   type ConfirmPayState,
 } from "@/features/match/quick-match-confirm-pay";
+import { fetchQuickMatchPaymentPreview } from "@/features/match/api/match.api";
+import { CardPaymentOptions } from "@/features/panxiang-card/CardPaymentOptions";
+import { CARD_QUERY_KEY } from "@/features/panxiang-card/panxiang-card.api";
+import { showToast } from "@/shared/ui/app-toast";
 import { useStarBalance } from "@/features/mine/hooks/use-star-balance";
 import { getDDinProStyle } from "@/shared/theme/typography";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 
 const CONFIRM_GRADIENT = ["#FF1F2E", "#FF1F69"] as const;
-const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
-
 type MatchPaySheetProps = {
   visible: boolean;
   requestNo: string | null;
@@ -40,6 +44,17 @@ type MatchPaySheetProps = {
   onPaid: (orders: QuickMatchCreatedOrder[]) => void;
 };
 
+function selectedPayment(preview: QuickMatchPaymentPreview | null) {
+  const methods = preview?.paymentMethods.filter((item) =>
+    item.code === "DIAMOND" || (item.code === "PANXIANG_CARD" && item.userCardId != null),
+  );
+  return methods?.find((item) => item.selected) ?? methods?.[0];
+}
+
+function methodKey(method: QuickMatchPaymentMethodItem | undefined) {
+  return method?.code === "PANXIANG_CARD" && method.userCardId != null ? String(method.userCardId) : "DIAMOND";
+}
+
 export function MatchPaySheet({
   visible,
   requestNo,
@@ -53,27 +68,86 @@ export function MatchPaySheet({
   onPaid,
 }: MatchPaySheetProps) {
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
+  const [updatedPreview, setUpdatedPreview] = useState<QuickMatchPaymentPreview | null>(null);
+  const currentPreview = updatedPreview ?? preview;
+  const method = selectedPayment(currentPreview);
   const [state, setState] = useState<ConfirmPayState>(() => ({
     ordersCreated: false,
     expectedTotal:
-      preview?.paymentMethods[0]?.payableAmount ?? preview?.totalPrice ?? 0,
+      selectedPayment(preview)?.payableAmount ?? preview?.totalPrice ?? 0,
     orders: [],
   }));
   const [paying, setPaying] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const busy = useRef(false);
+  const [recharging, setRecharging] = useState(false);
   const [prompt, setPrompt] = useState<{
     title?: string;
     message: string;
   } | null>(null);
 
   // 初始余额取预览快照；充值返回后由 useStarBalance 在页面 focus 时刷新
-  const method = preview?.paymentMethods[0];
-  const balance = useStarBalance(token, visible && Boolean(preview), {
-    initialBalance: method?.balance ?? null,
+  const cardId = method?.code === "PANXIANG_CARD" ? method.userCardId : undefined;
+  const cardPayment = cardId != null;
+  useFocusEffect(useCallback(() => {
+    setRecharging(false);
+  }, []));
+
+  const starBalance = useStarBalance(token, visible && !recharging && Boolean(preview) && !cardPayment, {
+    initialBalance: preview?.paymentMethods.find((item) => item.code === "DIAMOND")?.balance ?? null,
   });
-  const payDisabled = paying || balance === null;
+  const balance = cardPayment ? method?.balance ?? null : starBalance;
+  const payDisabled = paying || switching || balance === null || !method;
+  const cardOptions = (currentPreview?.paymentMethods ?? []).flatMap((item) => {
+    if (item.code !== "PANXIANG_CARD" || item.userCardId == null || item.balance < item.payableAmount) {
+      return [];
+    }
+    return [{
+      userCardId: item.userCardId,
+      cardName: item.cardName ?? item.name,
+      bgUrl: item.bgUrl,
+      textColor: item.textColor,
+      discountText: item.discountText,
+      balance: item.balance,
+      payableAmount: item.payableAmount,
+    }];
+  });
+
+  async function selectPayment(key: string) {
+    if (!token || !requestNo || busy.current || state.ordersCreated || key === methodKey(method)) {
+      return;
+    }
+    const selectedCard = cardOptions.find((item) => String(item.userCardId) === key);
+    busy.current = true;
+    setSwitching(true);
+    try {
+      const next = await fetchQuickMatchPaymentPreview(requestNo, selectionSnapshot, token, selectedCard
+        ? { paymentMethodCode: "PANXIANG_CARD", userCardId: selectedCard.userCardId }
+        : { paymentMethodCode: "DIAMOND" });
+      if (useAuthStore.getState().accessToken !== token || !selectionMatchesSnapshot()) {
+        return;
+      }
+      const nextMethod = selectedPayment(next);
+      if (nextMethod && methodKey(nextMethod) === key) {
+        setUpdatedPreview(next);
+        setState((current) => ({ ...current, expectedTotal: nextMethod.payableAmount }));
+      } else {
+        showToast("该支付方式当前不可用");
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "切换支付方式失败");
+    } finally {
+      busy.current = false;
+      setSwitching(false);
+    }
+  }
 
   async function confirmPay() {
-    if (paying || !preview || !token || !requestNo) return;
+    if (busy.current || payDisabled || !currentPreview || !token || !requestNo || useAuthStore.getState().accessToken !== token) {
+      return;
+    }
+    busy.current = true;
     setPaying(true);
     try {
       const next = await confirmQuickMatchPay(state, {
@@ -81,37 +155,46 @@ export function MatchPaySheet({
         token,
         grabIds: selectionSnapshot,
         surchargeAmount: surchargeSnapshot,
+        userCardId: cardId,
         balance: balance ?? 0,
         selectionMatchesSnapshot,
         onSelectionChanged: () => onClose("previewing"),
         onOrdersCreated,
         onBalanceInsufficient: () => {
           setPrompt({
-            title: "余额不足",
-            message: "当前钻石余额不足，请充值后再支付",
+            title: cardPayment ? "卡内余额不足" : "余额不足",
+            message: cardPayment ? "请续充盼享卡后再支付" : "当前钻石余额不足，请充值后再支付",
           });
         },
-        onPaid: (orders) => onPaid(orders),
+        onPaid: (orders) => {
+          if (cardPayment) {
+            queryClient.invalidateQueries({ queryKey: CARD_QUERY_KEY });
+          }
+          onPaid(orders);
+        },
       });
       setState(next);
     } finally {
+      busy.current = false;
       setPaying(false);
     }
   }
 
   const discountAmount = method?.discountAmount ?? 0;
   const showDiscounted = discountAmount > 0;
-  const originalTotal = preview?.totalPrice ?? 0;
+  const originalTotal = currentPreview?.totalPrice ?? 0;
   const totalValue = state.expectedTotal;
 
   return (
     <>
       <BottomSheet
-        visible={visible}
-        onClose={() =>
-          onClose(state.ordersCreated ? "ordersCreated" : "previewing")
-        }
-        dismissOnBackdropPress={!paying}
+        visible={visible && !recharging}
+        onClose={() => {
+          if (!busy.current) {
+            onClose(state.ordersCreated ? "ordersCreated" : "previewing");
+          }
+        }}
+        dismissOnBackdropPress={!paying && !switching}
         contentStyle={[
           styles.sheet,
           { paddingBottom: Math.max(insets.bottom, 12) + 12 },
@@ -133,8 +216,8 @@ export function MatchPaySheet({
               if (!goRecharge) {
                 return;
               }
-              // 去充值前先关掉支付弹窗，否则原生 Modal 会盖住跳转后的充值页
-              onClose(state.ordersCreated ? "ordersCreated" : "previewing");
+              // 暂时隐藏原生弹窗，保留已建订单和支付状态，充值返回后继续支付。
+              setRecharging(true);
               router.push("/star-recharge");
             }}
           />
@@ -142,7 +225,7 @@ export function MatchPaySheet({
       >
         <View style={styles.header}>
           <View style={styles.headerText}>
-            <Text style={styles.title}>钻石支付</Text>
+            <Text style={styles.title}>{cardPayment ? "盼享卡支付" : "钻石支付"}</Text>
             {state.ordersCreated ? (
               <Text style={styles.hint}>请在5分钟内支付，否则订单自动取消</Text>
             ) : null}
@@ -150,7 +233,7 @@ export function MatchPaySheet({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="关闭"
-            disabled={paying}
+            disabled={paying || switching}
             hitSlop={8}
             onPress={() =>
               onClose(state.ordersCreated ? "ordersCreated" : "previewing")
@@ -168,27 +251,34 @@ export function MatchPaySheet({
         </View>
 
         <View style={styles.rows}>
+          <CardPaymentOptions
+            cards={cardOptions}
+            diamondPayableAmount={currentPreview?.paymentMethods.find((item) => item.code === "DIAMOND")?.payableAmount}
+            selectedKey={methodKey(method)}
+            disabled={paying || switching || state.ordersCreated}
+            onSelect={selectPayment}
+          />
           {showDiscounted ? (
             <>
               <View style={styles.row}>
                 <Text style={styles.rowLabel}>订单原价</Text>
                 <View style={styles.rowValue}>
                   <Text style={styles.totalValue}>{originalTotal}</Text>
-                  <Image source={diamondIcon} style={styles.diamondIcon} />
+                  <Text style={styles.diamondUnit}>钻石</Text>
                 </View>
               </View>
               <View style={styles.row}>
-                <Text style={styles.rowLabel}>优惠减免</Text>
+                <Text style={styles.rowLabel}>{cardPayment ? "盼享卡减免" : "优惠减免"}</Text>
                 <View style={styles.rowValue}>
                   <Text style={styles.totalValue}>{discountAmount}</Text>
-                  <Image source={diamondIcon} style={styles.diamondIcon} />
+                  <Text style={styles.diamondUnit}>钻石</Text>
                 </View>
               </View>
               <View style={styles.row}>
                 <Text style={styles.rowLabel}>实付金额</Text>
                 <View style={styles.rowValue}>
                   <Text style={styles.totalValue}>{totalValue}</Text>
-                  <Image source={diamondIcon} style={styles.diamondIcon} />
+                  <Text style={styles.diamondUnit}>钻石</Text>
                 </View>
               </View>
             </>
@@ -197,17 +287,17 @@ export function MatchPaySheet({
               <Text style={styles.rowLabel}>订单合计</Text>
               <View style={styles.rowValue}>
                 <Text style={styles.totalValue}>{totalValue}</Text>
-                <Image source={diamondIcon} style={styles.diamondIcon} />
+                <Text style={styles.diamondUnit}>钻石</Text>
               </View>
             </View>
           )}
           <View style={styles.row}>
-            <Text style={styles.rowLabel}>我的钻石</Text>
+            <Text style={styles.rowLabel}>{cardPayment ? "卡内余额" : "我的钻石"}</Text>
             <View style={styles.rowValue}>
               <Text style={styles.balanceValue}>
                 {balance === null ? "..." : balance}
               </Text>
-              <Image source={diamondIcon} style={styles.diamondIcon} />
+              <Text style={styles.diamondUnit}>钻石</Text>
             </View>
           </View>
         </View>
@@ -319,9 +409,12 @@ const styles = StyleSheet.create({
     color: "#FE1F4C",
     textAlign: "right",
   },
-  diamondIcon: {
-    width: 16,
-    height: 16,
+  diamondUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
   },
   confirmWrap: {
     marginHorizontal: 16,

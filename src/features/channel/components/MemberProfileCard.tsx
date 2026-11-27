@@ -14,6 +14,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { RootSiblingParent } from "react-native-root-siblings";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { ChevronLeft16Regular, ChevronRight16Regular } from "@fluentui/react-native-icons";
@@ -26,13 +27,13 @@ import {
   unfollowUser,
 } from "@/features/mine/api/user-follow.api";
 import { calculateAge } from "@/features/mine/profile-utils";
+import { RoomCompanionOrderFlow, type RoomCompanionOrderData } from "@/features/mine/room-companion-order-flow";
 import { showToast } from "@/shared/ui/app-toast";
-import { useAppConfirm } from "@/shared/ui/app-confirm";
+import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { useAuthStore } from "@esports/auth";
 
 import { channelRoomApi, type ChannelMicState, type ChannelRoomPermissions } from "../api/channel.api";
 
-const diamondIcon = require("../../../../assets/message/order-assistant-coin-3f6fcf.webp");
 
 /** 性别图标：设计稿 semi-icons，fluentui 无对应样式故本地实现 */
 function GenderIcon({ sex }: { sex?: number }) {
@@ -62,6 +63,8 @@ export type MemberProfileCardMember = {
   nickname?: string;
   avatar?: string;
   micId?: string;
+  /** 房内岗位码（COMPANION=陪玩师 等）：下单入口只认陪玩师岗位 */
+  roleCode?: string;
 };
 
 type MemberProfileCardProps = {
@@ -94,15 +97,20 @@ function AdminActionButton({ label, onPress, disabled }: { label: string; onPres
 }
 
 /**
- * 频道大厅成员信息卡（Figma 3308-142922 / 3308-143241 / 3308-143146）。
- * 屏幕居中弹窗；按视角出四种形态：
+ * 频道大厅成员信息卡（Figma 3308-142922 / 3308-143241 / 3308-143146、陪玩师卡 3262-124976）。
+ * 屏幕居中弹窗；按视角出形态：
  * - 自己（坐位/在房人员点自己头像）：仅资料头部 + 主页，不出任何操作按钮
- * - 管理员看成员：主页+下单 + 踢出/移动/强制下麦
- * - 普通用户看陪玩师（有在售服务）：主页+下单（下单走主页内正常下单流程）
- * - 普通用户看非陪玩师：仅主页
+ * - 语聊接待（CLUB_SERVICE）：仅资料头部 + 主页，不出游戏列表与下单（接待不下单）
+ * - 外部俱乐部陪玩（资料 clubId ≠ 房间 clubId）：仅资料头部 + 主页，其服务报价归属外部俱乐部，本房不可下单
+ * - 有在售服务的成员（陪玩师/普通陪玩）：游戏列表 + 主页+下单（从房间选择游戏与服务）
+ * - 管理员看成员：另出踢出/移动/强制下麦
  */
 export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, micState, operate, onMove, onSendGift, onExited, onClose }: MemberProfileCardProps) {
+  const insets = useSafeAreaInsets();
   const [cardEntrance] = useState(() => new Animated.Value(0));
+  const [adminConfirm, setAdminConfirm] = useState<{ type: "kick" | "down"; userId: string; nickname: string; micId?: string } | null>(null);
+  const [orderData, setOrderData] = useState<RoomCompanionOrderData | null>(null);
+  const pendingOrder = useRef<RoomCompanionOrderData | null>(null);
   const user = useAuthStore((state) => state.user);
   const [lastMember, setLastMember] = useState(member);
   // 渲染期同步：关闭退场/重新打开期间保留最后一次内容
@@ -120,11 +128,16 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
     if (Platform.OS === "ios" || member) {
       return;
     }
-    const raf = requestAnimationFrame(() => onExitedRef.current?.());
+    const raf = requestAnimationFrame(handleCardDismissed);
     return () => cancelAnimationFrame(raf);
   }, [member]);
   // iOS 淡出完成后由 Modal onDismiss 触发本回调
   function handleCardDismissed() {
+    setAdminConfirm(null);
+    if (pendingOrder.current) {
+      setOrderData(pendingOrder.current);
+      pendingOrder.current = null;
+    }
     onExitedRef.current?.();
   }
 
@@ -151,15 +164,23 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   });
   const detail: ProfileDetail | undefined = detailQuery.data;
 
+  // 语聊接待不出游戏列表与下单：接待可能同时有陪玩资料与在售服务（资料接口照常返回 games），
+  // 但产品上接待不下单，按房内岗位（CLUB_SERVICE）整段隐藏；其余成员按「有在售服务」出
+  // 游戏列表+下单（对齐 Figma 陪玩师卡），不能用岗位判定陪玩师——陪玩师未必有 COMPANION 岗位条目
+  const isReceptionist = current?.roleCode === "CLUB_SERVICE";
+  // 外部俱乐部陪玩串房进来的：其服务报价归属他自己所在的俱乐部，本房间语境不可下单，
+  // 游戏列表一并隐藏（等同普通成员仅主页）；profile 接口返回的 clubId 即陪玩所属俱乐部
+  const isExternalCompanion = Boolean(detail?.clubId && clubId && String(detail.clubId) !== String(clubId));
   // 陪玩师判定：有在售游戏即视为陪玩师（PC 端 companion 标志的等价数据）
-  const isCompanion = Boolean(detail && detail.games.length > 0);
+  const isCompanion = !isReceptionist && !isExternalCompanion && Boolean(detail && detail.games.length > 0);
   // 全部游戏的服务卡并发拉取（对齐 PC 端：汇总所有游戏技能卡，按价格升序，默认两列横滑看更多）
   const memberGames = detail?.games ?? [];
   const gameDetailQueries = useQueries({
     queries: memberGames.map((game) => ({
       queryKey: ["member-profile-game", clubId, targetUserId, game.gameId],
       queryFn: ({ signal }: { signal: AbortSignal }) => fetchProfileGameDetail({ clubId: String(clubId ?? ""), userId: targetUserId, gameId: String(game.gameId) }, signal),
-      enabled: Boolean(clubId && targetUserId && game.gameId),
+      // 语聊接待/外部俱乐部陪玩不出服务卡，技能卡请求一并跳过
+      enabled: Boolean(clubId && targetUserId && game.gameId) && !isReceptionist && !isExternalCompanion,
       staleTime: 30_000,
     })),
   });
@@ -170,6 +191,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
         return (query.data?.skillCards ?? []).map((card) => ({
           ...card,
           gameName: game?.gameName || "",
+          orderGameId: game?.gameId ?? Number(card.gameId),
           iconUrl: game?.iconUrl || "",
         }));
       })
@@ -226,8 +248,26 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   }
 
   function goOrder() {
-    // 下单统一走主页内的正常下单流程（游戏/服务卡选择 + OrderCard）
-    goProfile();
+    if (!token) {
+      onClose();
+      router.push("/login");
+      return;
+    }
+    if (gameDetailQueries.some((query) => query.isLoading)) {
+      showToast("服务加载中，请稍后再试");
+      return;
+    }
+    if (!detail || gameDetailQueries.some((query) => query.isError)) {
+      showToast("服务加载失败，请稍后重试");
+      return;
+    }
+    const choices = serviceCards.map((card) => ({ gameId: card.orderGameId, gameName: card.gameName, iconUrl: card.iconUrl, card }));
+    if (!choices.length) {
+      showToast("该陪玩师暂无可下单服务");
+      return;
+    }
+    pendingOrder.current = { profile: detail, choices };
+    onClose();
   }
 
   function goChat() {
@@ -242,67 +282,57 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   }
 
   function forceDownMic() {
-    const target = current;
-    const micId = targetMicId;
-    if (!target || !operate) {
+    if (!current || !operate || busy) {
       return;
     }
-    if (!micId) {
+    if (!targetMicId) {
       showToast("该成员当前不在麦上");
       return;
     }
-    // 确认文案对齐 PC 端 useChannelMic.kickDown：告知后果，避免误操作
-    void useAppConfirm.getState().confirm({
-      title: "强制下麦",
-      message: `确认将 ${detail?.nickname || target.nickname || "该成员"} 踢下麦？对方仍可收听并重新排队。`,
-      confirmText: "强制下麦",
-    }).then((confirmed) => {
-      if (!confirmed || !operate) {
-        return;
-      }
-      setBusy(true);
-      operate({ type: "KICK", micId, userId: target.userId })
-        .then(() => {
-          showToast("已强制下麦");
-          onClose();
-        })
-        .catch((cause: unknown) => {
-          showToast(cause instanceof Error ? cause.message : "操作失败");
-        })
-        .finally(() => {
-          setBusy(false);
-        });
-    });
+    setAdminConfirm({ type: "down", userId: current.userId, nickname: detail?.nickname || current.nickname || "该成员", micId: targetMicId });
   }
 
   function kickOutMember() {
-    const target = current;
-    if (!target || !token || !roomId || !roomVersion) {
+    if (!current || busy) {
       return;
     }
-    // 确认文案对齐 PC 端 ChannelMemberCard.kickOut：明确 60 分钟禁入规则，避免误操作
-    void useAppConfirm.getState().confirm({
-      title: "踢出成员",
-      message: "移出当前房间后，该成员 60 分钟内不能重新进入；房间关闭并重新开启后可以进入。确定继续吗？",
-      confirmText: "确认踢出",
-    }).then((confirmed) => {
-      if (!confirmed) {
-        return;
+    if (!token || !roomId || roomVersion == null) {
+      showToast("房间信息不完整，请稍后重试");
+      return;
+    }
+    setAdminConfirm({ type: "kick", userId: current.userId, nickname: detail?.nickname || current.nickname || "该成员" });
+  }
+
+  async function confirmAdminAction() {
+    const action = adminConfirm;
+    if (!action || busy) {
+      return;
+    }
+    setAdminConfirm(null);
+    setBusy(true);
+    try {
+      if (action.type === "kick") {
+        if (!token || !roomId || roomVersion == null) {
+          throw new Error("房间信息不完整，请稍后重试");
+        }
+        await channelRoomApi.kickOut(roomId, roomVersion, token, action.userId);
+        showToast("已踢出该成员");
+      } else {
+        if (!operate || !action.micId) {
+          throw new Error("该成员当前不在麦上");
+        }
+        const result = await operate({ type: "KICK", micId: action.micId, userId: action.userId });
+        if (!result) {
+          throw new Error("强制下麦失败，请稍后重试");
+        }
+        showToast("已强制下麦");
       }
-      setBusy(true);
-      channelRoomApi
-        .kickOut(roomId, roomVersion, token, target.userId)
-        .then(() => {
-          showToast("已踢出该成员");
-          onClose();
-        })
-        .catch((cause: unknown) => {
-          showToast(cause instanceof Error ? cause.message : "操作失败");
-        })
-        .finally(() => {
-          setBusy(false);
-        });
-    });
+      onClose();
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : "操作失败");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function moveMember() {
@@ -320,11 +350,13 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   const avatar = detail?.headImage || current?.avatar;
 
   return (
-    <Modal transparent visible={visible} animationType="fade" statusBarTranslucent onRequestClose={onClose} onDismiss={handleCardDismissed} onShow={() => { cardEntrance.setValue(0); Animated.timing(cardEntrance, { toValue: 1, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }}>
+    <>
+    <Modal transparent visible={visible} animationType="fade" statusBarTranslucent onRequestClose={() => { if (adminConfirm) { setAdminConfirm(null); } else { onClose(); } }} onDismiss={handleCardDismissed} onShow={() => { cardEntrance.setValue(0); Animated.timing(cardEntrance, { toValue: 1, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }}>
       <RootSiblingParent>
         <View style={styles.backdrop}>
           <Pressable accessibilityLabel="关闭成员信息" style={StyleSheet.absoluteFill} onPress={onClose} />
-          <View style={styles.centerWrap} pointerEvents="box-none">
+          {/* 底部对齐（设计稿 3308-142922：卡片底边贴房间底部操作栏上方）：bottom 间距 = 安全区 + 操作栏高（12 顶距 + 36 按钮） */}
+          <View style={[styles.centerWrap, { paddingBottom: insets.bottom + 48 }]} pointerEvents="box-none">
             <Animated.View style={[styles.card, styles.cardWidth, showAdminRow && styles.cardWithAdminRow, { opacity: cardEntrance, transform: [{ translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
               {/* 头部：头像/昵称/性别年龄/ID/签名，右上角悬浮聊天+关注 */}
               <View style={styles.header}>
@@ -359,8 +391,8 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                 ) : null}
               </View>
 
-              {/* 服务卡区：全部游戏的技能卡按价格升序，默认两列、可右滑查看更多；单卡时单列铺满；自己视角不展示 */}
-              {!selfView && serviceCards.length > 0 ? (
+              {/* 服务卡区：全部游戏的技能卡按价格升序，默认两列、可右滑查看更多；单卡时单列铺满；自己/语聊接待/外部陪玩视角不展示 */}
+              {!selfView && !isReceptionist && !isExternalCompanion && serviceCards.length > 0 ? (
                 <View style={styles.servicesRow}>
                   <ScrollView
                     key={targetUserId}
@@ -387,10 +419,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                           </View>
                           <View style={styles.servicePriceRow}>
                             <Text numberOfLines={1} ellipsizeMode="tail" style={styles.serviceLabel}>{label}</Text>
-                            <View style={styles.servicePrice}>
-                              <Text style={styles.servicePriceText}>{card.price}</Text>
-                              <Image source={diamondIcon} style={styles.diamond} contentFit="contain" />
-                            </View>
+                            <Text style={styles.servicePriceText}>{card.price}</Text>
                           </View>
                         </View>
                       );
@@ -401,7 +430,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                 </View>
               ) : null}
 
-              {/* 主操作区：管理员看人 / 普通看陪玩师显示下单；自己/非陪玩师仅主页 */}
+              {/* 主操作区：有在售服务（陪玩师/普通陪玩）显示主页+下单；自己/语聊接待/其他仅主页 */}
               <View style={styles.actionRow}>
                 <Pressable accessibilityRole="button" accessibilityLabel="主页" onPress={goProfile} style={[styles.actionButton, styles.homeButton]}>
                   <Text style={styles.homeButtonText}>主页</Text>
@@ -411,7 +440,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                     <Text style={styles.orderButtonText}>送礼</Text>
                   </Pressable>
                 ) : null}
-                {!selfView && (isAdmin || isCompanion) ? (
+                {!selfView && isCompanion ? (
                   <Pressable accessibilityRole="button" accessibilityLabel="下单" onPress={goOrder} style={[styles.actionButton, styles.orderButton]}>
                     <Text style={styles.orderButtonText}>下单</Text>
                   </Pressable>
@@ -438,8 +467,20 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
             </Animated.View>
           </View>
         </View>
+        <AppPrompt
+          inline
+          visible={Boolean(adminConfirm) && visible}
+          title={adminConfirm?.type === "down" ? "强制下麦" : "踢出成员"}
+          message={adminConfirm?.type === "down" ? `确认将 ${adminConfirm.nickname} 踢下麦？对方仍可收听并重新排队。` : "确定将该成员踢出房间吗？"}
+          cancelText="取消"
+          confirmText={adminConfirm?.type === "down" ? "强制下麦" : "确认踢出"}
+          onCancel={() => setAdminConfirm(null)}
+          onConfirm={confirmAdminAction}
+        />
       </RootSiblingParent>
     </Modal>
+    {orderData ? <RoomCompanionOrderFlow data={orderData} token={token} buyerUserId={Number(user?.id) || 0} onClose={() => setOrderData(null)} /> : null}
+    </>
   );
 }
 
@@ -448,10 +489,11 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.7)",
   },
+  // 底部对齐：卡片锚在房间底部操作栏上方（间距由容器 paddingBottom 按 insets+48 注入）
   centerWrap: {
     flex: 1,
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: "flex-end",
     paddingHorizontal: 16,
   },
   card: {
@@ -596,21 +638,12 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     minWidth: 0,
   },
-  servicePrice: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    flexShrink: 0,
-  },
   servicePriceText: {
     color: "#FE1F4C",
     fontSize: 16,
     lineHeight: 20,
     fontWeight: "600",
-  },
-  diamond: {
-    width: 12,
-    height: 12,
+    flexShrink: 0,
   },
   actionRow: {
     flexDirection: "row",

@@ -1,7 +1,8 @@
 import type { ImageSource } from "expo-image";
+import type { OrderTransferInfo } from "./order-transfer";
 
 export type OrderScope = "dispatch" | "accept" | "place";
-export type OrderFilter = "all" | "inProgress" | "completed" | "cancelled" | "grabbing" | "history";
+export type OrderFilter = "all" | "inProgress" | "completed" | "cancelled" | "grabbing" | "history" | "transfer";
 
 export type OrderStatus =
   | "pendingPayment"
@@ -24,6 +25,9 @@ export type OrderActionKey =
   | "reject"
   | "start"
   | "free"
+  | "transferApply"
+  | "transferAccept"
+  | "transferReject"
   | "grab";
 
 export type OrderAction = {
@@ -42,9 +46,14 @@ export type MultiCompanionCandidateModel = {
 
 export type OrderItemModel = {
   id: string;
+  /** 保留订单视角，确认弹窗切换标签后仍按原视角校验操作权限。 */
+  scope?: OrderScope;
   orderNo?: string;
   status: OrderStatus;
   statusLabel: string;
+  buyerTransferHint?: string;
+  orderTransferInfo?: OrderTransferInfo;
+  dispatchTransferStatus?: "PENDING" | "ACCEPTED" | "REJECTED" | "EXPIRED";
   sellerName: string;
   buyerUserId?: string;
   receiverUserId?: string;
@@ -82,8 +91,14 @@ export type OrderItemModel = {
   productId?: number;
   /** 活动周期 ID（活动订单输出，普通订单不输出） */
   activityId?: number;
-  /** 优惠金额（活动订单输出，普通订单不输出） */
+  /** 活动或盼享卡优惠金额 */
   discountAmount?: number;
+  payMethodCode?: string;
+  userCardId?: string;
+  /** 订单绑定的盼享卡当前是否可续存，非卡支付或旧接口可为空 */
+  allowRecharge?: boolean;
+  cardName?: string;
+  cardDeductAmount?: number;
   /** 原价口径退款基数（活动订单免单传参用，普通订单不输出） */
   refundBaseAmount?: number;
   /** 已免单的钻石金额，来自订单退款信息 */

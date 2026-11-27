@@ -76,6 +76,20 @@ vi.mock("@/features/voice-room/exit-voice-room", () => ({
   exitVoiceRoom: vi.fn(async () => {
     mocks.exitCount += 1;
   }),
+  exitOccupiedVoiceRoom: vi.fn(async () => {
+    mocks.exitCount += 1;
+  }),
+}));
+
+// 双端登录优化把在房检测换成了 voice-room-device：其子树会拉进 react-native 源码
+// （node 环境无法解析），在房语义沿用测试既有口径，由 voiceRoomApi.getJoinedRoom 的
+// mock（joinedRoom/joinedRoomAfterExit）驱动，与旧版 getJoinedRoom 直查一致
+vi.mock("@/features/voice-room/voice-room-device", () => ({
+  ensureVoiceDevice: vi.fn(async () => null),
+  getOccupiedVoiceRoom: vi.fn(async (token: string) => {
+    const { voiceRoomApi } = await import("@/features/voice-room/voice-room.api");
+    return voiceRoomApi.getJoinedRoom(token);
+  }),
 }));
 
 vi.mock("@/features/voice-room/voice-room-session", () => ({
@@ -88,9 +102,9 @@ const {
   resetGrabQuickMatchPending,
 } = await import("./grab-quick-match-flow");
 const { router } = await import("expo-router");
-const Toast = (await import("react-native-root-toast")).default;
+const { useGlobalToast } = await import("@/shared/ui/app-toast");
 const { voiceRoomApi } = await import("@/features/voice-room/voice-room.api");
-const { exitVoiceRoom } = await import("@/features/voice-room/exit-voice-room");
+const { exitOccupiedVoiceRoom } = await import("@/features/voice-room/exit-voice-room");
 const { refreshDispatchAfterGrabAttempt, refreshDispatchDetail } = await import("@/features/order/order-query");
 const { actionNotice } = await import("@/shared/ui/action-notice/action-notice-store");
 
@@ -127,6 +141,7 @@ async function waitForConfirmDialog() {
 beforeEach(() => {
   vi.clearAllMocks();
   resetGrabQuickMatchPending();
+  useGlobalToast.setState({ toast: null });
   mocks.authState.accessToken = "token";
   mocks.authState.user = { id: "user-1", isRealName: 1 };
   mocks.detail = noVoiceDetail();
@@ -174,7 +189,7 @@ describe("grabQuickMatchAndEnterAudition", () => {
     await expect(grabQuickMatchAndEnterAudition("QM1")).resolves.toEqual({
       status: "grabbed",
     });
-    expect(Toast.show).toHaveBeenCalledWith("抢单成功", expect.anything());
+    expect(useGlobalToast.getState().toast?.message).toBe("抢单成功");
     expect(router.push).not.toHaveBeenCalled();
     expect(voiceRoomApi.getDetail).not.toHaveBeenCalled();
     expect(actionNotice.dismissByPrefix).toHaveBeenCalledWith("qm:QM1:");
@@ -199,15 +214,12 @@ describe("grabQuickMatchAndEnterAudition", () => {
     await expect(grabQuickMatchAndEnterAudition("QM1")).resolves.toEqual({
       status: "entered",
     });
-    expect(Toast.show).toHaveBeenCalledWith(
-      "抢单成功，正在进入试音房…",
-      expect.anything(),
-    );
+    expect(useGlobalToast.getState().toast?.message).toBe("抢单成功，正在进入试音房…");
     expect(router.push).toHaveBeenCalledWith({
       pathname: "/voice-room/[id]",
       params: { id: "100", v: "3" },
     });
-    expect(exitVoiceRoom).not.toHaveBeenCalled();
+    expect(exitOccupiedVoiceRoom).not.toHaveBeenCalled();
   });
 
   it("replaceRoom：进房用 replace，不把详情页压在下面", async () => {
@@ -241,7 +253,7 @@ describe("grabQuickMatchAndEnterAudition", () => {
     useAppConfirm.getState().settle(true);
 
     await expect(flow).resolves.toEqual({ status: "entered" });
-    expect(exitVoiceRoom).toHaveBeenCalled();
+    expect(exitOccupiedVoiceRoom).toHaveBeenCalled();
     expect(router.push).toHaveBeenCalled();
   });
 

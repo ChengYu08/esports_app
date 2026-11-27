@@ -16,6 +16,12 @@ export type VoiceRoomMessage = {
   userId?: string;
   nickname?: string;
   avatar?: string;
+  /**
+   * 发送者角色快照（发出时刻的岗位名称与岗位码，如 接待 / 语聊接待）。
+   * 历史气泡按它展示角色标签——是发出那一刻的定格，不随成员进出或之后的岗位调整而变化
+   */
+  roleName?: string;
+  roleCode?: string;
   text: string;
   imageUrl?: string;
   orderInviteId?: string;
@@ -60,6 +66,8 @@ export type VoiceRoomMembersSnapshot = {
 
 export type VoiceRoomRtcToken = {
   accessStatus?: 'READY' | 'ROOM_CLOSED' | 'ROOM_VERSION_CHANGED' | 'NOT_IN_CHATROOM' | 'KICKED_BANNED' | string;
+  /** 准入被拒时服务端给出的原因文案 */
+  accessMessage?: string;
   appId?: string;
   token?: string;
   rtcToken?: string;
@@ -67,5 +75,6 @@ export type VoiceRoomRtcToken = {
   rtcChannelName?: string;
   uid?: string | number;
   agoraUid?: string | number;
+  role?: 'BROADCASTER' | 'AUDIENCE' | string;
 };
 

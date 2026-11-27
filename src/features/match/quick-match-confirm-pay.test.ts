@@ -89,6 +89,21 @@ describe("confirmQuickMatchPay", () => {
     });
   });
 
+  it("按选中的持卡实例建单，使用卡实付金额核对再支付", async () => {
+    const deps = makeDeps({ userCardId: "9007199254740993", balance: 75 });
+    mocks.fetchQuickMatchPayable.mockResolvedValue({
+      orderCount: 1,
+      totalPrice: 100,
+      realPayAmount: 75,
+    });
+
+    await confirmQuickMatchPay(initialState({ expectedTotal: 75 }), deps);
+
+    expect(mocks.selectAndCreateOrder).toHaveBeenCalledWith("QM1", ["g1", "g2"], "token", 10, "9007199254740993");
+    expect(deps.onBalanceInsufficient).not.toHaveBeenCalled();
+    expect(deps.onPaid).toHaveBeenCalledWith(CREATED_ORDERS);
+  });
+
   it("已建单状态重试支付不再建单", async () => {
     const deps = makeDeps();
 
@@ -183,12 +198,27 @@ describe("confirmQuickMatchPay", () => {
     expect(result.ordersCreated).toBe(true);
   });
 
-  it("本地余额不足不发起支付", async () => {
+  it("预览金额超过余额时不建单，充值后可继续建单支付", async () => {
     const deps = makeDeps({ balance: 50 });
 
     const result = await confirmQuickMatchPay(initialState(), deps);
 
     expect(deps.onBalanceInsufficient).toHaveBeenCalledTimes(1);
+    expect(mocks.selectAndCreateOrder).not.toHaveBeenCalled();
+    expect(mocks.fetchQuickMatchPayable).not.toHaveBeenCalled();
+    expect(mocks.batchPayQuickMatch).not.toHaveBeenCalled();
+    expect(result.ordersCreated).toBe(false);
+    const retried = await confirmQuickMatchPay(result, makeDeps({ balance: 200 }));
+    expect(retried.ordersCreated).toBe(true);
+    expect(mocks.selectAndCreateOrder).toHaveBeenCalledTimes(1);
+    expect(mocks.batchPayQuickMatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("已建单后余额不足时仍保留订单并引导充值", async () => {
+    const deps = makeDeps({ balance: 50 });
+    const result = await confirmQuickMatchPay(initialState({ ordersCreated: true, orders: CREATED_ORDERS }), deps);
+    expect(deps.onBalanceInsufficient).toHaveBeenCalledTimes(1);
+    expect(mocks.selectAndCreateOrder).not.toHaveBeenCalled();
     expect(mocks.batchPayQuickMatch).not.toHaveBeenCalled();
     expect(result.ordersCreated).toBe(true);
   });

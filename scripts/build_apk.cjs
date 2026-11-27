@@ -17,8 +17,8 @@ const ABI_PRESETS = {
 };
 
 const ENV_PRESETS = {
-  prod: { file: '.env.production', nodeEnv: 'production', label: 'prod' },
-  test: { file: '.env.development', nodeEnv: 'development', label: 'test' },
+  prod: { nodeEnv: 'production', label: 'prod' },
+  test: { nodeEnv: 'development', label: 'test' },
 };
 
 function usage() {
@@ -61,26 +61,6 @@ function parseArgs(argv) {
   return { initSigning, abi, envPreset: ENV_PRESETS[envKey] };
 }
 
-/** Load EXPO_PUBLIC_* from the env file for the chosen environment.
- *  Shell variables already set win, matching @expo/env precedence. */
-function loadEnvFile(file) {
-  const fullPath = path.join(root, file);
-  if (!fs.existsSync(fullPath)) {
-    console.error(`Missing ${file}. Create it from .env.example.`);
-    process.exit(1);
-  }
-  const vars = {};
-  for (const line of fs.readFileSync(fullPath, 'utf8').split(/\r?\n/)) {
-    const match = line.match(/^\s*(EXPO_PUBLIC_[A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (!match || line.trimStart().startsWith('#')) continue;
-    const [, key, raw] = match;
-    if (process.env[key] === undefined) {
-      vars[key] = raw;
-    }
-  }
-  return vars;
-}
-
 function resolveTargets(abiFlag) {
   if (abiFlag === 'all') {
     return [ABI_PRESETS.arm64, ABI_PRESETS.universal];
@@ -108,7 +88,7 @@ function resolveTargets(abiFlag) {
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
     cwd: options.cwd ?? root,
-    env: { ...process.env, ...options.env },
+    env: options.env?.EXPO_NO_DOTENV ? options.env : { ...process.env, ...options.env },
     stdio: 'inherit',
     shell: options.shell ?? false,
   });
@@ -289,14 +269,14 @@ if (initSigning) {
 }
 
 const targets = resolveTargets(abi);
-const envFileVars = loadEnvFile(envPreset.file);
+const envFileVars = require('./platform-env.cjs').loadPlatformEnvironment(envPreset.label, 'android');
 const buildEnv = {
   NODE_ENV: envPreset.nodeEnv,
   ...envFileVars,
   APK_ENV_LABEL: envPreset.label,
 };
-console.log(`Building with environment: ${envPreset.label} (${envPreset.file})`);
-for (const key of Object.keys(envFileVars)) {
+console.log(`Building with environment: ${envPreset.label} (config/env)`);
+for (const key of Object.keys(envFileVars).filter((key) => key.startsWith('EXPO_PUBLIC_'))) {
   console.log(`  ${key}=${envFileVars[key] ? '(set)' : '(empty)'}`);
 }
 const useBun =

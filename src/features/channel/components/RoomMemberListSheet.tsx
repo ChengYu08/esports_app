@@ -5,12 +5,11 @@ import { Image } from "expo-image";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { BottomSheet } from "@/shared/ui/BottomSheet";
-
 import { getMemberAge } from "@/features/voice-room/member-profile";
 
 import { channelRoomApi } from "../api/channel.api";
 import { ROLE_TAG_COLORS } from "../channel-member-roles";
+import { ChannelSheet } from "./ChannelSheet";
 
 const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
 const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
@@ -36,7 +35,7 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onM
   const insets = useSafeAreaInsets();
   const viewerId = useAuthStore((state) => state.user?.id);
   const token = useAuthStore((state) => state.accessToken);
-  // 弹层打开时拉取成员快照（含 sex，对齐 PC 端在房列表数据源），与带角色的 members 合并
+  // 弹层打开时拉取成员快照：仅取 sex/birth 补充性别与年龄展示，名单本身仍以父级传入的 members 为准
   const snapshotQuery = useQuery({
     queryKey: ["channel", "room-members", roomId],
     queryFn: ({ signal }) => channelRoomApi.members(String(roomId), token as string),
@@ -57,7 +56,7 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onM
   const titleCount = onlineCount ?? members.length;
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} onExited={onExited} contentStyle={styles.sheet} backdropStyle={styles.backdrop}>
+    <ChannelSheet visible={visible} onClose={onClose} onExited={onExited} contentStyle={styles.sheet} backdropStyle={styles.backdrop}>
       <View style={[styles.container, { paddingBottom: insets.bottom + 8 }]}>
         <View style={styles.titleRow}>
           <Text style={styles.title}>在房人员 {titleCount}</Text>
@@ -107,14 +106,15 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onM
           }}
         />
       </View>
-    </BottomSheet>
+    </ChannelSheet>
   );
 }
 
 const styles = StyleSheet.create({
   sheet: { backgroundColor: "#fff", borderTopLeftRadius: 12, borderTopRightRadius: 12 },
   backdrop: { backgroundColor: "rgba(0,0,0,0.7)" },
-  container: { maxHeight: 550 },
+  // 撑满固定高度的弹层：成员不足时从顶部排布，超出时由下方列表收缩滚动
+  container: { flex: 1 },
   titleRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 16 },
   title: { flex: 1, color: "#0D0D0F", fontSize: 16, lineHeight: 24, fontWeight: "600" },
   close: { width: 32, height: 32, alignItems: "center", justifyContent: "center", marginRight: -8 },

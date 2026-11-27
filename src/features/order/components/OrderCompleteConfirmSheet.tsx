@@ -31,7 +31,6 @@ import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { CachedImage } from "@/shared/ui/CachedImage";
 
-const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
 const fallbackAvatar = require("../../../../assets/images/avatar_default.webp");
 
 type Props = {
@@ -74,7 +73,11 @@ export function OrderCompleteConfirmSheet({
   const submittingRef = useRef(false);
   const freeHours = freeOrder ? parseHoursLive(freeHoursText) : null;
   const freeStars = freeOrder ? computeFreeStarAmount(order, freeHours ?? 0) : null;
-  const basePayableStars = computeOrderPayableStars(order);
+  // 完成盼享卡订单显示折后实付；免单模式保留原价计算口径。
+  const totalPrice = !freeOrder && order.payMethodCode === "PANXIANG_CARD"
+    ? String(order.cardDeductAmount ?? order.realPayAmount ?? order.totalPrice)
+    : order.totalPrice;
+  const basePayableStars = computeOrderPayableStars({ totalPrice, freeAmount: order.freeAmount });
   const exceedsQuantity = freeHours != null && freeHours > order.quantity;
   const exceedsAmount = freeStars != null && freeStars > basePayableStars;
   const freeValid = freeOrder && freeStars != null && !exceedsQuantity && !exceedsAmount;
@@ -260,8 +263,10 @@ export function OrderCompleteConfirmSheet({
           {freeOrder && freeValid && freeStars != null ? (
             <DetailRow label="本次免单">
               <View style={styles.totalValue}>
-                <Text style={styles.freePreviewValue}>{formatStar(freeStars)}</Text>
-                <CachedImage source={diamondIcon} style={styles.diamondIcon} />
+                <Text style={styles.freePreviewValue}>
+                  {formatStar(freeStars)}
+                </Text>
+                <Text style={styles.diamondUnit}>钻石</Text>
               </View>
             </DetailRow>
           ) : null}
@@ -276,10 +281,10 @@ export function OrderCompleteConfirmSheet({
           <DetailRow label={hasFreeAmount ? "总价(免单后)" : "总价"}>
             <View style={styles.totalValue}>
               {hasFreeAmount ? (
-                <Text style={styles.originalTotal}>{order.totalPrice}</Text>
+                <Text style={styles.originalTotal}>{totalPrice}</Text>
               ) : null}
               <Text style={styles.total}>{formatStar(payableStars)}</Text>
-              <CachedImage source={diamondIcon} style={styles.diamondIcon} />
+              <Text style={styles.diamondUnit}>钻石</Text>
             </View>
           </DetailRow>
         </ScrollView>
@@ -518,7 +523,13 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     lineHeight: 22,
   },
-  diamondIcon: { width: 16, height: 14 },
+  diamondUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
+  },
   footer: { flexShrink: 0, paddingTop: 8, paddingHorizontal: 16 },
   confirmButton: { height: 42, overflow: "hidden", borderRadius: 8 },
   confirmButtonDisabled: { opacity: 0.7 },

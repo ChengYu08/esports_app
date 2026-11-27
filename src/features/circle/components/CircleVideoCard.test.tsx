@@ -8,6 +8,7 @@ import { CircleVideoCard } from "./CircleVideoCard";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const coverWrites = vi.hoisted(() => [] as number[]);
+const contentRenderCount = vi.hoisted(() => ({ value: 0 }));
 const VideoPlayerHost = "CircleVideoPlayer" as unknown as ElementType;
 
 vi.mock("react-native", () => ({
@@ -72,8 +73,13 @@ vi.mock("@/features/circle/components/CircleActionIcons", () => ({
   CircleMoreIcon: () => null,
 }));
 vi.mock("@/features/circle/components/CircleCommentSheet", () => ({ CircleCommentSheet: "CircleCommentSheet" }));
-vi.mock("@/features/circle/components/CircleContentText", () => ({ CircleContentText: () => null }));
-vi.mock("@/features/circle/components/CircleMoreActionsSheet", () => ({ CircleMoreActionsSheet: () => null }));
+vi.mock("@/features/circle/components/CircleContentText", () => ({
+  CircleContentText: () => {
+    contentRenderCount.value += 1;
+    return null;
+  },
+}));
+vi.mock("@/features/circle/components/CircleMoreActionsSheet", () => ({ CircleMoreActionsSheet: "CircleMoreActionsSheet" }));
 vi.mock("@/features/circle/components/CircleVideoPlayer", () => ({ CircleVideoPlayer: "CircleVideoPlayer" }));
 vi.mock("@/features/circle/components/CircleVideoProgressBar", () => ({ CircleVideoProgressBar: () => null }));
 vi.mock("@/features/mine/blacklist", () => ({ addToBlacklist: vi.fn() }));
@@ -101,6 +107,122 @@ const post: CircleVideoPost = {
 };
 
 describe("CircleVideoCard recycled cover", () => {
+  it("用户未操作时不挂载评论和更多操作弹层", async () => {
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => {
+      renderer = create(
+        <CircleVideoCard
+          feedId="circle-home"
+          post={post}
+          bottomInset={0}
+          height={800}
+          active
+          playing
+          shouldPreload={false}
+          shouldRetain={false}
+          onPlaybackChange={() => undefined}
+        />,
+      );
+    });
+
+    expect(
+      renderer!.root.findAllByType("CircleCommentSheet" as unknown as ElementType),
+    ).toHaveLength(0);
+    expect(
+      renderer!.root.findAllByType("CircleMoreActionsSheet" as unknown as ElementType),
+    ).toHaveLength(0);
+    await act(async () => renderer?.unmount());
+  });
+
+  it("评论弹层关闭时保留到退场动画结束再卸载", async () => {
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => {
+      renderer = create(
+        <CircleVideoCard
+          feedId="circle-home"
+          post={post}
+          bottomInset={0}
+          height={800}
+          active
+          playing
+          shouldPreload={false}
+          shouldRetain={false}
+          onPlaybackChange={() => undefined}
+        />,
+      );
+    });
+    await act(async () => {
+      renderer?.root.findByProps({ accessibilityLabel: "评论" }).props.onPress();
+    });
+    const commentSheet = () =>
+      renderer!.root.findByType("CircleCommentSheet" as unknown as ElementType);
+    expect(commentSheet().props.visible).toBe(true);
+
+    await act(async () => {
+      commentSheet().props.onClose();
+    });
+    expect(commentSheet().props.visible).toBe(false);
+    await act(async () => {
+      commentSheet().props.onExited();
+    });
+    expect(
+      renderer!.root.findAllByType("CircleCommentSheet" as unknown as ElementType),
+    ).toHaveLength(0);
+    await act(async () => renderer?.unmount());
+  });
+
+  it("上一页只保留播放器源，不保留第三个原生视频视图", async () => {
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => {
+      renderer = create(
+        <CircleVideoCard
+          feedId="circle-home"
+          post={post}
+          bottomInset={0}
+          height={800}
+          active={false}
+          playing={false}
+          shouldPreload={false}
+          shouldRetain
+          onPlaybackChange={() => undefined}
+        />,
+      );
+    });
+
+    expect(renderer!.root.findAllByType(VideoPlayerHost)).toHaveLength(0);
+    await act(async () => renderer?.unmount());
+  });
+
+  it("父级使用相同属性重渲染时跳过重卡片子树", async () => {
+    contentRenderCount.value = 0;
+    const onPlaybackChange = vi.fn();
+    const renderCard = () => (
+      <CircleVideoCard
+        feedId="circle-home"
+        post={post}
+        bottomInset={0}
+        height={800}
+        active
+        playing
+        shouldPreload={false}
+        shouldRetain={false}
+        onPlaybackChange={onPlaybackChange}
+      />
+    );
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => {
+      renderer = create(renderCard());
+    });
+    const rendersAfterMount = contentRenderCount.value;
+
+    await act(async () => {
+      renderer?.update(renderCard());
+    });
+
+    expect(contentRenderCount.value).toBe(rendersAfterMount);
+    await act(async () => renderer?.unmount());
+  });
+
   it("底部标题最大宽度为屏幕内容区的六成", async () => {
     let renderer: ReactTestRenderer | undefined;
     await act(async () => {
@@ -170,7 +292,7 @@ describe("CircleVideoCard recycled cover", () => {
     await act(async () => renderer?.unmount());
   });
 
-  it("正文行数测量不会改变滑动时底部文案区域的高度", async () => {
+  it("正文最多显示两行，点击展开后打开包含完整正文和评论的底部弹窗", async () => {
     let renderer: ReactTestRenderer | undefined;
     await act(async () => {
       renderer = create(
@@ -187,12 +309,37 @@ describe("CircleVideoCard recycled cover", () => {
         />,
       );
     });
-    const contentScroll = () => renderer!.root.findByType("ScrollView" as unknown as ElementType);
-    const hasTwoLineHeight = () => {
-      const style = contentScroll().props.style as unknown[];
-      return style.flat().some((item) => item !== null && item !== false && typeof item === "object" && "height" in item && item.height === 44);
+    const contentContainer = () => renderer!.root.findByProps({ testID: "circle-content-text" });
+    const hasTwoLineLimit = () => {
+      const style = contentContainer().props.style as unknown[];
+      return style.flat().some((item) => item !== null && item !== false && typeof item === "object" && "maxHeight" in item && item.maxHeight === 44);
     };
-    expect(hasTwoLineHeight()).toBe(true);
+    expect(hasTwoLineLimit()).toBe(true);
+    expect(
+      (contentContainer().props.style as unknown[]).flat().some(
+        (item) =>
+          item !== null &&
+          item !== false &&
+          typeof item === "object" &&
+          "height" in item,
+      ),
+    ).toBe(false);
+
+    const publishTime = renderer!.root.findAll(
+      (node) =>
+        node.type === ("Text" as unknown as ElementType) &&
+        node.props.children === "刚刚",
+    )[0];
+    expect(
+      (publishTime.parent?.parent?.props.style as unknown[]).flat().some(
+        (item) =>
+          item !== null &&
+          item !== false &&
+          typeof item === "object" &&
+          "gap" in item &&
+          item.gap === 8,
+      ),
+    ).toBe(true);
 
     const measureText = renderer!.root.findAll(
       (node) => node.type === ("Text" as unknown as ElementType) && typeof node.props.onTextLayout === "function",
@@ -201,8 +348,15 @@ describe("CircleVideoCard recycled cover", () => {
       measureText.props.onTextLayout({ nativeEvent: { lines: [{}, {}, {}] } });
     });
 
-    expect(hasTwoLineHeight()).toBe(true);
+    expect(hasTwoLineLimit()).toBe(true);
     expect(renderer!.root.findByProps({ accessibilityLabel: "展开全文" })).toBeDefined();
+    await act(async () => {
+      renderer!.root.findByProps({ accessibilityLabel: "展开全文" }).props.onPress();
+    });
+    expect(hasTwoLineLimit()).toBe(true);
+    expect(
+      renderer!.root.findByType("CircleCommentSheet" as unknown as ElementType).props.visible,
+    ).toBe(true);
     await act(async () => renderer?.unmount());
   });
 
@@ -227,6 +381,9 @@ describe("CircleVideoCard recycled cover", () => {
       .findByType("Text" as unknown as ElementType).props.children;
     expect(actionText("点赞")).toBe("10");
     expect(actionText("评论")).toBe("2");
+    await act(async () => {
+      renderer?.root.findByProps({ accessibilityLabel: "评论" }).props.onPress();
+    });
     await act(async () => {
       renderer?.root.findByType("CircleCommentSheet" as unknown as ElementType).props.onCommentPublished();
     });
@@ -309,6 +466,32 @@ describe("CircleVideoCard recycled cover", () => {
       renderer?.update(renderCard(true, false));
     });
     expect(coverWrites.slice(writesBeforeSwipe)).not.toContain(1);
+
+    await act(async () => renderer?.unmount());
+  });
+
+  it("复用卡片加载新封面时保留旧封面，避免出现空白闪帧", async () => {
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => {
+      renderer = create(
+        <CircleVideoCard
+          feedId="circle-home"
+          post={post}
+          bottomInset={0}
+          height={800}
+          active
+          playing
+          shouldPreload={false}
+          shouldRetain={false}
+          onPlaybackChange={() => undefined}
+        />,
+      );
+    });
+
+    const cover = renderer!.root.findAll(
+      (node) => node.type === ("Image" as unknown as ElementType) && node.props.source === post.cover,
+    )[0];
+    expect(cover.props.recyclingKey).toBeUndefined();
 
     await act(async () => renderer?.unmount());
   });

@@ -12,7 +12,7 @@ import { showToast } from "@/shared/ui/app-toast";
 import { fetchGiftShop, fetchGiftWallet, GIFT_WALLET_QUERY, GiftSendRejectedError, MAX_GIFT_QUANTITY, roomGiftMessageId, sendGift, sendPrivateGift, type RoomGiftOrder, type RoomGiftRecipient, type ShopGift } from "../gift.api";
 import { preloadSvgaGift } from "../svga-gift-cache";
 
-const diamondIcon = require("../../../../assets/mine/star-recharge-diamond-3f6fcf.png");
+const diamondIcon = require("../../../../assets/mine/star-recharge-diamond.png");
 const ROOM_GIFT_LONG_PRESS_MS = 450;
 const ROOM_GIFT_REPEAT_MS = 500;
 const GIFT_TILE_REPEAT_MS = 1000;

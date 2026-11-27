@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fetchClubGameServices, fetchQuickMatchPaymentPreview, raiseQuickMatchPrice, selectAndCreateOrder } from "@/features/match/api/match.api";
 import {
+  isActivityQuickMatch,
   isMultiCompanionRequest,
   isQuickMatchActive,
   type MatchGame,
@@ -36,7 +37,7 @@ import { MatchingGrabListView } from "@/features/match/components/MatchingGrabLi
 import { MatchingWaitingView } from "@/features/match/components/MatchingWaitingView";
 import { useQuickMatchSession } from "@/features/match/hooks/use-quick-match-session";
 import { filterSurchargeInput, isValidSurcharge } from "@/features/order/surcharge";
-import { afterOrderPaidOpenChat, afterQuickMatchPaidOpenRoom } from "@/features/order/notify-order-paid";
+import { afterOrderPaidOpenChat, afterProxyMatchPaidInviteChannel, afterQuickMatchPaidOpenRoom } from "@/features/order/notify-order-paid";
 import { parseServerDateTime } from "@/shared/time/server-date";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { showToast } from "@/shared/ui/app-toast";
@@ -237,14 +238,20 @@ export default function MatchMatchingScreen({
       showToast("请先选择陪玩");
       return;
     }
-    const surchargeAtPreview = session.detailRef.current?.surchargeAmount ?? 0;
+    const detail = session.detailRef.current;
+    const grabIds = [...session.selectedGrabIds];
+    const surchargeAtPreview = detail?.surchargeAmount ?? 0;
+    const preferCard = Boolean(
+      userId != null && detail && (!detail.buyerUserId || detail.buyerUserId === String(userId)) &&
+        !isActivityQuickMatch(detail) && detail.publishSource !== "ACTIVITY",
+    );
     session.setSubmitting(true);
     try {
-      const detail = session.detailRef.current;
+      // 代客下单：接待派单的派单人代老板建单，直接建单不拉支付预览（派单人非买家，不走盼享卡优选）
       if (detail?.publishType === "RECEPTION" && detail.dispatcherUserId === String(userId) && detail.buyerUserId !== String(userId)) {
         session.setOrderPending(true);
         try {
-          await selectAndCreateOrder(requestNo, [...session.selectedGrabIds], token, surchargeAtPreview);
+          await selectAndCreateOrder(requestNo, grabIds, token, surchargeAtPreview);
         } catch (error) {
           session.setOrderPending(false);
           throw error;
@@ -256,17 +263,38 @@ export default function MatchMatchingScreen({
         leaveMatchFlow();
         return;
       }
-      const preview = await fetchQuickMatchPaymentPreview(
-        requestNo,
-        [...session.selectedGrabIds],
-        token,
-      );
+      let preview: QuickMatchPaymentPreview;
+      try {
+        preview = preferCard
+          ? await fetchQuickMatchPaymentPreview(requestNo, grabIds, token, { paymentMethodCode: "PANXIANG_CARD" })
+          : await fetchQuickMatchPaymentPreview(requestNo, grabIds, token);
+      } catch (error) {
+        if (!preferCard || !(error instanceof Error) || !error.message.includes("支付方式暂不支持")) {
+          throw error;
+        }
+        preview = await fetchQuickMatchPaymentPreview(requestNo, grabIds, token);
+      }
+      const bestCard = preferCard ? preview.paymentMethods.filter((method) =>
+        method.code === "PANXIANG_CARD" && method.userCardId != null && method.balance >= method.payableAmount,
+      ).sort((a, b) => b.discountAmount - a.discountAmount || b.balance - a.balance)[0] : undefined;
+      if (bestCard && !bestCard.selected) {
+        preview = await fetchQuickMatchPaymentPreview(requestNo, grabIds, token, {
+          paymentMethodCode: "PANXIANG_CARD",
+          userCardId: bestCard.userCardId,
+        });
+      }
+      if (!preferCard) {
+        preview = { ...preview, paymentMethods: preview.paymentMethods.filter((method) => method.code === "DIAMOND") };
+      }
+      if (!preview.paymentMethods.length || useAuthStore.getState().accessToken !== token) {
+        throw new Error("支付明细预览获取失败");
+      }
       if ((session.detailRef.current?.surchargeAmount ?? 0) !== surchargeAtPreview) {
         showToast("加价金额已变化，请重新确认下单");
         return;
       }
       setSurchargeSnapshot(surchargeAtPreview);
-      setSelectionSnapshot([...session.selectedGrabIds]);
+      setSelectionSnapshot(grabIds);
       setPayPreview(preview);
       setPaySessionId((id) => id + 1);
       session.setSelectionLocked(true);
@@ -307,6 +335,10 @@ export default function MatchMatchingScreen({
           continue;
         }
         companionUserIds.push(uid);
+      }
+      if (token && session.detail?.publishType === "RECEPTION") {
+        afterProxyMatchPaidInviteChannel({ companionUserIds, token, returnToOrders: true });
+        return;
       }
       if (token && session.detail?.needVoice === false) {
         afterQuickMatchPaidOpenRoom({

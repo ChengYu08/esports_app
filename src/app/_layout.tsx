@@ -5,7 +5,7 @@ import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
-import { router, Stack, usePathname } from "expo-router";
+import { router, Stack, usePathname, useRootNavigationState } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, PermissionsAndroid, Platform } from "react-native";
@@ -42,10 +42,14 @@ import { OrderNotifySyncHost } from "@/features/order/order-notify-sync";
 import { PushyUpdateHost } from "@/features/ota/PushyUpdateHost";
 import { PrivacyConsentGate } from "@/features/privacy/components/PrivacyConsentGate";
 import { readPrivacyConsent } from "@/features/privacy/privacy-consent";
+import { initializeDeviceHeaders } from "@/core/network/device-headers";
+import { reportActivation } from "@/features/attribution/activation";
 import ExpoAppToolkit from "../../modules/expo-app-toolkit";
+import { checkOaidCertificateUpdate } from "@/features/oaid/oaid-certificate";
 import { D_DIN_PRO_FONTS } from "@/shared/theme/typography";
 import { VoiceRoomKickListener } from "@/features/voice-room/components/VoiceRoomKickListener";
 import { VoiceRoomMiniPlayer } from "@/features/voice-room/components/VoiceRoomMiniPlayer";
+import { ChannelWindowHost } from "@/features/channel/components/ChannelWindowHost";
 import { ChannelMiniBar } from "@/features/channel/components/ChannelMiniBar";
 import { VoiceRoomJoinedSyncHost } from "@/features/voice-room/use-sync-joined-voice-room";
 import { checkVoiceDeviceRelease } from "@/features/voice-room/voice-room-device";
@@ -87,6 +91,7 @@ function withStartupTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
 
 export default function RootLayout() {
   const pathname = usePathname();
+  const rootNavigationState = useRootNavigationState();
   const [fontsLoaded, fontError] = useFonts(D_DIN_PRO_FONTS);
   const [splashReady, setSplashReady] = useState(false);
   const finishSplash = useCallback(() => setSplashReady(true), []);
@@ -139,11 +144,13 @@ export default function RootLayout() {
   }, [clearSession]);
 
   useEffect(() => {
-    if (!needsLoginRedirect.current || !sessionReady || accessToken) return;
+    if (!needsLoginRedirect.current || !sessionReady || !splashReady || !privacyReady || !privacyAccepted || (!fontsLoaded && !fontError) || !rootNavigationState?.key || accessToken) {
+      return;
+    }
     needsLoginRedirect.current = false;
     router.replace("/login");
     showToast("登录状态已失效，请重新登录");
-  }, [accessToken, sessionReady]);
+  }, [accessToken, sessionReady, splashReady, privacyReady, privacyAccepted, fontsLoaded, fontError, rootNavigationState?.key]);
 
   useEffect(() => {
     if (accessToken && privacyAccepted) {
@@ -266,6 +273,9 @@ export default function RootLayout() {
       }
       // 老版本用户仅在 JS 侧留有同意记录：补写原生标记并初始化推送 SDK（进程内幂等）
       ExpoAppToolkit?.markPrivacyConsentAccepted();
+      initializeDeviceHeaders();
+      reportActivation();
+      void checkOaidCertificateUpdate();
       // 阿里云人脸认证 SDK 预热：合规要求须在同意隐私后初始化；失败不阻断启动
       if (Platform.OS === "android" || Platform.OS === "ios") {
         AliFaceVerify?.install()
@@ -375,6 +385,7 @@ export default function RootLayout() {
               />
               <ActionNoticeHost />
               <VoiceRoomMiniPlayer />
+              <ChannelWindowHost />
               <ChannelMiniBar />
               <VoiceRoomJoinedSyncHost enabled={privacyAccepted} />
               <VoiceRoomKickListener />

@@ -1,5 +1,6 @@
 import { Image } from "expo-image";
 import { memo } from "react";
+import Animated, { FadeIn } from "react-native-reanimated";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { ChannelMicState } from "../api/channel.api";
@@ -7,11 +8,9 @@ import { ROLE_TAG_COLORS } from "../channel-member-roles";
 
 type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string };
 
-/** 空闲麦位占位图与闭麦角标（Figma 3308-141750 切图） */
+/** 空闲麦位占位图与闭麦角标（Figma 3308-141750 / 3393-124935 切图） */
 const SEAT_EMPTY = require("../../../../assets/images/channel/seat-empty.svg");
 const SEAT_MUTED = require("../../../../assets/images/channel/seat-muted.svg");
-const SEAT_MIC_ON = require("../../../../assets/images/channel/seat-mic-on.svg");
-const SEAT_MIC_IDLE = require("../../../../assets/images/channel/seat-mic-off.svg");
 
 export const ChannelSeats = memo(function ChannelSeats({ state, members, speaking, onSeatPress, onMemberPress, onAvatarRef }: {
   state: ChannelMicState;
@@ -51,7 +50,7 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
               style={styles.avatarWrap}
             >
               {seat ? (
-                <>
+                <Animated.View key={String(seat.userId)} entering={FadeIn.duration(180)} style={styles.avatarWrap}>
                   {/* 说话波纹：三圈同心圆，由外到内描边渐实（对齐 Figma） */}
                   {isSpeaking ? (
                     <>
@@ -61,14 +60,17 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
                     </>
                   ) : null}
                   <Image source={member?.headImage ? { uri: member.headImage } : require("../../../../assets/images/avatar_default.webp")} style={styles.avatar} contentFit="cover" />
-                  {seat.muted ? <Image source={SEAT_MUTED} style={styles.muted} /> : <Image source={isSpeaking ? SEAT_MIC_ON : SEAT_MIC_IDLE} style={styles.micStatus} />}
-                </>
+                  {/* 闭麦角标 14×14 叠在头像圆右下角（左缘贴圆右缘、底对齐圆底，Figma 3393-124935）；开麦不展示任何角标 */}
+                  {seat.muted ? <Image source={SEAT_MUTED} style={styles.muted} /> : null}
+                </Animated.View>
               ) : (
-                <Image source={SEAT_EMPTY} style={styles.emptyAvatar} />
+                <Animated.View key="empty" entering={FadeIn.duration(180)}><Image source={SEAT_EMPTY} style={styles.emptyAvatar} /></Animated.View>
               )}
             </View>
             <View style={styles.nameRow}>
-              <Text numberOfLines={1} style={styles.name}>{seat ? member?.nickname || `用户${seat.userId}` : reserved ? "" : "空闲"}</Text>
+              {/* 空闲坐位文案按麦位模式区分（Figma 2943-112237 / 3183-105215）：
+                  自由模式提示可点击直接上麦，麦序模式仅展示「空闲」、点击无效果（上麦走底部排队按钮） */}
+              <Text numberOfLines={1} style={styles.name}>{seat ? member?.nickname || `用户${seat.userId}` : reserved ? "" : state.micMode === "FREE" ? "点击上麦" : "空闲"}</Text>
               {member?.roleName && roleColor ? <View style={[styles.tag, { backgroundColor: roleColor.bg }]}><Text style={[styles.tagText, { color: roleColor.text }]}>{member.roleName}</Text></View> : null}
             </View>
           </Pressable>
@@ -79,6 +81,9 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
 });
 
 const styles = StyleSheet.create({
+  // 每行固定 4 个坐位：格子宽度取容器 25%（随屏幕宽度自适应），坐位内容在格内居中，
+  // 间距天然随屏幕宽度伸缩——不能加固定 columnGap，否则 4×25% + 间隙必溢出导致每行只剩 3 个；
+  // 坐位数 ≤4 时自然只占一行（Figma 3183-105215），行间距固定 16
   grid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 8, rowGap: 16 },
   slot: { width: "25%", height: 66, alignItems: "center", gap: 2 },
   avatarWrap: { width: 48, height: 48, justifyContent: "center", alignItems: "center" },
@@ -86,8 +91,8 @@ const styles = StyleSheet.create({
   speakingOuter: { position: "absolute", left: -3, top: -3, width: 54, height: 54, borderRadius: 27, backgroundColor: "rgba(47,194,115,0.1)", borderWidth: 0.5, borderColor: "rgba(47,194,115,0.1)" },
   speakingMid: { position: "absolute", left: 0, top: 0, width: 48, height: 48, borderRadius: 24, borderWidth: 0.5, borderColor: "rgba(47,194,115,0.3)" },
   speakingInner: { position: "absolute", left: 3, top: 3, width: 42, height: 42, borderRadius: 21, borderWidth: 0.5, borderColor: "rgba(47,194,115,0.5)" },
-  muted: { position: "absolute", right: 0, bottom: 6, width: 14, height: 14 },
-  micStatus: { position: "absolute", right: -4, top: 0, width: 14, height: 14 },
+  // 闭麦角标：右下角贴头像圆——图标左缘 = 圆右缘（right: -8）、底对齐圆底（bottom: 6，Figma 3393-124935）
+  muted: { position: "absolute", right: -8, bottom: 6, width: 14, height: 14 },
   emptyAvatar: { width: 48, height: 48 },
   nameRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2, maxWidth: "100%" },
   name: { color: "#fff", fontSize: 10, lineHeight: 14, flexShrink: 1 },

@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchProfileGameDetail } from "@/features/mine/api/profile.api";
 import type { ProfileSkillCard } from "@/features/mine/api/profile.types";
 import { CompanionOrderSheet } from "@/features/mine/components/CompanionOrderSheet";
+import type { PendingCompanionPayment } from "@/features/mine/api/companion-order.api";
 import { StarPaymentSheet } from "@/features/mine/components/StarPaymentSheet";
 import { useProfileDetail } from "@/features/mine/hooks/use-profile-data";
 import {
@@ -29,11 +30,11 @@ import {
 } from "@/features/mine/hooks/use-user-follow";
 import { afterOrderPaidOpenChat } from "@/features/order/notify-order-paid";
 import { invalidateOrderQueries } from "@/features/order/order-query";
-import { CachedImage } from "@/shared/ui/CachedImage";
 import { requireLogin } from "@/shared/navigation/require-login";
-import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showToast } from "@/shared/ui/app-toast";
+import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
+import { CachedImage } from "@/shared/ui/CachedImage";
 import { canKickVoiceRoomMember, getMemberAge } from "../member-profile";
 import { voiceRoomApi } from "../voice-room.api";
 import type { VoiceRoomDetail, VoiceRoomMember } from "../voice-room.types";
@@ -42,7 +43,7 @@ const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
 const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
 const maleIcon = require("../../../../assets/svgs/gender-male.svg");
 const idIcon = require("../../../../assets/svgs/member-id.svg");
-const diamondIcon = require("../../../../assets/message/order-assistant-coin-3f6fcf.webp");
+const gameFallbackIcon = require("../../../../assets/svgs/game.svg");
 
 type OrderTarget = {
   card: ProfileSkillCard;
@@ -52,6 +53,18 @@ type OrderTarget = {
 };
 
 type ServiceListItem = OrderTarget;
+
+type KickMemberParams = {
+  roomId: string;
+  roomVersion: string | number;
+  userId: string;
+  token: string;
+};
+
+type MemberPromptState =
+  | { type: "confirm"; params: KickMemberParams }
+  | { type: "error"; title: string; message: string }
+  | null;
 
 type Props = {
   visible: boolean;
@@ -113,6 +126,7 @@ export function VoiceRoomMemberSheet({
   });
 
   const [orderTarget, setOrderTarget] = useState<OrderTarget | null>(null);
+  const [memberPrompt, setMemberPrompt] = useState<MemberPromptState>(null);
   // iOS：同一呈现链上同时挂两个原生 Modal，后挂的弹窗会因原生第二次 present 失败而卡死；
   // 下单/支付期间先收起成员弹窗（suspended），各自退场后再串行恢复
   const [suspended, setSuspended] = useState(false);
@@ -124,13 +138,11 @@ export function VoiceRoomMemberSheet({
     // 宿主整体关闭成员弹窗（含支付成功后经 onClose 关闭）：清挂起态，下次打开回到初始
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSuspended(false);
+    setMemberPrompt(null);
     pendingOrderTargetRef.current = null;
     rechargeRestoreSkipRef.current = false;
   }, [visible]);
-  const [paymentOrder, setPaymentOrder] = useState<{
-    orderId: number;
-    total: number;
-  } | null>(null);
+  const [paymentOrder, setPaymentOrder] = useState<PendingCompanionPayment | null>(null);
   const [paymentSheetVisible, setPaymentSheetVisible] = useState(false);
   const [profileBlockHeight, setProfileBlockHeight] = useState(0);
 
@@ -139,12 +151,7 @@ export function VoiceRoomMemberSheet({
   );
   const toggleFollow = useToggleUserFollow();
   const kickMember = useMutation({
-    mutationFn: (params: {
-      roomId: string;
-      roomVersion: string | number;
-      userId: string;
-      token: string;
-    }) =>
+    mutationFn: (params: KickMemberParams) =>
       voiceRoomApi.kickMember(
         params.roomId,
         params.roomVersion,
@@ -153,7 +160,8 @@ export function VoiceRoomMemberSheet({
       ),
     onSuccess: (_, params) => onMemberKicked(params.userId),
     onError: (error) => {
-      void useAppConfirm.getState().confirm({
+      setMemberPrompt({
+        type: "error",
         title: "踢出失败",
         message: error.message || "请稍后重试",
       });
@@ -196,22 +204,18 @@ export function VoiceRoomMemberSheet({
   const busy = kickMember.isPending || toggleFollow.isPending;
 
   function confirmKick() {
-    if (!canKick || !member || !room || !roomId || !token || busy) return;
-    const params = {
-      roomId,
-      roomVersion: room.roomVersion,
-      userId: member.userId,
-      token,
-    };
-    void (async () => {
-      const confirmed = await useAppConfirm.getState().confirm({
-        title: "踢出用户",
-        message: `确定将“${nickname}”踢出语聊房？`,
-        cancelText: "取消",
-        confirmText: "踢出",
-      });
-      if (confirmed) kickMember.mutate(params);
-    })();
+    if (!canKick || !member || !room || !roomId || !token || busy) {
+      return;
+    }
+    setMemberPrompt({
+      type: "confirm",
+      params: {
+        roomId,
+        roomVersion: room.roomVersion,
+        userId: member.userId,
+        token,
+      },
+    });
   }
 
   async function handleFollow() {
@@ -229,7 +233,8 @@ export function VoiceRoomMemberSheet({
       });
       showToast(state.followed ? "关注成功" : "已取消关注");
     } catch (error) {
-      void useAppConfirm.getState().confirm({
+      setMemberPrompt({
+        type: "error",
         title: "操作失败",
         message: error instanceof Error ? error.message : "请稍后重试",
       });
@@ -276,6 +281,38 @@ export function VoiceRoomMemberSheet({
         }}
         contentStyle={styles.sheet}
         backdropStyle={styles.backdrop}
+        overlay={
+          <AppPrompt
+            inline
+            visible={memberPrompt !== null}
+            title={
+              memberPrompt?.type === "error" ? memberPrompt.title : "踢出用户"
+            }
+            message={
+              memberPrompt?.type === "error"
+                ? memberPrompt.message
+                : `确定将“${nickname}”踢出开黑房？`
+            }
+            cancelText={memberPrompt?.type === "confirm" ? "取消" : undefined}
+            confirmText={memberPrompt?.type === "confirm" ? "踢出" : undefined}
+            onCancel={
+              memberPrompt?.type === "confirm"
+                ? () => {
+                    setMemberPrompt(null);
+                  }
+                : undefined
+            }
+            onConfirm={() => {
+              if (memberPrompt?.type === "confirm") {
+                const params = memberPrompt.params;
+                setMemberPrompt(null);
+                kickMember.mutate(params);
+                return;
+              }
+              setMemberPrompt(null);
+            }}
+          />
+        }
       >
         <View style={[styles.sheetInner, { maxHeight: sheetMaxHeight }]}>
           <Pressable
@@ -547,7 +584,7 @@ export function VoiceRoomMemberSheet({
           }}
           onPaid={() => {
             const paidOrderId = paymentOrder.orderId;
-            // 语聊房场景优先用成员 id，避免 profile 查询态抖动导致跳过发消息
+            // 开黑房场景优先用成员 id，避免 profile 查询态抖动导致跳过发消息
             const companionUserId = String(profile?.userId || member.userId);
             const chatTitle =
               profile?.nickname || nickname || member.nickname || "用户聊天";
@@ -594,9 +631,9 @@ function MemberServiceCard({
               style={styles.gameLogo}
             />
           ) : (
-            <Image source={diamondIcon} style={styles.gameLogo} />
+            <Image source={gameFallbackIcon} style={styles.gameLogo} />
           )}
-          <View>
+          <View style={styles.serviceInfo}>
             <Text numberOfLines={1} style={styles.serviceGameTitle}>
               {gameName}
             </Text>
@@ -606,9 +643,13 @@ function MemberServiceCard({
             <View style={styles.serviceMeta}>
               <Text style={styles.price}>{card.price}</Text>
               <Text style={styles.gameUnit}>钻石</Text>
-              <Text style={styles.metaText}>{`订单${card.orderCount}`}</Text>
+              <Text numberOfLines={1} style={styles.metaText}>
+                {`订单${card.orderCount}`}
+              </Text>
               {card.goodRate !== null && card.goodRate !== undefined ? (
-                <Text style={styles.metaText}>{`${card.goodRate}%好评`}</Text>
+                <Text numberOfLines={1} style={styles.metaText}>
+                  {`${card.goodRate}%好评`}
+                </Text>
               ) : null}
             </View>
           </View>
@@ -738,30 +779,50 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    marginRight: 12,
   },
-  gameLogo: { width: 50, height: 50, borderRadius: 2 },
+  gameLogo: { width: 64, height: 64, borderRadius: 4 },
+  serviceInfo: {
+    flex: 1,
+    minWidth: 0,
+    marginLeft: 8,
+  },
   serviceGameTitle: {
     color: "#0A0A0A",
     fontSize: 14,
-    fontWeight: "500",
+    fontWeight: "400",
+    lineHeight: 22,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
   },
   serviceName: {
-    color: "#323442",
-    fontSize: 10,
-    flexShrink: 1,
+    color: "#656566",
+    fontSize: 12,
+    fontWeight: "400",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    lineHeight: 18,
   },
-  serviceMeta: { flexDirection: "row", alignItems: "center", gap: 7 },
+  serviceMeta: { flexDirection: "row", alignItems: "center", minWidth: 0 },
   price: {
     color: "#FE1F4C",
     fontSize: 18,
     lineHeight: 22,
     fontWeight: "600",
   },
-  gameUnit: { fontSize: 11, fontWeight: "400", color: "#979799" },
+  gameUnit: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#979799",
+    lineHeight: 16,
+    marginLeft: 2,
+  },
   metaText: {
     color: "#979799",
     fontSize: 11,
     lineHeight: 16,
+    marginLeft: 8,
+    flexShrink: 1,
   },
   orderButton: {
     flexShrink: 0,

@@ -12,7 +12,9 @@ import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 export default function PriceListScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { groupId } = useLocalSearchParams<{ groupId?: string }>();
+  // title：页面标题，价目表入口默认「价目表」；代客下单《下单须知》复用本页传「下单须知」
+  const { groupId, title } = useLocalSearchParams<{ groupId?: string; title?: string }>();
+  const pageTitle = title || "价目表";
   const query = usePriceList(groupId);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [visitedTabs, setVisitedTabs] = useState<number[]>([0]);
@@ -33,7 +35,7 @@ export default function PriceListScreen() {
   const content = useMemo(() => {
     if (query.isLoading) return <LoadingState />;
     if (query.isError) return <ErrorState onRetry={() => void query.refetch()} />;
-    if (!selectedTab) return <EmptyState message="暂无价目表" />;
+    if (!selectedTab) return <EmptyState message={`暂无${pageTitle}`} />;
     return (
       <>
         {tabs.map((tab, tabIndex) => {
@@ -61,12 +63,12 @@ export default function PriceListScreen() {
         })}
       </>
     );
-  }, [activeIndex, query, selectedTab, tabs, visitedTabs, width]);
+  }, [activeIndex, pageTitle, query, selectedTab, tabs, visitedTabs, width]);
 
   return (
     <View style={styles.screen}>
       <ScreenHeader
-        title="价目表"
+        title={pageTitle}
         onBack={() => router.back()}
         titleStyle={styles.navTitle}
         style={{ paddingTop: insets.top, height: insets.top + 44 }}

@@ -1,3 +1,5 @@
+import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
+import { useChannelWindow } from "@/features/channel/channel-window";
 import {
   ClubDetailMemberSkeletonList,
   ClubDetailSkeleton,
@@ -5,8 +7,10 @@ import {
 import { fetchClubGameLevels } from "@/features/match/api/match.api";
 import { ClubQuickMatchSheet } from "@/features/match/components/ClubQuickMatchSheet";
 import { tryRestoreActiveMatch } from "@/features/match/hooks/use-quick-match-session";
+import { useCustomerDispatch } from "@/features/voice-room/use-customer-dispatch";
 import { useCustomerServiceEntry } from "@/features/mine/hooks/use-customer-service-entry";
 import { useClubChannelDirectory } from "@/features/channel/hooks/use-club-channel";
+import { ClubRoomList } from "@/features/channel/club-room-list";
 import { requireLogin } from "@/shared/navigation/require-login";
 import { useVoicePlayer } from "@/shared/audio/use-voice-player";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
@@ -367,6 +371,7 @@ export default function ClubDetailScreen() {
   const queryClient = useQueryClient();
   const checkingActiveRef = useRef(false);
   const { openCustomerService } = useCustomerServiceEntry();
+  const { dispatch: dispatchReception } = useCustomerDispatch();
 
   /** 有进行中派单则恢复匹配中页；返回 true 表示已跳转 */
   const restoreActiveOrContinue = useCallback(async (): Promise<boolean> => {
@@ -400,47 +405,84 @@ export default function ClubDetailScreen() {
   const channelDirectoryQuery = useClubChannelDirectory(club?.id);
   const clubChannel = channelDirectoryQuery.data;
   const hasChannelLobby = Boolean(clubChannel);
+  const [mainTab, setMainTab] = useState<"companions" | "channel">("companions");
   // 频道大厅进入意图：用 ref 暂存（不进 useFocusEffect 依赖，避免跳登录页转场期间回调重跑把意图清掉）；
   // 登录成功返回本页后自动续做（对齐 PC 端 waitingForLogin）
-  const pendingChannelEntryRef = useRef(false);
-  /** 直接进入频道大厅首页（跳独立页面，带频道上下文供后续接入） */
-  const enterChannelLobby = useCallback(() => {
+  const pendingChannelEntryRef = useRef<string | null>(null);
+  const channelNavigationRef = useRef(false);
+  /** 进入频道大厅页：带 roomId 定向进房（校验房间仍上架）；不带 roomId 由大厅页自动进入第一个无密码频道（老入口行为） */
+  const enterChannelLobby = useCallback(async (roomId?: string) => {
     if (!club || !clubChannel) {
       return;
     }
-    router.push({
-      pathname: "/club/channel-lobby",
-      params: {
-        clubId: club.id,
-        channelId: clubChannel.id,
-        channelName: clubChannel.channelName,
-      },
-    });
+    if (channelNavigationRef.current) {
+      return;
+    }
+    if (roomId && !clubChannel.nodes.some((node) => node.nodeType === "ROOM" && String(node.roomId) === roomId)) {
+      showToast("房间已下架，请刷新列表后重试");
+      return;
+    }
+    channelNavigationRef.current = true;
+    try {
+      const token = useAuthStore.getState().accessToken;
+      if (!token) {
+        return;
+      }
+      await checkChannelEntryCapacity(String(club.id), String(clubChannel.id), token, roomId);
+      if (useAuthStore.getState().accessToken !== token) {
+        return;
+      }
+      useChannelWindow.getState().open({ clubId: String(club.id), channelId: String(clubChannel.id), roomId });
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "暂时无法进入频道，请稍后重试");
+    } finally {
+      channelNavigationRef.current = false;
+    }
   }, [club, clubChannel]);
-  /** 频道大厅统一入口（「频道大厅」Tab 与「派单大厅」按钮共用）：先校验登录，未登录唤起登录页 */
+  /** 频道大厅 Tab：仅切换页内内容区，不跳转 */
   const openChannelLobby = useCallback(() => {
+    setMainTab("channel");
+  }, []);
+  /** 「派单大厅」按钮（老入口逻辑复用）：先校验登录，未登录唤起登录页；登录后直接进频道大厅页，不带 roomId 自动进第一个无密码频道 */
+  const enterDispatchLobby = useCallback(() => {
     if (!requireLogin()) {
-      pendingChannelEntryRef.current = true;
+      // 空字符串表示"不带具体房间"的进入意图，登录回来后由 useFocusEffect 续做
+      pendingChannelEntryRef.current = "";
       return;
     }
     enterChannelLobby();
   }, [enterChannelLobby]);
+  const selectChannelRoom = useCallback((room: { id: string | number }) => {
+    const roomId = String(room.id);
+    if (!requireLogin()) {
+      pendingChannelEntryRef.current = roomId;
+      return;
+    }
+    enterChannelLobby(roomId);
+  }, [enterChannelLobby]);
   // 从登录页返回本页时检查意图：登录成功则直接进入频道大厅，取消登录则清除意图
   useFocusEffect(
     useCallback(() => {
-      if (!pendingChannelEntryRef.current) {
+      const roomId = pendingChannelEntryRef.current;
+      if (roomId === null) {
         return;
       }
-      pendingChannelEntryRef.current = false;
+      pendingChannelEntryRef.current = null;
       const { accessToken, user } = useAuthStore.getState();
       if (accessToken && user) {
-        enterChannelLobby();
+        enterChannelLobby(roomId || undefined);
       }
     }, [enterChannelLobby]),
   );
   // 简介真实行数：仅当测量结果对应当前简介时有效，否则视为未测量
   const introLineCount =
     introMeasured.intro === club?.intro ? introMeasured.count : 0;
+
+  const handleReceptionPress = useCallback(async () => {
+    const restored = await restoreActiveOrContinue();
+    if (restored) return;
+    void dispatchReception({ clubId: club?.id });
+  }, [club?.id, dispatchReception, restoreActiveOrContinue]);
 
   const handleQuickMatchPress = useCallback(async () => {
     const restored = await restoreActiveOrContinue();
@@ -1021,8 +1063,11 @@ export default function ClubDetailScreen() {
         {/* L1 菜单常驻展示；「频道大厅」仅开通频道的俱乐部显示 */}
         <ClubMainTabs
           showChannel={hasChannelLobby}
+          activeTab={mainTab}
+          onCompanionsPress={() => setMainTab("companions")}
           onChannelPress={openChannelLobby}
         />
+        {mainTab === "channel" && hasChannelLobby ? <ClubRoomList clubId={club.id} onEnterRoom={selectChannelRoom} /> : <>
         {/* 游戏筛选 pill 行 */}
         <ClubGameTabBar games={games} selectedGame={selectedGame} onSelect={selectGame} />
         <View style={styles.filterBar}>
@@ -1082,6 +1127,7 @@ export default function ClubDetailScreen() {
             })}
           </PagerView>
         )}
+        </>}
       </View>
       {/* 筛选底部弹窗（聚合面板：左分类栏 + 右选项区 + 重置/确定） */}
       <Modal
@@ -1249,7 +1295,7 @@ export default function ClubDetailScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-      {/* 底部操作栏：价目表 + 派单大厅（开通频道时） + 一键匹配 */}
+      {/* 底部操作栏：价目表 + 派单大厅（开通频道时） + 一键匹配；两个 Tab 下都常驻不消失 */}
       <View
         style={[
           styles.bottomBar,
@@ -1257,7 +1303,8 @@ export default function ClubDetailScreen() {
         ]}
       >
         <Pressable
-          style={styles.priceButton}
+          accessibilityRole="button"
+          style={[styles.bottomAction, styles.secondaryAction]}
           onPress={() => {
             // 未配置价目表链接，或链接指向的页面配置已删除/停用（预拉结果为空）时，弹"暂无价目表"提示
             if (
@@ -1273,21 +1320,37 @@ export default function ClubDetailScreen() {
             });
           }}
         >
-          <Text style={styles.priceButtonText}>价目表</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.bottomActionText}>价目表</Text>
         </Pressable>
-        {/* 派单大厅：仅开通频道大厅的俱乐部展示（未开通时隐藏） */}
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.bottomAction, styles.secondaryAction]}
+          onPress={() => router.push({
+            pathname: "/panxiang-card",
+            params: { clubId: String(club.id) },
+          })}
+        >
+          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.bottomActionText}>盼享卡</Text>
+        </Pressable>
+        {/* 派单大厅：仅开通频道大厅的俱乐部展示（未开通时隐藏）；走老入口直接进大厅页自动进第一个无密码频道 */}
         {hasChannelLobby ? (
-          <Pressable style={styles.matchButton} onPress={openChannelLobby}>
+          <Pressable style={styles.matchButton} onPress={enterDispatchLobby}>
             <Text style={styles.matchButtonText}>派单大厅</Text>
           </Pressable>
         ) : null}
         <Pressable
-          style={styles.matchButton}
-          onPress={() => {
-            void handleQuickMatchPress();
-          }}
+          accessibilityRole="button"
+          style={[styles.bottomAction, styles.primaryAction]}
+          onPress={handleReceptionPress}
         >
-          <Text style={styles.matchButtonText}>一键匹配</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.bottomActionText, styles.primaryActionText]}>接待派单</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.bottomAction, styles.primaryAction]}
+          onPress={handleQuickMatchPress}
+        >
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.bottomActionText, styles.primaryActionText]}>一键匹配</Text>
         </Pressable>
       </View>
       <ClubQuickMatchSheet
@@ -1339,28 +1402,34 @@ export default function ClubDetailScreen() {
 /** L1 菜单：大神陪玩 / 频道大厅（设计稿 2931-109592；频道大厅仅在俱乐部开通频道时展示） */
 const ClubMainTabs = memo(function ClubMainTabs({
   showChannel,
+  activeTab,
+  onCompanionsPress,
   onChannelPress,
 }: {
   showChannel: boolean;
+  activeTab: "companions" | "channel";
+  onCompanionsPress: () => void;
   onChannelPress: () => void;
 }) {
   return (
     <View style={styles.mainTabBar}>
-      <View style={styles.mainTab}>
-        <Text style={styles.mainTabTextActive}>大神陪玩</Text>
-        <View style={styles.mainTabIndicatorWrap} pointerEvents="none">
+      <Pressable accessibilityRole="button" accessibilityState={{ selected: activeTab === "companions" }} onPress={onCompanionsPress} style={styles.mainTab}>
+        <Text style={activeTab === "companions" ? styles.mainTabTextActive : styles.mainTabText}>大神陪玩</Text>
+        {activeTab === "companions" ? <View style={styles.mainTabIndicatorWrap} pointerEvents="none">
           <View style={styles.mainTabIndicator} />
-        </View>
-      </View>
+        </View> : null}
+      </Pressable>
       {showChannel ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="频道大厅"
+          accessibilityState={{ selected: activeTab === "channel" }}
           hitSlop={8}
           style={styles.mainTab}
           onPress={onChannelPress}
         >
-          <Text style={styles.mainTabText}>频道大厅</Text>
+          <Text style={activeTab === "channel" ? styles.mainTabTextActive : styles.mainTabText}>频道大厅</Text>
+          {activeTab === "channel" ? <View style={styles.mainTabIndicatorWrap} pointerEvents="none"><View style={styles.mainTabIndicator} /></View> : null}
         </Pressable>
       ) : null}
     </View>
@@ -2273,7 +2342,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontWeight: "600",
   },
-  // 底部操作栏（次按钮 104 宽 + 主按钮撑满）
+  // 底部四个操作等宽，窄屏时文字在各自按钮内缩放。
   bottomBar: {
     position: "absolute",
     left: 0,
@@ -2284,25 +2353,33 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 8,
   },
-  priceButton: {
-    width: 104,
+  bottomAction: {
+    flex: 1,
+    minWidth: 0,
     height: 42,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    paddingHorizontal: 4,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
+  },
+  secondaryAction: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
     backgroundColor: COLORS.white,
   },
-  priceButtonText: {
+  primaryAction: {
+    backgroundColor: COLORS.brand,
+  },
+  bottomActionText: {
     color: COLORS.textDark,
     fontFamily: SYSTEM_FONT,
     fontSize: 14,
     fontWeight: "500",
     lineHeight: 22,
   },
+  primaryActionText: { color: COLORS.white },
   matchButton: {
     flex: 1,
     height: 42,
