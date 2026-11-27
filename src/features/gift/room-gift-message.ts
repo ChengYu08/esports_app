@@ -1,6 +1,6 @@
 import type { RoomGiftOrder, RoomGiftRecipient } from "./gift.api";
 
-function giftFields(value: unknown): Record<string, unknown> | null {
+function giftValue(value: unknown): unknown {
   if (typeof value === "string") {
     try {
       value = JSON.parse(value);
@@ -8,6 +8,11 @@ function giftFields(value: unknown): Record<string, unknown> | null {
       return null;
     }
   }
+  return value;
+}
+
+function giftFields(value: unknown): Record<string, unknown> | null {
+  value = giftValue(value);
   return value != null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
@@ -33,7 +38,7 @@ export function parseRoomGiftMessage(message: unknown, chatroomId: string): Room
     if (!fields) {
       continue;
     }
-    recognized ||= [fields.identifier, fields.objectName, fields.messageIdentifier, fields.commandName, fields.name]
+    recognized ||= [fields.identifier, fields.objectName, fields.messageIdentifier, fields.commandName, fields.name, fields.msgType]
       .includes("GIFT_ROOM_INTERACTION");
     if (fields.gift && fields.sender && fields.messageId) {
       payload = fields;
@@ -55,8 +60,10 @@ export function parseRoomGiftMessage(message: unknown, chatroomId: string): Room
   if (!id || !sender || !giftId || !Number.isInteger(quantity) || quantity < 1 || quantity > 9999) {
     return null;
   }
-  const recipients = Array.isArray(payload.receivers)
-    ? payload.receivers.flatMap((receiver: unknown) => {
+  // Android 原生 SDK 会将嵌套字段转为 JSON 字符串，iOS 则可能保留数组。
+  const receivers = giftValue(payload.receivers);
+  const recipients = Array.isArray(receivers)
+    ? receivers.flatMap((receiver: unknown) => {
       const user = giftUser(giftFields(receiver)?.user);
       return user ? [user] : [];
     })

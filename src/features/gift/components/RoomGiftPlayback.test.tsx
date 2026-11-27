@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ElementType } from "react";
+import { useCallback, useEffect, useState, type ComponentProps, type ElementType } from "react";
 import type { View } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,23 @@ import { useRoomGiftPreview } from "../use-room-gift-preview";
 import { measureGiftPoint, RoomGiftPlayback, type RoomGiftPlaybackEntry } from "./RoomGiftPlayback";
 
 vi.mock("react-native", () => ({ View: "View", StyleSheet: { create: <T,>(value: T) => value } }));
-vi.mock("./GiftAnimation", () => ({ GiftAnimation: "GiftAnimation" }));
+vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
+vi.mock("./GiftAnimation", async () => {
+  const React = await import("react");
+  return { GiftAnimation: function MockGiftAnimation(props: ComponentProps<typeof import("./GiftAnimation").GiftAnimation>) {
+    const callbacks = React.useRef(props);
+    React.useEffect(() => { callbacks.current = props; });
+    React.useEffect(() => {
+      if (props.gift.mobileAnimationUrl || props.active === false) {
+        return;
+      }
+      callbacks.current.onStarted?.();
+      const timer = setTimeout(() => callbacks.current.onFinished(), 1500);
+      return () => clearTimeout(timer);
+    }, [props.gift.id, props.gift.mobileAnimationUrl, props.active]);
+    return React.createElement("GiftAnimation", props);
+  } };
+});
 vi.mock("./RoomGiftFlight", () => ({ RoomGiftFlight: "Flight" }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -72,6 +88,7 @@ function PreviewHarness({ entries, roomKey = "room:0" }: { entries: RoomGiftPlay
   return <RoomGiftPlayback
     entries={entries.filter(({ order }) => !finished.has(order.id))} previewEntries={preview.entries}
     previewedIds={preview.ids} previewedEffectIds={preview.effectIds}
+    preparedGift={preview.preparedGift}
     onPreviewStarted={preview.markStarted} onPreviewEffectFinished={preview.markEffectFinished}
     onPreviewFinished={preview.finish} scene="voice-room" viewport={{ top: 40, height: 500 }}
     senderId="52" getSeat={getSeat} micRecipientIds={micIds} giftButtonRef={giftButtonRef} panelVisible onFinished={finish}
@@ -96,6 +113,29 @@ afterEach(async () => {
 });
 
 describe("房间送礼飞行与素材舞台", () => {
+  it("选礼只预热，不启动弹道或回调，赠送结束后仍保留同一素材舞台", async () => {
+    await mountPreview();
+    const item = entry("warm-order");
+    item.order.gift.mobileAnimationUrl = "gift.svga";
+    await act(async () => { previewApi.prepare(item.order.gift); });
+    const stage = renderer!.root.findByType(Stage);
+    expect(stage.props.active).toBe(false);
+    expect(previewApi.entries).toHaveLength(0);
+    expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
+    await act(async () => { previewApi.start(item.order); });
+    expect(renderer!.root.findByType(Stage)).toBe(stage);
+    expect(stage.props.active).toBe(true);
+    await act(async () => { stage.props.onStarted(); });
+    expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2400); stage.props.onFinished(); });
+    expect(renderer!.root.findByType(Stage)).toBe(stage);
+    expect(stage.props.active).toBe(false);
+    expect(previewApi.entries).toHaveLength(0);
+    expect(onFinished).not.toHaveBeenCalled();
+    await act(async () => { renderer!.update(<PreviewHarness entries={[]} roomKey="another-room" />); });
+    expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
+  });
+
   it("首帧尺寸为零时重测，真正挂载飞行后才记录已播放", async () => {
     const measure = vi.fn()
       .mockImplementationOnce((callback) => callback(0, 0, 0, 0))
@@ -117,8 +157,11 @@ describe("房间送礼飞行与素材舞台", () => {
     const item = entry("a");
     await act(async () => { previewApi.start(item.order); });
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(previewApi.entries).toHaveLength(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1300); });
     expect(previewApi.entries).toEqual([]);
     expect(previewApi.ids.has("a")).toBe(false);
+    expect(previewApi.effectIds.has("a")).toBe(true);
     ready = true;
     await act(async () => { renderer!.update(<PreviewHarness entries={[item]} />); });
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
@@ -158,7 +201,7 @@ describe("房间送礼飞行与素材舞台", () => {
     expect(onFinished).not.toHaveBeenCalled();
     expect(previewApi.ids.has("a")).toBe(false);
     ready = true;
-    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1300); });
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
     await act(async () => { await vi.advanceTimersByTimeAsync(2400); });
     expect(onFinished).toHaveBeenCalledExactlyOnceWith("a");
@@ -198,7 +241,7 @@ describe("房间送礼飞行与素材舞台", () => {
     await act(async () => { stage.props.onStarted(); });
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
     await act(async () => { renderer!.root.findByType(Stage).props.onFinished(); });
-    expect(onFinished).toHaveBeenCalledExactlyOnceWith("a");
+    expect(onFinished).not.toHaveBeenCalled();
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
     await act(async () => { await vi.advanceTimersByTimeAsync(2400); });
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
@@ -284,7 +327,7 @@ describe("房间送礼飞行与素材舞台", () => {
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
     await act(async () => { previewApi.start(entry("b").order); });
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
-    expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
+    expect(renderer!.root.findByType(Stage).props.gift.id).toBe("b");
     expect(onFinished).not.toHaveBeenCalled();
   });
 
@@ -300,8 +343,8 @@ describe("房间送礼飞行与素材舞台", () => {
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
   });
 
-  it("同笔多人赠送同时飞向头像，数量不放大轨迹次数且没有额外中央静态动画", async () => {
-    const item = entry("a", { quantity: 99 });
+  it("每轮多人赠送同时飞向头像，重复收礼人不增加弹道，中央只浮现一份礼物", async () => {
+    const item = entry("a");
     item.order.recipients.push(item.order.recipients[0]);
     await mount([item]);
     const flights = renderer!.root.findAllByType(Flight);
@@ -310,12 +353,128 @@ describe("房间送礼飞行与素材舞台", () => {
       { from: { x: 180, y: 530 }, to: { x: 84, y: 94 } },
       { from: { x: 180, y: 530 }, to: { x: 244, y: 94 } },
     ]);
-    expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
+    expect(renderer!.root.findAllByType(Stage)).toHaveLength(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(2399); });
     expect(onFinished).not.toHaveBeenCalled();
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(onFinished).toHaveBeenCalledExactlyOnceWith("a");
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
+  });
+
+  it("一次赠送 177 个按数量播放 177 轮，每轮只有一个特效和每位收礼人的一条弹道", async () => {
+    const item = entry("batch", { quantity: 177 });
+    item.order.gift.mobileAnimationUrl = "gift.svga";
+    await mount([item]);
+    const played = new Set<string>();
+    for (let index = 0; index < 177; index += 1) {
+      expect(renderer!.root.findAllByType(Stage)).toHaveLength(1);
+      const stage = renderer!.root.findByType(Stage);
+      expect(played.has(stage.props.gift.id)).toBe(false);
+      played.add(stage.props.gift.id);
+      expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
+      await act(async () => { stage.props.onStarted(); });
+      expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
+      await act(async () => { stage.props.onFinished(); stage.props.onFinished(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2399); });
+      expect(onFinished).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    }
+    expect(played.size).toBe(177);
+    expect(onFinished).toHaveBeenCalledExactlyOnceWith("batch");
+    expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
+    expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
+  });
+
+  it("没有 SVGA 的礼物按数量逐轮浮现和飞行，不同时堆出全部图标", async () => {
+    await mount([entry("batch", { quantity: 3 })]);
+    for (let index = 0; index < 3; index += 1) {
+      expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
+      expect(renderer!.root.findAllByType(Stage)).toHaveLength(1);
+      expect(onFinished).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(2400); });
+    }
+    expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
+    expect(onFinished).toHaveBeenCalledExactlyOnceWith("batch");
+  });
+
+  it("播放多轮期间收到确认和回声沿用预览进度，不重新播放整个数量", async () => {
+    await mountPreview();
+    const item = entry("batch", { quantity: 3 });
+    item.order.gift.mobileAnimationUrl = "gift.svga";
+    await act(async () => { previewApi.start(item.order); });
+    const played = new Set<string>();
+    for (let index = 0; index < 3; index += 1) {
+      const stage = renderer!.root.findByType(Stage);
+      played.add(stage.props.gift.id);
+      await act(async () => { stage.props.onStarted(); });
+      await act(async () => { renderer!.update(<PreviewHarness entries={[{ ...item, order: { ...item.order } }]} />); });
+      expect(renderer!.root.findByType(Stage)).toBe(stage);
+      expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
+      await act(async () => { stage.props.onFinished(); });
+      expect(previewApi.effectIds.has("batch")).toBe(index === 2);
+      await act(async () => { await vi.advanceTimersByTimeAsync(2400); });
+    }
+    expect(played.size).toBe(3);
+    expect(previewApi.entries).toEqual([]);
+    expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
+    expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
+    expect(onFinished).toHaveBeenCalledExactlyOnceWith("batch");
+  });
+
+  it("跳过结束整笔 177 次的剩余播放，确认回包不会补播", async () => {
+    await mountPreview();
+    const item = entry("batch", { quantity: 177 });
+    item.order.gift.mobileAnimationUrl = "gift.svga";
+    await act(async () => { previewApi.start(item.order); });
+    await act(async () => { renderer!.root.findByType(Stage).props.onStarted(); });
+    await act(async () => { renderer!.root.findByType(Stage).props.onSkip(); });
+    expect(previewApi.effectIds.has("batch")).toBe(true);
+    expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2400); });
+    await act(async () => { renderer!.update(<PreviewHarness entries={[item]} />); });
+    expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
+    expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
+    expect(onFinished).toHaveBeenCalledExactlyOnceWith("batch");
+  });
+
+  it("收礼端也按数量播放，仍不从本机面板画发送弹道", async () => {
+    const item = entry("remote", { quantity: 3, sender: { userId: "99", nickname: "其他人" } });
+    item.order.gift.mobileAnimationUrl = "gift.svga";
+    await mount([item]);
+    for (let index = 0; index < 3; index += 1) {
+      expect(renderer!.root.findAllByType(Stage)).toHaveLength(1);
+      expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
+      expect(onFinished).not.toHaveBeenCalled();
+      await act(async () => { renderer!.root.findByType(Stage).props.onFinished(); });
+    }
+    expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
+    expect(onFinished).toHaveBeenCalledExactlyOnceWith("remote");
+  });
+
+  it("播放层重新挂载后晚到的 177 数量确认整笔去重，不循环补出空轮次", async () => {
+    const item = entry("batch", { quantity: 177 });
+    item.order.gift.mobileAnimationUrl = "gift.svga";
+    await act(async () => {
+      renderer = create(<RoomGiftPlayback entries={[item]}
+        previewedIds={new Set(["batch"])} previewedEffectIds={new Set(["batch"])}
+        scene="voice-room" viewport={{ top: 40, height: 500 }} senderId="52" getSeat={getSeat} micRecipientIds={micIds}
+        giftButtonRef={giftButtonRef} panelVisible={false} onFinished={onFinished} />);
+    });
+    expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
+    expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
+    expect(onFinished).toHaveBeenCalledExactlyOnceWith("batch");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("离开房间中止多轮播放且清理定时器，不在后台继续 177 次", async () => {
+    await mount([entry("batch", { quantity: 177 })]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2400); });
+    expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
+    await act(async () => { renderer!.unmount(); });
+    renderer = undefined;
+    await act(async () => { await vi.advanceTimersByTimeAsync(177 * 2400); });
+    expect(onFinished).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("每笔飞行等素材首帧而不等播完，两部分都完成才清理订单", async () => {
@@ -381,12 +540,35 @@ describe("房间送礼飞行与素材舞台", () => {
     }
   });
 
-  it("无可用素材或头像时直接结束，不留下阻塞播放的订单", async () => {
+  it("无可用素材或头像时仍逐笔浮现，播放结束后清理订单", async () => {
     const missing = entry("missing-image");
     missing.order.gift.iconUrl = undefined;
     await mount([missing, entry("missing-seat", { recipients: [{ userId: "gone", nickname: "离房用户" }] })]);
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
+    expect(renderer!.root.findByType(Stage).props.gift.id).toBe("missing-image");
+    expect(onFinished).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(renderer!.root.findByType(Stage).props.gift.id).toBe("missing-seat");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
     expect(onFinished.mock.calls).toEqual([["missing-image"], ["missing-seat"]]);
+  });
+
+  it("麦下对象的三份静态礼物逐轮浮现，迟到确认不重复播放整笔", async () => {
+    await mountPreview();
+    const item = entry("off-mic", { quantity: 3, recipients: [{ userId: "off-mic-user", nickname: "麦下用户" }] });
+    await act(async () => { previewApi.start(item.order); });
+    for (let index = 0; index < 3; index += 1) {
+      expect(renderer!.root.findAllByType(Stage)).toHaveLength(1);
+      expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    }
+    expect(previewApi.entries).toEqual([]);
+    expect(previewApi.effectIds.has(item.order.id)).toBe(true);
+    expect(previewApi.ids.has(item.order.id)).toBe(false);
+    await act(async () => { renderer!.update(<PreviewHarness entries={[item]} />); });
+    expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
+    expect(onFinished).toHaveBeenCalledExactlyOnceWith(item.order.id);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("离开场景取消飞行及清理定时器", async () => {

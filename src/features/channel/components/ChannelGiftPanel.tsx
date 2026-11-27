@@ -4,9 +4,10 @@ import { useEffect, useState, type Ref } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type View as NativeView } from "react-native";
 
 import { PrivateGiftSheet, type PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
-import type { RoomGiftOrder, RoomGiftRecipient } from "@/features/gift/gift.api";
+import type { RoomGiftOrder, RoomGiftRecipient, ShopGift } from "@/features/gift/gift.api";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { showToast } from "@/shared/ui/app-toast";
+import { channelGiftRecipients, MAX_CHANNEL_GIFT_RECIPIENTS, toggleChannelGiftMicGroup } from "../channel-gift-recipients";
 
 const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
 const accent = "#FE1F4C";
@@ -15,107 +16,93 @@ type Props = {
   ref: Ref<PrivateGiftSheetHandle>;
   giftOriginRef: Ref<NativeView>;
   roomId: string;
+  roomVersion: string;
   sender: RoomGiftRecipient;
   micRecipients: RoomGiftRecipient[];
-  memberIds: ReadonlySet<string>;
+  members: RoomGiftRecipient[];
   initialRecipient?: RoomGiftRecipient;
-  initialRecipientOnMic: boolean;
+  visible: boolean;
   active: boolean;
   token: string;
   onClose: () => void;
   onRecharge: () => void;
   onSendStart?: (order: RoomGiftOrder) => (() => void) | undefined;
+  onPrepare?: (gift?: ShopGift) => void;
   onSent: (order: RoomGiftOrder) => void;
 };
 
 export function ChannelGiftPanel({
-  ref, giftOriginRef, roomId, sender, micRecipients, memberIds, initialRecipient, initialRecipientOnMic,
-  active, token, onClose, onRecharge, onSendStart, onSent,
+  ref, giftOriginRef, roomId, roomVersion, sender, micRecipients, members, initialRecipient,
+  visible, active, token, onClose, onRecharge, onSendStart, onSent, onPrepare,
 }: Props) {
-  // 全麦只选点击当下的麦位，后续新上麦的成员需要手动加入。
-  const [selectedIds, setSelectedIds] = useState(() => initialRecipient
-    ? [initialRecipient.userId]
-    : micRecipients.map(({ userId }) => userId));
-  const [offMicRecipient, setOffMicRecipient] = useState(() => initialRecipientOnMic ? undefined : initialRecipient);
+  // 工具栏默认不选人；成员卡入口追加选中本人，关闭面板后保留已有选择。
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [memberLeft, setMemberLeft] = useState(false);
-  const offMic = offMicRecipient && memberIds.has(offMicRecipient.userId)
-    && !micRecipients.some(({ userId }) => userId === offMicRecipient.userId) ? offMicRecipient : undefined;
-  const validIds = new Set([...micRecipients.map(({ userId }) => userId), ...(offMic ? [offMic.userId] : [])]);
-  const selectedMic = micRecipients.filter(({ userId }) => selectedIds.includes(userId));
-  const recipients = offMic && selectedIds.includes(offMic.userId) ? [offMic, ...selectedMic] : selectedMic;
-  const fullMic = micRecipients.length > 0 && selectedMic.length === micRecipients.length;
+  const people = channelGiftRecipients(members, micRecipients, sender.userId);
+  const validIds = new Set(people.map(({ userId }) => userId));
+  const micIds = [...new Set(micRecipients.map(({ userId }) => userId))].filter((id) => validIds.has(id));
+  const recipients = people.filter(({ userId }) => selectedIds.includes(userId));
+  const fullMic = micIds.length > 0 && micIds.every((id) => selectedIds.includes(id));
   const removed = selectedIds.filter((id) => !validIds.has(id));
   const removedKey = removed.join(",");
-  const memberDeparted = removed.some((id) => !memberIds.has(id));
-  const joinedMic = Boolean(offMicRecipient && micRecipients.some(({ userId }) => userId === offMicRecipient.userId));
-  const offMicId = offMicRecipient?.userId;
 
   useEffect(() => {
-    if (!removedKey && !joinedMic) {
+    if (!initialRecipient || initialRecipient.userId === sender.userId) {
+      return;
+    }
+    // 成员卡请求属于外部入口事件，不在渲染阶段改写选择。
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelectedIds((current) => current.includes(initialRecipient.userId) || current.length >= MAX_CHANNEL_GIFT_RECIPIENTS
+      ? current : [...current, initialRecipient.userId]);
+  }, [initialRecipient, sender.userId]);
+
+  useEffect(() => {
+    if (!removedKey) {
       return;
     }
     const frame = requestAnimationFrame(() => {
-      if (removedKey) {
-        const ids = new Set(removedKey.split(","));
-        setSelectedIds((current) => current.filter((id) => !ids.has(id)));
-        if (memberDeparted) {
-          setMemberLeft(true);
-        } else {
-          showToast("收礼成员已下麦，请重新确认赠送对象");
-        }
-      }
-      if (joinedMic || (offMicId && removedKey.split(",").includes(offMicId))) {
-        setOffMicRecipient(undefined);
-      }
+      const ids = new Set(removedKey.split(","));
+      setSelectedIds((current) => current.filter((id) => !ids.has(id)));
+      setMemberLeft(true);
     });
     return () => cancelAnimationFrame(frame);
-  }, [joinedMic, memberDeparted, offMicId, removedKey]);
+  }, [removedKey]);
 
   function toggleRecipient(id: string) {
+    if (!selectedIds.includes(id) && selectedIds.length >= MAX_CHANNEL_GIFT_RECIPIENTS) {
+      showToast("单次最多赠送100人");
+      return;
+    }
     setSelectedIds((current) => current.includes(id)
       ? current.filter((userId) => userId !== id)
       : [...current, id]);
-    if (id === offMic?.userId) {
-      setOffMicRecipient(undefined);
-    }
   }
 
   function toggleFullMic() {
-    setSelectedIds([
-      ...(offMic && selectedIds.includes(offMic.userId) ? [offMic.userId] : []),
-      ...(fullMic ? [] : micRecipients.map(({ userId }) => userId)),
-    ]);
+    if (micIds.length > MAX_CHANNEL_GIFT_RECIPIENTS) {
+      showToast("单次最多赠送100人");
+      return;
+    }
+    setSelectedIds(toggleChannelGiftMicGroup(selectedIds, micIds));
   }
 
   const recipientBar = (
     <View style={styles.recipientBar}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.recipientList}>
-        {offMic ? (
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityLabel={offMic.nickname}
-            accessibilityState={{ checked: true }}
-            onPress={() => toggleRecipient(offMic.userId)}
-            style={styles.offMic}
-          >
-            <RecipientAvatar recipient={offMic} compact />
-            <Text numberOfLines={1} style={styles.offMicName}>{offMic.nickname}</Text>
-          </Pressable>
-        ) : null}
         <Pressable
           accessibilityRole="checkbox"
-          accessibilityLabel="全麦"
-          accessibilityState={{ checked: fullMic, disabled: !micRecipients.length }}
-          disabled={!micRecipients.length}
+          accessibilityLabel="全部麦序"
+          accessibilityState={{ checked: fullMic, disabled: !micIds.length }}
+          disabled={!micIds.length}
           onPress={toggleFullMic}
           style={styles.recipient}
         >
           <View style={[styles.avatarRing, fullMic && styles.selectedRing]}>
             <View style={[styles.fullMicIcon, fullMic && styles.selectedIcon]}><Couch24Regular color="#FFF" /></View>
           </View>
-          <Text style={[styles.recipientName, fullMic && styles.selectedName]}>全麦</Text>
+          <Text style={[styles.recipientName, fullMic && styles.selectedName]}>全部麦序</Text>
         </Pressable>
-        {micRecipients.map((member) => {
+        {people.map((member) => {
           const selected = selectedIds.includes(member.userId);
           return (
             <Pressable
@@ -126,29 +113,29 @@ export function ChannelGiftPanel({
               onPress={() => toggleRecipient(member.userId)}
               style={styles.recipient}
             >
-              <View style={[styles.avatarRing, selected && !fullMic && styles.selectedRing]}>
+              <View style={[styles.avatarRing, selected && styles.selectedRing]}>
                 <RecipientAvatar recipient={member} />
               </View>
-              <Text numberOfLines={1} style={[styles.recipientName, selected && !fullMic && styles.selectedName]}>{member.nickname}</Text>
+              <Text numberOfLines={1} style={[styles.recipientName, selected && styles.selectedName]}>{member.nickname}</Text>
             </Pressable>
           );
         })}
-        {!offMic && !micRecipients.length ? <Text style={styles.empty}>暂无可赠送的成员</Text> : null}
+        {!people.length ? <Text style={styles.empty}>暂无可赠送的成员</Text> : null}
       </ScrollView>
     </View>
   );
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.panel}>
+    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.panel, !visible && styles.hidden]}>
       <PrivateGiftSheet
         ref={ref}
-        active={active && !memberLeft && !memberDeparted}
+        active={active && !memberLeft && !removedKey}
         token={token}
         senderId={sender.userId}
         senderName={sender.nickname}
         onClose={onClose}
         onRecharge={onRecharge}
-        room={{ roomId, source: initialRecipient ? "ROOM_MEMBER_CARD" : "ROOM_BAR", channel: true, senderAvatar: sender.avatar, recipients, recipientBar, bottomInset: 0, giftOriginRef, onSendStart, onSent }}
+        room={{ roomId, roomVersion, source: initialRecipient ? "ROOM_MEMBER_CARD" : "ROOM_BAR", channel: true, senderAvatar: sender.avatar, recipients, recipientBar, bottomInset: 0, giftOriginRef, onSendStart, onSent, onPrepare }}
       />
       <AppPrompt
         visible={active && memberLeft}
@@ -163,12 +150,13 @@ export function ChannelGiftPanel({
   );
 }
 
-function RecipientAvatar({ recipient, compact }: { recipient: RoomGiftRecipient; compact?: boolean }) {
-  return <Image source={recipient.avatar ? { uri: recipient.avatar } : defaultAvatar} style={compact ? styles.compactAvatar : styles.avatar} contentFit="cover" />;
+function RecipientAvatar({ recipient }: { recipient: RoomGiftRecipient }) {
+  return <Image source={recipient.avatar ? { uri: recipient.avatar } : defaultAvatar} style={styles.avatar} contentFit="cover" />;
 }
 
 const styles = StyleSheet.create({
   panel: { flexShrink: 1 },
+  hidden: { display: "none" },
   recipientBar: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#FFFFFF26" },
   recipientList: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, gap: 8, alignItems: "center" },
   recipient: { width: 49, alignItems: "center" },
@@ -179,8 +167,5 @@ const styles = StyleSheet.create({
   selectedIcon: { backgroundColor: accent },
   recipientName: { color: "#FFF", fontSize: 10, lineHeight: 14, paddingHorizontal: 4, borderRadius: 7, overflow: "hidden", backgroundColor: "#62636A", marginTop: -7, maxWidth: 49 },
   selectedName: { backgroundColor: accent },
-  offMic: { flexDirection: "row", maxWidth: 116, alignItems: "center", borderRadius: 17, borderWidth: 1, borderColor: accent, padding: 3, paddingRight: 8, gap: 4 },
-  offMicName: { color: "#FFF", fontSize: 11, lineHeight: 16, flexShrink: 1 },
-  compactAvatar: { width: 24, height: 24, borderRadius: 12 },
   empty: { color: "#A6A6AD", fontSize: 12, lineHeight: 18 },
 });

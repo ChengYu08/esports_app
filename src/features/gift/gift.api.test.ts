@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/core/network/api-client";
-import { fetchGiftBalance, fetchPrivateGiftShop, GiftSendRejectedError, sendGift, sendPrivateGift } from "./gift.api";
+import { fetchGiftBalance, fetchGiftWalletDetails, fetchPrivateGiftShop, GiftSendRejectedError, nextGiftPage, sendGift, sendPrivateGift } from "./gift.api";
 
 vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
 
@@ -80,4 +80,51 @@ it("陪玩主页跳入私聊后首次送礼使用主页来源", async () => {
   request.mockResolvedValue({ code: "SUCCESS", data: { successCount: 1, results: [{ receiverId: action.receiverId, orderId: "91" }] } });
   await expect(sendPrivateGift("token", { ...action, source: "PERSONAL_HOME" })).resolves.toBe("91");
   expect(request.mock.calls[0]?.[1]?.body).toMatchObject({ action: { source: "PERSONAL_HOME", shopType: "IM" } });
+});
+
+describe("钱包明细与 PC 的可用竹子口径一致", () => {
+  it.each(["ALL", "INCOME", "EXPENSE"] as const)("竹子 %s 筛选使用服务端已排除待结算的分页接口", async (direction) => {
+    request.mockResolvedValue({ code: "SUCCESS", data: { total: 0, records: [] } });
+    const signal = new AbortController().signal;
+    await expect(fetchGiftWalletDetails("token", "BAMBOO", direction, 2, signal)).resolves.toEqual({ total: 0, records: [] });
+    expect(request).toHaveBeenCalledExactlyOnceWith("/client/v1/companion/wallet/detail/page", {
+      method: "POST", token: "token", signal, body: { page: 2, pageSize: 20, action: { direction } },
+    });
+  });
+
+  it("保留已结算收入、兑换支出的金额方向和服务端分页总数", async () => {
+    request.mockResolvedValue({ code: "SUCCESS", data: { total: 3, records: [
+      { transactionType: "BAMBOO_EXCHANGE", transactionTypeDesc: "竹子兑换", amount: "-100.00", createTime: "2026-11-26T16:20:00" },
+      { transactionType: "GIFT_REWARD_SETTLEMENT", transactionTypeDesc: "礼物结算到账", amount: "3603.60", createTime: "2026-11-26T16:10:00" },
+    ] } });
+    const page = await fetchGiftWalletDetails("token", "BAMBOO", "ALL", 1);
+    expect(page).toEqual({ total: 3, records: [
+      { type: "BAMBOO_EXCHANGE", typeLabel: "竹子兑换", sourceInfo: "竹子兑换", direction: "EXPENSE", amountChange: "-100.00", time: "2026-11-26T16:20:00" },
+      { type: "GIFT_REWARD_SETTLEMENT", typeLabel: "礼物结算到账", sourceInfo: "礼物结算到账", direction: "INCOME", amountChange: "3603.60", time: "2026-11-26T16:10:00" },
+    ] });
+    expect(nextGiftPage(page, [page])).toBe(2);
+    const last = { total: 3, records: [page.records![1]] };
+    expect(nextGiftPage(last, [page, last])).toBeUndefined();
+  });
+
+  it("只有待结算竹子时使用空明细，不回退查询包含待结算的接口", async () => {
+    request.mockResolvedValueOnce({ code: "SUCCESS", data: { total: 0, records: [] } });
+    const page = await fetchGiftWalletDetails("token", "BAMBOO", "ALL", 1);
+    expect(page.records).toEqual([]);
+    expect(nextGiftPage(page, [page])).toBeUndefined();
+    expect(request).toHaveBeenCalledOnce();
+    request.mockReset().mockResolvedValueOnce({ code: "FAILED", info: "明细暂时不可用" });
+    await expect(fetchGiftWalletDetails("token", "BAMBOO", "ALL", 1)).rejects.toThrow("明细暂时不可用");
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("钻石明细沿用原接口和收支字段", async () => {
+    const data = { total: 1, records: [{ type: "GIFT_EXPENSE", direction: "EXPENSE", amountChange: "6", time: "2026-11-26T16:00:00" }] };
+    request.mockResolvedValue({ code: "SUCCESS", data });
+    await expect(fetchGiftWalletDetails("token", "DIAMOND", "EXPENSE", 1)).resolves.toEqual(data);
+    expect(request).toHaveBeenCalledExactlyOnceWith("/client/v1/gift/wallet/detail/page", {
+      method: "POST", token: "token", signal: undefined,
+      body: { page: 1, pageSize: 20, action: { currency: "DIAMOND", direction: "EXPENSE" } },
+    });
+  });
 });

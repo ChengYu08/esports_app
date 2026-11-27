@@ -34,7 +34,7 @@ export default function WalletDetailsScreen() {
   const direction = filter === "收入" ? "INCOME" : filter === "支出" ? "EXPENSE" : "ALL";
   const canView = Boolean(token && userId);
   const query = useInfiniteQuery({
-    queryKey: ["gift", "wallet-details", token, currencyCode, direction],
+    queryKey: ["gift", "wallet-details", token, currencyCode, direction, diamond ? "all" : "available"],
     initialPageParam: 1,
     queryFn: ({ signal, pageParam }) => fetchGiftWalletDetails(token!, currencyCode, direction, pageParam, signal),
     getNextPageParam: nextGiftPage,
@@ -42,7 +42,7 @@ export default function WalletDetailsScreen() {
   });
   const visible = query.data?.pages.flatMap((page, pageIndex) => page.records?.map((entry, index) => {
     const amount = Number(entry.amountChange);
-    const type = walletTypes[entry.type] || "其他";
+    const type = entry.typeLabel || walletTypes[entry.type] || "其他";
     return {
       id: `${pageIndex}:${index}:${entry.time}`,
       title: entry.sourceInfo?.trim() || type,
@@ -118,7 +118,6 @@ export default function WalletDetailsScreen() {
 const walletTypes: Record<string, string> = {
   GIFT_EXPENSE: "送礼支出",
   GIFT_REWARD: "收礼入账",
-  GIFT_REWARD_PENDING: "收礼待结算",
   BAMBOO_EXCHANGE: "竹子兑换",
   RECHARGE: "钻石充值",
   WITHDRAW: "竹子提现",

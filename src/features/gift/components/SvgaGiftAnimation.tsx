@@ -9,6 +9,8 @@ const PLAYBACK_TIMEOUT_MS = 30_000;
 
 type Props = {
   url: string;
+  playbackId?: string;
+  active?: boolean;
   onStarted?: () => void;
   onFinished: () => void;
   onUnavailable: () => void;
@@ -18,21 +20,26 @@ export function SvgaGiftAnimation(props: Props) {
   return <SvgaGiftPlayer key={props.url} {...props} />;
 }
 
-function SvgaGiftPlayer({ url, onStarted, onFinished, onUnavailable }: Props) {
+function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFinished, onUnavailable }: Props) {
   const [html, setHtml] = useState<string | undefined>(() => getCachedSvgaDocument(url));
   const source = useMemo(() => html ? { html } : undefined, [html]);
-  const state = useRef<"loading" | "playing" | "settled">("loading");
+  const webview = useRef<WebView>(null);
+  const ready = useRef(false);
+  const unavailable = useRef(false);
+  const playback = useRef<{ id: string; requested: boolean; started: boolean; settled: boolean; player?: WebView } | undefined>(undefined);
+  const loadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const callbacks = useRef({ onStarted, onFinished, onUnavailable });
   useEffect(() => {
     callbacks.current = { onStarted, onFinished, onUnavailable };
   }, [onStarted, onFinished, onUnavailable]);
   const settle = useCallback((failed: boolean) => {
-    if (state.current === "settled") {
+    const current = playback.current;
+    if (!current || current.settled) {
       return;
     }
-    const useFallback = failed && state.current === "loading";
-    state.current = "settled";
+    const useFallback = failed && !current.started;
+    current.settled = true;
     clearTimeout(timer.current);
     if (useFallback) {
       callbacks.current.onUnavailable();
@@ -40,34 +47,90 @@ function SvgaGiftPlayer({ url, onStarted, onFinished, onUnavailable }: Props) {
       callbacks.current.onFinished();
     }
   }, []);
+  const fail = useCallback(() => {
+    unavailable.current = true;
+    clearTimeout(loadTimer.current);
+    settle(true);
+  }, [settle]);
+  const start = useCallback(() => {
+    const current = playback.current;
+    if (!ready.current || !current || current.requested || current.settled || !webview.current) {
+      return;
+    }
+    clearTimeout(timer.current);
+    current.requested = true;
+    current.player = webview.current;
+    timer.current = setTimeout(fail, LOAD_TIMEOUT_MS);
+    current.player.injectJavaScript(`window.__giftPlayback?.play(${JSON.stringify(current.id)}); true;`);
+  }, [fail]);
 
   useEffect(() => {
-    let active = true;
-    timer.current = setTimeout(() => settle(true), LOAD_TIMEOUT_MS);
+    let mounted = true;
+    loadTimer.current = setTimeout(fail, LOAD_TIMEOUT_MS);
     loadSvgaDocument(url).then((document) => {
-      if (active && state.current === "loading") {
+      if (mounted && !unavailable.current) {
         setHtml(document);
       }
     }).catch(() => {
-      if (active) {
-        settle(true);
+      if (mounted) {
+        fail();
       }
     });
     return () => {
       // 下载由预加载与播放共享；关闭当前舞台不能取消其他使用者的素材请求。
-      active = false;
+      mounted = false;
+      clearTimeout(loadTimer.current);
       clearTimeout(timer.current);
     };
-  }, [settle, url]);
+  }, [fail, url]);
+
+  useEffect(() => {
+    // 空闲时保持解码后的 WebView，切换订单只发送播放命令，不重新解析大文件。
+    const current: typeof playback.current = active ? { id: playbackId, requested: false, started: false, settled: false } : undefined;
+    playback.current = current;
+    if (active) {
+      if (unavailable.current) {
+        settle(true);
+      } else {
+        start();
+      }
+    }
+    return () => {
+      playback.current = undefined;
+      clearTimeout(timer.current);
+      current?.player?.injectJavaScript("window.__giftPlayback?.stop(); true;");
+    };
+  }, [active, playbackId, settle, start]);
 
   function handleMessage({ nativeEvent }: WebViewMessageEvent) {
-    if (nativeEvent.data === "started" && state.current === "loading") {
+    let message: { type?: string; id?: string };
+    try {
+      message = JSON.parse(nativeEvent.data);
+    } catch {
+      return;
+    }
+    if (message?.type === "ready" && !unavailable.current) {
+      clearTimeout(loadTimer.current);
+      ready.current = true;
+      start();
+      return;
+    }
+    if (message?.type === "unavailable") {
+      fail();
+      return;
+    }
+    const current = playback.current;
+    // 已结束或已取消批次的晚到消息不能推进下一批礼物。
+    if (!current || current.settled || message?.id !== current.id) {
+      return;
+    }
+    if (message.type === "started" && !current.started) {
       clearTimeout(timer.current);
-      state.current = "playing";
+      current.started = true;
       timer.current = setTimeout(() => settle(false), PLAYBACK_TIMEOUT_MS);
       callbacks.current.onStarted?.();
-    } else if (nativeEvent.data === "finished" || nativeEvent.data === "unavailable") {
-      settle(nativeEvent.data === "unavailable");
+    } else if (message.type === "finished") {
+      settle(false);
     }
   }
 
@@ -76,6 +139,7 @@ function SvgaGiftPlayer({ url, onStarted, onFinished, onUnavailable }: Props) {
   }
   return (
     <WebView
+      ref={webview}
       source={source}
       style={styles.webview}
       containerStyle={StyleSheet.absoluteFill}
@@ -83,9 +147,9 @@ function SvgaGiftPlayer({ url, onStarted, onFinished, onUnavailable }: Props) {
       onShouldStartLoadWithRequest={({ url }) => url === "about:blank"}
       scrollEnabled={false}
       onMessage={handleMessage}
-      onError={() => settle(true)}
-      onContentProcessDidTerminate={() => settle(true)}
-      onRenderProcessGone={() => settle(true)}
+      onError={fail}
+      onContentProcessDidTerminate={fail}
+      onRenderProcessGone={fail}
     />
   );
 }

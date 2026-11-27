@@ -13,22 +13,43 @@ export function createSvgaGiftDocument(base64: string) {
   <div id="stage"></div>
   <script>${player.source}</script>
   <script>
-    const report = (state) => window.ReactNativeWebView.postMessage(state);
+    const report = (type, id) => window.ReactNativeWebView.postMessage(JSON.stringify({ type, id }));
     try {
       const player = new SVGA.Player('#stage');
       player.loops = 1;
       player.setContentMode('AspectFit');
-      player.onFinished(() => report('finished'));
+      let playbackId;
       let started = false;
+      player.onFinished(() => {
+        if (playbackId) {
+          const id = playbackId;
+          playbackId = undefined;
+          report('finished', id);
+        }
+      });
       player.onFrame(() => {
-        if (!started) {
+        if (playbackId && !started) {
           started = true;
-          report('started');
+          report('started', playbackId);
         }
       });
       new SVGA.Parser().load('data:application/octet-stream;base64,' + ${JSON.stringify(base64)}, (video) => {
         player.setVideoItem(video);
-        player.startAnimation();
+        player.clear();
+        // 选礼阶段只解析素材；实际赠送通过批次 ID 启动，连送复用同一个播放器。
+        window.__giftPlayback = {
+          play(id) {
+            player.stopAnimation(true);
+            playbackId = id;
+            started = false;
+            player.startAnimation();
+          },
+          stop() {
+            playbackId = undefined;
+            player.stopAnimation(true);
+          }
+        };
+        report('ready');
       }, () => report('unavailable'));
     } catch {
       report('unavailable');

@@ -82,7 +82,7 @@ export default function MineScreen() {
 
   const userId = user?.id;
   const giftWallet = useGiftWallet();
-  const bambooBalance = giftWallet.data?.bambooBalance ?? null;
+  const bambooBalance = giftWallet.data?.availableBamboo ?? null;
   const diamondBalance = giftWallet.data?.diamondBalance ?? user?.starBalance ?? null;
 
   useFocusEffect(

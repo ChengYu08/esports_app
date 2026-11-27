@@ -313,10 +313,42 @@ export async function fetchRoomGiftRecords(token: string, roomId: string, page: 
   };
 }
 
-export function fetchGiftWalletDetails(
+type GiftWalletDetail = {
+  time: string;
+  direction: "INCOME" | "EXPENSE";
+  type: string;
+  typeLabel?: string;
+  sourceInfo?: string;
+  amountChange: Numeric;
+};
+type BambooWalletDetail = {
+  createTime?: string;
+  transactionType?: string;
+  transactionTypeDesc?: string;
+  amount?: Numeric;
+};
+
+export async function fetchGiftWalletDetails(
   token: string, currency: "DIAMOND" | "BAMBOO", direction: "ALL" | "INCOME" | "EXPENSE", page: number, signal?: AbortSignal,
-) {
-  return fetchGiftPage<{ time: string; direction: "INCOME" | "EXPENSE"; type: string; sourceInfo?: string; amountChange: Numeric }>(
+): Promise<GiftPage<GiftWalletDetail>> {
+  if (currency === "BAMBOO") {
+    // 与 PC 共用可用竹子流水接口，由服务端排除待结算记录，保持筛选与分页总数一致。
+    const result = await fetchGiftPage<BambooWalletDetail>(
+      token, "/client/v1/companion/wallet/detail/page", page, { direction }, signal,
+    );
+    return {
+      total: result.total,
+      records: (result.records ?? []).map((entry) => ({
+        time: entry.createTime ?? "",
+        direction: Number(entry.amount) < 0 ? "EXPENSE" : "INCOME",
+        type: entry.transactionType ?? "",
+        typeLabel: entry.transactionTypeDesc,
+        sourceInfo: entry.transactionTypeDesc,
+        amountChange: entry.amount ?? 0,
+      })),
+    };
+  }
+  return fetchGiftPage<GiftWalletDetail>(
     token, "/client/v1/gift/wallet/detail/page", page, { currency, direction }, signal,
   );
 }

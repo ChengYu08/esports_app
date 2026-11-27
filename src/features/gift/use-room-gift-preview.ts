@@ -2,7 +2,7 @@ import { useCallback, useState, type RefObject } from "react";
 import type { View } from "react-native";
 
 import { measureGiftPoint, type RoomGiftPlaybackEntry } from "./components/RoomGiftPlayback";
-import type { RoomGiftOrder } from "./gift.api";
+import type { RoomGiftOrder, ShopGift } from "./gift.api";
 
 const EMPTY_ENTRIES: RoomGiftPlaybackEntry[] = [];
 const EMPTY_IDS: ReadonlySet<string> = new Set();
@@ -21,12 +21,19 @@ function rememberPreviewId(previous: ReadonlySet<string>, id: string) {
 
 /** 请求发起时预览轨迹和特效；公屏与订单仍只接收服务端确认的结果。 */
 export function useRoomGiftPreview(roomKey: string, originRef: RefObject<View | null>) {
+  const [prepared, setPrepared] = useState<{ key: string; gift: ShopGift }>();
   const [history, setHistory] = useState<{
     key: string; entries: RoomGiftPlaybackEntry[]; ids: ReadonlySet<string>; effectIds: ReadonlySet<string>;
   }>();
   if (history && history.key !== roomKey) {
     setHistory(undefined);
   }
+  if (prepared && prepared.key !== roomKey) {
+    setPrepared(undefined);
+  }
+  const prepare = useCallback((gift?: ShopGift) => {
+    setPrepared(gift?.mobileAnimationUrl && roomKey ? { key: roomKey, gift } : undefined);
+  }, [roomKey]);
   const finish = useCallback((id: string) => {
     setHistory((current) => current?.key === roomKey
       ? { ...current, entries: current.entries.filter(({ order }) => order.id !== id) } : current);
@@ -63,9 +70,10 @@ export function useRoomGiftPreview(roomKey: string, originRef: RefObject<View | 
     return () => finish(order.id);
   }, [finish, originRef, roomKey]);
   return {
+    preparedGift: prepared?.key === roomKey ? prepared.gift : undefined,
     entries: history?.key === roomKey ? history.entries : EMPTY_ENTRIES,
     ids: history?.key === roomKey ? history.ids : EMPTY_IDS,
     effectIds: history?.key === roomKey ? history.effectIds : EMPTY_IDS,
-    start, finish, markStarted, markEffectFinished,
+    start, finish, markStarted, markEffectFinished, prepare,
   };
 }

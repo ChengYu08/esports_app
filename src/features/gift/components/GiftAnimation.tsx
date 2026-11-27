@@ -23,39 +23,42 @@ const voiceRoomViewports = StyleSheet.create<Record<GiftAnimationSize, ViewStyle
 });
 
 type PlaybackGift = Pick<GiftChatMessage, "id" | "iconUrl" | "mobileAnimationUrl" | "animationSize">;
-type PlaybackProps = { gift: PlaybackGift; onStarted?: () => void; onFinished: () => void };
+type PlaybackProps = { gift: PlaybackGift; active?: boolean; onStarted?: () => void; onFinished: () => void; onSkip?: () => void };
 type GiftScene = "private-chat" | "voice-room" | "channel-room";
 
-export function GiftAnimation({ gift, onStarted, onFinished, scene = "private-chat" }: PlaybackProps & { scene?: GiftScene }) {
+export function GiftAnimation({ gift, active = true, onStarted, onFinished, onSkip, scene = "private-chat" }: PlaybackProps & { scene?: GiftScene }) {
   const viewports = scene === "voice-room" ? voiceRoomViewports : privateChatViewports;
   return (
     <GiftPlayback
-      key={gift.id}
+      key={scene === "private-chat" ? gift.id : gift.mobileAnimationUrl ?? gift.id}
       gift={gift}
-      viewport={viewports[gift.animationSize ?? "SMALL"] ?? viewports.SMALL}
+      active={active}
+      viewport={scene !== "private-chat" && !gift.mobileAnimationUrl
+        ? styles.lightweightViewport : viewports[gift.animationSize ?? "SMALL"] ?? viewports.SMALL}
       onStarted={onStarted}
       onFinished={onFinished}
+      onSkip={onSkip}
     />
   );
 }
 
-function GiftPlayback({ gift, viewport, onStarted, onFinished }: PlaybackProps & { viewport: ViewStyle }) {
+function GiftPlayback({ gift, viewport, active = true, onStarted, onFinished, onSkip }: PlaybackProps & { viewport: ViewStyle }) {
   const [failed, setFailed] = useState(false);
   const showFallback = useCallback(() => setFailed(true), []);
   const mobileAnimationUrl = !failed && Platform.OS !== "web" ? gift.mobileAnimationUrl : undefined;
 
   return (
-    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.stage]}>
+    <View pointerEvents={active ? "box-none" : "none"} style={[StyleSheet.absoluteFill, styles.stage, !active && styles.preparing]}>
       <View pointerEvents="none" style={[styles.viewport, viewport]}>
         {mobileAnimationUrl ? (
-          <SvgaGiftAnimation url={mobileAnimationUrl} onStarted={onStarted} onFinished={onFinished} onUnavailable={showFallback} />
-        ) : (
-          <StaticGiftEffect gift={gift} onStarted={onStarted} onFinished={onFinished} />
-        )}
+          <SvgaGiftAnimation url={mobileAnimationUrl} playbackId={gift.id} active={active} onStarted={onStarted} onFinished={onFinished} onUnavailable={showFallback} />
+        ) : active ? (
+          <StaticGiftEffect key={gift.id} gift={gift} onStarted={onStarted} onFinished={onFinished} />
+        ) : null}
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="跳过礼物动效" onPress={onFinished} style={styles.skip}>
+      {active ? <Pressable accessibilityRole="button" accessibilityLabel="跳过礼物动效" onPress={onSkip ?? onFinished} style={styles.skip}>
         <Text style={styles.skipText}>跳过</Text>
-      </Pressable>
+      </Pressable> : null}
     </View>
   );
 }
@@ -85,15 +88,15 @@ export function StaticGiftEffect({ gift, onStarted, onFinished }: PlaybackProps)
   return (
     <Animated.View
       pointerEvents="none"
-      style={{
+      style={[styles.staticStage, {
         opacity: progress.interpolate({ inputRange: [0, 0.15, 0.72, 1], outputRange: [0, 1, 1, 0] }),
         transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [12, -12] }) }],
-      }}
+      }]}
     >
       {source && !failed ? (
         <Image source={source} contentFit="contain" onError={() => setFailed(true)} style={styles.staticGift} />
       ) : (
-        <GiftRegular color={colors.brand} width={72} height={72} />
+        <GiftRegular color={colors.brand} width="100%" height="100%" />
       )}
     </Animated.View>
   );
@@ -101,8 +104,12 @@ export function StaticGiftEffect({ gift, onStarted, onFinished }: PlaybackProps)
 
 const styles = StyleSheet.create({
   stage: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  preparing: { opacity: 0 },
   viewport: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  staticGift: { width: 88, height: 88 },
+  lightweightViewport: { width: 96, height: 96, overflow: "visible" },
+  // 降级图片与缺图图标也填满当前规格的画布，不能把中屏和大屏都固定成 88px。
+  staticStage: { width: "100%", height: "100%", alignItems: "center", justifyContent: "center" },
+  staticGift: { width: "100%", height: "100%" },
   skip: { position: "absolute", top: 8, right: 12, paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: "#00000066" },
   skipText: { color: "#FFFFFF", fontSize: 12 },
 });

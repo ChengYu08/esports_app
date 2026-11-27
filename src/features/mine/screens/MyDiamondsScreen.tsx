@@ -1,7 +1,7 @@
 import { useGiftWallet } from "@/features/gift/use-gift-wallet";
 import { EmptyState } from "@/shared/ui/AsyncStates";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
-import { showGlobalToast } from "@/shared/ui/app-toast";
+import { showSuccessToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
 import { router } from "expo-router";
 import { useState } from "react";
@@ -18,7 +18,7 @@ export default function MyDiamondsScreen() {
   const userId = useAuthStore((state) => state.user?.id) ?? "";
   const cachedBalance = useAuthStore((state) => state.user?.starBalance);
   const wallet = useGiftWallet();
-  const bambooBalance = wallet.data?.bambooBalance ?? null;
+  const bambooBalance = wallet.data?.availableBamboo ?? null;
   const exchangeBalance = wallet.data?.availableBamboo;
   const [exchangeUserId, setExchangeUserId] = useState<string | null>(null);
 
@@ -52,9 +52,9 @@ export default function MyDiamondsScreen() {
           balance={exchangeBalance}
           token={token}
           onClose={closeExchange}
-          onSuccess={() => {
+          onSuccess={(diamondAmount) => {
             closeExchange();
-            showGlobalToast("兑换成功");
+            showSuccessToast(`兑换成功，到账 ${diamondAmount} 钻石`, { duration: 5000 });
           }}
         />
       ) : null}

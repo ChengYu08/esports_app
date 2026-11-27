@@ -1368,6 +1368,7 @@ export default function VoiceRoomScreen() {
             onRecharge={openRoomGiftRecharge}
             onSent={roomGifts.acceptGift}
             onSendStart={giftPreview.start}
+            onPrepare={giftPreview.prepare}
           />
         ) : (
           <VoiceRoomToolbar
@@ -1408,6 +1409,7 @@ export default function VoiceRoomScreen() {
             key={`gift-playback:${roomGiftKey}`}
             entries={roomGiftEntries}
             previewEntries={giftPreview.entries}
+            preparedGift={giftPreview.preparedGift}
             previewedIds={giftPreview.ids}
             previewedEffectIds={giftPreview.effectIds}
             onPreviewStarted={giftPreview.markStarted}

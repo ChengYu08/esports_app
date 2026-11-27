@@ -15,6 +15,7 @@ const url = "https://example.test/gift.svga";
 const finished = vi.fn();
 const started = vi.fn();
 const unavailable = vi.fn();
+const inject = vi.fn();
 let renderer: ReactTestRenderer | undefined;
 
 beforeEach(() => {
@@ -24,6 +25,7 @@ beforeEach(() => {
   finished.mockClear();
   started.mockClear();
   unavailable.mockClear();
+  inject.mockClear();
 });
 afterEach(async () => {
   await act(async () => { renderer?.unmount(); });
@@ -31,11 +33,13 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-async function mount() {
-  await act(async () => { renderer = create(<SvgaGiftAnimation url={url} onStarted={started} onFinished={finished} onUnavailable={unavailable} />); });
+async function mount(active = true) {
+  await act(async () => { renderer = create(<SvgaGiftAnimation url={url} active={active} onStarted={started} onFinished={finished} onUnavailable={unavailable} />, {
+    createNodeMock: () => ({ injectJavaScript: inject }),
+  }); });
 }
-function message(data: string) {
-  act(() => { renderer!.root.findByType(WebView).props.onMessage({ nativeEvent: { data } }); });
+function message(type: string, id = url) {
+  act(() => { renderer!.root.findByType(WebView).props.onMessage({ nativeEvent: { data: JSON.stringify({ type, id }) } }); });
 }
 
 describe("SVGA 缓存播放", () => {
@@ -44,6 +48,7 @@ describe("SVGA 缓存播放", () => {
     await mount();
     expect(renderer!.root.findByType(WebView).props.source).toEqual({ html: "cached-html" });
     expect(started).not.toHaveBeenCalled();
+    message("ready");
     message("started");
     message("started");
     expect(started).toHaveBeenCalledOnce();
@@ -59,6 +64,7 @@ describe("SVGA 缓存播放", () => {
     cached.set(url, "cached-html");
     await mount();
     const source = renderer!.root.findByType(WebView).props.source;
+    message("ready");
     message("started");
     const nextFinished = vi.fn();
     await act(async () => { renderer!.update(<SvgaGiftAnimation url={url} onFinished={nextFinished} onUnavailable={vi.fn()} />); });
@@ -100,9 +106,63 @@ describe("SVGA 缓存播放", () => {
       renderer!.update(<SvgaGiftAnimation url="https://example.test/next.svga" onFinished={finished} onUnavailable={unavailable} />);
     });
     expect(renderer!.root.findByType(WebView).props.source.html).toBe("next-html");
-    message("started");
-    message("finished");
+    message("ready");
+    message("started", "https://example.test/next.svga");
+    message("finished", "https://example.test/next.svga");
     expect(finished).toHaveBeenCalledOnce();
     expect(unavailable).toHaveBeenCalledOnce();
+  });
+
+  it("选礼预热不播放，点击赠送和后续轮次复用同一个 WebView 与解码结果", async () => {
+    cached.set(url, "cached-html");
+    await mount(false);
+    const node = renderer!.root.findByType(WebView);
+    const source = node.props.source;
+    message("ready");
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(inject).not.toHaveBeenCalled();
+    expect(started).not.toHaveBeenCalled();
+    expect(unavailable).not.toHaveBeenCalled();
+    for (const id of ["batch", "batch:round:1", "next-batch"]) {
+      await act(async () => { renderer!.update(<SvgaGiftAnimation url={url} playbackId={id} onStarted={started} onFinished={finished} onUnavailable={unavailable} />); });
+      expect(renderer!.root.findByType(WebView)).toBe(node);
+      expect(node.props.source).toBe(source);
+      expect(inject).toHaveBeenLastCalledWith(`window.__giftPlayback?.play(${JSON.stringify(id)}); true;`);
+      message("started", id);
+      message("finished", id);
+    }
+    expect(load).toHaveBeenCalledOnce();
+    expect(started).toHaveBeenCalledTimes(3);
+    expect(finished).toHaveBeenCalledTimes(3);
+    expect(unavailable).not.toHaveBeenCalled();
+  });
+
+  it("取消及下一轮开始后忽略上轮晚到的首帧与完成事件", async () => {
+    cached.set(url, "cached-html");
+    await mount();
+    message("ready");
+    message("started");
+    await act(async () => { renderer!.update(<SvgaGiftAnimation url={url} active={false} onStarted={started} onFinished={finished} onUnavailable={unavailable} />); });
+    expect(inject).toHaveBeenLastCalledWith("window.__giftPlayback?.stop(); true;");
+    message("finished");
+    expect(finished).not.toHaveBeenCalled();
+    await act(async () => { renderer!.update(<SvgaGiftAnimation url={url} playbackId="second" onStarted={started} onFinished={finished} onUnavailable={unavailable} />); });
+    message("started");
+    message("finished");
+    expect(started).toHaveBeenCalledOnce();
+    expect(finished).not.toHaveBeenCalled();
+    message("started", "second");
+    message("finished", "second");
+    expect(started).toHaveBeenCalledTimes(2);
+    expect(finished).toHaveBeenCalledOnce();
+  });
+
+  it("后台预热失败不触发动画，真正赠送时才启用原有降级", async () => {
+    await mount(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(unavailable).not.toHaveBeenCalled();
+    await act(async () => { renderer!.update(<SvgaGiftAnimation url={url} playbackId="send" onFinished={finished} onUnavailable={unavailable} />); });
+    expect(unavailable).toHaveBeenCalledOnce();
+    expect(finished).not.toHaveBeenCalled();
   });
 });

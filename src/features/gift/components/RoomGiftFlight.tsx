@@ -34,16 +34,16 @@ export function RoomGiftFlight({ from, to, imageUrl }: { from: GiftPoint; to: Gi
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <Animated.View style={[styles.mover, { transform: [
-        { translateX: travel.interpolate({ inputRange: GIFT_FLIGHT_STEPS, outputRange: points.map(({ x }) => x), extrapolate: "clamp" }) },
-        { translateY: travel.interpolate({ inputRange: GIFT_FLIGHT_STEPS, outputRange: points.map(({ y }) => y), extrapolate: "clamp" }) },
-      ] }]}>
-        <Animated.View style={[styles.main, {
-          opacity: arrival.interpolate({ inputRange: [0, 0.06, 0.67, 1], outputRange: [0, 1, 1, 0] }),
-          transform: [{ scale: arrival.interpolate({ inputRange: [0, 0.06, 0.67, 1], outputRange: [0.5, 0.6, 1, 1.72] }) }],
-        }]}>
-          <Image source={imageUrl} style={styles.picture} contentFit="contain" />
-        </Animated.View>
+      {/* 位移与缩放使用同一实体视图，避免零尺寸父层叠加原生变换导致飞行偏移。 */}
+      <Animated.View style={[styles.main, {
+        opacity: arrival.interpolate({ inputRange: [0, 0.06, 0.67, 1], outputRange: [0, 1, 1, 0] }),
+        transform: [
+          { translateX: travel.interpolate({ inputRange: GIFT_FLIGHT_STEPS, outputRange: points.map(({ x }) => x), extrapolate: "clamp" }) },
+          { translateY: travel.interpolate({ inputRange: GIFT_FLIGHT_STEPS, outputRange: points.map(({ y }) => y), extrapolate: "clamp" }) },
+          { scale: arrival.interpolate({ inputRange: [0, 0.06, 0.67, 1], outputRange: [0.5, 0.6, 1, 1.72] }) },
+        ],
+      }]}>
+        <Image source={imageUrl} style={styles.picture} contentFit="contain" />
       </Animated.View>
       {halos.map((halo, index) => {
         const direction = giftHaloDirection(index);
@@ -68,8 +68,7 @@ export function RoomGiftFlight({ from, to, imageUrl }: { from: GiftPoint; to: Gi
 }
 
 const styles = StyleSheet.create({
-  mover: { position: "absolute", top: 0, left: 0, width: 0, height: 0 },
-  main: { position: "absolute", left: -34, top: -34, shadowColor: "#000000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.28, shadowRadius: 8 },
+  main: { position: "absolute", left: -34, top: -34, width: 68, height: 68, shadowColor: "#000000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.28, shadowRadius: 8 },
   picture: { width: 68, height: 68 },
   halo: {
     position: "absolute", width: GIFT_HALO_SIZE, height: GIFT_HALO_SIZE,

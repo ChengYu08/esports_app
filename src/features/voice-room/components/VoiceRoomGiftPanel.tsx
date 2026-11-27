@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type ComponentProps, type Ref, type React
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { PrivateGiftSheet, type PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
-import type { RoomGiftOrder, RoomGiftRecipient } from "@/features/gift/gift.api";
+import type { RoomGiftOrder, RoomGiftRecipient, ShopGift } from "@/features/gift/gift.api";
 import { colors } from "@/shared/theme/tokens";
 import { showToast } from "@/shared/ui/app-toast";
 
@@ -19,11 +19,12 @@ type VoiceRoomGiftPanelProps = Pick<ComponentProps<typeof PrivateGiftSheet>, "ac
   initialRecipientId?: string;
   bottomInset: number;
   onSendStart?: (order: RoomGiftOrder) => (() => void) | undefined;
+  onPrepare?: (gift?: ShopGift) => void;
   onSent: (order: RoomGiftOrder) => void;
 };
 
 export function VoiceRoomGiftPanel({
-  ref, giftOriginRef, roomId, sender, members, initialRecipientId, bottomInset, active, token, onClose, onRecharge, onSendStart, onSent,
+  ref, giftOriginRef, roomId, sender, members, initialRecipientId, bottomInset, active, token, onClose, onRecharge, onSendStart, onSent, onPrepare,
 }: VoiceRoomGiftPanelProps) {
   const recipients = useMemo(() => {
     const unique = new Map<string, RoomGiftRecipient>();
@@ -83,7 +84,6 @@ export function VoiceRoomGiftPanel({
             key={recipient.userId}
             label={recipient.nickname}
             selected={selected.some((item) => item.userId === recipient.userId)}
-            showSelection={!allSelected}
             onPress={() => toggleRecipient(recipient)}
           >
             <Image
@@ -108,22 +108,21 @@ export function VoiceRoomGiftPanel({
         senderName={sender.nickname}
         onClose={onClose}
         onRecharge={onRecharge}
-        room={{ roomId, source: initialRecipientId ? "ROOM_MEMBER_CARD" : "ROOM_BAR", senderAvatar: sender.avatar, recipients: selected, recipientBar, bottomInset, giftOriginRef, onSendStart, onSent }}
+        room={{ roomId, source: initialRecipientId ? "ROOM_MEMBER_CARD" : "ROOM_BAR", senderAvatar: sender.avatar, recipients: selected, recipientBar, bottomInset, giftOriginRef, onSendStart, onSent, onPrepare }}
       />
     </KeyboardAvoidingView>
   );
 }
 
 function RecipientOption({
-  label, selected, showSelection = true, disabled, onPress, children,
-}: { label: string; selected: boolean; showSelection?: boolean; disabled?: boolean; onPress: () => void; children: ReactNode }) {
-  const highlighted = selected && showSelection;
+  label, selected, disabled, onPress, children,
+}: { label: string; selected: boolean; disabled?: boolean; onPress: () => void; children: ReactNode }) {
   return (
     <Pressable accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked: selected, disabled }} disabled={disabled} onPress={onPress} style={styles.option}>
-      <View style={[styles.avatarOutline, highlighted && styles.avatarSelected]}>
+      <View style={[styles.avatarOutline, selected && styles.avatarSelected]}>
         {children}
       </View>
-      <Text numberOfLines={1} style={[styles.nickname, highlighted && styles.nicknameSelected]}>{label}</Text>
+      <Text numberOfLines={1} style={[styles.nickname, selected && styles.nicknameSelected]}>{label}</Text>
     </Pressable>
   );
 }

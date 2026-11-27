@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 
-import type { RoomGiftOrder } from "../gift.api";
+import { MAX_GIFT_QUANTITY, type RoomGiftOrder } from "../gift.api";
 import { GIFT_FLIGHT_LIFETIME_MS, type GiftPoint } from "../gift-trajectory";
 import { GiftAnimation } from "./GiftAnimation";
 import { RoomGiftFlight } from "./RoomGiftFlight";
@@ -28,6 +28,7 @@ export function measureGiftPoint(view: View | null, center = true): Promise<Gift
 type Props = {
   entries: RoomGiftPlaybackEntry[];
   previewEntries?: RoomGiftPlaybackEntry[];
+  preparedGift?: RoomGiftOrder["gift"];
   previewedIds?: ReadonlySet<string>;
   previewedEffectIds?: ReadonlySet<string>;
   onPreviewStarted?: (id: string) => void;
@@ -43,15 +44,108 @@ type Props = {
   onFinished: (id: string) => void;
 };
 
-export function RoomGiftPlayback({ entries, previewEntries, previewedIds, previewedEffectIds, onPreviewStarted, onPreviewEffectFinished, onPreviewFinished, scene, viewport, onFinished, ...props }: Props) {
+type GiftRound = { entry: RoomGiftPlaybackEntry; batchId: string; index: number; count: number; preview: boolean };
+
+function rememberRound(previous: ReadonlyMap<string, number>, id: string, index: number) {
+  const next = new Map(previous).set(id, index);
+  if (next.size > 512) {
+    const oldest = next.keys().next().value;
+    if (oldest !== undefined) {
+      next.delete(oldest);
+    }
+  }
+  return next;
+}
+
+/** 每笔订单只挂载当前一轮，上一轮的素材与弹道均结束后才播放下一个礼物。 */
+export function RoomGiftPlayback(props: Props) {
+  const { entries, previewEntries, previewedIds, previewedEffectIds, onPreviewStarted, onPreviewEffectFinished, onPreviewFinished, onFinished } = props;
+  const [rounds, setRounds] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const completed = useRef<ReadonlyMap<string, number>>(new Map());
+  const skipped = useRef<ReadonlyMap<string, number>>(new Map());
+  const playback = useMemo(() => {
+    const toRound = (entry: RoomGiftPlaybackEntry, preview: boolean): GiftRound => {
+      const { order } = entry;
+      const index = rounds.get(order.id) ?? 0;
+      const count = Number.isSafeInteger(order.quantity) && order.quantity > 0 ? Math.min(order.quantity, MAX_GIFT_QUANTITY) : 1;
+      return {
+        batchId: order.id, index, count, preview,
+        entry: { ...entry, order: { ...order, id: index === 0 ? order.id : `${order.id}:round:${index}`, quantity: 1 } },
+      };
+    };
+    const previews = (previewEntries ?? []).map((entry) => toRound(entry, true));
+    const previewIds = new Set(previews.map(({ batchId }) => batchId));
+    // 服务端确认与本机预览共用一份进度，不能另外排出同一批次的播放次数。
+    const confirmed = entries.filter(({ order }) => !previewIds.has(order.id)).map((entry) => toRound(entry, false));
+    const all = [...previews, ...confirmed];
+    const mapIds = (ids?: ReadonlySet<string>) => new Set(all.filter(({ batchId }) => ids?.has(batchId)).map(({ entry }) => entry.order.id));
+    return {
+      byId: new Map(all.map((round) => [round.entry.order.id, round])),
+      previews: previews.map(({ entry }) => entry), entries: confirmed.map(({ entry }) => entry),
+      previewedIds: mapIds(previewedIds), previewedEffectIds: mapIds(previewedEffectIds),
+    };
+  }, [entries, previewEntries, previewedEffectIds, previewedIds, rounds]);
+
+  const finishRound = useCallback((id: string) => {
+    const round = playback.byId.get(id);
+    if (!round) {
+      return;
+    }
+    const { batchId, index, count, preview } = round;
+    const completionKey = `${preview ? "preview" : "confirmed"}:${batchId}`;
+    if ((completed.current.get(completionKey) ?? -1) >= index) {
+      return;
+    }
+    completed.current = rememberRound(completed.current, completionKey, index);
+    // 特效完成记录覆盖整笔数量；麦下对象没有弹道，也不能在确认回包时重播浮现。
+    const previewCompleted = !preview && previewedEffectIds?.has(batchId);
+    if (index + 1 < count && !skipped.current.has(batchId) && !previewCompleted) {
+      setRounds((current) => rememberRound(current, batchId, index + 1));
+    } else if (preview) {
+      onPreviewFinished?.(batchId);
+    } else {
+      onFinished(batchId);
+    }
+  }, [onFinished, onPreviewFinished, playback, previewedEffectIds]);
+  const markStarted = useCallback((id: string) => {
+    const round = playback.byId.get(id);
+    if (round) {
+      onPreviewStarted?.(round.batchId);
+    }
+  }, [onPreviewStarted, playback]);
+  const markEffectFinished = useCallback((id: string) => {
+    const round = playback.byId.get(id);
+    if (round && (round.index + 1 === round.count || skipped.current.has(round.batchId))) {
+      onPreviewEffectFinished?.(round.batchId);
+    }
+  }, [onPreviewEffectFinished, playback]);
+  const skipRemaining = useCallback((id: string) => {
+    const round = playback.byId.get(id);
+    if (round) {
+      skipped.current = rememberRound(skipped.current, round.batchId, round.index);
+    }
+  }, [playback]);
+
+  return <RoomGiftPlaybackRound {...props}
+    entries={playback.entries} previewEntries={playback.previews}
+    previewedIds={playback.previewedIds} previewedEffectIds={playback.previewedEffectIds}
+    onPreviewStarted={markStarted} onPreviewEffectFinished={markEffectFinished}
+    onPreviewFinished={onPreviewFinished ? finishRound : undefined} onFinished={finishRound} onSkipped={skipRemaining}
+  />;
+}
+
+function RoomGiftPlaybackRound({ entries, previewEntries, preparedGift, previewedIds, previewedEffectIds, onPreviewStarted, onPreviewEffectFinished, onPreviewFinished, scene, viewport, onFinished, onSkipped, ...props }: Props & { onSkipped: (id: string) => void }) {
   const [finishedEffects, setFinishedEffects] = useState<ReadonlySet<string>>(() => new Set());
   const [effectPlayback, setEffectPlayback] = useState<{ id: string; started: boolean }>();
   const effectQueue = [...(previewEntries ?? []), ...entries].filter(({ order }) => (
-    order.gift.mobileAnimationUrl && !finishedEffects.has(order.id) && !previewedEffectIds?.has(order.id)
+    !finishedEffects.has(order.id) && !previewedEffectIds?.has(order.id)
   ));
   // 回包及 IM 回声不能替换正在播放的预览，也不能打断其他订单的舞台。
   const playing = (effectQueue.find(({ order }) => order.id === effectPlayback?.id) ?? effectQueue[0])?.order;
   const playingId = playing?.id;
+  const currentGift = playing?.gift ?? preparedGift;
+  const stageGift = currentGift ? { ...currentGift, iconUrl: currentGift.iconUrl || currentGift.staticResourceUrl,
+    id: playing?.id ?? `prepare:${currentGift.giftId}` } : undefined;
   if (playingId !== effectPlayback?.id) {
     setEffectPlayback(playingId ? { id: playingId, started: false } : undefined);
   }
@@ -76,6 +170,12 @@ export function RoomGiftPlayback({ entries, previewEntries, previewedIds, previe
       }
     }
   }, [onPreviewEffectFinished, playingId, previewEntries]);
+  const skipEffect = useCallback(() => {
+    if (playingId) {
+      onSkipped(playingId);
+      finishEffect();
+    }
+  }, [finishEffect, onSkipped, playingId]);
   const finishGift = useCallback((id: string) => {
     setFinishedEffects((finished) => {
       if (!finished.has(id)) {
@@ -88,10 +188,11 @@ export function RoomGiftPlayback({ entries, previewEntries, previewedIds, previe
     onFinished(id);
   }, [onFinished]);
   const effectFinished = (order: RoomGiftOrder) => (
-    !order.gift.mobileAnimationUrl || finishedEffects.has(order.id) || Boolean(previewedEffectIds?.has(order.id))
+    finishedEffects.has(order.id) || Boolean(previewedEffectIds?.has(order.id))
   );
   const waitForEffect = (order: RoomGiftOrder) => (
-    !effectFinished(order) && !(effectPlayback?.id === order.id && effectPlayback.started)
+    // 无动画资源不等待中央队列，弹道立即开始；订单仍等浮现和弹道都结束才清理。
+    Boolean(order.gift.mobileAnimationUrl) && !effectFinished(order) && !(effectPlayback?.id === order.id && effectPlayback.started)
   );
   return (
     <>
@@ -113,9 +214,9 @@ export function RoomGiftPlayback({ entries, previewEntries, previewedIds, previe
           {...props}
         />
       ))}
-      {playing ? (
+      {stageGift ? (
         <View pointerEvents="box-none" style={[styles.stage, viewport]}>
-          <GiftAnimation gift={{ ...playing.gift, id: playing.id }} scene={scene} onStarted={startEffect} onFinished={finishEffect} />
+          <GiftAnimation gift={stageGift} active={Boolean(playing)} scene={scene} onStarted={startEffect} onFinished={finishEffect} onSkip={skipEffect} />
         </View>
       ) : null}
     </>
@@ -197,7 +298,7 @@ function GiftFlightLayer({
         setFlightFinished(true);
         return;
       }
-      // 素材首帧开始后，同笔所有麦上目标同时飞行，不等播放完成、不按数量重复轨迹。
+      // 本轮素材首帧开始后，所有麦上目标同时飞行；批次数量由上层逐轮调度。
       setFlights(next);
       timer = setTimeout(() => {
         setFlights([]);
@@ -222,5 +323,5 @@ function GiftFlightLayer({
 
 const styles = StyleSheet.create({
   overlay: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, zIndex: 7 },
-  stage: { position: "absolute", left: 0, right: 0, zIndex: 6 },
+  stage: { position: "absolute", left: 0, right: 0, zIndex: 8 },
 });
