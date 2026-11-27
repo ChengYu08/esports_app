@@ -58,6 +58,7 @@ import { leaveVoiceRtc } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
 import { ActionNoticeHost } from "@/shared/ui/action-notice";
 import { AppConfirmHost } from "@/shared/ui/AppConfirmHost";
+import { OrderAcceptanceHost } from "@/features/order/components/OrderAcceptanceHost";
 import { AppToastHost } from "@/shared/ui/AppToastHost";
 
 import { StartupSplash } from "@/shared/ui/StartupSplash";
@@ -392,6 +393,7 @@ export default function RootLayout() {
               <RongCommandHost />
               <OrderNotifySyncHost />
               <AppConfirmHost />
+              <OrderAcceptanceHost />
             </RootSiblingParent>
           </KeyboardProvider>
         </GestureHandlerRootView>

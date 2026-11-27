@@ -24,7 +24,6 @@ import { grabQuickMatchAndEnterAudition } from "@/features/match/grab-quick-matc
 import { useCustomerServiceEntry } from "@/features/mine/hooks/use-customer-service-entry";
 import { buildAfterSalePayload } from "../after-sale-card";
 import { OrderAfterSaleSheet } from "../components/OrderAfterSaleSheet";
-import { OrderMultiCompanionSheet } from "../components/OrderMultiCompanionSheet";
 import { ExamOrderPanel } from "../components/ExamOrderPanel";
 import { OrderListPage } from "../components/OrderListPage";
 import { OrderTransferApplySheet } from "../components/OrderTransferApplySheet";
@@ -43,10 +42,6 @@ import {
 import { useExpiryRefetch } from "../hooks/use-expiry-refetch";
 import { useOrderTransferApplication } from "../hooks/use-order-transfer-application";
 import {
-  multiCompanionNeedSelect,
-  needsMultiCompanionSelect,
-} from "../multi-companion";
-import {
   afterOrderPaidOpenChat,
   afterQuickMatchPaidOpenRoom,
   afterProxyMatchPaidInviteChannel,
@@ -56,18 +51,15 @@ import {
   refreshOrderAfterAction,
 } from "../order-query";
 import {
-  acceptOrder,
   cancelOrder as cancelOrderRequest,
   completeOrder as completeOrderRequest,
   fetchAfterSaleMembers,
-  fetchMultiCompanionCandidates,
   freeOrderService,
   rejectOrder,
-  selectMultiCompanions,
   startOrderService,
   type AfterSaleMember,
-  type MultiCompanionCandidate,
 } from "../order.api";
+import { acceptOrderWithTeam } from "../order-acceptance";
 import type {
   OrderActionKey,
   OrderFilter,
@@ -241,13 +233,6 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
   const [payTarget, setPayTarget] = useState<OrderItemModel | null>(null);
   const [freeTarget, setFreeTarget] = useState<OrderItemModel | null>(null);
   const [freeSubmitting, setFreeSubmitting] = useState(false);
-  const [multiSelectTarget, setMultiSelectTarget] =
-    useState<OrderItemModel | null>(null);
-  const [multiSelectCandidates, setMultiSelectCandidates] = useState<
-    MultiCompanionCandidate[]
-  >([]);
-  const [multiSelectLoading, setMultiSelectLoading] = useState(false);
-  const [multiSelectSubmitting, setMultiSelectSubmitting] = useState(false);
   const [prompt, setPrompt] = useState<{
     title: string;
     message: string;
@@ -286,7 +271,9 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
         return;
       }
       if (action === "grab" && item.requestNo && token) {
-        if (pendingOrderRef.current) return;
+        if (pendingOrderRef.current) {
+          return;
+        }
         pendingOrderRef.current = item.id;
         setPendingOrderId(item.id);
         try {
@@ -298,28 +285,23 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
           setPendingOrderId(null);
         }
       }
-      // 一单多陪且参与陪玩未选满：先弹选人弹窗，确认后再开始服务
-      if (action === "start" && needsMultiCompanionSelect(item) && token) {
-        setMultiSelectTarget(item);
-        setMultiSelectCandidates([]);
-        setMultiSelectLoading(true);
-        void fetchMultiCompanionCandidates(item.id, token)
-          .then(setMultiSelectCandidates)
-          .catch(() => {
-            setMultiSelectCandidates([]);
-            showToast("获取可选陪玩失败，请稍后重试");
-          })
-          .finally(() => setMultiSelectLoading(false));
-        return;
-      }
       if ((action === "accept" || action === "start") && token) {
-        if (pendingOrderRef.current) return;
+        if (pendingOrderRef.current) {
+          return;
+        }
         pendingOrderRef.current = item.id;
         setPendingOrderId(item.id);
         let actionSucceeded = false;
         try {
-          if (action === "accept") await acceptOrder(item.id, token);
-          if (action === "start") await startOrderService(item.id, token);
+          if (action === "accept" && !(await acceptOrderWithTeam(item, token))) {
+            return;
+          }
+          if (action === "start") {
+            await startOrderService(item.id, token);
+          }
+          if (useAuthStore.getState().accessToken !== token) {
+            return;
+          }
           actionSucceeded = true;
           if (currentUser?.id) {
             // 列表接口此时可能仍返回旧状态，以详情为准就地替换该单卡片。
@@ -387,29 +369,6 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
     },
     [token, currentUser, handlePaymentExpired, openTransferApplication],
   );
-
-  /** 一单多陪选人确认：提交参与陪玩后立即开始服务，就地刷新该单卡片 */
-  const confirmMultiCompanions = async (userIds: number[]) => {
-    const target = multiSelectTarget;
-    if (!target || !token || multiSelectSubmitting || !canRunOrderAction(target, useAuthStore.getState().user?.id)) {
-      return;
-    }
-    setMultiSelectSubmitting(true);
-    try {
-      await selectMultiCompanions(target.id, userIds, token);
-      await startOrderService(target.id, token);
-      setMultiSelectTarget(null);
-      showToast("操作成功");
-      const refresh = currentUser?.id
-        ? refreshOrderAfterAction(target.id, token, currentUser.id)
-        : invalidateOrderQueries(target.id);
-      refresh.catch(() => {
-        showToast("操作已成功，列表刷新失败，请稍后刷新");
-      });
-    } finally {
-      setMultiSelectSubmitting(false);
-    }
-  };
 
   const confirmReject = async () => {
     if (!rejectTarget || !token || pendingOrderRef.current) {
@@ -696,17 +655,6 @@ export default function OrderScreen({ onBack }: { onBack?: () => void }) {
             },
           });
         }}
-      />
-      <OrderMultiCompanionSheet
-        visible={Boolean(multiSelectTarget)}
-        needSelect={
-          multiSelectTarget ? multiCompanionNeedSelect(multiSelectTarget) : 1
-        }
-        candidates={multiSelectCandidates}
-        loading={multiSelectLoading}
-        submitting={multiSelectSubmitting}
-        onClose={() => setMultiSelectTarget(null)}
-        onConfirm={confirmMultiCompanions}
       />
       {completeTarget ? (
         <OrderCompleteConfirmSheet

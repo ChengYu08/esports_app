@@ -12,8 +12,9 @@ import {
   parseQuickMatchNotice,
   PLATFORM_NOTICE_USER_ID,
 } from "@/features/message/rongcloud-commands";
+import { acceptOrderWithTeam } from "@/features/order/order-acceptance";
 import { refreshDispatchForRemoteChange } from "@/features/order/order-query";
-import { acceptOrder } from "@/features/order/order.api";
+import { fetchOrderDetail, mapOrder } from "@/features/order/order.api";
 import { formatServerDateTime, parseServerDateTime } from "@/shared/time/server-date";
 import { actionNotice } from "@/shared/ui/action-notice/action-notice-store";
 import { TRADE_NOTICE_ICON } from "@/shared/ui/action-notice/trade-notice-icon";
@@ -239,7 +240,12 @@ export function handleOrderNotifyPopup(command: RongCommand, now = Date.now()) {
           return;
         }
         try {
-          await acceptOrder(payload.orderId, accessToken);
+          const { user } = useAuthStore.getState();
+          const detail = await fetchOrderDetail(payload.orderId, accessToken);
+          const order = mapOrder(detail, 0, "accept", user?.id);
+          if (!(await acceptOrderWithTeam(order, accessToken))) {
+            return;
+          }
           actionNotice.dismiss(noticeId);
           showToast("接单成功");
           router.push({

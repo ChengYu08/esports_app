@@ -12,18 +12,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchProfileDetail } from "@/features/mine/api/profile.api";
 import { OrderAfterSaleSheet } from "@/features/order/components/OrderAfterSaleSheet";
 import { OrderCompleteConfirmSheet } from "@/features/order/components/OrderCompleteConfirmSheet";
-import { OrderMultiCompanionSheet } from "@/features/order/components/OrderMultiCompanionSheet";
 import { OrderTransferApplySheet } from "../components/OrderTransferApplySheet";
 import { OrderTransferInfoBlock } from "../components/OrderTransferInfoBlock";
 import { useOrderForegroundRefresh } from "../hooks/use-order-foreground-refresh";
 import { useOrderTransferApplication } from "../hooks/use-order-transfer-application";
-import { canReselectTransferTeam } from "../order-transfer";
 import { OrderDetailBottomBar } from "@/features/order/components/OrderDetailBottomBar";
 import { OrderDetailInfoBlocks } from "@/features/order/components/OrderDetailInfoBlocks";
 import { OrderDetailStatusBar } from "@/features/order/components/OrderDetailStatusBar";
 import { OrderFreeConfirmFlow } from "@/features/order/components/OrderFreeConfirmFlow";
 import { useOrderDetailActions } from "@/features/order/hooks/use-order-detail-actions";
-import { multiCompanionNeedSelect } from "@/features/order/multi-companion";
 import { isCurrentReceiver } from "@/features/order/order-permissions";
 import { getOrderDetailAction } from "@/features/order/order-detail-actions";
 import { formatOrderTime } from "@/features/order/order-detail-format";
@@ -38,11 +35,9 @@ type OrderDetailScope = "accept" | "place";
 export function OrderDetailScreen({
   id,
   scope,
-  selectTransferTeam,
 }: {
   id: string;
   scope: OrderDetailScope;
-  selectTransferTeam?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
@@ -92,16 +87,6 @@ export function OrderDetailScreen({
     refetch: detail.refetch,
   });
   const { transferApplyId, openTransferApplication, closeTransferApplication } = useOrderTransferApplication();
-  const canReselectTeam = scope === "accept" && canReselectTransferTeam(detail.data);
-  const { openMultiSelect } = actions;
-  const promptedTransferTeam = useRef(false);
-  useEffect(() => {
-    if (focused && selectTransferTeam && canReselectTeam && !promptedTransferTeam.current) {
-      promptedTransferTeam.current = true;
-      openMultiSelect("transfer");
-      router.setParams({ selectTransferTeam: undefined });
-    }
-  }, [canReselectTeam, focused, openMultiSelect, selectTransferTeam]);
   // 详情接口只回 companionClubId，俱乐部名另查公开详情（有缓存）。
   const clubId = detail.data?.clubId;
   const clubQuery = useQuery({
@@ -246,7 +231,7 @@ export function OrderDetailScreen({
           onChat={actions.handleChat}
         />
         {order.orderTransferInfo ? (
-          <OrderTransferInfoBlock info={order.orderTransferInfo} onReselectTeam={canReselectTeam ? () => openMultiSelect("transfer") : undefined} />
+          <OrderTransferInfoBlock info={order.orderTransferInfo} />
         ) : null}
       </ScrollView>
       <OrderDetailBottomBar
@@ -290,16 +275,6 @@ export function OrderDetailScreen({
         onClose={() => actions.setAfterSaleVisible(false)}
         onContact={actions.contactAfterSaleMember}
         onCustomerService={openCustomerService}
-      />
-      <OrderMultiCompanionSheet
-        visible={actions.multiSelectVisible}
-        needSelect={multiCompanionNeedSelect(order)}
-        candidates={actions.multiSelectCandidates}
-        loading={actions.multiSelectLoading}
-        submitting={actions.actionPending}
-        confirmLabel={actions.multiSelectMode === "transfer" ? "确认组队" : undefined}
-        onClose={() => actions.setMultiSelectVisible(false)}
-        onConfirm={actions.confirmMultiCompanions}
       />
       <StarPaymentPrompt
         key={paymentVisible ? order.id : "none"}

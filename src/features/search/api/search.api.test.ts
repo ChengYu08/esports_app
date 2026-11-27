@@ -76,3 +76,14 @@ it("兼容尚未返回clubNo的服务端响应", async () => {
   vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS", data: { records: [{ id: 50002 }] } });
   expect((await searchClubs("50002")).items[0]).toMatchObject({ id: "50002", clubCode: "50002" });
 });
+
+it("转单选人搜索限定订单俱乐部，并透传分页和取消信号", async () => {
+  const signal = new AbortController().signal;
+  vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS", data: { records: [], page: 2, totalPages: 3 } });
+  const result = await searchUsers("陪玩 & 1", 2, 20, signal, "2140000000000000123");
+  expect(apiClient).toHaveBeenCalledWith(
+    "/client/v1/companion/public/search?keyword=%E9%99%AA%E7%8E%A9%20%26%201&page=2&pageSize=20&clubId=2140000000000000123",
+    { signal },
+  );
+  expect(result).toMatchObject({ hasMore: true, nextPage: 3 });
+});
