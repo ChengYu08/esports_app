@@ -5,17 +5,22 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { ChannelMicState } from "../api/channel.api";
 import { ROLE_TAG_COLORS } from "../channel-member-roles";
+import type { ChannelMusicIndex } from "../channel-music-indicators";
 
 type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string };
 
 /** 空闲麦位占位图与闭麦角标（Figma 3308-141750 / 3393-124935 切图） */
 const SEAT_EMPTY = require("../../../../assets/images/channel/seat-empty.svg");
 const SEAT_MUTED = require("../../../../assets/images/channel/seat-muted.svg");
+/** 包房音乐角标：红色渐变圆 + 白色音符（Figma 3976-202919 切图），PC 端播放音乐时展示 */
+const SEAT_MUSIC = require("../../../../assets/images/channel/seat-music.svg");
 
-export const ChannelSeats = memo(function ChannelSeats({ state, members, speaking, onSeatPress, onMemberPress }: {
+export const ChannelSeats = memo(function ChannelSeats({ state, members, speaking, musicByUser, onSeatPress, onMemberPress }: {
   state: ChannelMicState;
   members: Member[];
   speaking: string[];
+  /** 包房音乐播放中的成员索引（userId → 所在麦位 micId，来自 PC 聊天室 KV 播放标识） */
+  musicByUser: ChannelMusicIndex;
   onSeatPress: (seatNo: number) => void;
   /** 点击已上麦成员：弹成员信息卡（空位仍走 onSeatPress 上麦） */
   onMemberPress?: (member: { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; micId?: string }) => void;
@@ -30,6 +35,8 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
         const reserved = state.queue.some((entry) => entry.state === "WAIT_CONFIRM" && entry.offerSeatNo === number);
         const enabled = !seat && !reserved && state.micMode === "FREE";
         const isSpeaking = !!seat && !seat.muted && speaking.includes(String(seat.userId));
+        // 包房音乐：标识里的麦位与该成员当前麦位一致才算播放中（换麦后旧标识不误标）
+        const isPlayingMusic = !!seat && musicByUser.get(String(seat.userId)) === seat.micId;
         return (
           <Pressable
             key={number}
@@ -55,6 +62,9 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
                     </>
                   ) : null}
                   <Image source={member?.headImage ? { uri: member.headImage } : require("../../../../assets/images/avatar_default.webp")} style={styles.avatar} contentFit="cover" />
+                  {/* 包房音乐角标 14×14 叠在头像圆右上角（与右下闭麦角标镜像，Figma 3976-202919）：
+                      PC 端在房间操作区开启包房音乐后，融云聊天室 KV 会带该成员的播放标识 */}
+                  {isPlayingMusic ? <Image source={SEAT_MUSIC} style={styles.music} /> : null}
                   {/* 闭麦角标 14×14 叠在头像圆右下角（左缘贴圆右缘、底对齐圆底，Figma 3393-124935）；开麦不展示任何角标 */}
                   {seat.muted ? <Image source={SEAT_MUTED} style={styles.muted} /> : null}
                 </Animated.View>
@@ -88,6 +98,8 @@ const styles = StyleSheet.create({
   speakingInner: { position: "absolute", left: 3, top: 3, width: 42, height: 42, borderRadius: 21, borderWidth: 0.5, borderColor: "rgba(47,194,115,0.5)" },
   // 闭麦角标：右下角贴头像圆——图标左缘 = 圆右缘（right: -8）、底对齐圆底（bottom: 6，Figma 3393-124935）
   muted: { position: "absolute", right: -8, bottom: 6, width: 14, height: 14 },
+  // 包房音乐角标：右上角与闭麦角标镜像（Figma 3976-202869）
+  music: { position: "absolute", right: -8, top: 6, width: 14, height: 14 },
   emptyAvatar: { width: 48, height: 48 },
   nameRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2, maxWidth: "100%" },
   name: { color: "#fff", fontSize: 10, lineHeight: 14, flexShrink: 1 },
