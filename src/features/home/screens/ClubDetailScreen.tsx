@@ -19,6 +19,7 @@ import { EmptyState, ErrorState } from "@/shared/ui/AsyncStates";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { CompanionCard } from "@/shared/ui/CompanionCard";
+import { Skeleton } from "@/shared/ui/Skeleton";
 import { useAuthStore } from "@esports/auth";
 import {
   Certificate24Regular,
@@ -405,6 +406,10 @@ export default function ClubDetailScreen() {
   const channelDirectoryQuery = useClubChannelDirectory(club?.id);
   const clubChannel = channelDirectoryQuery.data;
   const hasChannelLobby = Boolean(clubChannel);
+  // 频道目录未决（请求在途且尚无结果）：底部操作栏保持骨架占位，目录返回后按最终按钮数量一次性渲染，
+  // 避免先按「未开通」渲染 4 个按钮、开通频道的俱乐部再缩成 3 个造成整行重排跳跃；
+  // 查询失败时 isPending 置 false，仍按既有口径落到「未开通」的 4 按钮态
+  const channelDirectoryPending = channelDirectoryQuery.isPending;
   const [mainTab, setMainTab] = useState<"companions" | "channel">("companions");
   // 频道大厅进入意图：用 ref 暂存（不进 useFocusEffect 依赖，避免跳登录页转场期间回调重跑把意图清掉）；
   // 登录成功返回本页后自动续做（对齐 PC 端 waitingForLogin）
@@ -1293,6 +1298,17 @@ export default function ClubDetailScreen() {
           { paddingBottom: Math.max(insets.bottom, 8) },
         ]}
       >
+        {channelDirectoryPending ? (
+          // 频道目录在途：先按 4 个等宽胶囊占位（延续整页骨架底栏的样式，两个主操作用品牌浅色），
+          // 目录返回后直接切换为真实按钮，消除「先 4 后 3」的整行宽度重排跳跃
+          <>
+            <Skeleton height={42} radius={8} style={styles.bottomAction} />
+            <Skeleton height={42} radius={8} style={styles.bottomAction} />
+            <Skeleton height={42} radius={8} style={styles.bottomAction} baseColor="#FFD3DB" highlightColor="#FFE9EC" />
+            <Skeleton height={42} radius={8} style={styles.bottomAction} baseColor="#FFD3DB" highlightColor="#FFE9EC" />
+          </>
+        ) : (
+          <>
         <Pressable
           accessibilityRole="button"
           style={[styles.bottomAction, styles.secondaryAction]}
@@ -1340,6 +1356,8 @@ export default function ClubDetailScreen() {
         >
           <Text numberOfLines={1} style={[styles.bottomActionText, styles.primaryActionText]}>一键匹配</Text>
         </Pressable>
+          </>
+        )}
       </View>
       <ClubQuickMatchSheet
         visible={quickMatchVisible}
