@@ -21,7 +21,8 @@ type NoGrabLobbyDialogProps = {
   /** 派单所属俱乐部ID；为空时无法加载目录，直接展示错误态 */
   clubId?: string | null;
   onClose: () => void;
-  onConfirm: (room: ChannelRoom) => void;
+  /** 确认进入所选房间；channelId 为频道目录 ID，跳转大厅页进房流程必需 */
+  onConfirm: (room: ChannelRoom, channelId?: string) => void;
 };
 
 type LobbyRoomItem = {
@@ -43,6 +44,7 @@ export function NoGrabLobbyDialog({
   const [items, setItems] = useState<LobbyRoomItem[]>([]);
   const [selectedRoomId, setSelectedRoomId] = useState("");
   const [channelName, setChannelName] = useState("");
+  const [channelId, setChannelId] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -59,6 +61,7 @@ export function NoGrabLobbyDialog({
       setItems([]);
       setSelectedRoomId("");
       setChannelName("");
+      setChannelId("");
       try {
         const [directory, stats] = await Promise.all([
           fetchClubChannelDirectory(clubId),
@@ -70,6 +73,7 @@ export function NoGrabLobbyDialog({
           return;
         }
         setChannelName(directory.channelName);
+        setChannelId(directory.id);
         const counts = new Map(
           (stats?.rooms ?? []).map((room) => [String(room.roomId), room.onlineCount ?? 0]),
         );
@@ -104,7 +108,7 @@ export function NoGrabLobbyDialog({
 
   const confirm = () => {
     if (!selectedRoom || loading) return;
-    onConfirm(selectedRoom);
+    onConfirm(selectedRoom, channelId || undefined);
   };
 
   return (

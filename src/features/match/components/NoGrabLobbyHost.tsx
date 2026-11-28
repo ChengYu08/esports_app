@@ -74,14 +74,15 @@ export function NoGrabLobbyHost() {
   }, []);
 
   const handleConfirm = useCallback(
-    (room: ChannelRoom) => {
+    (room: ChannelRoom, channelId?: string) => {
       const store = useNoGrabLobbyGlobalStore.getState();
       store.setDialogVisible(false);
       store.unregister(store.active?.requestNo ?? "");
       if (!clubId) return;
+      // channelId 为频道目录 ID：大厅页进房流程的必需参数（缺失会被当成未登录拦截）
       void router.push({
         pathname: "/club/channel-lobby",
-        params: { clubId, roomId: String(room.id) },
+        params: { clubId, roomId: String(room.id), ...(channelId ? { channelId } : {}) },
       });
     },
     [clubId],

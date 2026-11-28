@@ -283,13 +283,14 @@ export default function MatchMatchingScreen({
   const lobbyActive = isQuickMatchActive(session.detail);
   
   /** 确认进入所选频道大厅房间：push 大厅页复用既有进房流程（含密码房、满员处理） */
-  const handleNoGrabConfirm = useCallback((room: ChannelRoom) => {
+  const handleNoGrabConfirm = useCallback((room: ChannelRoom, channelId?: string) => {
     setNoGrabLobbyVisible(false);
     const clubId = noGrabLobbyClubId;
     if (!clubId) return;
+    // channelId 为频道目录 ID：大厅页进房流程的必需参数（缺失会被当成未登录拦截）
     void router.push({
       pathname: "/club/channel-lobby",
-      params: { clubId, roomId: String(room.id) },
+      params: { clubId, roomId: String(room.id), ...(channelId ? { channelId } : {}) },
     });
   }, [noGrabLobbyClubId]);
 
