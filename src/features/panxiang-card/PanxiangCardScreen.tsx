@@ -1,23 +1,20 @@
 import { useAuthStore } from "@esports/auth";
-import { ChevronRight16Regular, Dismiss20Regular, Info16Regular } from "@fluentui/react-native-icons";
+import { Dismiss20Regular, Info16Regular } from "@fluentui/react-native-icons";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { LinearGradient } from "expo-linear-gradient";
+import { useFonts } from "expo-font";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { requireLogin } from "@/shared/navigation/require-login";
 import { colors } from "@/shared/theme/tokens";
-import { getDDinProStyle } from "@/shared/theme/typography";
 import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/AsyncStates";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
-import { CachedImage } from "@/shared/ui/CachedImage";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { CardPage } from "./CardPage";
 import { CardTransactionSheet } from "./CardTransactionSheet";
-import { ClubPanxiangCard } from "./ClubPanxiangCard";
+import { PANXIANG_TITLE_FONT, PanxiangCardFace } from "./PanxiangCardFace";
 import { CARD_QUERY_KEY, nextCardPage, panxiangCardApi, type PanxiangCard } from "./panxiang-card.api";
-import { canRechargeCard, cardTextColor, diamond } from "./panxiang-card";
 
 type CardAction = { kind: "purchase" | "recharge"; card: PanxiangCard; token: string };
 
@@ -26,20 +23,14 @@ const CLUB_TABS = [
   { id: "owned", label: "已购买" },
 ] as const;
 
-const DARK_CARD_GRADIENT = ["rgba(12, 17, 28, 0.86)", "rgba(12, 17, 28, 0.58)", "rgba(12, 17, 28, 0)"] as const;
-const LIGHT_CARD_GRADIENT = ["rgba(255, 255, 255, 0.95)", "rgba(255, 255, 255, 0.74)", "rgba(255, 255, 255, 0)"] as const;
-
-function cardFaceGradient(textColor: string) {
-  const red = parseInt(textColor.slice(1, 3), 16);
-  const green = parseInt(textColor.slice(3, 5), 16);
-  const blue = parseInt(textColor.slice(5, 7), 16);
-  const brightness = 0.299 * red + 0.587 * green + 0.114 * blue;
-  return brightness < 128 ? LIGHT_CARD_GRADIENT : DARK_CARD_GRADIENT;
-}
+const CARD_FONTS = {
+  [PANXIANG_TITLE_FONT]: require("../../../assets/fonts/AlimamaShuHeiTi-Bold.otf"),
+};
 
 export default function PanxiangCardScreen() {
   const { clubId } = useLocalSearchParams<{ clubId?: string }>();
   const focused = useIsFocused();
+  const [titleFontLoaded] = useFonts(CARD_FONTS);
   const insets = useSafeAreaInsets();
   const token = useAuthStore((state) => state.accessToken);
   const [tab, setTab] = useState<(typeof CLUB_TABS)[number]["id"]>("sale");
@@ -122,16 +113,15 @@ export default function PanxiangCardScreen() {
                   accessibilityRole="tab"
                   accessibilityState={{ selected }}
                   onPress={() => setTab(id)}
-                  style={styles.tab}
+                  style={[styles.tab, selected && styles.selectedTab]}
                 >
                   <Text style={[styles.tabText, selected && styles.selectedTabText]}>{label}</Text>
-                  {selected ? <View style={styles.tabIndicator} /> : null}
                 </Pressable>
               );
             })}
           </View>
           <Pressable accessibilityRole="button" onPress={showRules} style={styles.rulesButton}>
-            <Info16Regular width={16} height={16} color={colors.textSecondary} />
+            <Info16Regular width={16} height={16} color={colors.brand} />
             <Text style={styles.rulesText}>盼享卡说明</Text>
           </Pressable>
         </View>
@@ -144,84 +134,21 @@ export default function PanxiangCardScreen() {
         onRefresh={token || showingSale ? () => query.refetch() : undefined}
         onEndReached={loadMore}
         onEndReachedThreshold={0.35}
-        renderItem={({ item: card }) => {
-          if (clubId) {
-            return (
-              <ClubPanxiangCard
-                card={card}
-                showingSale={showingSale}
-                purchaseDisabled={Boolean(token && !owned.isSuccess)}
-                onIntro={() => setIntroCard(card)}
-                onPurchase={() => openAction("purchase", card)}
-                onRecords={() => openRecords(card)}
-                onRecharge={() => openAction("recharge", card)}
-                onUse={() => openClub(card)}
-              />
-            );
-          }
-          const color = cardTextColor(card.textColor);
-          const buyTime = card.buyTime?.replace("T", " ").slice(0, 19) || "-";
-          const invalid = card.status === "INVALID";
-          const intro = card.intro?.trim();
-          const amount = diamond(card.balance);
-          return (
-            <View style={styles.item}>
-              <View style={styles.face}>
-                {card.bgUrl ? (
-                  <CachedImage source={card.bgUrl} style={StyleSheet.absoluteFill} contentFit="cover" />
-                ) : null}
-                <LinearGradient
-                  colors={cardFaceGradient(color)}
-                  locations={[0, 0.55, 1]}
-                  start={{ x: 0, y: 0.5 }}
-                  end={{ x: 1, y: 0.5 }}
-                  style={StyleSheet.absoluteFill}
-                />
-                <Text numberOfLines={2} style={[styles.cardTitle, { color }]}>{card.cardName}</Text>
-                <Text numberOfLines={2} style={[styles.discount, { color }]}>
-                  {card.discountText || (card.discountRate != null ? `订单享 ${card.discountRate} 折` : "盼享卡")}
-                </Text>
-              </View>
-              <View style={styles.cardBody}>
-                <View style={styles.cardDetails}>
-                  {card.clubName ? <CardInfoRow label="俱乐部" value={card.clubName} /> : null}
-                  <CardInfoRow label="购买时间" value={buyTime} />
-                  {invalid ? (
-                    <CardInfoRow label="状态" value={`已失效${card.invalidReason ? ` · ${card.invalidReason}` : ""}`} />
-                  ) : null}
-                </View>
-                {intro ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`查看${card.cardName}完整介绍`}
-                    onPress={() => setIntroCard(card)}
-                    style={({ pressed }) => [styles.detailRow, styles.introRow, pressed && styles.pressedButton]}
-                  >
-                    <Text style={styles.detailLabel}>介绍</Text>
-                    <View style={styles.introPreview}>
-                      <Text numberOfLines={2} style={styles.detailValue}>{intro}</Text>
-                      <ChevronRight16Regular width={14} height={14} color={colors.textSecondary} />
-                    </View>
-                  </Pressable>
-                ) : null}
-                <View style={[styles.cardFooter, styles.myCardFooter]}>
-                  <View style={[styles.amountRow, styles.myCardBalance]}>
-                    <Text style={styles.detailLabel}>余额</Text>
-                    <View style={styles.amountRow}>
-                      <Text style={styles.amount}>{amount}</Text>
-                      <Text style={styles.unit}>钻石</Text>
-                    </View>
-                  </View>
-                  <View style={styles.actions}>
-                    <CardButton label="明细" onPress={() => openRecords(card)} />
-                    {canRechargeCard(card) ? <CardButton label="续充" onPress={() => openAction("recharge", card)} /> : null}
-                    {!invalid && card.clubId ? <CardButton primary label="去使用" onPress={() => openClub(card)} /> : null}
-                  </View>
-                </View>
-              </View>
-            </View>
-          );
-        }}
+        renderItem={({ item: card }) => (
+          <PanxiangCardFace
+            card={card}
+            variant={showingSale ? "sale" : "owned"}
+            titleFontLoaded={titleFontLoaded}
+            showClub={!clubId}
+            showUse={clubId ? card.status === "ACTIVE" : Boolean(card.clubId) && card.status !== "INVALID"}
+            purchaseDisabled={Boolean(token && !owned.isSuccess)}
+            onIntro={() => setIntroCard(card)}
+            onPurchase={() => openAction("purchase", card)}
+            onRecords={() => openRecords(card)}
+            onRecharge={() => openAction("recharge", card)}
+            onUse={() => openClub(card)}
+          />
+        )}
         ListEmptyComponent={
           !token && !showingSale ? (
             <EmptyState message={clubId ? "登录后查看已购盼享卡" : "登录后查看卡券"} actionLabel="去登录" onAction={requireLogin} />
@@ -265,9 +192,9 @@ export default function PanxiangCardScreen() {
             <Pressable
               accessibilityRole="button"
               onPress={closeIntro}
-              style={({ pressed }) => [styles.button, styles.primaryButton, styles.introConfirm, pressed && styles.pressedButton]}
+              style={({ pressed }) => [styles.introConfirm, pressed && styles.pressedButton]}
             >
-              <Text style={[styles.buttonText, styles.primaryButtonText]}>知道了</Text>
+              <Text style={styles.introConfirmText}>知道了</Text>
             </Pressable>
           </View>
         </BottomSheet>
@@ -286,66 +213,33 @@ export default function PanxiangCardScreen() {
   );
 }
 
-function CardInfoRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.detailRow}>
-      <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={styles.detailValue}>{value}</Text>
-    </View>
-  );
-}
-
-function CardButton({ label, primary = false, disabled = false, onPress }: {
-  label: string;
-  primary?: boolean;
-  disabled?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.button,
-        primary && styles.primaryButton,
-        disabled && styles.disabledButton,
-        pressed && styles.pressedButton,
-      ]}
-    >
-      <Text style={[styles.buttonText, primary && styles.primaryButtonText, disabled && styles.disabledButtonText]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   toolbar: {
-    minHeight: 44,
+    minHeight: 48,
     paddingHorizontal: 16,
-    backgroundColor: colors.surface,
+    paddingTop: 4,
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
-    justifyContent: "space-between",
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    gap: 12,
   },
-  tabs: { flexDirection: "row", gap: 22 },
-  tab: { minHeight: 44, paddingVertical: 10, alignItems: "center", justifyContent: "center" },
+  tabs: { flexDirection: "row", gap: 8 },
+  tab: {
+    minHeight: 34,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  selectedTab: { backgroundColor: "#E8EAF0" },
   tabText: { fontSize: 14, lineHeight: 22, color: colors.textSecondary },
   selectedTabText: { fontWeight: "600", color: colors.text },
-  tabIndicator: { position: "absolute", bottom: 0, width: 22, height: 3, borderRadius: 2, backgroundColor: colors.brand },
-  rulesButton: { minHeight: 44, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 4 },
-  rulesText: { fontSize: 13, color: colors.textSecondary },
+  rulesButton: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4 },
+  rulesText: { fontSize: 13, color: colors.brand, textDecorationLine: "underline" },
   list: { padding: 16, gap: 12 },
   emptyList: { flexGrow: 1 },
-  item: { backgroundColor: colors.surface, borderRadius: 14, overflow: "hidden" },
-  face: { minHeight: 144, padding: 16, paddingRight: 88, gap: 5, justifyContent: "center", backgroundColor: "#262B39", overflow: "hidden" },
-  cardTitle: { fontSize: 22, lineHeight: 28, fontWeight: "700" },
-  discount: { fontSize: 14, lineHeight: 20, fontWeight: "500" },
-  cardBody: { padding: 14, gap: 8 },
-  introRow: { minHeight: 36, paddingVertical: 8 },
-  introPreview: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
   introSheet: {
     maxHeight: "75%",
     backgroundColor: colors.surface,
@@ -368,30 +262,13 @@ const styles = StyleSheet.create({
   introBody: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 8 },
   introText: { color: colors.text, fontSize: 14, lineHeight: 24 },
   introFooter: { paddingHorizontal: 20, paddingTop: 12 },
-  introConfirm: { minHeight: 48, borderRadius: 12, alignItems: "center" },
-  cardDetails: { gap: 6 },
-  detailRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12 },
-  detailLabel: { color: colors.textSecondary, fontSize: 13, lineHeight: 20, flexShrink: 0 },
-  detailValue: { flex: 1, textAlign: "right", color: colors.text, fontSize: 13, lineHeight: 20 },
-  cardFooter: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  myCardFooter: {
-    flexDirection: "column",
-    flexWrap: "nowrap",
-    alignItems: "stretch",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    paddingTop: 8,
+  introConfirm: {
+    minHeight: 48,
+    borderRadius: 12,
+    backgroundColor: colors.brand,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  amountRow: { flexDirection: "row", alignItems: "baseline", gap: 4 },
-  myCardBalance: { justifyContent: "space-between", alignItems: "center" },
-  amount: { ...getDDinProStyle(700), fontSize: 25, lineHeight: 30, color: colors.text },
-  unit: { color: colors.textSecondary, fontSize: 12, lineHeight: 18 },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginLeft: "auto" },
-  button: { minHeight: 36, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: colors.border, justifyContent: "center" },
-  primaryButton: { paddingHorizontal: 16, backgroundColor: colors.brand, borderColor: colors.brand },
-  disabledButton: { backgroundColor: "#F1F2F4", borderColor: "#F1F2F4" },
+  introConfirmText: { color: colors.surface, fontSize: 13, fontWeight: "600" },
   pressedButton: { opacity: 0.8 },
-  buttonText: { color: colors.text, fontSize: 13, fontWeight: "600" },
-  primaryButtonText: { color: colors.surface },
-  disabledButtonText: { color: colors.textSecondary },
 });
