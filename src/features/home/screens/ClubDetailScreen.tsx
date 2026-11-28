@@ -401,7 +401,7 @@ export default function ClubDetailScreen() {
   }, []);
   const clubQuery = useClubDetail(id);
   const club = clubQuery.data;
-  // 频道目录：非 null 即开通了频道大厅（控制「频道大厅」Tab 与「派单大厅」按钮展示，对齐 PC 端 hasChannelLobby）
+  // 频道目录：非 null 即开通了频道大厅（控制「频道大厅」Tab 展示，并与底部「接待派单」按钮互斥，对齐 PC 端 hasChannelLobby）
   const channelDirectoryQuery = useClubChannelDirectory(club?.id);
   const clubChannel = channelDirectoryQuery.data;
   const hasChannelLobby = Boolean(clubChannel);
@@ -443,15 +443,6 @@ export default function ClubDetailScreen() {
   const openChannelLobby = useCallback(() => {
     setMainTab("channel");
   }, []);
-  /** 「派单大厅」按钮（老入口逻辑复用）：先校验登录，未登录唤起登录页；登录后直接进频道大厅页，不带 roomId 自动进第一个无密码频道 */
-  const enterDispatchLobby = useCallback(() => {
-    if (!requireLogin()) {
-      // 空字符串表示"不带具体房间"的进入意图，登录回来后由 useFocusEffect 续做
-      pendingChannelEntryRef.current = "";
-      return;
-    }
-    enterChannelLobby();
-  }, [enterChannelLobby]);
   const selectChannelRoom = useCallback((room: { id: string | number }) => {
     const roomId = String(room.id);
     if (!requireLogin()) {
@@ -1295,7 +1286,7 @@ export default function ClubDetailScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-      {/* 底部操作栏：价目表 + 派单大厅（开通频道时） + 一键匹配；两个 Tab 下都常驻不消失 */}
+      {/* 底部操作栏：价目表 + 盼享卡 + 一键匹配；未开通频道大厅的俱乐部额外展示「接待派单」（与「频道大厅」Tab 互斥）；两个 Tab 下都常驻不消失 */}
       <View
         style={[
           styles.bottomBar,
@@ -1320,7 +1311,7 @@ export default function ClubDetailScreen() {
             });
           }}
         >
-          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.bottomActionText}>价目表</Text>
+          <Text numberOfLines={1} style={styles.bottomActionText}>价目表</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -1330,27 +1321,24 @@ export default function ClubDetailScreen() {
             params: { clubId: String(club.id) },
           })}
         >
-          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.bottomActionText}>盼享卡</Text>
+          <Text numberOfLines={1} style={styles.bottomActionText}>盼享卡</Text>
         </Pressable>
-        {/* 派单大厅：仅开通频道大厅的俱乐部展示（未开通时隐藏）；走老入口直接进大厅页自动进第一个无密码频道 */}
-        {hasChannelLobby ? (
-          <Pressable style={styles.matchButton} onPress={enterDispatchLobby}>
-            <Text style={styles.matchButtonText}>派单大厅</Text>
+        {/* 接待派单与「频道大厅」Tab 互斥：开通频道大厅的俱乐部走频道派单，不再展示接待派单 */}
+        {!hasChannelLobby ? (
+          <Pressable
+            accessibilityRole="button"
+            style={[styles.bottomAction, styles.primaryAction]}
+            onPress={handleReceptionPress}
+          >
+            <Text numberOfLines={1} style={[styles.bottomActionText, styles.primaryActionText]}>接待派单</Text>
           </Pressable>
         ) : null}
         <Pressable
           accessibilityRole="button"
           style={[styles.bottomAction, styles.primaryAction]}
-          onPress={handleReceptionPress}
-        >
-          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.bottomActionText, styles.primaryActionText]}>接待派单</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          style={[styles.bottomAction, styles.primaryAction]}
           onPress={handleQuickMatchPress}
         >
-          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.bottomActionText, styles.primaryActionText]}>一键匹配</Text>
+          <Text numberOfLines={1} style={[styles.bottomActionText, styles.primaryActionText]}>一键匹配</Text>
         </Pressable>
       </View>
       <ClubQuickMatchSheet
@@ -2342,7 +2330,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontWeight: "600",
   },
-  // 底部四个操作等宽，窄屏时文字在各自按钮内缩放。
+  // 底部操作等宽：开通频道大厅时 3 个按钮、未开通时 4 个；文字统一 14 号不缩放，保证字号一致
   bottomBar: {
     position: "absolute",
     left: 0,
@@ -2380,19 +2368,4 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   primaryActionText: { color: COLORS.white },
-  matchButton: {
-    flex: 1,
-    height: 42,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: COLORS.brand,
-  },
-  matchButtonText: {
-    color: COLORS.white,
-    fontFamily: SYSTEM_FONT,
-    fontSize: 14,
-    fontWeight: "500",
-    lineHeight: 22,
-  },
 });

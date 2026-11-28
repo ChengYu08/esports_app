@@ -18,6 +18,9 @@ export type TransferTask = {
   orderNo?: string;
   orderTitle?: string;
   gameName?: string;
+  companionClubId?: string | number | null;
+  multiCompanion?: boolean;
+  multiCompanionCount?: number | null;
   buyerNickname?: string;
   remark?: string;
   quantity?: number;
@@ -88,9 +91,13 @@ export async function fetchTransferTasks(page: number, token: string, signal?: A
   };
 }
 
-export async function respondToTransferTask(decision: "accept" | "reject", task: TransferTask, token: string) {
+export async function respondToTransferTask(decision: "accept" | "reject", task: TransferTask, token: string, companionUserIds?: number[]) {
   const response = await apiClient<Envelope<unknown>>(`${BASE}/${decision}`, {
-    method: "POST", token, body: { action: { transferId: task.transferId, roundId: task.roundId } },
+    method: "POST", token, body: { action: {
+      transferId: task.transferId,
+      roundId: task.roundId,
+      ...(decision === "accept" && companionUserIds !== undefined ? { companionUserIds } : {}),
+    } },
   });
   requireSuccess(response, decision === "accept" ? "转单接单失败" : "转单拒单失败");
 }

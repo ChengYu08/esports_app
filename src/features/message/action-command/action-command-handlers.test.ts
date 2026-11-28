@@ -8,6 +8,8 @@ import {
 } from "@/shared/ui/action-notice/action-notice-store";
 import type { RongCommand } from "@/features/message/rongcloud-command";
 
+vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
+
 vi.mock("react-native-root-toast", () => ({
   default: {
     show: vi.fn(),
@@ -34,6 +36,8 @@ vi.mock("expo-router", () => ({
 
 vi.mock("@/features/order/order.api", () => ({
   acceptOrder: vi.fn(),
+  fetchOrderDetail: vi.fn(),
+  mapOrder: vi.fn(),
 }));
 
 vi.mock("@/features/order/order-query", () => ({
@@ -54,7 +58,8 @@ const {
 const { refreshDispatchForRemoteChange } = await import("@/features/order/order-query");
 const { logger } = await import("@/core/logging/logger");
 const { router } = await import("expo-router");
-const { acceptOrder } = await import("@/features/order/order.api");
+const { acceptOrder, fetchOrderDetail, mapOrder } = await import("@/features/order/order.api");
+const { useOrderAcceptance } = await import("@/features/order/order-acceptance");
 const { useGlobalToast } = await import("@/shared/ui/app-toast");
 
 const NOW = new Date("2026-10-20T12:00:00").getTime();
@@ -389,6 +394,8 @@ describe("handleOrderNotifyPopup", () => {
     vi.clearAllMocks();
     resetActionCommandDedupKeys();
     resetActionNoticeStore();
+    vi.mocked(fetchOrderDetail).mockResolvedValue({ id: "123" });
+    vi.mocked(mapOrder).mockImplementation((detail) => detail as ReturnType<typeof mapOrder>);
   });
 
   const payload = {
@@ -407,6 +414,37 @@ describe("handleOrderNotifyPopup", () => {
       pathname: "/order/[id]",
       params: { id: "123", scope: "accept" },
     });
+  });
+
+  it.each([true, false])("多陪订单先选人，确认状态 %s 决定是否接单", async (confirmed) => {
+    vi.mocked(fetchOrderDetail).mockResolvedValueOnce({
+      id: "123",
+      multiCompanion: true,
+      multiCompanionCount: 3,
+    });
+    handleOrderNotifyPopup(command("ORDER_NOTIFY", payload), NOW);
+    const action = getActionNoticeHandlers("pay:PZ1")?.onAction();
+    const selection = await vi.waitFor(() => {
+      const current = useOrderAcceptance.getState().selection;
+      if (!current) {
+        throw new Error("选人弹窗未打开");
+      }
+      return current;
+    });
+    expect(selection.needSelect).toBe(2);
+    expect(acceptOrder).not.toHaveBeenCalled();
+    if (confirmed) {
+      await selection.accept([2, 3]);
+    }
+    selection.finish(confirmed);
+    await action;
+    if (confirmed) {
+      expect(acceptOrder).toHaveBeenCalledExactlyOnceWith("123", "token", [2, 3]);
+      expect(router.push).toHaveBeenCalledOnce();
+    } else {
+      expect(acceptOrder).not.toHaveBeenCalled();
+      expect(router.push).not.toHaveBeenCalled();
+    }
   });
 
   it("首次命令入队且文案完整", () => {

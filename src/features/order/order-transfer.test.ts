@@ -3,14 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import { apiClient } from "@/core/network/api-client";
 import { fetchTransferTasks, issueClubTransferAccess, respondToTransferTask } from "./order-transfer.api";
 import type { TransferTask } from "./order-transfer.api";
-import { canReselectTransferTeam, mapTransferTaskCard, transferApplicationRows } from "./order-transfer";
+import { mapTransferTaskCard, transferApplicationRows } from "./order-transfer";
 import { buildOrderTopTabs } from "./order-top-tabs";
 
 vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
 const require = createRequire(import.meta.url);
 require.extensions[".svg"] = (module) => { module.exports = 1; };
 require.extensions[".webp"] = (module) => { module.exports = 1; };
-const { mapOrder, selectMultiCompanions } = await import("./order.api");
+const { mapOrder, acceptOrder } = await import("./order.api");
 
 const baseOrder = { id: "42", orderType: "COMPANION", orderStatus: "ACCEPTED", receiverUserId: "7" };
 
@@ -46,7 +46,6 @@ describe("陪玩订单转单操作", () => {
       orderTransferInfo: { status: "SUCCEEDED", transferInOrder: true, viewerIsCurrentReceiver: true },
     }, 0, "accept", "7");
     expect(incoming.actions.map((action) => action.key)).toEqual(["transferApply", "start"]);
-    expect(canReselectTransferTeam(incoming)).toBe(true);
 
     const inService = mapOrder({
       ...baseOrder, orderStatus: "IN_SERVICE", orderTransferInfo: incoming.orderTransferInfo,
@@ -111,8 +110,8 @@ describe("派单中心转单接口", () => {
   it("允许新主陪使用完整的订单 ID 重新组队", async () => {
     const orderId = "2140000000000000123";
     vi.mocked(apiClient).mockResolvedValueOnce({ code: "SUCCESS" });
-    await selectMultiCompanions(orderId, [7], "token");
-    expect(apiClient).toHaveBeenLastCalledWith("/client/v1/order/multiCompanion/select", expect.objectContaining({
+    await acceptOrder(orderId, "token", [7]);
+    expect(apiClient).toHaveBeenLastCalledWith("/client/v1/order/accept", expect.objectContaining({
       body: { action: { orderId, companionUserIds: [7] } },
     }));
   });
@@ -132,5 +131,18 @@ describe("派单中心转单接口", () => {
     expect(apiClient).toHaveBeenLastCalledWith("/client/v1/orderTransfer/accept", expect.objectContaining({
       body: { action: { transferId: task.transferId, roundId: task.roundId } },
     }));
+  });
+});
+
+it("转单接单名单与任务轮次一次提交，拒单不携带名单", async () => {
+  vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS" });
+  const task: TransferTask = { transferId: "2140000000000000123", roundId: "2140000000000000124", orderId: "42", taskStatus: "PENDING" };
+  await respondToTransferTask("accept", task, "token", [7, 8]);
+  expect(apiClient).toHaveBeenLastCalledWith("/client/v1/orderTransfer/accept", {
+    method: "POST", token: "token", body: { action: { transferId: task.transferId, roundId: task.roundId, companionUserIds: [7, 8] } },
+  });
+  await respondToTransferTask("reject", task, "token", [7, 8]);
+  expect(apiClient).toHaveBeenLastCalledWith("/client/v1/orderTransfer/reject", {
+    method: "POST", token: "token", body: { action: { transferId: task.transferId, roundId: task.roundId } },
   });
 });

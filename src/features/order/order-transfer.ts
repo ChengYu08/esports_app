@@ -111,10 +111,3 @@ export function companionTransferActions(
   }
   return [{ key: "transferApply", label: "转单申请", variant: "secondary" }, ...actions];
 }
-
-export function canReselectTransferTeam(order?: OrderItemModel) {
-  return Boolean(order?.orderTransferInfo?.transferInOrder && order.orderTransferInfo.viewerIsCurrentReceiver
-    && !transferBlocksFulfillment(order.orderTransferInfo)
-    && order.multiCompanion && (order.multiCompanionCount ?? 1) > 1
-    && (order.status === "waitingService" || order.status === "inService"));
-}

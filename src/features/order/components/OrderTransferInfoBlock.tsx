@@ -1,7 +1,7 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { TRANSFER_STATUS_LABELS, transferApplicationRows, type OrderTransferInfo } from "../order-transfer";
 
-export function OrderTransferInfoBlock({ info, onReselectTeam }: { info: OrderTransferInfo; onReselectTeam?: () => void }) {
+export function OrderTransferInfoBlock({ info }: { info: OrderTransferInfo }) {
   const rows = transferApplicationRows(info);
   return (
     <View style={styles.block}>
@@ -18,11 +18,6 @@ export function OrderTransferInfoBlock({ info, onReselectTeam }: { info: OrderTr
           {rows.map(({ label, value }) => <Text key={label} style={styles.value}>{label} · {value}</Text>)}
         </View>
       ) : null}
-      {onReselectTeam ? (
-        <Pressable accessibilityRole="button" onPress={onReselectTeam} style={styles.button}>
-          <Text style={styles.buttonText}>选择共同服务陪玩</Text>
-        </Pressable>
-      ) : null}
     </View>
   );
 }
@@ -32,6 +27,4 @@ const styles = StyleSheet.create({
   application: { marginTop: 6, gap: 6 },
   title: { color: "#1A1A1A", fontSize: 14, fontWeight: "600" },
   value: { color: "#626262", fontSize: 13 },
-  button: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
-  buttonText: { color: "#DF1744", fontWeight: "500" },
 });

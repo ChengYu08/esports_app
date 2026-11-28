@@ -125,11 +125,11 @@ describe("完成订单失败提示与恢复操作", () => {
     expect(submit).toHaveBeenCalledTimes(2);
   });
 
-  it("多人开始服务失败在选人抽屉内提示并保留选择", async () => {
+  it("多人接单失败在选人抽屉内提示并保留选择", async () => {
     const submit = vi.fn().mockRejectedValueOnce(new Error("网络异常")).mockResolvedValueOnce(undefined);
     await act(async () => { renderer = create(<OrderMultiCompanionSheet visible needSelect={1} candidates={[{ userId: 2 }]} onClose={vi.fn()} onConfirm={submit} />); });
     await act(async () => { renderer.root.findAllByType(PressableHost).find((node) => node.props.accessibilityRole === "checkbox")!.props.onPress(); });
-    const button = () => renderer.root.findAllByType(PressableHost).find((node) => node.props.accessibilityLabel === "确认并开始服务")!;
+    const button = () => renderer.root.findAllByType(PressableHost).find((node) => node.props.accessibilityLabel === "确认并接单")!;
     await act(async () => { await button().props.onPress(); });
     const prompt = renderer.root.findByType(AppPrompt);
     expect(prompt.props.inline).toBe(true);
