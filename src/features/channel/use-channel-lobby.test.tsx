@@ -57,6 +57,8 @@ vi.mock("@/features/message/chat-image-upload", () => ({ uploadChatImage: vi.fn(
 vi.mock("@/features/message/rongcloud-im", () => ({
   initializeRongCloud: vi.fn(async () => true),
   subscribeRongChatRoomEntries: vi.fn(() => () => undefined),
+  subscribeRongMessageEvents: vi.fn(() => () => undefined),
+  subscribeRongCommands: vi.fn(() => () => undefined),
 }));
 vi.mock("@/features/voice-room/voice-room.api", () => ({
   resolveVoiceRoomId: () => null,
