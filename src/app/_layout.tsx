@@ -38,6 +38,7 @@ import {
 } from "@/features/message/message-store";
 import { RongCommandHost } from "@/features/message/rong-command-dispatch/RongCommandHost";
 import { TeenModeGate } from "@/features/mine/components/TeenModeGate";
+import { NoGrabLobbyHost } from "@/features/match/components/NoGrabLobbyHost";
 import { OrderNotifySyncHost } from "@/features/order/order-notify-sync";
 import { PushyUpdateHost } from "@/features/ota/PushyUpdateHost";
 import { PrivacyConsentGate } from "@/features/privacy/components/PrivacyConsentGate";
@@ -392,6 +393,7 @@ export default function RootLayout() {
               <VoiceRoomKickListener />
               <RongCommandHost />
               <OrderNotifySyncHost />
+              <NoGrabLobbyHost />
               <AppConfirmHost />
               <OrderAcceptanceHost />
             </RootSiblingParent>

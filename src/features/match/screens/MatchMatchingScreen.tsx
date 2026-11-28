@@ -20,6 +20,7 @@ import {
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import type { ChannelRoom } from "@/features/channel/api/channel.api";
 import { fetchClubGameServices, fetchQuickMatchPaymentPreview, raiseQuickMatchPrice, selectAndCreateOrder } from "@/features/match/api/match.api";
 import {
   isActivityQuickMatch,
@@ -35,7 +36,16 @@ import { MatchCelebrationOverlay } from "@/features/match/components/MatchCelebr
 import { MatchPaySheet } from "@/features/match/components/MatchPaySheet";
 import { MatchingGrabListView } from "@/features/match/components/MatchingGrabListView";
 import { MatchingWaitingView } from "@/features/match/components/MatchingWaitingView";
+import { NoGrabLobbyDialog } from "@/features/match/components/NoGrabLobbyDialog";
 import { useQuickMatchSession } from "@/features/match/hooks/use-quick-match-session";
+import { useNoGrabLobbyGlobalStore } from "@/features/match/no-grab-lobby-global";
+import {
+  fetchNoGrabReminderDelay,
+  hasActiveGrab,
+  isNoGrabLobbyHandled,
+  markNoGrabLobbyHandled,
+  shouldShowNoGrabLobby,
+} from "@/features/match/no-grab-lobby-reminder";
 import { filterSurchargeInput, isValidSurcharge } from "@/features/order/surcharge";
 import { afterOrderPaidOpenChat, afterProxyMatchPaidInviteChannel, afterQuickMatchPaidOpenRoom } from "@/features/order/notify-order-paid";
 import { parseServerDateTime } from "@/shared/time/server-date";
@@ -91,6 +101,9 @@ export default function MatchMatchingScreen({
   const [celebrating, setCelebrating] = useState(false);
   /** 已经触发过庆祝，避免轮询追加候选人重复播 */
   const celebratedRef = useRef(false);
+  /** 秒杀派单无人接单提示：弹窗显隐与本次派单所属俱乐部 */
+  const [noGrabLobbyVisible, setNoGrabLobbyVisible] = useState(false);
+  const [noGrabLobbyClubId, setNoGrabLobbyClubId] = useState<string | null>(null);
 
   /** 按路由栈返回进入匹配前的页面；无可返回时回 tabs */
   const leaveMatchFlow = useCallback(() => {
@@ -107,8 +120,31 @@ export default function MatchMatchingScreen({
   const session = useQuickMatchSession(requestNo, {
     expireTime: expireTime || undefined,
     onEnded: handleEnded,
-    onGrabListUpdated: handleSurchargeReminder,
+    onGrabListUpdated: (detail, grabs) => {
+      handleSurchargeReminder(detail, grabs);
+      handleNoGrabLobbyReminder(detail, grabs);
+      // 提示已展示期间若有人抢单，立即收起避免老板错过大神（对齐 PC 端展示期间复核）
+      if (noGrabLobbyVisible && hasActiveGrab(grabs)) {
+        setNoGrabLobbyVisible(false);
+      }
+    },
   });
+
+  // 注册到全局无人接单宿主：老板离开匹配页后由根布局宿主接管监测与弹窗，任意页面可提示
+  useEffect(() => {
+    if (!requestNo || !token) return;
+    useNoGrabLobbyGlobalStore.getState().register(requestNo, token);
+  }, [requestNo, token]);
+
+  // 同步匹配页聚焦状态：聚焦时全局宿主暂停轮询，由页面本地逻辑负责（避免双弹窗）
+  useFocusEffect(
+    useCallback(() => {
+      useNoGrabLobbyGlobalStore.getState().setMatchingFocused(true);
+      return () => {
+        useNoGrabLobbyGlobalStore.getState().setMatchingFocused(false);
+      };
+    }, []),
+  );
 
   const levelId = session.detail?.gameLevelId;
   const serviceId = session.detail?.gameServiceId;
@@ -169,6 +205,25 @@ export default function MatchMatchingScreen({
     }
   }
 
+  /**
+   * 秒杀活动派单无人接单引导（对齐 PC 端 QuickMatchFloatingHost 语义）：
+   * 发布超过配置延时（默认 15 秒）仍无人抢单时，弹频道大厅选择引导老板咨询接待客服。
+   * 计时基准为 max(createTime, 首次进页观察时刻)：延迟进入匹配页时从进页重新起算，
+   * 避免老板一进页就弹出已超时提示。同一需求只提示一次（模块级记忆，退出重进不重复）。
+   */
+  function handleNoGrabLobbyReminder(detail: QuickMatchRequestDetail, grabs: QuickMatchGrabItem[]): void {
+    if (!focused || payVisible || cancelPromptVisible) return;
+    if (detail.publishSource !== "ACTIVITY" && !isActivityQuickMatch(detail)) return;
+    if (isNoGrabLobbyHandled(detail.requestNo) || hasActiveGrab(grabs)) return;
+    void fetchNoGrabReminderDelay().then((delayMs) => {
+      if (shouldShowNoGrabLobby(detail, grabs, delayMs)) {
+        markNoGrabLobbyHandled(detail.requestNo);
+        setNoGrabLobbyClubId(detail.clubId ?? null);
+        setNoGrabLobbyVisible(true);
+      }
+    });
+  }
+
   function openManualSurcharge() {
     openSurcharge(session.detail, false);
   }
@@ -214,7 +269,7 @@ export default function MatchMatchingScreen({
     }
   }
 
-  // 首个陪玩出现时短暂播一段庆祝动效（一次性）
+  // 首位陪玩出现时短暂播一段庆祝动效（一次性）
   useEffect(() => {
     if (!hasCandidates || celebratedRef.current) return;
     celebratedRef.current = true;
@@ -222,6 +277,21 @@ export default function MatchMatchingScreen({
     const timer = setTimeout(() => setCelebrating(false), 900);
     return () => clearTimeout(timer);
   }, [hasCandidates]);
+  
+  // 有人抢单或派单结束隐藏提示：抢单由 onGrabListUpdated 回调收起，此处派生值兜底渲染层隐藏
+  const lobbyHasActiveGrab = hasActiveGrab(session.candidates);
+  const lobbyActive = isQuickMatchActive(session.detail);
+  
+  /** 确认进入所选频道大厅房间：push 大厅页复用既有进房流程（含密码房、满员处理） */
+  const handleNoGrabConfirm = useCallback((room: ChannelRoom) => {
+    setNoGrabLobbyVisible(false);
+    const clubId = noGrabLobbyClubId;
+    if (!clubId) return;
+    void router.push({
+      pathname: "/club/channel-lobby",
+      params: { clubId, roomId: String(room.id) },
+    });
+  }, [noGrabLobbyClubId]);
 
   const openCancelPrompt = useCallback(() => {
     setCancelPromptVisible(true);
@@ -541,6 +611,13 @@ export default function MatchMatchingScreen({
           setCancelPromptVisible(false);
           void session.cancelMatching();
         }}
+      />
+
+      <NoGrabLobbyDialog
+        visible={noGrabLobbyVisible && lobbyActive && !lobbyHasActiveGrab && focused && !payVisible && !cancelPromptVisible}
+        clubId={noGrabLobbyClubId}
+        onClose={() => setNoGrabLobbyVisible(false)}
+        onConfirm={handleNoGrabConfirm}
       />
     </View>
   );
