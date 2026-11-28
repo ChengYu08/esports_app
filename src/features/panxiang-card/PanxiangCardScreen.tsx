@@ -5,7 +5,7 @@ import { useFonts } from "expo-font";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { requireLogin } from "@/shared/navigation/require-login";
 import { colors } from "@/shared/theme/tokens";
 import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/AsyncStates";
@@ -26,11 +26,14 @@ const CLUB_TABS = [
 const CARD_FONTS = {
   [PANXIANG_TITLE_FONT]: require("../../../assets/fonts/AlimamaShuHeiTi-Bold.otf"),
 };
+const CARD_LIST_PADDING = 16;
 
 export default function PanxiangCardScreen() {
   const { clubId } = useLocalSearchParams<{ clubId?: string }>();
   const focused = useIsFocused();
   const [titleFontLoaded] = useFonts(CARD_FONTS);
+  const { width } = useWindowDimensions();
+  const cardWidth = width - CARD_LIST_PADDING * 2;
   const insets = useSafeAreaInsets();
   const token = useAuthStore((state) => state.accessToken);
   const [tab, setTab] = useState<(typeof CLUB_TABS)[number]["id"]>("sale");
@@ -137,6 +140,7 @@ export default function PanxiangCardScreen() {
         renderItem={({ item: card }) => (
           <PanxiangCardFace
             card={card}
+            availableWidth={cardWidth}
             variant={showingSale ? "sale" : "owned"}
             titleFontLoaded={titleFontLoaded}
             showClub={!clubId}
@@ -238,7 +242,7 @@ const styles = StyleSheet.create({
   selectedTabText: { fontWeight: "600", color: colors.text },
   rulesButton: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4 },
   rulesText: { fontSize: 13, color: colors.brand, textDecorationLine: "underline" },
-  list: { padding: 16, gap: 12 },
+  list: { padding: CARD_LIST_PADDING, gap: 12 },
   emptyList: { flexGrow: 1 },
   introSheet: {
     maxHeight: "75%",
