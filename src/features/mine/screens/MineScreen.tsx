@@ -26,6 +26,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { clientAuthApi } from "@/features/auth/client-auth.api";
 import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
+import { MemberGradeCard } from "@/features/mine/components/MemberGradeCard";
 import { resolveMineMenuKeys, type MineMenuKey } from "@/features/mine/mine-menu";
 import { calculateAge } from "@/features/mine/profile-utils";
 import { useCustomerServiceEntry } from "@/features/mine/hooks/use-customer-service-entry";
@@ -54,6 +55,7 @@ const menuSettingsIcon = require("../../../../assets/svgs/mine-menu-settings.svg
 const menuServiceIcon = require("../../../../assets/svgs/mine-menu-service.svg");
 const menuOrderIcon = require("../../../../assets/svgs/mine-menu-order.svg");
 const menuCouponIcon = require("../../../../assets/svgs/mine-menu-coupon.svg");
+const menuBackpackIcon = require("../../../../assets/svgs/mine-menu-backpack.svg");
 
 type MenuItem = {
   key: string;
@@ -300,6 +302,18 @@ export default function MineScreen() {
     },
   };
 
+  // 会员背包为固定入口（PC 端「我的背包」侧边菜单的移动端对应项）：插在动态项之后、「我的卡券」前。
+  const backpackMenuItem: MenuItem = {
+    key: "backpack",
+    title: "我的背包",
+    icon: menuIcon(menuBackpackIcon),
+    onPress: () => {
+      if (requireLogin()) {
+        router.push("/my-backpack");
+      }
+    },
+  };
+
   const baseMenuItems: MenuItem[] = [
     {
       key: "room",
@@ -310,6 +324,7 @@ export default function MineScreen() {
     ...resolveMineMenuKeys(user?.sidebarMenus, { hasClub, isCompanion }).map(
       dynamicMenuItem,
     ),
+    backpackMenuItem,
     {
       key: "my-cards",
       title: "我的卡券",
@@ -505,6 +520,8 @@ export default function MineScreen() {
             </View>
           </Pressable>
         </View>
+        {/* 会员等级卡片：我的钱包之下、功能菜单（我的房间）之上 */}
+        <MemberGradeCard />
         <View style={styles.menuCard}>
           {menuItems.map(({ key, ...item }) => (
             <MenuRow key={key} {...item} />

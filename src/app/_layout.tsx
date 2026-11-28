@@ -38,6 +38,7 @@ import {
 } from "@/features/message/message-store";
 import { RongCommandHost } from "@/features/message/rong-command-dispatch/RongCommandHost";
 import { TeenModeGate } from "@/features/mine/components/TeenModeGate";
+import { prefetchMemberCard } from "@/features/mine/hooks/use-member-card";
 import { OrderNotifySyncHost } from "@/features/order/order-notify-sync";
 import { PushyUpdateHost } from "@/features/ota/PushyUpdateHost";
 import { PrivacyConsentGate } from "@/features/privacy/components/PrivacyConsentGate";
@@ -175,6 +176,15 @@ export default function RootLayout() {
     privacyReady,
     resetMessages,
   ]);
+
+  useEffect(() => {
+    // 登录后预热「我的」页会员等级卡片数据：白银不展示卡片、其余等级
+    // 进入页面时数据已就绪可直接渲染，避免等接口期间内容跳动。
+    if (!accessToken || !privacyAccepted) {
+      return;
+    }
+    void prefetchMemberCard();
+  }, [accessToken, privacyAccepted]);
 
   useEffect(() => {
     if (!privacyAccepted || !privacyReady || !sessionReady || !splashReady || (!fontsLoaded && !fontError)) {
