@@ -170,6 +170,14 @@ export function resolveNoGrabDueAtMs(
   return baseMs + delayMs;
 }
 
+/** 仅老板本人发布且当前账号为该老板的需求可触发频道引导。 */
+export function isOwnBuyerNoGrabRequest(
+  detail: QuickMatchRequestDetail | null | undefined,
+  accountId: string,
+): boolean {
+  return Boolean(accountId && detail?.publishType === "BUYER" && String(detail.buyerUserId || "") === accountId);
+}
+
 /** 用户自发的有效派单，本单未提示过、无人抢单且已到点时展示引导。 */
 export function shouldShowNoGrabLobby(
   detail: QuickMatchRequestDetail | null | undefined,
@@ -178,7 +186,7 @@ export function shouldShowNoGrabLobby(
   nowMs: number = Date.now(),
   accountId = "",
 ): boolean {
-  if (!detail || !isQuickMatchActive(detail) || detail.publishType === "RECEPTION"
+  if (!detail || !isOwnBuyerNoGrabRequest(detail, accountId) || !isQuickMatchActive(detail)
     || isNoGrabLobbyHandled(detail.requestNo, accountId) || hasActiveGrab(grabs)) {
     return false;
   }
@@ -208,7 +216,7 @@ export function evaluateNoGrabLobby(
   nowMs: number = Date.now(),
   accountId = "",
 ): NoGrabLobbyEvaluation {
-  if (!detail || !isQuickMatchActive(detail) || detail.publishType === "RECEPTION" || hasActiveGrab(grabs)) {
+  if (!detail || !isOwnBuyerNoGrabRequest(detail, accountId) || !isQuickMatchActive(detail) || hasActiveGrab(grabs)) {
     return "dismiss";
   }
   // 记录首次观察时刻：与页面本地逻辑共享同一计时基准，避免延迟进入时立即弹出

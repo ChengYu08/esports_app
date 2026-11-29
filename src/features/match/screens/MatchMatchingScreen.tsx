@@ -46,6 +46,7 @@ import {
   hasActiveGrab,
   hasShownNoGrabLobby,
   isNoGrabLobbyHandled,
+  isOwnBuyerNoGrabRequest,
   markNoGrabLobbyHandled,
   markNoGrabLobbyShown,
   restoreNoGrabLobbyShown,
@@ -271,7 +272,7 @@ export default function MatchMatchingScreen({
       return;
     }
     const accountId = String(userId || "");
-    if (!isQuickMatchActive(detail) || detail.publishType === "RECEPTION"
+    if (!isOwnBuyerNoGrabRequest(detail, accountId) || !isQuickMatchActive(detail)
       || isNoGrabLobbyHandled(detail.requestNo, accountId) || hasActiveGrab(grabs)) {
       return;
     }
@@ -295,7 +296,8 @@ export default function MatchMatchingScreen({
         fetchQuickMatchDetail(detail.requestNo, token as string),
         fetchQuickMatchGrabList(detail.requestNo, token as string),
       ]);
-      if (!canShowLobby() || !isQuickMatchActive(latest) || hasActiveGrab(latestGrabs)) {
+      if (!canShowLobby() || !isOwnBuyerNoGrabRequest(latest, accountId)
+        || !isQuickMatchActive(latest) || hasActiveGrab(latestGrabs)) {
         return;
       }
       markNoGrabLobbyShown(accountId, detail.requestNo);
@@ -397,7 +399,7 @@ export default function MatchMatchingScreen({
   
   // 有人抢单或派单结束隐藏提示：抢单由 onGrabListUpdated 回调收起，此处派生值兜底渲染层隐藏
   const lobbyHasActiveGrab = hasActiveGrab(session.candidates);
-  const lobbyActive = isQuickMatchActive(session.detail);
+  const lobbyActive = isOwnBuyerNoGrabRequest(session.detail, String(userId || "")) && isQuickMatchActive(session.detail);
   
   /** 确认进入所选频道大厅房间：push 大厅页复用既有进房流程（含密码房、满员处理） */
   const handleNoGrabConfirm = useCallback((room: ChannelRoom, channelId?: string) => {

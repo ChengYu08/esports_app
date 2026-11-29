@@ -2,6 +2,7 @@ export type QuickMatchRoomShareCardData = {
   eventId: string;
   requestNo: string;
   status?: string;
+  publishSource?: string;
   buyerUserId?: string;
   buyerNickname?: string;
   buyerAvatar?: string;
@@ -73,7 +74,7 @@ export function parseQuickMatchRoomShare(message: unknown): QuickMatchRoomShareC
     return null;
   }
   const card: QuickMatchRoomShareCardData = { eventId: String(candidate.eventId), requestNo: String(candidate.requestNo) };
-  const textKeys = ["status", "buyerUserId", "buyerNickname", "buyerAvatar", "activityName", "gameName", "modeName",
+  const textKeys = ["status", "publishSource", "buyerUserId", "buyerNickname", "buyerAvatar", "activityName", "gameName", "modeName",
     "levelName", "serviceName", "billingUnitCode", "billingUnitName",
     "genderRequirement", "remark", "content", "createTime"] as const;
   for (const key of textKeys) {

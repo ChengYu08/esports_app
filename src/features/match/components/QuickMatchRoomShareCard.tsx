@@ -13,6 +13,7 @@ import { showToast } from "@/shared/ui/app-toast";
 /** 老板分享的派单信息快照；状态查询失败保留快照，合计为单人口径。 */
 export function QuickMatchRoomShareCard({ card }: { card: QuickMatchRoomShareCardData }) {
   const prices = formatQuickMatchRoomSharePrices(card);
+  const requestType = ({ QUICK_MATCH: "普通单", ACTIVITY: "活动单" } as Record<string, string>)[card.publishSource || ""] || "—";
   const token = useAuthStore(state => state.accessToken);
   const userId = useAuthStore(state => state.user?.id);
   const { data, refetch } = useQuery({
@@ -49,7 +50,7 @@ export function QuickMatchRoomShareCard({ card }: { card: QuickMatchRoomShareCar
   };
   const statusColor = status === "MATCHING" ? "#F7AF46" : status === "ORDERED" ? "#68C58C" : "#A6A6A8";
   return <View style={styles.card}>
-    <View style={styles.header}><Text style={styles.title}>快速匹配派单</Text><Text style={[styles.status, { color: statusColor }]}>● {labels[status] || "—"}</Text></View>
+    <View style={styles.header}><View style={styles.heading}><Text style={styles.title}>快速匹配派单</Text><Text style={styles.typeTag}>{requestType}</Text></View><Text style={[styles.status, { color: statusColor }]}>● {labels[status] || "—"}</Text></View>
     <Text style={styles.copy}>{match ? <>{content.slice(0, match.index)}<Text style={styles.strong}>{match[0]}</Text>{content.slice(match.index + match[0].length)}</> : content}</Text>
     <View style={styles.details}>
       <Text style={styles.activity}>{card.activityName || "快速匹配需求"}</Text>
@@ -66,6 +67,8 @@ export function QuickMatchRoomShareCard({ card }: { card: QuickMatchRoomShareCar
 const styles = StyleSheet.create({
   card: { maxWidth: 400, padding: 12, borderRadius: 10, backgroundColor: "#202022" },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  heading: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, flexShrink: 1 },
+  typeTag: { color: "#B9B9BB", backgroundColor: "#3B3B3E", borderRadius: 4, paddingHorizontal: 6, paddingVertical: 1, fontSize: 11, lineHeight: 18 },
   title: { color: "#F4F4F5", fontSize: 14, fontWeight: "600" }, status: { fontSize: 11 },
   copy: { marginTop: 10, marginBottom: 12, color: "#E3E3E4", fontSize: 12, lineHeight: 20 }, strong: { fontWeight: "700" },
   details: { padding: 10, borderRadius: 8, backgroundColor: "#2D2D30" },

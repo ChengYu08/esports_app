@@ -14,6 +14,7 @@ import {
   evaluateNoGrabLobby,
   fetchNoGrabReminderDelay,
   hasActiveGrab,
+  isOwnBuyerNoGrabRequest,
   markNoGrabLobbyHandled,
   markNoGrabLobbyShown,
   restoreNoGrabLobbyShown,
@@ -84,7 +85,8 @@ export function NoGrabLobbyHost() {
           const [latest, latestGrabs] = await Promise.all([
             fetchQuickMatchDetail(requestNo, token), fetchQuickMatchGrabList(requestNo, token),
           ]);
-          if (!valid() || !isQuickMatchActive(latest) || hasActiveGrab(latestGrabs)) {
+          if (!valid() || !isOwnBuyerNoGrabRequest(latest, accountId)
+            || !isQuickMatchActive(latest) || hasActiveGrab(latestGrabs)) {
             return;
           }
           markNoGrabLobbyShown(accountId, detail.requestNo);
