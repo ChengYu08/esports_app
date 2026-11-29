@@ -20,6 +20,7 @@ import { Skeleton } from "@/shared/ui/Skeleton";
 import { subscribeCachedVoiceChatAppends } from "@/features/voice-room/voice-room-message-cache";
 import { ensureRecordingPermission } from "@/features/voice-room/voice-room-permission";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
+import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
 import { cancelNoGrabRoomShare, cancelWaitingNoGrabRoomShare, shareNoGrabRoomAfterJoined } from "@/features/match/no-grab-room-share";
 import { QuickMatchRoomShareCard } from "@/features/match/components/QuickMatchRoomShareCard";
 import { RoomCommentPanel } from "@/shared/ui/RoomCommentPanel";
@@ -140,11 +141,13 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
   const [shareFailure, setShareFailure] = useState<{ id: string; token: string; message: string } | null>(null);
   const shareError = shareFailure && shareFailure.id === noGrabEntryId && shareFailure.token === String(token || "") ? shareFailure.message : "";
   const shareScope = useRef({ noGrabEntryId, token });
+  const startedShareId = useRef<string | undefined>(undefined);
   useEffect(() => { shareScope.current = { noGrabEntryId, token }; }, [noGrabEntryId, token]);
   const guidedRoomReady = useCallback((joined: ChannelRoom, retryShare = false) => {
     if (!noGrabEntryId) {
       return;
     }
+    startedShareId.current = noGrabEntryId;
     setShareFailure(null);
     shareNoGrabRoomAfterJoined(noGrabEntryId, joined, retryShare).then(sent => {
       if (sent && shareScope.current.noGrabEntryId === noGrabEntryId && shareScope.current.token === token) {
@@ -166,6 +169,18 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
     }
   }, [noGrabEntryId, token]));
   const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId, noGrabEntryId ? guidedRoomReady : undefined);
+  useEffect(() => {
+    // 当前频道页被复用且已经在目标房间时，没有新的入房完成事件，也要消费这次引导。
+    if (!noGrabEntryId || startedShareId.current === noGrabEntryId || busy || error
+      || !room || String(room.id) !== roomId) {
+      return;
+    }
+    const session = useVoiceRoomSessionStore.getState();
+    if (session.joiningRoom || session.activeRoom?.roomId !== String(room.id)) {
+      return;
+    }
+    guidedRoomReady(room);
+  }, [noGrabEntryId, busy, error, room, roomId, guidedRoomReady]);
   useEffect(() => {
     if (!busy) {
       cancelWaitingNoGrabRoomShare(noGrabEntryId);

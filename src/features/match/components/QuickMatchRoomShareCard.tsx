@@ -58,7 +58,7 @@ export function QuickMatchRoomShareCard({ card }: { card: QuickMatchRoomShareCar
       {card.remark ? <View style={styles.remark}><Text style={styles.label}>备注</Text><Text style={styles.remarkValue} numberOfLines={2}>{card.remark}</Text></View> : null}
       <View style={styles.total}><Text style={styles.label}>单人合计</Text><Text style={styles.amount}>{prices.totalAmountText || "—"} <Text style={styles.diamond}>◆</Text></Text></View>
     </View>
-    <Pressable accessibilityRole="button" accessibilityLabel="复制派单编号" style={styles.meta} onPress={copy}><Text style={styles.metaLabel}>派单编号</Text><Text selectable style={styles.metaValue}>{card.requestNo} ▣</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="复制派单编号" style={styles.meta} onPress={copy}><Text style={styles.metaLabel}>派单编号</Text><Text selectable style={styles.metaValue}>{card.requestNo}</Text></Pressable>
     <View style={styles.meta}><Text style={styles.metaLabel}>发起时间</Text><Text style={styles.metaValue}>{card.createTime?.replace("T", " ").slice(0, 19) || "—"}</Text></View>
   </View>;
 }
