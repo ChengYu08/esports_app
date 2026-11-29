@@ -41,8 +41,9 @@ export function setCachedVoiceChatMessages(chatroomId: string, messages: VoiceRo
 /** 屏幕卸载期间由融云分发层调用；按消息 id 去重，防止重复投递 */
 export function appendCachedVoiceChatMessage(chatroomId: string, message: VoiceRoomMessage) {
   const current = chatroomMessages.get(chatroomId) ?? [];
-  if (current.some(item => item.id === message.id || (message.quickMatchShare?.eventId
-    && item.quickMatchShare?.eventId === message.quickMatchShare.eventId))) {
+  const eventId = message.quickMatchShare?.eventId;
+  const existing = current.find(item => item.id === message.id || (eventId && item.quickMatchShare?.eventId === eventId));
+  if (existing && !(eventId && existing.id === eventId && message.id !== eventId)) {
     return;
   }
   setCachedVoiceChatMessages(chatroomId, [...current, message]);

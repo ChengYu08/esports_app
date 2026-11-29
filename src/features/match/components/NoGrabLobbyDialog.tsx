@@ -7,53 +7,81 @@ type Props = {
   visible: boolean;
   options: NoGrabLobbyRooms | null;
   onClose: () => void;
-  onConfirm: (room: ChannelRoom, channelId: string) => void;
+  onConfirm: (room: ChannelRoom, channelId: string) => Promise<void>;
 };
 
 /** 房间在显示前筛选完成，弹窗只负责选择，空列表不展示。 */
 export function NoGrabLobbyDialog({ visible, options, onClose, onConfirm }: Props) {
   const [selectedId, setSelectedId] = useState("");
   const confirming = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const generation = useRef(0);
   useEffect(() => {
+    generation.current++;
     if (visible) {
       confirming.current = false;
+      setSubmitting(false);
+      setError("");
     }
-  }, [visible]);
+    return () => { generation.current++; };
+  }, [visible, options]);
   if (!options?.rooms.length) {
     return null;
   }
   const items = options.rooms;
   const selected = items.find(item => String(item.room.id) === selectedId) ?? items[0];
-  const confirm = () => {
+  const confirm = async () => {
     if (confirming.current) {
       return;
     }
     confirming.current = true;
-    onConfirm(selected.room, options.channelId);
+    const current = generation.current;
+    setSubmitting(true);
+    setError("");
+    try {
+      await onConfirm(selected.room, options.channelId);
+    } catch (cause) {
+      if (current === generation.current) {
+        setError(cause instanceof Error ? cause.message : "派单卡片发送失败，请重试");
+      }
+    } finally {
+      if (current === generation.current) {
+        confirming.current = false;
+        setSubmitting(false);
+      }
+    }
   };
-  return <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
+  const close = () => {
+    if (!confirming.current) {
+      onClose();
+    }
+  };
+  return <Modal transparent visible={visible} animationType="fade" onRequestClose={close}>
     <View style={styles.backdrop}><View style={styles.dialog}>
       <Text style={styles.title}>暂时没有大神接单</Text>
       <Text style={styles.hint}>可前往「{options.channelName}」频道大厅咨询接待客服，选择有人的房间进入</Text>
       <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
         {items.map(item => {
           const checked = item === selected;
-          return <Pressable key={String(item.room.id)} accessibilityRole="radio" accessibilityState={{ checked }}
+          return <Pressable key={String(item.room.id)} disabled={submitting} accessibilityRole="radio" accessibilityState={{ checked, disabled: submitting }}
             style={[styles.item, checked && styles.itemOn]} onPress={() => setSelectedId(String(item.room.id))}>
             <Text numberOfLines={1} style={styles.itemName}>{item.room.roomName || "频道房间"}</Text>
             <Text style={styles.itemCount}>{item.count}人</Text><View style={[styles.radio, checked && styles.radioOn]} />
           </Pressable>;
         })}
       </ScrollView>
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       <View style={styles.actions}>
-        <Pressable style={[styles.action, styles.actionCancel]} onPress={onClose}><Text style={styles.actionCancelText}>取消</Text></Pressable>
-        <Pressable style={[styles.action, styles.actionConfirm]} onPress={confirm}><Text style={styles.actionConfirmText}>进入大厅</Text></Pressable>
+        <Pressable disabled={submitting} style={[styles.action, styles.actionCancel]} onPress={close}><Text style={styles.actionCancelText}>取消</Text></Pressable>
+        <Pressable disabled={submitting} style={[styles.action, styles.actionConfirm]} onPress={confirm}><Text style={styles.actionConfirmText}>{submitting ? "正在进入…" : "进入大厅"}</Text></Pressable>
       </View>
     </View></View>
   </Modal>;
 }
 
 const styles = StyleSheet.create({
+  error: { color: "#FE4267", fontSize: 12, lineHeight: 18 },
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.6)",

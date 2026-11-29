@@ -68,9 +68,7 @@ function chatSender(user: { id?: string | number; nickname?: string; headImage?:
   return { userId: String(user.id), nickname: user.nickname, headImage: user.headImage };
 }
 
-export function useChannelLobby(clubId?: string, channelId?: string, initialRoomId?: string, onRoomReady?: (room: ChannelRoom) => void) {
-  const onRoomReadyRef = useRef(onRoomReady);
-  useEffect(() => { onRoomReadyRef.current = onRoomReady; }, [onRoomReady]);
+export function useChannelLobby(clubId?: string, channelId?: string, initialRoomId?: string) {
   const queryClient = useQueryClient();
   const token = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
@@ -283,7 +281,6 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     let cancelled = false;
     activeRef.current = true;
     async function enter() {
-      const entryReady = onRoomReadyRef.current;
       resetChannelMediaExit();
       setPermissions(null);
       setPermissionsReady(false);
@@ -511,7 +508,6 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         clearSpeaking();
         setPasswordBlockedRoom(null);
         setRoom(prepared);
-        entryReady?.(prepared);
       } catch (cause) {
         if (session) {
           const store = useVoiceRoomSessionStore.getState();

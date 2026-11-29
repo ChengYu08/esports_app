@@ -124,12 +124,12 @@ export default function MatchMatchingScreen({
 
   const reminderKey = `${userId}:${requestNo}`;
   const handleEnded = useCallback(() => {
-    noGrabScope.current.focused = false;
     surchargeReminders.delete(reminderKey);
     if (isNoGrabChannelDeparture(requestNo)) {
       endedDuringGuidedDeparture.current = true;
       return;
     }
+    noGrabScope.current.focused = false;
     leaveMatchFlow();
   }, [leaveMatchFlow, reminderKey, requestNo]);
 
@@ -401,13 +401,26 @@ export default function MatchMatchingScreen({
   const lobbyHasActiveGrab = hasActiveGrab(session.candidates);
   const lobbyActive = isOwnBuyerNoGrabRequest(session.detail, String(userId || "")) && isQuickMatchActive(session.detail);
   
-  /** 确认进入所选频道大厅房间：push 大厅页复用既有进房流程（含密码房、满员处理） */
-  const handleNoGrabConfirm = useCallback((room: ChannelRoom, channelId?: string) => {
-    setNoGrabLobbyVisible(false);
-    if (noGrabLobbyOptions && channelId) {
-      enterNoGrabChannel(requestNo, noGrabLobbyOptions.clubId, room, channelId);
+  /** 先发送卡片，成功后才收起引导并复用既有切房流程。 */
+  const handleNoGrabConfirm = useCallback(async (room: ChannelRoom, channelId?: string) => {
+    if (!noGrabLobbyOptions || !channelId) {
+      throw new Error("频道信息不完整，请重新打开引导");
     }
-  }, [noGrabLobbyOptions, requestNo]);
+    try {
+      await enterNoGrabChannel(requestNo, noGrabLobbyOptions.clubId, room, channelId,
+        () => setNoGrabLobbyVisible(false), () => {
+          const scope = noGrabScope.current;
+          return scope.focused && scope.requestNo === requestNo && scope.token === token;
+        });
+    } catch (error) {
+      if (endedDuringGuidedDeparture.current) {
+        endedDuringGuidedDeparture.current = false;
+        showToast(error instanceof Error ? error.message : "派单卡片发送失败，请重试");
+        leaveMatchFlow();
+      }
+      throw error;
+    }
+  }, [noGrabLobbyOptions, requestNo, token, leaveMatchFlow]);
 
   const openCancelPrompt = useCallback(() => {
     setCancelPromptVisible(true);

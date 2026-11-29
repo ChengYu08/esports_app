@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
 import { Image } from "expo-image";
-import { router, useFocusEffect, useLocalSearchParams, usePathname } from "expo-router";
+import { router, useLocalSearchParams, usePathname } from "expo-router";
 import Animated, { interpolate, useAnimatedStyle, useEvent, useSharedValue } from "react-native-reanimated";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
@@ -20,8 +20,7 @@ import { Skeleton } from "@/shared/ui/Skeleton";
 import { subscribeCachedVoiceChatAppends } from "@/features/voice-room/voice-room-message-cache";
 import { ensureRecordingPermission } from "@/features/voice-room/voice-room-permission";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
-import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
-import { cancelNoGrabRoomShare, cancelWaitingNoGrabRoomShare, shareNoGrabRoomAfterJoined } from "@/features/match/no-grab-room-share";
+import { displayRoomShareReceipt } from "@/features/match/no-grab-room-share";
 import { QuickMatchRoomShareCard } from "@/features/match/components/QuickMatchRoomShareCard";
 import { RoomCommentPanel } from "@/shared/ui/RoomCommentPanel";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
@@ -125,7 +124,7 @@ function LobbyLoadingSkeleton({ bottomInset }: { bottomInset: number }) {
 
 export default function ChannelLobbyScreen({ windowParams, routeDiverged = false }: { windowParams?: ChannelWindowParams; routeDiverged?: boolean } = {}) {
   const insets = useSafeAreaInsets();
-  const routeParams = useLocalSearchParams<{ clubId?: string; channelId?: string; roomId?: string; noGrabEntryId?: string }>();
+  const routeParams = useLocalSearchParams<{ clubId?: string; channelId?: string; roomId?: string; roomShareId?: string }>();
   const { clubId, channelId, roomId } = windowParams ?? routeParams;
   const windowMode = useChannelWindow((state) => state.mode);
   const pathname = usePathname();
@@ -137,55 +136,13 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
     queryFn: ({ signal }) => fetchClubDetail(String(clubId), signal),
     enabled: Boolean(clubId),
   });
-  const noGrabEntryId = windowParams ? undefined : routeParams.noGrabEntryId;
-  const [shareFailure, setShareFailure] = useState<{ id: string; token: string; message: string } | null>(null);
-  const shareError = shareFailure && shareFailure.id === noGrabEntryId && shareFailure.token === String(token || "") ? shareFailure.message : "";
-  const shareScope = useRef({ noGrabEntryId, token });
-  const startedShareId = useRef<string | undefined>(undefined);
-  useEffect(() => { shareScope.current = { noGrabEntryId, token }; }, [noGrabEntryId, token]);
-  const guidedRoomReady = useCallback((joined: ChannelRoom, retryShare = false) => {
-    if (!noGrabEntryId) {
-      return;
-    }
-    startedShareId.current = noGrabEntryId;
-    setShareFailure(null);
-    shareNoGrabRoomAfterJoined(noGrabEntryId, joined, retryShare).then(sent => {
-      if (sent && shareScope.current.noGrabEntryId === noGrabEntryId && shareScope.current.token === token) {
-        router.setParams({ noGrabEntryId: undefined });
-      }
-    }).catch(() => {
-      if (shareScope.current.noGrabEntryId === noGrabEntryId && shareScope.current.token === token) {
-        setShareFailure({ id: noGrabEntryId, token: String(token || ""), message: "派单卡片发送失败，请重试" });
-      }
-    });
-  }, [noGrabEntryId, token]);
-  useEffect(() => () => cancelNoGrabRoomShare(noGrabEntryId), [noGrabEntryId, token]);
-  useFocusEffect(useCallback(() => {
-    if (noGrabEntryId) {
-      return () => {
-        cancelNoGrabRoomShare(noGrabEntryId);
-        shareScope.current = { noGrabEntryId: undefined, token };
-      };
-    }
-  }, [noGrabEntryId, token]));
-  const { room, mic, members, messages, history, loadOlderMessages, orders, orderError, onlineCount, speaking, busy, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId, noGrabEntryId ? guidedRoomReady : undefined);
+  const roomShareId = windowParams ? undefined : routeParams.roomShareId;
+  const { room, mic, members, messages, history, loadOlderMessages, orders, orderError, onlineCount, speaking, busy, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId);
   useEffect(() => {
-    // 当前频道页被复用且已经在目标房间时，没有新的入房完成事件，也要消费这次引导。
-    if (!noGrabEntryId || startedShareId.current === noGrabEntryId || busy || error
-      || !room || String(room.id) !== roomId) {
-      return;
+    if (roomShareId && !busy && room && String(room.id) === roomId && displayRoomShareReceipt(roomShareId, room)) {
+      router.setParams({ roomShareId: undefined });
     }
-    const session = useVoiceRoomSessionStore.getState();
-    if (session.joiningRoom || session.activeRoom?.roomId !== String(room.id)) {
-      return;
-    }
-    guidedRoomReady(room);
-  }, [noGrabEntryId, busy, error, room, roomId, guidedRoomReady]);
-  useEffect(() => {
-    if (!busy) {
-      cancelWaitingNoGrabRoomShare(noGrabEntryId);
-    }
-  }, [busy, noGrabEntryId]);
+  }, [roomShareId, busy, room, roomId]);
   const [tab, setTab] = useState<"chat" | "orders">("chat");
   // 消息/发单通知双页 pager：tab 点击与手势滑动双向联动（同 ChannelDispatchScreen 模式）
   const tabPagerRef = useRef<PagerView>(null);
@@ -823,7 +780,6 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
           </View>
           <AnimatedPagerView ref={tabPagerRef} style={styles.pager} initialPage={0} onPageScroll={onTabPagerScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>} onPageSelected={(event) => setTab(event.nativeEvent.position === 1 ? "orders" : "chat")}>
             <View style={styles.pagerPage} collapsable={false}>
-      {shareError && room && String(room.id) === roomId ? <Pressable accessibilityRole="button" onPress={() => guidedRoomReady(room, true)}><Text style={styles.empty}>{shareError}，点击重试发送</Text></Pressable> : null}
       <FlatList
         key={historyRoomKey}
         ref={listRef}

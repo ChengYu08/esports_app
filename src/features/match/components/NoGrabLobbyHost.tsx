@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuthStore } from "@esports/auth";
 
 import { loadNoGrabLobbyRooms, type NoGrabLobbyRooms } from "@/features/match/no-grab-lobby-rooms";
-import { enterNoGrabChannel, cancelNoGrabRoomShareOutsideChannel } from "@/features/match/no-grab-room-share";
+import { enterNoGrabChannel, clearRoomShareReceiptOutsideChannel } from "@/features/match/no-grab-room-share";
 import { usePathname } from "expo-router";
 import type { ChannelRoom } from "@/features/channel/api/channel.api";
 import { fetchQuickMatchDetail, fetchQuickMatchGrabList } from "@/features/match/api/match.api";
@@ -30,7 +30,12 @@ const POLL_INTERVAL_MS = 4000;
  */
 export function NoGrabLobbyHost() {
   const pathname = usePathname();
-  useEffect(() => { cancelNoGrabRoomShareOutsideChannel(pathname); }, [pathname]);
+  useEffect(() => { clearRoomShareReceiptOutsideChannel(pathname); }, [pathname]);
+  const entryPath = useRef(pathname);
+  useEffect(() => {
+    entryPath.current = pathname;
+    return () => { entryPath.current = ""; };
+  }, [pathname]);
   const active = useNoGrabLobbyGlobalStore((state) => state.active);
   const accountId = useAuthStore((state) => String(state.user?.id || ""));
   const matchingFocused = useNoGrabLobbyGlobalStore((state) => state.matchingFocused);
@@ -116,15 +121,21 @@ export function NoGrabLobbyHost() {
   }, []);
 
   const handleConfirm = useCallback(
-    (room: ChannelRoom, channelId?: string) => {
-      const store = useNoGrabLobbyGlobalStore.getState();
-      store.setDialogVisible(false);
-      store.unregister(store.active?.requestNo ?? "");
-      if (options && channelId) {
-        enterNoGrabChannel(sharedRequest.current, options.clubId, room, channelId);
+    async (room: ChannelRoom, channelId?: string) => {
+      if (!options || !channelId) {
+        throw new Error("频道信息不完整，请重新打开引导");
       }
+      const requestNo = sharedRequest.current;
+      await enterNoGrabChannel(requestNo, options.clubId, room, channelId, () => {
+        const store = useNoGrabLobbyGlobalStore.getState();
+        store.setDialogVisible(false);
+        store.unregister(requestNo);
+      }, () => {
+        const activeRequest = useNoGrabLobbyGlobalStore.getState().active;
+        return entryPath.current === pathname && (!activeRequest || activeRequest.requestNo === requestNo);
+      });
     },
-    [options],
+    [options, pathname],
   );
 
   return (

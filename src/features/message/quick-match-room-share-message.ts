@@ -26,22 +26,30 @@ export type QuickMatchRoomShareCardData = {
   remark?: string;
   content?: string;
   createTime?: string;
+  sentAt?: string;
 };
 
 /** 实时及历史统一按业务事件去重，普通消息保持原有顺序和数量。 */
-export function dedupeQuickMatchRoomShares<T extends { quickMatchShare?: QuickMatchRoomShareCardData }>(messages: T[]): T[] {
-  const events = new Set<string>();
-  return messages.filter(message => {
+export function dedupeQuickMatchRoomShares<T extends { id?: string; quickMatchShare?: QuickMatchRoomShareCardData }>(messages: T[]): T[] {
+  const events = new Map<string, number>();
+  const result: T[] = [];
+  for (const message of messages) {
     const eventId = message.quickMatchShare?.eventId;
     if (!eventId) {
-      return true;
+      result.push(message);
+      continue;
     }
-    if (events.has(eventId)) {
-      return false;
+    const index = events.get(eventId);
+    if (index != null) {
+      if (result[index]?.id === eventId && message.id !== eventId) {
+        result[index] = message;
+      }
+      continue;
     }
-    events.add(eventId);
-    return true;
-  });
+    events.set(eventId, result.length);
+    result.push(message);
+  }
+  return result;
 }
 
 /** 解析融云 Web/原生普通自定义消息包装，实时与历史共用。 */
@@ -76,7 +84,7 @@ export function parseQuickMatchRoomShare(message: unknown): QuickMatchRoomShareC
   const card: QuickMatchRoomShareCardData = { eventId: String(candidate.eventId), requestNo: String(candidate.requestNo) };
   const textKeys = ["status", "publishSource", "buyerUserId", "buyerNickname", "buyerAvatar", "activityName", "gameName", "modeName",
     "levelName", "serviceName", "billingUnitCode", "billingUnitName",
-    "genderRequirement", "remark", "content", "createTime"] as const;
+    "genderRequirement", "remark", "content", "createTime", "sentAt"] as const;
   for (const key of textKeys) {
     if (typeof candidate[key] === "string") {
       card[key] = candidate[key] as string;
