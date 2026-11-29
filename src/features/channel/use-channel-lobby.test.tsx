@@ -57,6 +57,7 @@ vi.mock("@/features/message/chat-image-upload", () => ({ uploadChatImage: vi.fn(
 vi.mock("@/features/message/rongcloud-im", () => ({
   initializeRongCloud: vi.fn(async () => true),
   subscribeRongChatRoomEntries: vi.fn(() => () => undefined),
+  subscribeRongMessageEvents: vi.fn(() => () => undefined),
 }));
 vi.mock("@/features/voice-room/voice-room.api", () => ({
   resolveVoiceRoomId: () => null,
@@ -86,6 +87,7 @@ vi.mock("@/features/voice-room/voice-room-message-cache", () => ({
   subscribeCachedVoiceChatAppends: vi.fn(() => () => {}),
 }));
 vi.mock("@/features/voice-room/voice-room-rongcloud", () => ({
+  getVoiceChatHistoryPage: vi.fn(),
   joinVoiceChatRoom: vi.fn(async () => undefined),
   leaveVoiceChatRoom: vi.fn(async () => undefined),
   sendVoiceChatImage: vi.fn(),
@@ -152,7 +154,7 @@ const { useVoiceRoomSessionStore } = await import("@/features/voice-room/voice-r
 const { voiceRoomApi } = await import("@/features/voice-room/voice-room.api");
 const rtc = await import("@/features/voice-room/voice-room-rtc");
 const { confirmVoiceDevice } = await import("@/features/voice-room/voice-room-device");
-const { leaveVoiceChatRoom } = await import("@/features/voice-room/voice-room-rongcloud");
+const { getVoiceChatHistoryPage, leaveVoiceChatRoom } = await import("@/features/voice-room/voice-room-rongcloud");
 const { fetchClubChannelDirectory } = await import("./api/channel.api");
 vi.mocked(fetchClubChannelDirectory).mockResolvedValue(mocks.directory as never);
 
@@ -251,6 +253,7 @@ describe("频道大厅语音协调", () => {
     // clearAllMocks 不重置实现：恢复被单个用例改写的默认实现
     vi.mocked(rtc.getVoiceRtcSnapshot).mockReset().mockImplementation(mocks.snapshot);
     vi.mocked(voiceRoomApi.leave).mockReset().mockResolvedValue(undefined);
+    vi.mocked(getVoiceChatHistoryPage).mockReset().mockResolvedValue({ messages: [], nextTimestamp: null });
     useVoiceRoomSessionStore.setState({ activeRoom: null, joiningRoom: null, lastKickedRoom: null });
   });
   afterEach(async () => {
@@ -259,6 +262,36 @@ describe("频道大厅语音协调", () => {
     });
     useVoiceRoomSessionStore.setState({ activeRoom: null, joiningRoom: null, lastKickedRoom: null });
     vi.useRealTimers();
+  });
+
+  it("进房拉取最近一页，向前翻页失败后沿用游标重试并合并重复消息", async () => {
+    const newest = { id: "new", text: "新消息", sentAt: 20 };
+    const older = { id: "old", text: "旧消息", sentAt: 10 };
+    vi.mocked(getVoiceChatHistoryPage)
+      .mockResolvedValueOnce({ messages: [newest], nextTimestamp: 20 })
+      .mockRejectedValueOnce(new Error("网络失败"))
+      .mockResolvedValueOnce({ messages: [older, newest], nextTimestamp: null });
+    await enterLobby();
+    expect(getVoiceChatHistoryPage).toHaveBeenCalledExactlyOnceWith("pz_10_1", 0);
+    expect(latest.messages.map((message) => message.id)).toEqual(["new"]);
+    await act(async () => { await latest.loadOlderMessages(); });
+    expect(latest.history.error).toContain("重试");
+    await act(async () => { await latest.loadOlderMessages(); });
+    expect(vi.mocked(getVoiceChatHistoryPage).mock.calls.map(([, timestamp]) => timestamp)).toEqual([0, 20, 20]);
+    expect(latest.messages.map((message) => message.id)).toEqual(["old", "new"]);
+    expect(latest.history.hasMore).toBe(false);
+  });
+
+  it("退房后忽略迟到的公屏历史", async () => {
+    type Page = Awaited<ReturnType<typeof getVoiceChatHistoryPage>>;
+    let finish!: (page: Page) => void;
+    vi.mocked(getVoiceChatHistoryPage).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await enterLobby();
+    await act(async () => { await latest.leave(); });
+    await act(async () => {
+      finish({ messages: [{ id: "stale", text: "旧房消息", sentAt: 20 }], nextTimestamp: null });
+    });
+    expect(latest.messages.some((message) => message.id === "stale")).toBe(false);
   });
 
   it("进房使用直播场景并按服务端资格接入；初始核对只换凭证不重入，稳定后巡检不产生请求", async () => {

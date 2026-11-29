@@ -230,31 +230,56 @@ export async function getVoiceChatHistory(chatroomId: string) {
   return fetchVoiceChatHistory(engine, chatroomId, sdk.RCIMIWTimeOrder.BEFORE);
 }
 
+/** 频道公屏用原始消息时间分页，避免过滤后的空页截断历史。 */
+export async function getVoiceChatHistoryPage(chatroomId: string, timestamp: number) {
+  const engine = getRongCloudEngine();
+  const sdk = loadSdk();
+  if (!engine || !sdk || !isRongCloudConnected()) {
+    throw new Error('聊天室连接未就绪，请稍后重试');
+  }
+  return fetchVoiceChatHistoryPage(engine, chatroomId, sdk.RCIMIWTimeOrder.BEFORE, timestamp, 20);
+}
+
 /** 限时读取 SDK 历史；引擎参数也允许离线回归验证原生回调缺失。 */
-export function fetchVoiceChatHistory(
+export async function fetchVoiceChatHistory(
   engine: Pick<RCIMIWEngine, 'getChatRoomMessages'>,
   chatroomId: string,
   timeOrder: Parameters<RCIMIWEngine['getChatRoomMessages']>[2],
 ) {
-  logger.info('voice_room.history_fetch_start', { chatroomId, count: CHATROOM_HISTORY_PAGE_SIZE });
-  return new Promise<RoomMessage[]>((resolve, reject) => {
+  const page = await fetchVoiceChatHistoryPage(engine, chatroomId, timeOrder, 0, CHATROOM_HISTORY_PAGE_SIZE);
+  return page.messages;
+}
+
+export function fetchVoiceChatHistoryPage(
+  engine: Pick<RCIMIWEngine, 'getChatRoomMessages'>,
+  chatroomId: string,
+  timeOrder: Parameters<RCIMIWEngine['getChatRoomMessages']>[2],
+  timestamp: number,
+  count: number,
+) {
+  logger.info('voice_room.history_fetch_start', { chatroomId, count });
+  type Page = { messages: RoomMessage[]; nextTimestamp: number | null };
+  return new Promise<Page>((resolve, reject) => {
     let settled = false;
-    const finish = (messages: RoomMessage[] | Error) => {
+    const finish = (result: Page | Error) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (messages instanceof Error) reject(messages);
-      else resolve(messages);
+      if (result instanceof Error) reject(result);
+      else resolve(result);
     };
     const timer = setTimeout(() => finish(new Error('聊天室历史消息加载超时，请稍后重试')), 15_000);
     Promise.resolve().then(() => engine.getChatRoomMessages(
       chatroomId,
-      0,
+      timestamp,
       timeOrder,
-      CHATROOM_HISTORY_PAGE_SIZE,
+      count,
       {
         onSuccess: (messages) => {
           const rawCount = messages?.length ?? 0;
+          const times = (messages || []).map((message) => Number(message?.sentTime))
+            .filter((time) => Number.isFinite(time) && time > 0);
+          const oldestTime = times.length ? Math.min(...times) : null;
           const mapped = (messages || [])
             .map((message) => {
               try { return normalizeRoomMessage(message); } catch { return null; }
@@ -266,7 +291,9 @@ export function fetchVoiceChatHistory(
             rawCount,
             mappedCount: mapped.length,
           });
-          finish(mapped);
+          const nextTimestamp = rawCount >= count && oldestTime !== null && (timestamp === 0 || oldestTime < timestamp)
+            ? oldestTime : null;
+          finish({ messages: mapped, nextTimestamp });
         },
         onError: (code) => {
           logger.warn('voice_room.history_fetch_error', { chatroomId, code });
