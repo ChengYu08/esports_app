@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAuthStore } from "@esports/auth";
-import { router } from "expo-router";
 
+import { loadNoGrabLobbyRooms, type NoGrabLobbyRooms } from "@/features/match/no-grab-lobby-rooms";
+import { enterNoGrabChannel, cancelNoGrabRoomShareOutsideChannel } from "@/features/match/no-grab-room-share";
+import { usePathname } from "expo-router";
 import type { ChannelRoom } from "@/features/channel/api/channel.api";
 import { fetchQuickMatchDetail, fetchQuickMatchGrabList } from "@/features/match/api/match.api";
 import { NoGrabLobbyDialog } from "@/features/match/components/NoGrabLobbyDialog";
@@ -22,10 +24,13 @@ const POLL_INTERVAL_MS = 4000;
  * 匹配页聚焦期间由页面本地逻辑负责，宿主暂停轮询，避免双弹窗与重复请求。
  */
 export function NoGrabLobbyHost() {
+  const pathname = usePathname();
+  useEffect(() => { cancelNoGrabRoomShareOutsideChannel(pathname); }, [pathname]);
   const active = useNoGrabLobbyGlobalStore((state) => state.active);
   const matchingFocused = useNoGrabLobbyGlobalStore((state) => state.matchingFocused);
   const dialogVisible = useNoGrabLobbyGlobalStore((state) => state.dialogVisible);
-  const [clubId, setClubId] = useState<string | null>(null);
+  const [options, setOptions] = useState<NoGrabLobbyRooms | null>(null);
+  const sharedRequest = useRef("");
   const pollBusyRef = useRef(false);
 
   useEffect(() => {
@@ -48,8 +53,17 @@ export function NoGrabLobbyHost() {
         const store = useNoGrabLobbyGlobalStore.getState();
         const action = evaluateNoGrabLobby(detail, grabs, delayMs, store.dialogVisible);
         if (action === "show") {
+          const rooms = detail.clubId ? await loadNoGrabLobbyRooms(String(detail.clubId)) : null;
+          if (cancelled || useAuthStore.getState().accessToken !== token || useNoGrabLobbyGlobalStore.getState().matchingFocused) {
+            return;
+          }
           markNoGrabLobbyHandled(detail.requestNo);
-          setClubId(detail.clubId ?? null);
+          if (!rooms?.rooms.length) {
+            store.unregister(requestNo);
+            return;
+          }
+          sharedRequest.current = detail.requestNo;
+          setOptions(rooms);
           store.setDialogVisible(true);
         } else if (action === "dismiss") {
           store.setDialogVisible(false);
@@ -78,20 +92,17 @@ export function NoGrabLobbyHost() {
       const store = useNoGrabLobbyGlobalStore.getState();
       store.setDialogVisible(false);
       store.unregister(store.active?.requestNo ?? "");
-      if (!clubId) return;
-      // channelId 为频道目录 ID：大厅页进房流程的必需参数（缺失会被当成未登录拦截）
-      void router.push({
-        pathname: "/club/channel-lobby",
-        params: { clubId, roomId: String(room.id), ...(channelId ? { channelId } : {}) },
-      });
+      if (options && channelId) {
+        enterNoGrabChannel(sharedRequest.current, options.clubId, room, channelId);
+      }
     },
-    [clubId],
+    [options],
   );
 
   return (
     <NoGrabLobbyDialog
       visible={dialogVisible && !matchingFocused && active != null}
-      clubId={clubId}
+      options={options}
       onClose={handleClose}
       onConfirm={handleConfirm}
     />

@@ -2,6 +2,7 @@ import { sendRongMessage } from '@/features/message/send-rong-message';
 import type { RCIMIWEngine, RCIMIWMessage, RCIMIWTextMessage } from '@rongcloud/react-native-im-wrapper';
 import { logger } from '@/core/logging/logger';
 import { pickRongImageUrl, type RongSdkMessage } from '@/features/message/chat-message';
+import { parseQuickMatchRoomShare, type QuickMatchRoomShareCardData } from '@/features/message/quick-match-room-share-message';
 import { parseRoomOrderMessage } from '@/features/message/room-order-message';
 
 import {
@@ -35,6 +36,7 @@ type RoomMessage = {
   imageUrl?: string;
   orderInviteId?: string;
   orderInviteSummary?: string;
+  quickMatchShare?: QuickMatchRoomShareCardData;
   sentAt: number;
 };
 
@@ -106,13 +108,16 @@ export function normalizeRoomMessage(message: RCIMIWMessage): RoomMessage | null
   const sdkMessage = message as RCIMIWTextMessage & RongSdkMessage;
   const isImage = sdk != null && sdkMessage.messageType === sdk.RCIMIWMessageType.IMAGE;
   const text = typeof sdkMessage.text === 'string' ? sdkMessage.text : '';
+  const quickMatchShare = parseQuickMatchRoomShare(sdkMessage);
   const orderNotice = parseRoomOrderMessage(sdkMessage);
   const orderInviteId = orderNotice?.inviteId;
   // App 端发送的图片会把发送方的 localPath 带进消息体，接收方必须优先 remote；
   // 聊天室不会回显自己发的消息，这里再按 direction 兜底区分本地/远端优先级
   const isMine = sdk != null && message.direction === sdk.RCIMIWMessageDirection.SEND;
   const imageUrl = pickRongImageUrl(sdkMessage, isMine);
-  if (!text && !(isImage && imageUrl) && !orderInviteId) return null;
+  if (!text && !(isImage && imageUrl) && !orderInviteId && !quickMatchShare) {
+    return null;
+  }
   const messageId = String(message.messageUId || message.messageId || message.sentTime);
   const nickname = message.userInfo?.name;
   if (!nickname) {
@@ -126,9 +131,10 @@ export function normalizeRoomMessage(message: RCIMIWMessage): RoomMessage | null
   return {
     id: messageId,
     userId: message.senderUserId,
-    nickname,
-    avatar: message.userInfo?.portrait,
-    text: orderInviteId ? '代客下单邀请' : text,
+    nickname: nickname || quickMatchShare?.buyerNickname,
+    avatar: message.userInfo?.portrait || quickMatchShare?.buyerAvatar,
+    text: quickMatchShare ? quickMatchShare.content || '快速匹配派单' : orderInviteId ? '代客下单邀请' : text,
+    ...(quickMatchShare ? { quickMatchShare } : {}),
     ...(orderInviteId ? { orderInviteId } : {}),
     ...(orderNotice?.summary ? { orderInviteSummary: orderNotice.summary } : {}),
     ...(isImage && imageUrl ? { imageUrl } : {}),

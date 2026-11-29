@@ -1,7 +1,7 @@
 /**
  * 秒杀活动派单无人接单引导（对齐 PC 端 QuickMatchFloatingHost + ActivityNoGrabLobbyDialog 语义）：
  * - 活动派单（publishSource === "ACTIVITY"，兼容旧数据 activityCode 非空）发布后，
- *   超过延时（配置中心 NO_GRAB_REMINDER_DELAY_MS，默认 15 秒）仍无人抢单时，
+ *   超过延时（配置中心 NO_GRAB_REMINDER_DELAY_MS，默认 30 秒）仍无人抢单时，
  *   提示老板前往频道大厅咨询接待客服。
  * - 计时基准：max(派单 createTime, 首次观察到该派单的时刻) + 延时。移动端老板发布后
  *   不一定立即进匹配页（试音房、通知入口、活动页恢复），从进页时刻重新起算避免立即弹。
@@ -20,13 +20,13 @@ import {
 /** 配置中心 key（与 PC 端一致） */
 export const NO_GRAB_REMINDER_DELAY_KEY = "NO_GRAB_REMINDER_DELAY_MS";
 /** 兜底延时（毫秒）：配置中心未启用/拉取失败时使用，与 PC 端默认一致 */
-export const DEFAULT_NO_GRAB_REMINDER_DELAY_MS = 15_000;
+export const DEFAULT_NO_GRAB_REMINDER_DELAY_MS = 30_000;
 
 /** 已提示过（或确认无需提示）的需求号，跨页面重进有效，每单只提示一次 */
 const handledRequestNos = new Set<string>();
 /**
  * 首次观察到派单的时刻（毫秒）：移动端老板发布/被发起派单后不一定立即进匹配页
- * （试音房、通知入口、活动页恢复），以 max(createTime, 首次观察时刻) 作为 15 秒
+ * （试音房、通知入口、活动页恢复），以 max(createTime, 首次观察时刻) 作为 30 秒
  * 计时基准，避免一进匹配页就立即弹出已超时的提示。
  */
 const firstObservedAtMs = new Map<string, number>();
@@ -65,7 +65,7 @@ function toPositiveIntervalMs(value: unknown): number {
 
 /**
  * 将配置中心原始值解析为正整数毫秒（对齐 PC 端 useCommonConfig.parsePositiveIntervalMs）：
- * 约定格式 `{"interval":15000}`，也兼容纯数字 / JSON 数字字符串；无效、空、≤0 一律返回 0。
+ * 约定格式 `{"interval":30000}`，也兼容纯数字 / JSON 数字字符串；无效、空、≤0 一律返回 0。
  */
 export function parsePositiveIntervalMs(raw: string | null | undefined): number {
   if (raw == null) return 0;

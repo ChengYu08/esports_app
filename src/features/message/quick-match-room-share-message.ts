@@ -1,0 +1,98 @@
+export type QuickMatchRoomShareCardData = {
+  eventId: string;
+  requestNo: string;
+  status?: string;
+  buyerUserId?: string;
+  buyerNickname?: string;
+  buyerAvatar?: string;
+  activityName?: string;
+  gameName?: string;
+  modeName?: string;
+  levelName?: string;
+  serviceName?: string;
+  maleUnitPrice?: number | string;
+  femaleUnitPrice?: number | string;
+  quantity?: number | string;
+  billingUnitCode?: string;
+  billingUnitName?: string;
+  unitDurationMinutes?: number | string;
+  surchargeAmount?: number | string;
+  discountAmount?: number | string;
+  realPayAmount?: number | string;
+  needVoice?: boolean;
+  genderRequirement?: string;
+  companionPreference?: number;
+  remark?: string;
+  content?: string;
+  createTime?: string;
+};
+
+/** 实时及历史统一按业务事件去重，普通消息保持原有顺序和数量。 */
+export function dedupeQuickMatchRoomShares<T extends { quickMatchShare?: QuickMatchRoomShareCardData }>(messages: T[]): T[] {
+  const events = new Set<string>();
+  return messages.filter(message => {
+    const eventId = message.quickMatchShare?.eventId;
+    if (!eventId) {
+      return true;
+    }
+    if (events.has(eventId)) {
+      return false;
+    }
+    events.add(eventId);
+    return true;
+  });
+}
+
+/** 解析融云 Web/原生普通自定义消息包装，实时与历史共用。 */
+export function parseQuickMatchRoomShare(message: unknown): QuickMatchRoomShareCardData | null {
+  const queue: unknown[] = [message];
+  let recognized = false;
+  let candidate: Record<string, unknown> | null = null;
+  for (let index = 0; index < queue.length && index < 20; index++) {
+    let value = queue[index];
+    if (typeof value === "string") {
+      try { value = JSON.parse(value); } catch { continue; }
+    }
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      continue;
+    }
+    const fields = value as Record<string, unknown>;
+    if ([fields.name, fields.msgType, fields.commandName].includes("QUICK_MATCH_ROOM_SHARE")) {
+      recognized = true;
+    }
+    if (typeof fields.eventId === "string" && fields.eventId && typeof fields.requestNo === "string" && fields.requestNo) {
+      candidate = fields;
+    }
+    for (const key of ["rawData", "fields", "msgFields", "data", "content"]) {
+      if (fields[key] != null) {
+        queue.push(fields[key]);
+      }
+    }
+  }
+  if (!recognized || !candidate) {
+    return null;
+  }
+  const card: QuickMatchRoomShareCardData = { eventId: String(candidate.eventId), requestNo: String(candidate.requestNo) };
+  const textKeys = ["status", "buyerUserId", "buyerNickname", "buyerAvatar", "activityName", "gameName", "modeName",
+    "levelName", "serviceName", "billingUnitCode", "billingUnitName",
+    "genderRequirement", "remark", "content", "createTime"] as const;
+  for (const key of textKeys) {
+    if (typeof candidate[key] === "string") {
+      card[key] = candidate[key] as string;
+    }
+  }
+  const numericKeys = ["maleUnitPrice", "femaleUnitPrice", "quantity", "unitDurationMinutes", "surchargeAmount", "discountAmount", "realPayAmount"] as const;
+  for (const key of numericKeys) {
+    const amount = candidate[key];
+    if ((typeof amount === "number" || (typeof amount === "string" && !!amount.trim())) && Number.isFinite(Number(amount))) {
+      card[key] = amount;
+    }
+  }
+  if (typeof candidate.needVoice === "boolean") {
+    card.needVoice = candidate.needVoice;
+  }
+  if (candidate.companionPreference === 1 || candidate.companionPreference === 2) {
+    card.companionPreference = candidate.companionPreference;
+  }
+  return card;
+}

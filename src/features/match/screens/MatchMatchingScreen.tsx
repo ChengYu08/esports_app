@@ -20,6 +20,8 @@ import {
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { loadNoGrabLobbyRooms, type NoGrabLobbyRooms } from "@/features/match/no-grab-lobby-rooms";
+import { enterNoGrabChannel, isNoGrabChannelDeparture, clearNoGrabChannelDeparture } from "@/features/match/no-grab-room-share";
 import type { ChannelRoom } from "@/features/channel/api/channel.api";
 import { fetchClubGameServices, fetchQuickMatchPaymentPreview, raiseQuickMatchPrice, selectAndCreateOrder } from "@/features/match/api/match.api";
 import {
@@ -103,7 +105,14 @@ export default function MatchMatchingScreen({
   const celebratedRef = useRef(false);
   /** 秒杀派单无人接单提示：弹窗显隐与本次派单所属俱乐部 */
   const [noGrabLobbyVisible, setNoGrabLobbyVisible] = useState(false);
-  const [noGrabLobbyClubId, setNoGrabLobbyClubId] = useState<string | null>(null);
+  const [noGrabLobbyOptions, setNoGrabLobbyOptions] = useState<NoGrabLobbyRooms | null>(null);
+  const noGrabChecking = useRef(false);
+  const endedDuringGuidedDeparture = useRef(false);
+  const noGrabScope = useRef({ focused, requestNo, token, payVisible, cancelPromptVisible });
+  useEffect(() => {
+    noGrabScope.current = { focused, requestNo, token, payVisible, cancelPromptVisible };
+    return () => { noGrabScope.current = { ...noGrabScope.current, focused: false }; };
+  }, [focused, requestNo, token, payVisible, cancelPromptVisible]);
 
   /** 按路由栈返回进入匹配前的页面；无可返回时回 tabs */
   const leaveMatchFlow = useCallback(() => {
@@ -114,8 +123,12 @@ export default function MatchMatchingScreen({
   const reminderKey = `${userId}:${requestNo}`;
   const handleEnded = useCallback(() => {
     surchargeReminders.delete(reminderKey);
+    if (isNoGrabChannelDeparture(requestNo)) {
+      endedDuringGuidedDeparture.current = true;
+      return;
+    }
     leaveMatchFlow();
-  }, [leaveMatchFlow, reminderKey]);
+  }, [leaveMatchFlow, reminderKey, requestNo]);
 
   const session = useQuickMatchSession(requestNo, {
     expireTime: expireTime || undefined,
@@ -139,11 +152,17 @@ export default function MatchMatchingScreen({
   // 同步匹配页聚焦状态：聚焦时全局宿主暂停轮询，由页面本地逻辑负责（避免双弹窗）
   useFocusEffect(
     useCallback(() => {
+      clearNoGrabChannelDeparture(requestNo);
+      if (endedDuringGuidedDeparture.current) {
+        endedDuringGuidedDeparture.current = false;
+        leaveMatchFlow();
+        return;
+      }
       useNoGrabLobbyGlobalStore.getState().setMatchingFocused(true);
       return () => {
         useNoGrabLobbyGlobalStore.getState().setMatchingFocused(false);
       };
-    }, []),
+    }, [requestNo, leaveMatchFlow]),
   );
 
   const levelId = session.detail?.gameLevelId;
@@ -207,21 +226,44 @@ export default function MatchMatchingScreen({
 
   /**
    * 秒杀活动派单无人接单引导（对齐 PC 端 QuickMatchFloatingHost 语义）：
-   * 发布超过配置延时（默认 15 秒）仍无人抢单时，弹频道大厅选择引导老板咨询接待客服。
+   * 发布超过配置延时（默认 30 秒）仍无人抢单时，弹频道大厅选择引导老板咨询接待客服。
    * 计时基准为 max(createTime, 首次进页观察时刻)：延迟进入匹配页时从进页重新起算，
    * 避免老板一进页就弹出已超时提示。同一需求只提示一次（模块级记忆，退出重进不重复）。
    */
-  function handleNoGrabLobbyReminder(detail: QuickMatchRequestDetail, grabs: QuickMatchGrabItem[]): void {
-    if (!focused || payVisible || cancelPromptVisible) return;
-    if (detail.publishSource !== "ACTIVITY" && !isActivityQuickMatch(detail)) return;
-    if (isNoGrabLobbyHandled(detail.requestNo) || hasActiveGrab(grabs)) return;
-    void fetchNoGrabReminderDelay().then((delayMs) => {
-      if (shouldShowNoGrabLobby(detail, grabs, delayMs)) {
-        markNoGrabLobbyHandled(detail.requestNo);
-        setNoGrabLobbyClubId(detail.clubId ?? null);
-        setNoGrabLobbyVisible(true);
+  async function handleNoGrabLobbyReminder(detail: QuickMatchRequestDetail, grabs: QuickMatchGrabItem[]): Promise<void> {
+    if (!focused || payVisible || cancelPromptVisible || noGrabChecking.current) {
+      return;
+    }
+    if (detail.publishSource !== "ACTIVITY" && !isActivityQuickMatch(detail)) {
+      return;
+    }
+    if (isNoGrabLobbyHandled(detail.requestNo) || hasActiveGrab(grabs)) {
+      return;
+    }
+    noGrabChecking.current = true;
+    try {
+      const delayMs = await fetchNoGrabReminderDelay();
+      if (!shouldShowNoGrabLobby(detail, grabs, delayMs)) {
+        return;
       }
-    });
+      const options = detail.clubId ? await loadNoGrabLobbyRooms(String(detail.clubId)) : null;
+      const scope = noGrabScope.current;
+      if (!scope.focused || scope.requestNo !== detail.requestNo || scope.token !== token
+        || scope.payVisible || scope.cancelPromptVisible || useAuthStore.getState().accessToken !== token
+        || isNoGrabLobbyHandled(detail.requestNo)) {
+        return;
+      }
+      markNoGrabLobbyHandled(detail.requestNo);
+      if (!options?.rooms.length) {
+        return;
+      }
+      setNoGrabLobbyOptions(options);
+      setNoGrabLobbyVisible(true);
+    } catch {
+      // 查询失败保留监测，下一轮重试；空列表才结束本次引导。
+    } finally {
+      noGrabChecking.current = false;
+    }
   }
 
   function openManualSurcharge() {
@@ -285,14 +327,10 @@ export default function MatchMatchingScreen({
   /** 确认进入所选频道大厅房间：push 大厅页复用既有进房流程（含密码房、满员处理） */
   const handleNoGrabConfirm = useCallback((room: ChannelRoom, channelId?: string) => {
     setNoGrabLobbyVisible(false);
-    const clubId = noGrabLobbyClubId;
-    if (!clubId) return;
-    // channelId 为频道目录 ID：大厅页进房流程的必需参数（缺失会被当成未登录拦截）
-    void router.push({
-      pathname: "/club/channel-lobby",
-      params: { clubId, roomId: String(room.id), ...(channelId ? { channelId } : {}) },
-    });
-  }, [noGrabLobbyClubId]);
+    if (noGrabLobbyOptions && channelId) {
+      enterNoGrabChannel(requestNo, noGrabLobbyOptions.clubId, room, channelId);
+    }
+  }, [noGrabLobbyOptions, requestNo]);
 
   const openCancelPrompt = useCallback(() => {
     setCancelPromptVisible(true);
@@ -616,7 +654,7 @@ export default function MatchMatchingScreen({
 
       <NoGrabLobbyDialog
         visible={noGrabLobbyVisible && lobbyActive && !lobbyHasActiveGrab && focused && !payVisible && !cancelPromptVisible}
-        clubId={noGrabLobbyClubId}
+        options={noGrabLobbyOptions}
         onClose={() => setNoGrabLobbyVisible(false)}
         onConfirm={handleNoGrabConfirm}
       />

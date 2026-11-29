@@ -18,6 +18,7 @@ import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from "@/features/voice
 import { classifyRtcAccess, rtcAccessTerminalMessage } from "@/features/voice-room/voice-rtc-access";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
 import { mergeOrderInvites } from "@/shared/messages/merge-order-invites";
+import { dedupeQuickMatchRoomShares } from "@/features/message/quick-match-room-share-message";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showToast } from "@/shared/ui/app-toast";
 
@@ -67,7 +68,9 @@ function chatSender(user: { id?: string | number; nickname?: string; headImage?:
   return { userId: String(user.id), nickname: user.nickname, headImage: user.headImage };
 }
 
-export function useChannelLobby(clubId?: string, channelId?: string, initialRoomId?: string) {
+export function useChannelLobby(clubId?: string, channelId?: string, initialRoomId?: string, onRoomReady?: (room: ChannelRoom) => void) {
+  const onRoomReadyRef = useRef(onRoomReady);
+  useEffect(() => { onRoomReadyRef.current = onRoomReady; }, [onRoomReady]);
   const queryClient = useQueryClient();
   const token = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
@@ -90,7 +93,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   const messagesRoomRef = useRef<string | undefined>(undefined);
   const setMessages = useCallback((update: SetStateAction<VoiceRoomMessage[]>) => {
     setMessagesState((prev) => {
-      const next = typeof update === "function" ? update(prev) : update;
+      const next = dedupeQuickMatchRoomShares(typeof update === "function" ? update(prev) : update);
       const target = messagesRoomRef.current;
       if (target) {
         setCachedVoiceChatMessages(target, next);
@@ -277,6 +280,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     let cancelled = false;
     activeRef.current = true;
     async function enter() {
+      const entryReady = onRoomReadyRef.current;
       resetChannelMediaExit();
       setPermissions(null);
       setPermissionsReady(false);
@@ -457,6 +461,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         clearSpeaking();
         setPasswordBlockedRoom(null);
         setRoom(prepared);
+        entryReady?.(prepared);
       } catch (cause) {
         if (session) {
           const store = useVoiceRoomSessionStore.getState();
@@ -556,7 +561,9 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         const merged = previous
           ? { ...message, nickname: message.nickname || previous.nickname, avatar: message.avatar || previous.avatar, roleName: message.roleName || previous.roleName, roleCode: message.roleCode || previous.roleCode }
           : message;
-        return [...items.filter((item) => item.id !== merged.id && !(message.orderInviteId && item.orderInviteId === message.orderInviteId)), merged].slice(-500);
+        return [...items.filter(item => item.id !== merged.id
+          && !(message.quickMatchShare?.eventId && item.quickMatchShare?.eventId === message.quickMatchShare.eventId)
+          && !(message.orderInviteId && item.orderInviteId === message.orderInviteId)), merged].slice(-500);
       });
     });
     // 清除旧版本按订单列表补出的历史卡片，只保留房间实际收到的消息。

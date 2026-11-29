@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
 import { Image } from "expo-image";
-import { router, useLocalSearchParams, usePathname } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams, usePathname } from "expo-router";
 import Animated, { interpolate, useAnimatedStyle, useEvent, useSharedValue } from "react-native-reanimated";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -20,6 +20,8 @@ import { Skeleton } from "@/shared/ui/Skeleton";
 import { subscribeCachedVoiceChatAppends } from "@/features/voice-room/voice-room-message-cache";
 import { ensureRecordingPermission } from "@/features/voice-room/voice-room-permission";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
+import { cancelNoGrabRoomShare, cancelWaitingNoGrabRoomShare, shareNoGrabRoomAfterJoined } from "@/features/match/no-grab-room-share";
+import { QuickMatchRoomShareCard } from "@/features/match/components/QuickMatchRoomShareCard";
 import { RoomCommentPanel } from "@/shared/ui/RoomCommentPanel";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showSuccessToast, showToast } from "@/shared/ui/app-toast";
@@ -122,7 +124,7 @@ function LobbyLoadingSkeleton({ bottomInset }: { bottomInset: number }) {
 
 export default function ChannelLobbyScreen({ windowParams, routeDiverged = false }: { windowParams?: ChannelWindowParams; routeDiverged?: boolean } = {}) {
   const insets = useSafeAreaInsets();
-  const routeParams = useLocalSearchParams<{ clubId?: string; channelId?: string; roomId?: string }>();
+  const routeParams = useLocalSearchParams<{ clubId?: string; channelId?: string; roomId?: string; noGrabEntryId?: string }>();
   const { clubId, channelId, roomId } = windowParams ?? routeParams;
   const windowMode = useChannelWindow((state) => state.mode);
   const pathname = usePathname();
@@ -134,7 +136,41 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
     queryFn: ({ signal }) => fetchClubDetail(String(clubId), signal),
     enabled: Boolean(clubId),
   });
-  const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId);
+  const noGrabEntryId = windowParams ? undefined : routeParams.noGrabEntryId;
+  const [shareFailure, setShareFailure] = useState<{ id: string; token: string; message: string } | null>(null);
+  const shareError = shareFailure && shareFailure.id === noGrabEntryId && shareFailure.token === String(token || "") ? shareFailure.message : "";
+  const shareScope = useRef({ noGrabEntryId, token });
+  useEffect(() => { shareScope.current = { noGrabEntryId, token }; }, [noGrabEntryId, token]);
+  const guidedRoomReady = useCallback((joined: ChannelRoom, retryShare = false) => {
+    if (!noGrabEntryId) {
+      return;
+    }
+    setShareFailure(null);
+    shareNoGrabRoomAfterJoined(noGrabEntryId, joined, retryShare).then(sent => {
+      if (sent && shareScope.current.noGrabEntryId === noGrabEntryId && shareScope.current.token === token) {
+        router.setParams({ noGrabEntryId: undefined });
+      }
+    }).catch(() => {
+      if (shareScope.current.noGrabEntryId === noGrabEntryId && shareScope.current.token === token) {
+        setShareFailure({ id: noGrabEntryId, token: String(token || ""), message: "派单卡片发送失败，请重试" });
+      }
+    });
+  }, [noGrabEntryId, token]);
+  useEffect(() => () => cancelNoGrabRoomShare(noGrabEntryId), [noGrabEntryId, token]);
+  useFocusEffect(useCallback(() => {
+    if (noGrabEntryId) {
+      return () => {
+        cancelNoGrabRoomShare(noGrabEntryId);
+        shareScope.current = { noGrabEntryId: undefined, token };
+      };
+    }
+  }, [noGrabEntryId, token]));
+  const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId, noGrabEntryId ? guidedRoomReady : undefined);
+  useEffect(() => {
+    if (!busy) {
+      cancelWaitingNoGrabRoomShare(noGrabEntryId);
+    }
+  }, [busy, noGrabEntryId]);
   const [tab, setTab] = useState<"chat" | "orders">("chat");
   // 消息/发单通知双页 pager：tab 点击与手势滑动双向联动（同 ChannelDispatchScreen 模式）
   const tabPagerRef = useRef<PagerView>(null);
@@ -729,7 +765,8 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
           </View>
           <AnimatedPagerView ref={tabPagerRef} style={styles.pager} initialPage={0} onPageScroll={onTabPagerScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>} onPageSelected={(event) => setTab(event.nativeEvent.position === 1 ? "orders" : "chat")}>
             <View style={styles.pagerPage} collapsable={false}>
-              <FlatList ref={listRef} onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; if (nearBottom.current && hasNewMessages) { setHasNewMessages(false); } }} onContentSizeChange={() => { if (nearBottom.current) { listRef.current?.scrollToEnd({ animated: false }); } }} style={styles.messages} data={chatMessages} keyExtractor={(item) => item.id} ListHeaderComponent={<><View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>官方不会以任何名义引导线下交易、索要账号密码或验证码，请仅在平台内完成支付。</Text></View>{room.notice?.trim() ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => { const sender = messageSenderInfo(item, memberById); return <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: sender.nickname, avatar: sender.avatar, roleCode: sender.roleCode })}><Image source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><View style={styles.messageName}>{(() => { const color = sender.roleCode ? ROLE_TAG_COLORS[sender.roleCode] : undefined; return sender.roleName && color ? <View style={[styles.roleTag, { backgroundColor: color.bg }]}><Text style={[styles.roleTagText, { color: color.text }]}>{sender.roleName}</Text></View> : null; })()}<Text numberOfLines={1} style={styles.messageNameText}>{sender.nickname}</Text></View><View style={item.orderInviteId ? undefined : [styles.bubble, styles.bubbleHug]}>{item.orderInviteId && orderById.get(String(item.orderInviteId)) ? <RoomOrderNoticeCard invite={orderById.get(String(item.orderInviteId))!} canCancelOrder={canDispatchOrder} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} canCancelOrder={canDispatchOrder} orderInviteId={item.orderInviteId} token={token} /> : item.imageUrl ? <Pressable accessibilityLabel="查看图片" onPress={() => openMessageImage(String(item.imageUrl))}><Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /></Pressable> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>; } } />
+      {shareError && room && String(room.id) === roomId ? <Pressable accessibilityRole="button" onPress={() => guidedRoomReady(room, true)}><Text style={styles.empty}>{shareError}，点击重试发送</Text></Pressable> : null}
+      <FlatList ref={listRef} onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; if (nearBottom.current && hasNewMessages) { setHasNewMessages(false); } }} onContentSizeChange={() => { if (nearBottom.current) { listRef.current?.scrollToEnd({ animated: false }); } }} style={styles.messages} data={chatMessages} keyExtractor={(item) => item.id} ListHeaderComponent={<><View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>官方不会以任何名义引导线下交易、索要账号密码或验证码，请仅在平台内完成支付。</Text></View>{room.notice?.trim() ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => { const sender = messageSenderInfo(item, memberById); return <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: sender.nickname, avatar: sender.avatar, roleCode: sender.roleCode })}><Image source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><View style={styles.messageName}>{(() => { const color = sender.roleCode ? ROLE_TAG_COLORS[sender.roleCode] : undefined; return sender.roleName && color ? <View style={[styles.roleTag, { backgroundColor: color.bg }]}><Text style={[styles.roleTagText, { color: color.text }]}>{sender.roleName}</Text></View> : null; })()}<Text numberOfLines={1} style={styles.messageNameText}>{sender.nickname}</Text></View><View style={item.orderInviteId || item.quickMatchShare ? undefined : [styles.bubble, styles.bubbleHug]}>{item.quickMatchShare ? <QuickMatchRoomShareCard card={item.quickMatchShare} /> : item.orderInviteId && orderById.get(String(item.orderInviteId)) ? <RoomOrderNoticeCard invite={orderById.get(String(item.orderInviteId))!} canCancelOrder={canDispatchOrder} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} canCancelOrder={canDispatchOrder} orderInviteId={item.orderInviteId} token={token} /> : item.imageUrl ? <Pressable accessibilityLabel="查看图片" onPress={() => openMessageImage(String(item.imageUrl))}><Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /></Pressable> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>; } } />
               {hasNewMessages ? <Pressable accessibilityLabel="查看新消息" onPress={() => { nearBottom.current = true; setHasNewMessages(false); listRef.current?.scrollToEnd({ animated: true }); }} style={styles.newMessages}><Text style={styles.newMessagesText}>查看新消息 ↓</Text></Pressable> : null}
             </View>
             <View style={styles.pagerPage} collapsable={false}>

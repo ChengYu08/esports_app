@@ -1,176 +1,56 @@
-import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import type { ChannelRoom } from "@/features/channel/api/channel.api";
+import type { NoGrabLobbyRooms } from "@/features/match/no-grab-lobby-rooms";
 
-import {
-  channelRoomApi,
-  fetchClubChannelDirectory,
-  getChannelRoomCandidates,
-  type ChannelRoom,
-} from "@/features/channel/api/channel.api";
-
-type NoGrabLobbyDialogProps = {
+type Props = {
   visible: boolean;
-  /** 派单所属俱乐部ID；为空时无法加载目录，直接展示错误态 */
-  clubId?: string | null;
+  options: NoGrabLobbyRooms | null;
   onClose: () => void;
-  /** 确认进入所选房间；channelId 为频道目录 ID，跳转大厅页进房流程必需 */
-  onConfirm: (room: ChannelRoom, channelId?: string) => void;
+  onConfirm: (room: ChannelRoom, channelId: string) => void;
 };
 
-type LobbyRoomItem = {
-  room: ChannelRoom;
-  count: number;
-};
-
-/**
- * 秒杀活动派单无人接单提示：展示派单所属俱乐部频道大厅中有人的房间（在线人数 > 0），
- * 老板选择其中一个后确认，由匹配页跳转频道大厅进入该房间咨询接待客服。
- * 目录与人数均为公开接口（对齐 PC 端 ActivityNoGrabLobbyDialog）。
- */
-export function NoGrabLobbyDialog({
-  visible,
-  clubId,
-  onClose,
-  onConfirm,
-}: NoGrabLobbyDialogProps) {
-  const [items, setItems] = useState<LobbyRoomItem[]>([]);
-  const [selectedRoomId, setSelectedRoomId] = useState("");
-  const [channelName, setChannelName] = useState("");
-  const [channelId, setChannelId] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-
+/** 房间在显示前筛选完成，弹窗只负责选择，空列表不展示。 */
+export function NoGrabLobbyDialog({ visible, options, onClose, onConfirm }: Props) {
+  const [selectedId, setSelectedId] = useState("");
+  const confirming = useRef(false);
   useEffect(() => {
-    if (!visible) return;
-    let cancelled = false;
-    async function load() {
-      if (!clubId) {
-        setError("频道信息缺失，请稍后重试");
-        return;
-      }
-      setLoading(true);
-      setError("");
-      setItems([]);
-      setSelectedRoomId("");
-      setChannelName("");
-      setChannelId("");
-      try {
-        const [directory, stats] = await Promise.all([
-          fetchClubChannelDirectory(clubId),
-          channelRoomApi.stats(clubId),
-        ]);
-        if (cancelled) return;
-        if (!directory) {
-          setError("该俱乐部暂未开放频道大厅");
-          return;
-        }
-        setChannelName(directory.channelName);
-        setChannelId(directory.id);
-        const counts = new Map(
-          (stats?.rooms ?? []).map((room) => [String(room.roomId), room.onlineCount ?? 0]),
-        );
-        // 目录房间按分组顺序排列；只保留人数已知且大于 0 的房间。
-        const next = getChannelRoomCandidates(directory)
-          .map((room) => ({ room, count: counts.get(String(room.id)) ?? 0 }))
-          .filter((item) => item.count > 0);
-        setItems(next);
-        if (next[0]) {
-          setSelectedRoomId(String(next[0].room.id));
-        } else {
-          setError("频道大厅暂时没有人在线，请稍后再试");
-        }
-      } catch {
-        if (!cancelled) setError("频道大厅加载失败，请稍后重试");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+    if (visible) {
+      confirming.current = false;
     }
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [clubId, visible]);
-
-  const selectedRoom =
-    items.find((item) => String(item.room.id) === selectedRoomId)?.room ?? null;
-
-  const hint = channelName
-    ? `可前往「${channelName}」频道大厅咨询接待客服，选择有人的房间进入`
-    : "可前往频道大厅咨询接待客服，选择有人的房间进入";
-
+  }, [visible]);
+  if (!options?.rooms.length) {
+    return null;
+  }
+  const items = options.rooms;
+  const selected = items.find(item => String(item.room.id) === selectedId) ?? items[0];
   const confirm = () => {
-    if (!selectedRoom || loading) return;
-    onConfirm(selectedRoom, channelId || undefined);
+    if (confirming.current) {
+      return;
+    }
+    confirming.current = true;
+    onConfirm(selected.room, options.channelId);
   };
-
-  return (
-    <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <View style={styles.dialog}>
-          <Text style={styles.title}>暂时没有大神接单</Text>
-          <Text style={styles.hint}>{hint}</Text>
-          {loading ? (
-            <View style={styles.stateBox}>
-              <ActivityIndicator color="#FE1F4C" />
-              <Text style={styles.stateText}>正在加载频道大厅…</Text>
-            </View>
-          ) : error ? (
-            <View style={styles.stateBox}>
-              <Text style={styles.stateText}>{error}</Text>
-            </View>
-          ) : (
-            <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
-              {items.map((item) => {
-                const selected = selectedRoomId === String(item.room.id);
-                return (
-                  <Pressable
-                    key={String(item.room.id)}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: selected }}
-                    style={[styles.item, selected && styles.itemOn]}
-                    onPress={() => setSelectedRoomId(String(item.room.id))}
-                  >
-                    <Text numberOfLines={1} style={styles.itemName}>
-                      {item.room.roomName || "频道房间"}
-                    </Text>
-                    {item.room.accessType === "PASSWORD" ? (
-                      <Text style={styles.lockTag}>密码</Text>
-                    ) : null}
-                    <Text style={styles.itemCount}>{item.count}人</Text>
-                    <View style={[styles.radio, selected && styles.radioOn]} />
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          )}
-          <View style={styles.actions}>
-            <Pressable style={[styles.action, styles.actionCancel]} onPress={onClose}>
-              <Text style={styles.actionCancelText}>取消</Text>
-            </Pressable>
-            <Pressable
-              disabled={!selectedRoom || loading}
-              style={[
-                styles.action,
-                styles.actionConfirm,
-                (!selectedRoom || loading) && styles.actionDisabled,
-              ]}
-              onPress={confirm}
-            >
-              <Text style={styles.actionConfirmText}>进入大厅</Text>
-            </Pressable>
-          </View>
-        </View>
+  return <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
+    <View style={styles.backdrop}><View style={styles.dialog}>
+      <Text style={styles.title}>暂时没有大神接单</Text>
+      <Text style={styles.hint}>可前往「{options.channelName}」频道大厅咨询接待客服，选择有人的房间进入</Text>
+      <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
+        {items.map(item => {
+          const checked = item === selected;
+          return <Pressable key={String(item.room.id)} accessibilityRole="radio" accessibilityState={{ checked }}
+            style={[styles.item, checked && styles.itemOn]} onPress={() => setSelectedId(String(item.room.id))}>
+            <Text numberOfLines={1} style={styles.itemName}>{item.room.roomName || "频道房间"}</Text>
+            <Text style={styles.itemCount}>{item.count}人</Text><View style={[styles.radio, checked && styles.radioOn]} />
+          </Pressable>;
+        })}
+      </ScrollView>
+      <View style={styles.actions}>
+        <Pressable style={[styles.action, styles.actionCancel]} onPress={onClose}><Text style={styles.actionCancelText}>取消</Text></Pressable>
+        <Pressable style={[styles.action, styles.actionConfirm]} onPress={confirm}><Text style={styles.actionConfirmText}>进入大厅</Text></Pressable>
       </View>
-    </Modal>
-  );
+    </View></View>
+  </Modal>;
 }
 
 const styles = StyleSheet.create({
