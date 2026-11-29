@@ -58,7 +58,7 @@ export function parseQuickMatchRoomShare(message: unknown): QuickMatchRoomShareC
       continue;
     }
     const fields = value as Record<string, unknown>;
-    if ([fields.name, fields.msgType, fields.commandName].includes("QUICK_MATCH_ROOM_SHARE")) {
+    if ([fields.name, fields.msgType, fields.commandName, fields.identifier, fields.messageIdentifier, fields.objectName].includes("QUICK_MATCH_ROOM_SHARE")) {
       recognized = true;
     }
     if (typeof fields.eventId === "string" && fields.eventId && typeof fields.requestNo === "string" && fields.requestNo) {
@@ -89,11 +89,16 @@ export function parseQuickMatchRoomShare(message: unknown): QuickMatchRoomShareC
       card[key] = amount;
     }
   }
-  if (typeof candidate.needVoice === "boolean") {
-    card.needVoice = candidate.needVoice;
+  // 融云原生普通自定义消息的 fields 会把布尔值和数字转换成字符串。
+  if (candidate.needVoice === true || candidate.needVoice === "true") {
+    card.needVoice = true;
+  } else if (candidate.needVoice === false || candidate.needVoice === "false") {
+    card.needVoice = false;
   }
-  if (candidate.companionPreference === 1 || candidate.companionPreference === 2) {
-    card.companionPreference = candidate.companionPreference;
+  if (candidate.companionPreference === 1 || candidate.companionPreference === "1") {
+    card.companionPreference = 1;
+  } else if (candidate.companionPreference === 2 || candidate.companionPreference === "2") {
+    card.companionPreference = 2;
   }
   return card;
 }

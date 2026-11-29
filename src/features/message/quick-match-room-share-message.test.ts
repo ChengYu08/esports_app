@@ -18,6 +18,24 @@ describe("频道分享卡片解析及去重", () => {
     }
     expect(parseQuickMatchRoomShare({ ...card, gameName: {} })?.gameName).toBeUndefined();
   });
+  it("解析 Android 融云 SDK 展平后的普通自定义消息及字符串字段", () => {
+    expect(parseQuickMatchRoomShare({
+      identifier: "QUICK_MATCH_ROOM_SHARE",
+      fields: {
+        eventId: card.eventId,
+        requestNo: card.requestNo,
+        needVoice: "false",
+        companionPreference: "2",
+        realPayAmount: "0",
+      },
+    })).toEqual({
+      eventId: card.eventId,
+      requestNo: card.requestNo,
+      needVoice: false,
+      companionPreference: 2,
+      realPayAmount: "0",
+    });
+  });
   it("价格、计价单位及数量保留原始字段，不依赖后端展示文本", () => {
     const result = parseQuickMatchRoomShare({ ...card, maleUnitPrice: "880.50", femaleUnitPrice: 1680,
       quantity: 2, billingUnitCode: "ROUND", realPayAmount: 0, surchargeAmount: 10 });
