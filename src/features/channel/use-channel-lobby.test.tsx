@@ -320,22 +320,13 @@ describe("频道大厅语音协调", () => {
     vi.useRealTimers();
   });
 
-  it("进房拉取最近一页，向前翻页失败后沿用游标重试并合并重复消息", async () => {
+  it("频道进房不拉取云端历史消息", async () => {
     const newest = { id: "new", text: "新消息", sentAt: 20 };
-    const older = { id: "old", text: "旧消息", sentAt: 10 };
     vi.mocked(getVoiceChatHistoryPage)
-      .mockResolvedValueOnce({ messages: [newest], nextTimestamp: 20 })
-      .mockRejectedValueOnce(new Error("网络失败"))
-      .mockResolvedValueOnce({ messages: [older, newest], nextTimestamp: null });
+      .mockResolvedValueOnce({ messages: [newest], nextTimestamp: 20 });
     await enterLobby();
-    expect(getVoiceChatHistoryPage).toHaveBeenCalledExactlyOnceWith("pz_10_1", 0);
-    expect(latest.messages.map((message) => message.id)).toEqual(["new"]);
-    await act(async () => { await latest.loadOlderMessages(); });
-    expect(latest.history.error).toContain("重试");
-    await act(async () => { await latest.loadOlderMessages(); });
-    expect(vi.mocked(getVoiceChatHistoryPage).mock.calls.map(([, timestamp]) => timestamp)).toEqual([0, 20, 20]);
-    expect(latest.messages.map((message) => message.id)).toEqual(["old", "new"]);
-    expect(latest.history.hasMore).toBe(false);
+    expect(getVoiceChatHistoryPage).not.toHaveBeenCalled();
+    expect(latest.messages).toEqual([]);
   });
 
   it("退房后忽略迟到的公屏历史", async () => {
@@ -344,6 +335,7 @@ describe("频道大厅语音协调", () => {
     vi.mocked(getVoiceChatHistoryPage).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
     await enterLobby();
     await act(async () => { await latest.leave(); });
+    expect(getVoiceChatHistoryPage).not.toHaveBeenCalled();
     await act(async () => {
       finish({ messages: [{ id: "stale", text: "旧房消息", sentAt: 20 }], nextTimestamp: null });
     });

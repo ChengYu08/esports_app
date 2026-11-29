@@ -12,7 +12,7 @@ import { initializeRongCloud, subscribeRongChatRoomEntries, subscribeRongMessage
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
 import { checkVoiceDeviceRelease, checkVoiceOccupancy, confirmVoiceDevice, ensureVoiceDevice } from "@/features/voice-room/voice-room-device";
 import { getCachedVoiceChatMessages, setCachedVoiceChatMessages, subscribeCachedVoiceChatAppends } from "@/features/voice-room/voice-room-message-cache";
-import { getVoiceChatHistoryPage, joinVoiceChatRoom, leaveVoiceChatRoom, sendVoiceChatImage, sendVoiceChatMessage, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
+import { joinVoiceChatRoom, leaveVoiceChatRoom, sendVoiceChatImage, sendVoiceChatMessage, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
 import { applyVoiceRtcRole, getVoiceRtcSnapshot, isVoiceRtcPublishing, joinVoiceRtc, leaveVoiceRtc, muteVoiceRtc, type VoiceRtcCallbacks, type VoiceRtcPublishRole } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from "@/features/voice-room/voice-room-session";
 import { classifyRtcAccess, rtcAccessTerminalMessage } from "@/features/voice-room/voice-rtc-access";
@@ -86,9 +86,6 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     });
   }, []);
   const [messages, setMessagesState] = useState<VoiceRoomMessage[]>([]);
-  const [history, setHistory] = useState({ loading: false, hasMore: false, error: "" });
-  const loadHistoryRef = useRef<(() => Promise<void>) | null>(null);
-  const loadOlderMessages = useCallback(() => loadHistoryRef.current?.(), []);
   // 消息状态镜像进会话级缓存：发送回执按 localId 查缓存替换本地回显，
   // 不同步的话自己发的消息会一直停留在客户端临时 id 上（对齐语聊房 useVoiceRoomMessages）
   const messagesRoomRef = useRef<string | undefined>(undefined);
@@ -597,6 +594,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     const roomId = currentRoomId;
     const chatroomId = room.rongChatroomId;
     messagesRoomRef.current = chatroomId;
+    // 频道房不拉云端历史，同一会话重进时只恢复缓存中实际收到的消息。
     const stopCachedAppends = subscribeCachedVoiceChatAppends(chatroomId, (message) => {
       setMessages((items) => {
         // 同一订单被新消息顶替时继承旧消息的资料快照，避免资料完整的消息被空资料消息覆盖
@@ -617,49 +615,6 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     setMessages(mergeOrderInvites(cachedMessages, (message) => message.orderInviteId));
     const roomVersion = currentRoomVersion;
     const accessToken = token;
-    let historyCursor: number | null = 0;
-    let historyLoading = false;
-    const canApplyHistory = () => {
-      const account = useAuthStore.getState();
-      const session = useVoiceRoomSessionStore.getState().activeRoom;
-      return active && account.accessToken === accessToken && String(account.user?.id) === String(user?.id)
-        && session?.roomId === roomId && session.roomVersion === roomVersion && session.rongChatroomId === chatroomId;
-    };
-    async function loadHistory() {
-      if (historyLoading || historyCursor === null || !canApplyHistory()) {
-        return;
-      }
-      historyLoading = true;
-      setHistory({ loading: true, hasMore: historyCursor > 0, error: "" });
-      try {
-        const page = await getVoiceChatHistoryPage(chatroomId, historyCursor);
-        if (!canApplyHistory()) {
-          return;
-        }
-        historyCursor = page.nextTimestamp;
-        setMessages((items) => {
-          if (!canApplyHistory()) {
-            return items;
-          }
-          const byId = new Map<string, VoiceRoomMessage>();
-          for (const message of page.messages) {
-            byId.set(message.id, { ...message, kind: "chat" });
-          }
-          for (const message of items) {
-            byId.set(message.id, message);
-          }
-          const sorted = [...byId.values()].sort((left, right) => left.sentAt - right.sentAt);
-          return mergeOrderInvites(sorted, (message) => message.orderInviteId);
-        });
-        setHistory({ loading: false, hasMore: historyCursor !== null, error: "" });
-      } catch {
-        if (canApplyHistory()) {
-          setHistory({ loading: false, hasMore: historyCursor !== null && historyCursor > 0, error: "历史消息加载失败，点击重试" });
-        }
-      } finally {
-        historyLoading = false;
-      }
-    }
     let refreshing = false;
     let refreshAgain = false;
     let micRequest: Promise<ChannelMicState> | null = null;
@@ -756,9 +711,6 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       if (id === chatroomId) {
         refresh();
         refreshRoomConfig();
-        if (historyCursor === 0) {
-          loadHistory();
-        }
       }
     });
     const stopMembers = subscribeVoiceChatMembers((id) => { if (id === chatroomId) { refresh(); } });
@@ -813,9 +765,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         });
       }
     });
-    loadHistoryRef.current = loadHistory;
-    loadHistory();
-    return () => { active = false; loadHistoryRef.current = null; messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopCachedAppends(); stopEntries(); stopMembers(); stopPrivateOrderMessages(); unsubscribe(); };
+    return () => { active = false; messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopCachedAppends(); stopEntries(); stopMembers(); stopPrivateOrderMessages(); unsubscribe(); };
   }, [currentRoomId, currentRoomVersion, room?.rongChatroomId, token, clubId, queryClient, user?.id, setMessages, refreshRoomConfig]);
 
   const orderMessageIds = JSON.stringify([...new Set(messages.flatMap((message) => message.orderInviteId ? [message.orderInviteId] : []))].sort());
@@ -1439,7 +1389,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     });
   }, [members, setMessages]);
 
-  return { room, mic, members, messages, history, loadOlderMessages, orders, orderError, onlineCount, speaking, busy, voiceConnection, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword: (value: string, blockedRoomId?: string) => { if (blockedRoomId) { setTargetRoomId(blockedRoomId); } setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1), targetRoomId, passwordBlockedRoom };
+  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, voiceConnection, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword: (value: string, blockedRoomId?: string) => { if (blockedRoomId) { setTargetRoomId(blockedRoomId); } setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1), targetRoomId, passwordBlockedRoom };
 }
 
 function joinedIdSafe(room: ChannelRoom, activeRoom: ActiveVoiceRoom | null) {

@@ -8,7 +8,7 @@ import { randomUUID } from "expo-crypto";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams, usePathname } from "expo-router";
 import Animated, { interpolate, useAnimatedStyle, useEvent, useSharedValue } from "react-native-reanimated";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import PagerView from "react-native-pager-view";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -137,7 +137,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
     enabled: Boolean(clubId),
   });
   const roomShareId = windowParams ? undefined : routeParams.roomShareId;
-  const { room, mic, members, messages, history, loadOlderMessages, orders, orderError, onlineCount, speaking, busy, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId);
+  const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId);
   useEffect(() => {
     if (roomShareId && !busy && room && String(room.id) === roomId && displayRoomShareReceipt(roomShareId, room)) {
       router.setParams({ roomShareId: undefined });
@@ -273,8 +273,6 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
     }
   }, [busy, room, error, targetRoomId, passwordBlockedRoom, roomId]);
   const listRef = useRef<FlatList<VoiceRoomMessage>>(null);
-  const userScrolling = useRef(false);
-  const lastScrollOffset = useRef(0);
   const historyRoomKey = room?.rongChatroomId;
   const [chatPosition, setChatPosition] = useState({ roomKey: historyRoomKey, readingHistory: false });
   // 看最新消息时保持偏移 0，翻阅旧消息才启用可见项锚点。
@@ -284,34 +282,15 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
   }
   const [newMessagesRoom, setNewMessagesRoom] = useState<string | null>(null);
   const hasNewMessages = Boolean(historyRoomKey && newMessagesRoom === historyRoomKey);
-  useLayoutEffect(() => {
-    userScrolling.current = false;
-    lastScrollOffset.current = 0;
-  }, [historyRoomKey]);
-  function onChatScrollStart(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    userScrolling.current = true;
-    lastScrollOffset.current = event.nativeEvent.contentOffset.y;
-  }
   function onChatScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    const { contentOffset } = event.nativeEvent;
     // 倒置列表里最新消息在偏移 0，向旧消息滚动时偏移增加。
-    const scrollingToOlder = contentOffset.y > lastScrollOffset.current;
-    lastScrollOffset.current = contentOffset.y;
     const readingOlderMessages = contentOffset.y > 48;
     setChatPosition((position) => position.roomKey === historyRoomKey && position.readingHistory === readingOlderMessages
       ? position : { roomKey: historyRoomKey, readingHistory: readingOlderMessages });
     if (!readingOlderMessages && hasNewMessages) {
       setNewMessagesRoom(null);
     }
-    const distanceToOldest = contentSize.height - contentOffset.y - layoutMeasurement.height;
-    if (userScrolling.current && scrollingToOlder && distanceToOldest <= 48
-      && history.hasMore && !history.loading && !history.error) {
-      loadOlderMessages();
-    }
-  }
-  function onChatScrollEnd(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    onChatScroll(event);
-    userScrolling.current = false;
   }
   function showLatestChatMessages() {
     setChatPosition({ roomKey: historyRoomKey, readingHistory: false });
@@ -785,19 +764,9 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
         ref={listRef}
         inverted
         onScroll={onChatScroll}
-        onScrollBeginDrag={onChatScrollStart}
-        onScrollEndDrag={onChatScrollEnd}
-        onMomentumScrollBegin={onChatScrollStart}
-        onMomentumScrollEnd={onChatScrollEnd}
         scrollEventThrottle={16}
         maintainVisibleContentPosition={readingHistory ? { minIndexForVisible: 0 } : undefined}
         style={styles.messages} data={chatMessages} keyExtractor={(item) => item.id} ListFooterComponent={<>
-          {history.loading ? <Text style={styles.empty}>正在加载历史消息…</Text>
-            : history.error || history.hasMore ? (
-              <Pressable accessibilityRole="button" onPress={loadOlderMessages}>
-                <Text style={styles.retry}>{history.error || "加载更早消息"}</Text>
-              </Pressable>
-            ) : null}
           <View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>官方不会以任何名义引导线下交易、索要账号密码或验证码，请仅在平台内完成支付。</Text></View>{room.notice?.trim() ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => { const sender = messageSenderInfo(item, memberById); return <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: sender.nickname, avatar: sender.avatar, roleCode: sender.roleCode })}><Image source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><View style={styles.messageName}>{(() => { const color = sender.roleCode ? ROLE_TAG_COLORS[sender.roleCode] : undefined; return sender.roleName && color ? <View style={[styles.roleTag, { backgroundColor: color.bg }]}><Text style={[styles.roleTagText, { color: color.text }]}>{sender.roleName}</Text></View> : null; })()}<Text numberOfLines={1} style={styles.messageNameText}>{sender.nickname}</Text></View><View style={item.orderInviteId || item.quickMatchShare ? undefined : [styles.bubble, styles.bubbleHug]}>{item.quickMatchShare ? <QuickMatchRoomShareCard card={item.quickMatchShare} /> : item.orderInviteId && orderById.get(String(item.orderInviteId)) ? <RoomOrderNoticeCard invite={orderById.get(String(item.orderInviteId))!} canCancelOrder={canDispatchOrder} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} canCancelOrder={canDispatchOrder} orderInviteId={item.orderInviteId} token={token} /> : item.imageUrl ? <Pressable accessibilityLabel="查看图片" onPress={() => openMessageImage(String(item.imageUrl))}><Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /></Pressable> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>; } } />
               {hasNewMessages ? <Pressable accessibilityLabel="查看新消息" onPress={showLatestChatMessages} style={styles.newMessages}><Text style={styles.newMessagesText}>查看新消息 ↓</Text></Pressable> : null}
             </View>
