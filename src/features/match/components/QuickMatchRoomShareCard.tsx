@@ -64,18 +64,18 @@ export function QuickMatchRoomShareCard({ card }: { card: QuickMatchRoomShareCar
 }
 
 const styles = StyleSheet.create({
-  card: { maxWidth: 400, padding: 12, borderRadius: 10, backgroundColor: "#343435" },
+  card: { maxWidth: 400, padding: 12, borderRadius: 10, backgroundColor: "#202022" },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
   title: { color: "#F4F4F5", fontSize: 14, fontWeight: "600" }, status: { fontSize: 11 },
   copy: { marginTop: 10, marginBottom: 12, color: "#E3E3E4", fontSize: 12, lineHeight: 20 }, strong: { fontWeight: "700" },
-  details: { padding: 10, borderRadius: 8, backgroundColor: "#414142" },
+  details: { padding: 10, borderRadius: 8, backgroundColor: "#2D2D30" },
   activity: { color: "#F4F4F5", fontSize: 13, fontWeight: "600", lineHeight: 20 },
   service: { color: "#B9B9BB", fontSize: 11, lineHeight: 18, marginTop: 4, marginBottom: 8 },
   fields: { flexDirection: "row", flexWrap: "wrap", rowGap: 6 },
   field: { width: "50%", flexDirection: "row", alignItems: "flex-start", gap: 6, paddingRight: 6 },
   label: { color: "#B9B9BB", fontSize: 11, lineHeight: 18 }, value: { color: "#F0F0F1", fontSize: 11, lineHeight: 18, flex: 1 },
   remark: { flexDirection: "row", gap: 6, marginTop: 6 }, remarkValue: { flex: 1, color: "#E0E0E1", fontSize: 11, lineHeight: 18 },
-  total: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: "#626264", marginTop: 10, paddingTop: 8 },
+  total: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: "#414143", marginTop: 10, paddingTop: 8 },
   amount: { color: "#FFFFFF", fontSize: 18, fontWeight: "700", flexShrink: 1 }, diamond: { color: "#FF6A88", fontSize: 15 },
   meta: { flexDirection: "row", gap: 8, marginTop: 6 }, metaLabel: { color: "#A6A6A8", fontSize: 10, lineHeight: 16 },
   metaValue: { flex: 1, color: "#A6A6A8", fontSize: 10, lineHeight: 16 },

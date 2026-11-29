@@ -23,7 +23,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { loadNoGrabLobbyRooms, type NoGrabLobbyRooms } from "@/features/match/no-grab-lobby-rooms";
 import { enterNoGrabChannel, isNoGrabChannelDeparture, clearNoGrabChannelDeparture } from "@/features/match/no-grab-room-share";
 import type { ChannelRoom } from "@/features/channel/api/channel.api";
-import { fetchClubGameServices, fetchQuickMatchPaymentPreview, raiseQuickMatchPrice, selectAndCreateOrder } from "@/features/match/api/match.api";
+import { fetchClubGameServices, fetchQuickMatchDetail, fetchQuickMatchGrabList, fetchQuickMatchPaymentPreview, raiseQuickMatchPrice, selectAndCreateOrder } from "@/features/match/api/match.api";
 import {
   isActivityQuickMatch,
   isMultiCompanionRequest,
@@ -44,8 +44,11 @@ import { useNoGrabLobbyGlobalStore } from "@/features/match/no-grab-lobby-global
 import {
   fetchNoGrabReminderDelay,
   hasActiveGrab,
+  hasShownNoGrabLobby,
   isNoGrabLobbyHandled,
   markNoGrabLobbyHandled,
+  markNoGrabLobbyShown,
+  restoreNoGrabLobbyShown,
   shouldShowNoGrabLobby,
 } from "@/features/match/no-grab-lobby-reminder";
 import { filterSurchargeInput, isValidSurcharge } from "@/features/order/surcharge";
@@ -103,16 +106,14 @@ export default function MatchMatchingScreen({
   const [celebrating, setCelebrating] = useState(false);
   /** 已经触发过庆祝，避免轮询追加候选人重复播 */
   const celebratedRef = useRef(false);
-  /** 秒杀派单无人接单提示：弹窗显隐与本次派单所属俱乐部 */
+  /** 派单无人接单提示：弹窗显隐与本次派单所属俱乐部 */
   const [noGrabLobbyVisible, setNoGrabLobbyVisible] = useState(false);
   const [noGrabLobbyOptions, setNoGrabLobbyOptions] = useState<NoGrabLobbyRooms | null>(null);
   const noGrabChecking = useRef(false);
+  const latestGrabSnapshot = useRef<{ requestNo: string; grabs: QuickMatchGrabItem[] } | null>(null);
   const endedDuringGuidedDeparture = useRef(false);
-  const noGrabScope = useRef({ focused, requestNo, token, payVisible, cancelPromptVisible });
-  useEffect(() => {
-    noGrabScope.current = { focused, requestNo, token, payVisible, cancelPromptVisible };
-    return () => { noGrabScope.current = { ...noGrabScope.current, focused: false }; };
-  }, [focused, requestNo, token, payVisible, cancelPromptVisible]);
+  const noGrabScope = useRef({ focused, requestNo, token, payVisible, cancelPromptVisible,
+    surchargeVisible: false, submitting: false, orderPending: false, lobbyVisible: false });
 
   /** 按路由栈返回进入匹配前的页面；无可返回时回 tabs */
   const leaveMatchFlow = useCallback(() => {
@@ -122,6 +123,7 @@ export default function MatchMatchingScreen({
 
   const reminderKey = `${userId}:${requestNo}`;
   const handleEnded = useCallback(() => {
+    noGrabScope.current.focused = false;
     surchargeReminders.delete(reminderKey);
     if (isNoGrabChannelDeparture(requestNo)) {
       endedDuringGuidedDeparture.current = true;
@@ -134,6 +136,7 @@ export default function MatchMatchingScreen({
     expireTime: expireTime || undefined,
     onEnded: handleEnded,
     onGrabListUpdated: (detail, grabs) => {
+      latestGrabSnapshot.current = { requestNo: detail.requestNo, grabs };
       handleSurchargeReminder(detail, grabs);
       handleNoGrabLobbyReminder(detail, grabs);
       // 提示已展示期间若有人抢单，立即收起避免老板错过大神（对齐 PC 端展示期间复核）
@@ -142,6 +145,24 @@ export default function MatchMatchingScreen({
       }
     },
   });
+
+  const lobbyBlocked = surchargeDialog != null || raisingPrice || payVisible || cancelPromptVisible
+    || session.submitting || session.orderPending;
+  useEffect(() => {
+    if (!token) {
+      return;
+    }
+    const store = useNoGrabLobbyGlobalStore.getState();
+    store.setDialogBlocked(requestNo, token, lobbyBlocked);
+    return () => { store.setDialogBlocked(requestNo, token, false); };
+  }, [requestNo, token, lobbyBlocked]);
+  useEffect(() => {
+    noGrabScope.current = { focused, requestNo, token, payVisible, cancelPromptVisible,
+      surchargeVisible: surchargeDialog != null || raisingPrice, submitting: session.submitting,
+      orderPending: session.orderPending, lobbyVisible: noGrabLobbyVisible };
+    return () => { noGrabScope.current = { ...noGrabScope.current, focused: false }; };
+  }, [focused, requestNo, token, payVisible, cancelPromptVisible, surchargeDialog, raisingPrice,
+    session.submitting, session.orderPending, noGrabLobbyVisible]);
 
   // 注册到全局无人接单宿主：老板离开匹配页后由根布局宿主接管监测与弹窗，任意页面可提示
   useEffect(() => {
@@ -193,6 +214,11 @@ export default function MatchMatchingScreen({
   useFocusEffect(useCallback(() => closeSurcharge, [closeSurcharge]));
 
   function openSurcharge(detail: QuickMatchRequestDetail | null, auto: boolean) {
+    const scope = noGrabScope.current;
+    if (auto && (hasShownNoGrabLobby(String(userId || ""), requestNo) || scope.lobbyVisible
+      || scope.payVisible || scope.cancelPromptVisible || scope.submitting || scope.orderPending)) {
+      return;
+    }
     if (!focused || payVisible || cancelPromptVisible || session.submitting || surchargeBusyRef.current
       || openSurchargeScopeRef.current === reminderKey || !canRaisePriceFor(detail)) {
       return;
@@ -213,7 +239,17 @@ export default function MatchMatchingScreen({
     });
   }
 
-  function handleSurchargeReminder(detail: QuickMatchRequestDetail, grabs: QuickMatchGrabItem[]): void {
+  async function handleSurchargeReminder(detail: QuickMatchRequestDetail, grabs: QuickMatchGrabItem[]): Promise<void> {
+    const accountId = String(userId || "");
+    await restoreNoGrabLobbyShown(accountId, detail.requestNo);
+    const scope = noGrabScope.current;
+    if (!scope.focused || scope.requestNo !== detail.requestNo || scope.token !== token
+      || useAuthStore.getState().accessToken !== token || hasShownNoGrabLobby(accountId, detail.requestNo)) {
+      return;
+    }
+    if (latestGrabSnapshot.current?.requestNo === detail.requestNo && hasActiveGrab(latestGrabSnapshot.current.grabs)) {
+      return;
+    }
     const reminder = surchargeReminders.get(reminderKey);
     if (reminder === "disabled" || reminder === "shown" || grabs.some((grab) => grab.grabStatus !== "FAILED")) {
       return;
@@ -225,38 +261,45 @@ export default function MatchMatchingScreen({
   }
 
   /**
-   * 秒杀活动派单无人接单引导（对齐 PC 端 QuickMatchFloatingHost 语义）：
+   * 普通及活动派单无人接单引导（对齐 PC 端 QuickMatchFloatingHost 语义）：
    * 发布超过配置延时（默认 30 秒）仍无人抢单时，弹频道大厅选择引导老板咨询接待客服。
    * 计时基准为 max(createTime, 首次进页观察时刻)：延迟进入匹配页时从进页重新起算，
    * 避免老板一进页就弹出已超时提示。同一需求只提示一次（模块级记忆，退出重进不重复）。
    */
   async function handleNoGrabLobbyReminder(detail: QuickMatchRequestDetail, grabs: QuickMatchGrabItem[]): Promise<void> {
-    if (!focused || payVisible || cancelPromptVisible || noGrabChecking.current) {
+    if (!focused || noGrabChecking.current) {
       return;
     }
-    if (detail.publishSource !== "ACTIVITY" && !isActivityQuickMatch(detail)) {
-      return;
-    }
-    if (isNoGrabLobbyHandled(detail.requestNo) || hasActiveGrab(grabs)) {
+    const accountId = String(userId || "");
+    if (!isQuickMatchActive(detail) || detail.publishType === "RECEPTION"
+      || isNoGrabLobbyHandled(detail.requestNo, accountId) || hasActiveGrab(grabs)) {
       return;
     }
     noGrabChecking.current = true;
     try {
+      await restoreNoGrabLobbyShown(accountId, detail.requestNo);
       const delayMs = await fetchNoGrabReminderDelay();
-      if (!shouldShowNoGrabLobby(detail, grabs, delayMs)) {
+      // 即使加价框尚未关闭也记录观察时间，关闭后不重新等待引导延时。
+      if (!shouldShowNoGrabLobby(detail, grabs, delayMs, Date.now(), accountId) || !canShowLobby()) {
         return;
       }
       const options = detail.clubId ? await loadNoGrabLobbyRooms(String(detail.clubId)) : null;
-      const scope = noGrabScope.current;
-      if (!scope.focused || scope.requestNo !== detail.requestNo || scope.token !== token
-        || scope.payVisible || scope.cancelPromptVisible || useAuthStore.getState().accessToken !== token
-        || isNoGrabLobbyHandled(detail.requestNo)) {
+      if (!canShowLobby()) {
         return;
       }
-      markNoGrabLobbyHandled(detail.requestNo);
       if (!options?.rooms.length) {
+        markNoGrabLobbyHandled(detail.requestNo, accountId);
         return;
       }
+      const [latest, latestGrabs] = await Promise.all([
+        fetchQuickMatchDetail(detail.requestNo, token as string),
+        fetchQuickMatchGrabList(detail.requestNo, token as string),
+      ]);
+      if (!canShowLobby() || !isQuickMatchActive(latest) || hasActiveGrab(latestGrabs)) {
+        return;
+      }
+      markNoGrabLobbyShown(accountId, detail.requestNo);
+      noGrabScope.current.lobbyVisible = true;
       setNoGrabLobbyOptions(options);
       setNoGrabLobbyVisible(true);
     } catch {
@@ -264,7 +307,39 @@ export default function MatchMatchingScreen({
     } finally {
       noGrabChecking.current = false;
     }
+
+    function canShowLobby(): boolean {
+      const scope = noGrabScope.current;
+      return Boolean(accountId && scope.focused && scope.requestNo === detail.requestNo && scope.token === token
+        && !scope.payVisible && !scope.cancelPromptVisible && !scope.surchargeVisible
+        && !scope.submitting && !scope.orderPending && openSurchargeScopeRef.current == null
+        && !(latestGrabSnapshot.current?.requestNo === detail.requestNo && hasActiveGrab(latestGrabSnapshot.current.grabs))
+        && useAuthStore.getState().accessToken === token
+        && !isNoGrabLobbyHandled(detail.requestNo, accountId));
+    }
   }
+
+  const resumeLobbyCheck = useRef(handleNoGrabLobbyReminder);
+  useEffect(() => { resumeLobbyCheck.current = handleNoGrabLobbyReminder; });
+  const previousLobbyBlocked = useRef(false);
+  useEffect(() => {
+    const wasBlocked = previousLobbyBlocked.current;
+    previousLobbyBlocked.current = lobbyBlocked;
+    if (!wasBlocked || lobbyBlocked || !focused || !token) {
+      return;
+    }
+    let cancelled = false;
+    // 加价、支付或取消确认关闭后按最新数据复核，不依赖旧的抢单列表。
+    Promise.all([fetchQuickMatchDetail(requestNo, token), fetchQuickMatchGrabList(requestNo, token)])
+      .then(([detail, grabs]) => {
+        if (!cancelled) {
+          return resumeLobbyCheck.current(detail, grabs);
+        }
+      }).catch(() => {
+        // 查询失败交给已有匹配轮询重试。
+      });
+    return () => { cancelled = true; };
+  }, [lobbyBlocked, focused, requestNo, token]);
 
   function openManualSurcharge() {
     openSurcharge(session.detail, false);
@@ -653,7 +728,7 @@ export default function MatchMatchingScreen({
       />
 
       <NoGrabLobbyDialog
-        visible={noGrabLobbyVisible && lobbyActive && !lobbyHasActiveGrab && focused && !payVisible && !cancelPromptVisible}
+        visible={noGrabLobbyVisible && lobbyActive && !lobbyHasActiveGrab && focused && !lobbyBlocked}
         options={noGrabLobbyOptions}
         onClose={() => setNoGrabLobbyVisible(false)}
         onConfirm={handleNoGrabConfirm}

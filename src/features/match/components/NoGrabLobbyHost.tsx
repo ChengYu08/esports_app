@@ -7,12 +7,16 @@ import { enterNoGrabChannel, cancelNoGrabRoomShareOutsideChannel } from "@/featu
 import { usePathname } from "expo-router";
 import type { ChannelRoom } from "@/features/channel/api/channel.api";
 import { fetchQuickMatchDetail, fetchQuickMatchGrabList } from "@/features/match/api/match.api";
+import { isQuickMatchActive } from "@/features/match/api/match.types";
 import { NoGrabLobbyDialog } from "@/features/match/components/NoGrabLobbyDialog";
 import { useNoGrabLobbyGlobalStore } from "@/features/match/no-grab-lobby-global";
 import {
   evaluateNoGrabLobby,
   fetchNoGrabReminderDelay,
+  hasActiveGrab,
   markNoGrabLobbyHandled,
+  markNoGrabLobbyShown,
+  restoreNoGrabLobbyShown,
 } from "@/features/match/no-grab-lobby-reminder";
 
 /** 与匹配页轮询频率一致（对齐 PC 端弹窗展示期间的 4 秒复核） */
@@ -27,16 +31,28 @@ export function NoGrabLobbyHost() {
   const pathname = usePathname();
   useEffect(() => { cancelNoGrabRoomShareOutsideChannel(pathname); }, [pathname]);
   const active = useNoGrabLobbyGlobalStore((state) => state.active);
+  const accountId = useAuthStore((state) => String(state.user?.id || ""));
   const matchingFocused = useNoGrabLobbyGlobalStore((state) => state.matchingFocused);
   const dialogVisible = useNoGrabLobbyGlobalStore((state) => state.dialogVisible);
+  const blocked = useNoGrabLobbyGlobalStore((state) => state.blockingDialog != null
+    && state.blockingDialog.requestNo === state.active?.requestNo && state.blockingDialog.token === state.active?.token);
   const [options, setOptions] = useState<NoGrabLobbyRooms | null>(null);
   const sharedRequest = useRef("");
   const pollBusyRef = useRef(false);
 
   useEffect(() => {
-    if (!active || matchingFocused) return;
+    if (!active || !accountId || matchingFocused || blocked) {
+      return;
+    }
     const { requestNo, token } = active;
     let cancelled = false;
+    const valid = () => {
+      const store = useNoGrabLobbyGlobalStore.getState();
+      return !cancelled && Boolean(accountId) && useAuthStore.getState().accessToken === token
+        && String(useAuthStore.getState().user?.id || "") === accountId
+        && store.active?.requestNo === requestNo && store.active.token === token && !store.matchingFocused
+        && !(store.blockingDialog?.requestNo === requestNo && store.blockingDialog.token === token);
+    };
     const poll = async () => {
       if (cancelled || pollBusyRef.current) return;
       // 重新登录/登出后 token 已变化，停止监测（由新会话重新注册）
@@ -46,22 +62,32 @@ export function NoGrabLobbyHost() {
       }
       pollBusyRef.current = true;
       try {
+        await restoreNoGrabLobbyShown(accountId, requestNo);
         const delayMs = await fetchNoGrabReminderDelay();
         const detail = await fetchQuickMatchDetail(requestNo, token);
         const grabs = await fetchQuickMatchGrabList(requestNo, token);
-        if (cancelled) return;
+        if (!valid()) {
+          return;
+        }
         const store = useNoGrabLobbyGlobalStore.getState();
-        const action = evaluateNoGrabLobby(detail, grabs, delayMs, store.dialogVisible);
+        const action = evaluateNoGrabLobby(detail, grabs, delayMs, store.dialogVisible, Date.now(), accountId);
         if (action === "show") {
           const rooms = detail.clubId ? await loadNoGrabLobbyRooms(String(detail.clubId)) : null;
-          if (cancelled || useAuthStore.getState().accessToken !== token || useNoGrabLobbyGlobalStore.getState().matchingFocused) {
+          if (!valid()) {
             return;
           }
-          markNoGrabLobbyHandled(detail.requestNo);
           if (!rooms?.rooms.length) {
+            markNoGrabLobbyHandled(detail.requestNo, accountId);
             store.unregister(requestNo);
             return;
           }
+          const [latest, latestGrabs] = await Promise.all([
+            fetchQuickMatchDetail(requestNo, token), fetchQuickMatchGrabList(requestNo, token),
+          ]);
+          if (!valid() || !isQuickMatchActive(latest) || hasActiveGrab(latestGrabs)) {
+            return;
+          }
+          markNoGrabLobbyShown(accountId, detail.requestNo);
           sharedRequest.current = detail.requestNo;
           setOptions(rooms);
           store.setDialogVisible(true);
@@ -81,7 +107,7 @@ export function NoGrabLobbyHost() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [active, matchingFocused]);
+  }, [active, accountId, matchingFocused, blocked]);
 
   const handleClose = useCallback(() => {
     useNoGrabLobbyGlobalStore.getState().setDialogVisible(false);
@@ -101,7 +127,7 @@ export function NoGrabLobbyHost() {
 
   return (
     <NoGrabLobbyDialog
-      visible={dialogVisible && !matchingFocused && active != null}
+      visible={dialogVisible && !matchingFocused && !blocked && active != null}
       options={options}
       onClose={handleClose}
       onConfirm={handleConfirm}
