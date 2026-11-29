@@ -10,7 +10,7 @@ import { useUserProfileStore } from "@/features/auth/user-profile-store";
 import { uploadChatImage } from "@/features/message/chat-image-upload";
 import { initializeRongCloud, subscribeRongChatRoomEntries, subscribeRongMessageEvents } from "@/features/message/rongcloud-im";
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
-import { checkVoiceDeviceRelease, confirmVoiceDevice } from "@/features/voice-room/voice-room-device";
+import { checkVoiceDeviceRelease, checkVoiceOccupancy, confirmVoiceDevice, ensureVoiceDevice } from "@/features/voice-room/voice-room-device";
 import { getCachedVoiceChatMessages, setCachedVoiceChatMessages, subscribeCachedVoiceChatAppends } from "@/features/voice-room/voice-room-message-cache";
 import { getVoiceChatHistoryPage, joinVoiceChatRoom, leaveVoiceChatRoom, sendVoiceChatImage, sendVoiceChatMessage, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
 import { applyVoiceRtcRole, getVoiceRtcSnapshot, isVoiceRtcPublishing, joinVoiceRtc, leaveVoiceRtc, muteVoiceRtc, type VoiceRtcCallbacks, type VoiceRtcPublishRole } from "@/features/voice-room/voice-room-rtc";
@@ -298,6 +298,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       let session: ActiveVoiceRoom | null = null;
       let joinedIm = false;
       let newlyJoined = false;
+      let departedRemoteRoom = "";
       let initialRoom = useVoiceRoomSessionStore.getState().activeRoom;
       const valid = () => {
         const current = useVoiceRoomSessionStore.getState().activeRoom;
@@ -317,6 +318,14 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           throw new Error("房间已下架，请选择其他房间");
         }
         const candidates = targetNode ? [targetNode.room as ChannelRoom] : getChannelRoomCandidates(directory);
+        const occupancy = await checkVoiceOccupancy(token);
+        if (!valid()) {
+          return;
+        }
+        let remoteRoom = occupancy.currentSession ? null : occupancy.room;
+        if (remoteRoom && initialRoom) {
+          throw new Error("当前语聊房状态正在同步，请稍后重试");
+        }
         if (initialRoom && targetRoomId && initialRoom.roomId !== targetRoomId) {
           const target = candidates[0];
           try {
@@ -341,8 +350,10 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           }
           initialRoom = null;
         }
-        const joined = await voiceRoomApi.getJoinedRoom(token);
-        let joinedId = resolveVoiceRoomId(joined) || "";
+        const remoteRoomId = remoteRoom ? String(remoteRoom.id) : "";
+        const remoteCandidate = candidates.find((item) => String(item.id) === remoteRoomId);
+        const joined = remoteRoom ? (remoteCandidate ? remoteRoom : null) : await voiceRoomApi.getJoinedRoom(token);
+        let joinedId = remoteCandidate ? String(remoteCandidate.id) : resolveVoiceRoomId(joined) || "";
         if (initialRoom && initialRoom.roomId !== joinedId) {
           throw new Error("当前语聊房状态正在同步，请稍后重试");
         }
@@ -374,8 +385,22 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         if (joinedId) {
           const selected = candidates.find((item) => String(item.id) === joinedId);
           if (selected) {
+            if (remoteRoom && remoteCandidate) {
+              await channelRoomApi.preflight(joinedId, randomUUID(), token, password, moveToken);
+              if (!valid()) {
+                return;
+              }
+              const switched = await ensureVoiceDevice(token, remoteRoom, { allowChannel: true, isCurrent: valid });
+              if (!valid()) {
+                return;
+              }
+              if (!switched || String(switched.id) !== joinedId || String(switched.roomVersion) !== String(remoteRoom.roomVersion)) {
+                throw new Error("原语聊房已变化，请重新进入");
+              }
+            }
             const restored = await voiceRoomApi.prepareJoin(joinedId, joined?.roomVersion ?? selected.roomVersion, token);
             prepared = { ...selected, ...joined, ...restored, id: joinedId };
+            newlyJoined = Boolean(remoteCandidate);
           }
         } else {
           for (const candidate of candidates) {
@@ -384,6 +409,28 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
               await channelRoomApi.preflight(String(candidate.id), requestId, token, password, moveToken);
               if (!valid()) {
                 return;
+              }
+              if (remoteRoom) {
+                const previous = remoteRoom;
+                const previousName = previous.roomName || "原语聊房";
+                const owner = previous.roomType === "PERSONAL" && String(previous.creatorUserId) === String(user.id);
+                const confirmed = await useAppConfirm.getState().confirm({
+                  title: "切换语聊房",
+                  message: `你正在另一设备的「${previousName}」中语聊。` + (owner
+                    ? "进入频道将关闭你创建的语聊房，房内其他成员也将退出，是否继续？"
+                    : "进入频道将退出当前语聊房，是否继续？"),
+                  confirmText: owner ? "关闭并进入" : "退出并进入",
+                  cancelText: "取消",
+                });
+                if (!confirmed || !valid()) {
+                  return;
+                }
+                await voiceRoomApi.leaveSession(String(previous.id), previous.roomVersion, token);
+                departedRemoteRoom = previousName;
+                remoteRoom = null;
+                if (!valid()) {
+                  return;
+                }
               }
               prepared = await channelRoomApi.join(String(candidate.id), requestId, token, password, moveToken);
               newlyJoined = true;
@@ -483,7 +530,8 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           await voiceRoomApi.leave(String(prepared.id), prepared.roomVersion, token).catch(() => {});
         }
         if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : "进入频道失败");
+          const message = cause instanceof Error ? cause.message : "进入频道失败";
+          setError(departedRemoteRoom ? `原设备已退出「${departedRemoteRoom}」，${message}` : message);
         }
       } finally {
         if (!cancelled) {

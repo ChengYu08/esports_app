@@ -62,7 +62,11 @@ export async function getOccupiedVoiceRoom(token: string): Promise<VoiceRoomDeta
 }
 
 /** 显式进房前确认跨设备接续；登录、后台恢复不会主动发起交接。 */
-export function ensureVoiceDevice(token: string, expectedRoom?: { id: string | number; roomVersion: string | number }): Promise<VoiceRoomDetail | null> {
+export function ensureVoiceDevice(
+  token: string,
+  expectedRoom?: { id: string | number; roomVersion: string | number },
+  options?: { allowChannel?: boolean; isCurrent?: () => boolean },
+): Promise<VoiceRoomDetail | null> {
   if (entering) {
     return entering;
   }
@@ -74,6 +78,9 @@ export function ensureVoiceDevice(token: string, expectedRoom?: { id: string | n
     if (useAuthStore.getState().accessToken !== token) {
       throw new Error('登录状态已变化，请重试');
     }
+    if (options?.isCurrent && !options.isCurrent()) {
+      throw new Error('当前进房操作已变化，请重试');
+    }
     const room = occupancy.room;
     if (!room) {
       return null;
@@ -82,7 +89,7 @@ export function ensureVoiceDevice(token: string, expectedRoom?: { id: string | n
         || String(room.roomVersion) !== String(expectedRoom.roomVersion))) {
       throw new Error('当前语聊房已变化，请重新确认切换');
     }
-    if (room.roomType === 'CHANNEL') {
+    if (room.roomType === 'CHANNEL' && !options?.allowChannel) {
       throw new Error(occupancy.message || '检测到PC端正在频道房间中，请先在PC端退房');
     }
     if (occupancy.currentSession && occupancy.state !== 'SWITCHING') {
@@ -108,6 +115,9 @@ export function ensureVoiceDevice(token: string, expectedRoom?: { id: string | n
     await releaseTask;
     if (useAuthStore.getState().accessToken !== token) {
       throw new Error('登录状态已变化，请重试');
+    }
+    if (options?.isCurrent && !options.isCurrent()) {
+      throw new Error('当前进房操作已变化，请重试');
     }
     occupancy = await sessionRequest<Occupancy>('session/switch', token, { roomId: room.id, roomVersion: room.roomVersion });
     if (!occupancy.currentSession || occupancy.state === 'SWITCHING' || !occupancy.room
