@@ -202,8 +202,8 @@ describe("shouldShowNoGrabLobby", () => {
     expect(shouldShowNoGrabLobby(null, [], 15000, createTimeMs + 15000)).toBe(false);
   });
 
-  it("默认延时常量对齐 PC 端 15 秒", () => {
-    expect(DEFAULT_NO_GRAB_REMINDER_DELAY_MS).toBe(15000);
+  it("默认延时常量对齐 PC 端 30 秒", () => {
+    expect(DEFAULT_NO_GRAB_REMINDER_DELAY_MS).toBe(30000);
   });
 });
 

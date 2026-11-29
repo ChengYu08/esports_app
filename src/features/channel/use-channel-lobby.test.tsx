@@ -57,11 +57,13 @@ vi.mock("@/features/message/chat-image-upload", () => ({ uploadChatImage: vi.fn(
 vi.mock("@/features/message/rongcloud-im", () => ({
   initializeRongCloud: vi.fn(async () => true),
   subscribeRongChatRoomEntries: vi.fn(() => () => undefined),
+  subscribeRongMessageEvents: vi.fn(() => () => undefined),
 }));
 vi.mock("@/features/voice-room/voice-room.api", () => ({
   resolveVoiceRoomId: () => null,
   voiceRoomApi: {
     getJoinedRoom: vi.fn(async () => null),
+    leaveSession: vi.fn(async () => undefined),
     prepareJoin: vi.fn(async () => mocks.roomData),
     getRtcToken: vi.fn(async () => {
       mocks.accessCount += 1;
@@ -79,6 +81,8 @@ vi.mock("@/features/voice-room/voice-room.api", () => ({
 vi.mock("@/features/voice-room/voice-room-device", () => ({
   confirmVoiceDevice: vi.fn(async () => undefined),
   checkVoiceDeviceRelease: vi.fn(async () => undefined),
+  checkVoiceOccupancy: vi.fn(),
+  ensureVoiceDevice: vi.fn(),
 }));
 vi.mock("@/features/voice-room/voice-room-message-cache", () => ({
   getCachedVoiceChatMessages: vi.fn(() => []),
@@ -86,6 +90,7 @@ vi.mock("@/features/voice-room/voice-room-message-cache", () => ({
   subscribeCachedVoiceChatAppends: vi.fn(() => () => {}),
 }));
 vi.mock("@/features/voice-room/voice-room-rongcloud", () => ({
+  getVoiceChatHistoryPage: vi.fn(),
   joinVoiceChatRoom: vi.fn(async () => undefined),
   leaveVoiceChatRoom: vi.fn(async () => undefined),
   sendVoiceChatImage: vi.fn(),
@@ -121,7 +126,10 @@ vi.mock("@/features/voice-room/voice-room-rtc", () => ({
   }),
   invalidateVoiceRtcOperations: vi.fn(),
 }));
-vi.mock("@/shared/ui/app-confirm", () => ({ useAppConfirm: { getState: () => ({}) } }));
+vi.mock("@/shared/ui/app-confirm", () => {
+  const confirm = vi.fn(async () => true);
+  return { useAppConfirm: { getState: () => ({ confirm }) } };
+});
 vi.mock("@/shared/ui/app-toast", () => ({ showToast: vi.fn() }));
 vi.mock("./channel-member-roles", () => ({ fetchChannelMemberRoles: vi.fn(async () => ({})) }));
 vi.mock("./channel-invite-entry", () => ({ leaveActiveRoomForChannelInvite: vi.fn(async () => true) }));
@@ -151,9 +159,10 @@ const { useChannelLobby } = await import("./use-channel-lobby");
 const { useVoiceRoomSessionStore } = await import("@/features/voice-room/voice-room-session");
 const { voiceRoomApi } = await import("@/features/voice-room/voice-room.api");
 const rtc = await import("@/features/voice-room/voice-room-rtc");
-const { confirmVoiceDevice } = await import("@/features/voice-room/voice-room-device");
-const { leaveVoiceChatRoom } = await import("@/features/voice-room/voice-room-rongcloud");
-const { fetchClubChannelDirectory } = await import("./api/channel.api");
+const { checkVoiceOccupancy, confirmVoiceDevice, ensureVoiceDevice } = await import("@/features/voice-room/voice-room-device");
+const { useAppConfirm } = await import("@/shared/ui/app-confirm");
+const { getVoiceChatHistoryPage, leaveVoiceChatRoom } = await import("@/features/voice-room/voice-room-rongcloud");
+const { channelRoomApi, fetchClubChannelDirectory } = await import("./api/channel.api");
 vi.mocked(fetchClubChannelDirectory).mockResolvedValue(mocks.directory as never);
 
 type Lobby = ReturnType<typeof useChannelLobby>;
@@ -168,18 +177,18 @@ async function flush() {
 }
 
 /** 进入频道房，并等首次接入与初始核对完成 */
-async function enterLobby() {
+async function enterLobby(expectedRoomId: string | null = "10", targetRoomId?: string) {
   const queryClient = new QueryClient();
   function Component() {
-    latest = useChannelLobby("club1", "c1");
+    latest = useChannelLobby("club1", "c1", targetRoomId);
     return null;
   }
   await act(async () => {
     renderer = create(<QueryClientProvider client={queryClient}><Component /></QueryClientProvider>);
     await flush();
   });
-  expect(latest.room?.id).toBe("10");
-  expect(useVoiceRoomSessionStore.getState().activeRoom?.roomId).toBe("10");
+  expect(latest.room?.id ?? null).toBe(expectedRoomId);
+  expect(useVoiceRoomSessionStore.getState().activeRoom?.roomId ?? null).toBe(expectedRoomId);
 }
 
 /** 服务端麦位快照变化并刷新到界面 */
@@ -251,7 +260,57 @@ describe("频道大厅语音协调", () => {
     // clearAllMocks 不重置实现：恢复被单个用例改写的默认实现
     vi.mocked(rtc.getVoiceRtcSnapshot).mockReset().mockImplementation(mocks.snapshot);
     vi.mocked(voiceRoomApi.leave).mockReset().mockResolvedValue(undefined);
+    vi.mocked(checkVoiceOccupancy).mockReset().mockResolvedValue({ currentSession: false, releaseRequired: false, switchAllowed: false });
+    vi.mocked(useAppConfirm.getState().confirm).mockReset().mockResolvedValue(true);
+    vi.mocked(getVoiceChatHistoryPage).mockReset().mockResolvedValue({ messages: [], nextTimestamp: null });
     useVoiceRoomSessionStore.setState({ activeRoom: null, joiningRoom: null, lastKickedRoom: null });
+  });
+
+  it("同一个频道房先确认设备接续，再恢复现有准入", async () => {
+    const occupied = { ...mocks.roomData, roomType: "CHANNEL" as const };
+    vi.mocked(checkVoiceOccupancy).mockResolvedValueOnce({ room: occupied, currentSession: false, releaseRequired: false, switchAllowed: true });
+    vi.mocked(ensureVoiceDevice).mockResolvedValueOnce(occupied);
+    await enterLobby("10", "10");
+    expect(ensureVoiceDevice).toHaveBeenCalledWith("token", occupied, { allowChannel: true, isCurrent: expect.any(Function) });
+    expect(channelRoomApi.preflight).toHaveBeenCalledBefore(vi.mocked(ensureVoiceDevice));
+    expect(ensureVoiceDevice).toHaveBeenCalledBefore(vi.mocked(voiceRoomApi.prepareJoin));
+    expect(voiceRoomApi.leaveSession).not.toHaveBeenCalled();
+    expect(channelRoomApi.join).not.toHaveBeenCalled();
+  });
+
+  it.each(["确认", "取消", "目标满员"])("另一端在 A 房，本端进 B 房时处理%s", async (mode) => {
+    const original = { ...mocks.roomData, id: "9", roomName: "原频道房", roomType: "CHANNEL" as const };
+    const confirm = vi.mocked(useAppConfirm.getState().confirm);
+    vi.mocked(checkVoiceOccupancy).mockResolvedValueOnce({ room: original, currentSession: false, releaseRequired: false, switchAllowed: true });
+    confirm.mockResolvedValueOnce(mode === "确认");
+    if (mode === "目标满员") {
+      vi.mocked(channelRoomApi.preflight).mockRejectedValueOnce(new Error("房间人数已满"));
+    }
+    await enterLobby(mode === "确认" ? "10" : null, "10");
+    expect(ensureVoiceDevice).not.toHaveBeenCalled();
+    if (mode === "目标满员") {
+      expect(confirm).not.toHaveBeenCalled();
+    } else {
+      expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("原频道房") }));
+      expect(channelRoomApi.preflight).toHaveBeenCalledBefore(confirm);
+    }
+    if (mode === "确认") {
+      expect(voiceRoomApi.leaveSession).toHaveBeenCalledWith("9", "1", "token");
+      expect(confirm).toHaveBeenCalledBefore(vi.mocked(voiceRoomApi.leaveSession));
+      expect(voiceRoomApi.leaveSession).toHaveBeenCalledBefore(vi.mocked(channelRoomApi.join));
+    } else {
+      expect(voiceRoomApi.leaveSession).not.toHaveBeenCalled();
+      expect(channelRoomApi.join).not.toHaveBeenCalled();
+    }
+  });
+
+  it("目标房正式准入失败时说明原设备已经退出", async () => {
+    const original = { ...mocks.roomData, id: "9", roomName: "原频道房", roomType: "CHANNEL" as const };
+    vi.mocked(checkVoiceOccupancy).mockResolvedValueOnce({ room: original, currentSession: false, releaseRequired: false, switchAllowed: true });
+    vi.mocked(channelRoomApi.join).mockRejectedValueOnce(new Error("房间人数已满"));
+    await enterLobby(null, "10");
+    expect(voiceRoomApi.leaveSession).toHaveBeenCalledBefore(vi.mocked(channelRoomApi.join));
+    expect(latest.error).toBe("原设备已退出「原频道房」，房间人数已满");
   });
   afterEach(async () => {
     await act(async () => {
@@ -259,6 +318,28 @@ describe("频道大厅语音协调", () => {
     });
     useVoiceRoomSessionStore.setState({ activeRoom: null, joiningRoom: null, lastKickedRoom: null });
     vi.useRealTimers();
+  });
+
+  it("频道进房不拉取云端历史消息", async () => {
+    const newest = { id: "new", text: "新消息", sentAt: 20 };
+    vi.mocked(getVoiceChatHistoryPage)
+      .mockResolvedValueOnce({ messages: [newest], nextTimestamp: 20 });
+    await enterLobby();
+    expect(getVoiceChatHistoryPage).not.toHaveBeenCalled();
+    expect(latest.messages).toEqual([]);
+  });
+
+  it("退房后忽略迟到的公屏历史", async () => {
+    type Page = Awaited<ReturnType<typeof getVoiceChatHistoryPage>>;
+    let finish!: (page: Page) => void;
+    vi.mocked(getVoiceChatHistoryPage).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await enterLobby();
+    await act(async () => { await latest.leave(); });
+    expect(getVoiceChatHistoryPage).not.toHaveBeenCalled();
+    await act(async () => {
+      finish({ messages: [{ id: "stale", text: "旧房消息", sentAt: 20 }], nextTimestamp: null });
+    });
+    expect(latest.messages.some((message) => message.id === "stale")).toBe(false);
   });
 
   it("进房使用直播场景并按服务端资格接入；初始核对只换凭证不重入，稳定后巡检不产生请求", async () => {

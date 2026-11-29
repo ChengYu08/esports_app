@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   joinVoiceChatRoom,
   fetchVoiceChatHistory,
+  fetchVoiceChatHistoryPage,
   leaveVoiceChatRoom,
   sendVoiceChatImageMessage,
   sendVoiceChatRoomMessage,
@@ -228,12 +229,30 @@ function createJoinEngine() {
         return 0;
       },
     ),
-    leaveChatRoom: vi.fn(async () => 0),
+    leaveChatRoom: vi.fn(async (_id: string, callbacks?: { onChatRoomLeft?: (code: number) => void }) => {
+      callbacks?.onChatRoomLeft?.(0);
+      return 0;
+    }),
   } as unknown as Record<string, (...args: never[]) => unknown>;
 }
 
 describe("语聊房网络无回调", () => {
   afterEach(() => { vi.useRealTimers(); rongMocks.engine = null; });
+
+  it("历史分页用原始消息时间推进游标，即使整页无法展示", async () => {
+    const getChatRoomMessages = vi.fn<Parameters<typeof fetchVoiceChatHistoryPage>[0]["getChatRoomMessages"]>(
+      async (_id, _time, _order, _count, callback) => {
+        const raw = Array.from({ length: 20 }, (_, index) => ({ sentTime: 180 + index }));
+        callback?.onSuccess?.(raw as Parameters<NonNullable<typeof callback.onSuccess>>[0]);
+        return 0;
+      },
+    );
+    await expect(fetchVoiceChatHistoryPage({ getChatRoomMessages }, "room-history", 1, 200, 20))
+      .resolves.toEqual({ messages: [], nextTimestamp: 180 });
+    await expect(fetchVoiceChatHistoryPage({ getChatRoomMessages }, "room-history", 1, 180, 20))
+      .resolves.toEqual({ messages: [], nextTimestamp: null });
+    expect(getChatRoomMessages).toHaveBeenCalledWith("room-history", 200, 1, 20, expect.any(Object));
+  });
 
   it.each(["成功", "提交失败", "回调失败", "原生抛错"])("历史查询%s 会立即完成并清理超时任务", async (mode) => {
     vi.useFakeTimers();
