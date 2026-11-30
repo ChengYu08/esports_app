@@ -1,3 +1,5 @@
+import type { QuickMatchRoomShareCardData } from '@/features/message/quick-match-room-share-message';
+
 export type VoiceRoomMemberRole = 'owner' | 'service' | 'player' | 'guest';
 
 export type VoiceRoomMember = {
@@ -24,6 +26,7 @@ export type VoiceRoomMessage = {
   imageUrl?: string;
   orderInviteId?: string;
   orderInviteSummary?: string;
+  quickMatchShare?: QuickMatchRoomShareCardData;
   kind?: 'notice' | 'system' | 'chat';
   sentAt: number;
 };

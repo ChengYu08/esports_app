@@ -2,6 +2,7 @@ import { sendRongMessage } from '@/features/message/send-rong-message';
 import type { RCIMIWEngine, RCIMIWMessage, RCIMIWTextMessage } from '@rongcloud/react-native-im-wrapper';
 import { logger } from '@/core/logging/logger';
 import { pickRongImageUrl, type RongSdkMessage } from '@/features/message/chat-message';
+import { parseQuickMatchRoomShare, type QuickMatchRoomShareCardData } from '@/features/message/quick-match-room-share-message';
 import { parseRoomOrderMessage } from '@/features/message/room-order-message';
 
 import {
@@ -35,6 +36,7 @@ type RoomMessage = {
   imageUrl?: string;
   orderInviteId?: string;
   orderInviteSummary?: string;
+  quickMatchShare?: QuickMatchRoomShareCardData;
   sentAt: number;
 };
 
@@ -106,13 +108,16 @@ export function normalizeRoomMessage(message: RCIMIWMessage): RoomMessage | null
   const sdkMessage = message as RCIMIWTextMessage & RongSdkMessage;
   const isImage = sdk != null && sdkMessage.messageType === sdk.RCIMIWMessageType.IMAGE;
   const text = typeof sdkMessage.text === 'string' ? sdkMessage.text : '';
+  const quickMatchShare = parseQuickMatchRoomShare(sdkMessage);
   const orderNotice = parseRoomOrderMessage(sdkMessage);
   const orderInviteId = orderNotice?.inviteId;
   // App 端发送的图片会把发送方的 localPath 带进消息体，接收方必须优先 remote；
   // 聊天室不会回显自己发的消息，这里再按 direction 兜底区分本地/远端优先级
   const isMine = sdk != null && message.direction === sdk.RCIMIWMessageDirection.SEND;
   const imageUrl = pickRongImageUrl(sdkMessage, isMine);
-  if (!text && !(isImage && imageUrl) && !orderInviteId) return null;
+  if (!text && !(isImage && imageUrl) && !orderInviteId && !quickMatchShare) {
+    return null;
+  }
   const messageId = String(message.messageUId || message.messageId || message.sentTime);
   const nickname = message.userInfo?.name;
   if (!nickname) {
@@ -126,9 +131,10 @@ export function normalizeRoomMessage(message: RCIMIWMessage): RoomMessage | null
   return {
     id: messageId,
     userId: message.senderUserId,
-    nickname,
-    avatar: message.userInfo?.portrait,
-    text: orderInviteId ? '代客下单邀请' : text,
+    nickname: nickname || quickMatchShare?.buyerNickname,
+    avatar: message.userInfo?.portrait || quickMatchShare?.buyerAvatar,
+    text: quickMatchShare ? quickMatchShare.content || '快速匹配派单' : orderInviteId ? '代客下单邀请' : text,
+    ...(quickMatchShare ? { quickMatchShare } : {}),
     ...(orderInviteId ? { orderInviteId } : {}),
     ...(orderNotice?.summary ? { orderInviteSummary: orderNotice.summary } : {}),
     ...(isImage && imageUrl ? { imageUrl } : {}),
@@ -224,31 +230,56 @@ export async function getVoiceChatHistory(chatroomId: string) {
   return fetchVoiceChatHistory(engine, chatroomId, sdk.RCIMIWTimeOrder.BEFORE);
 }
 
+/** 频道公屏用原始消息时间分页，避免过滤后的空页截断历史。 */
+export async function getVoiceChatHistoryPage(chatroomId: string, timestamp: number) {
+  const engine = getRongCloudEngine();
+  const sdk = loadSdk();
+  if (!engine || !sdk || !isRongCloudConnected()) {
+    throw new Error('聊天室连接未就绪，请稍后重试');
+  }
+  return fetchVoiceChatHistoryPage(engine, chatroomId, sdk.RCIMIWTimeOrder.BEFORE, timestamp, 20);
+}
+
 /** 限时读取 SDK 历史；引擎参数也允许离线回归验证原生回调缺失。 */
-export function fetchVoiceChatHistory(
+export async function fetchVoiceChatHistory(
   engine: Pick<RCIMIWEngine, 'getChatRoomMessages'>,
   chatroomId: string,
   timeOrder: Parameters<RCIMIWEngine['getChatRoomMessages']>[2],
 ) {
-  logger.info('voice_room.history_fetch_start', { chatroomId, count: CHATROOM_HISTORY_PAGE_SIZE });
-  return new Promise<RoomMessage[]>((resolve, reject) => {
+  const page = await fetchVoiceChatHistoryPage(engine, chatroomId, timeOrder, 0, CHATROOM_HISTORY_PAGE_SIZE);
+  return page.messages;
+}
+
+export function fetchVoiceChatHistoryPage(
+  engine: Pick<RCIMIWEngine, 'getChatRoomMessages'>,
+  chatroomId: string,
+  timeOrder: Parameters<RCIMIWEngine['getChatRoomMessages']>[2],
+  timestamp: number,
+  count: number,
+) {
+  logger.info('voice_room.history_fetch_start', { chatroomId, count });
+  type Page = { messages: RoomMessage[]; nextTimestamp: number | null };
+  return new Promise<Page>((resolve, reject) => {
     let settled = false;
-    const finish = (messages: RoomMessage[] | Error) => {
+    const finish = (result: Page | Error) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (messages instanceof Error) reject(messages);
-      else resolve(messages);
+      if (result instanceof Error) reject(result);
+      else resolve(result);
     };
     const timer = setTimeout(() => finish(new Error('聊天室历史消息加载超时，请稍后重试')), 15_000);
     Promise.resolve().then(() => engine.getChatRoomMessages(
       chatroomId,
-      0,
+      timestamp,
       timeOrder,
-      CHATROOM_HISTORY_PAGE_SIZE,
+      count,
       {
         onSuccess: (messages) => {
           const rawCount = messages?.length ?? 0;
+          const times = (messages || []).map((message) => Number(message?.sentTime))
+            .filter((time) => Number.isFinite(time) && time > 0);
+          const oldestTime = times.length ? Math.min(...times) : null;
           const mapped = (messages || [])
             .map((message) => {
               try { return normalizeRoomMessage(message); } catch { return null; }
@@ -260,7 +291,9 @@ export function fetchVoiceChatHistory(
             rawCount,
             mappedCount: mapped.length,
           });
-          finish(mapped);
+          const nextTimestamp = rawCount >= count && oldestTime !== null && (timestamp === 0 || oldestTime < timestamp)
+            ? oldestTime : null;
+          finish({ messages: mapped, nextTimestamp });
         },
         onError: (code) => {
           logger.warn('voice_room.history_fetch_error', { chatroomId, code });

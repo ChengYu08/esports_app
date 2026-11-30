@@ -12,7 +12,7 @@ import { mapRongMessage, messagePreview, type RongSdkMessage } from './chat-mess
 import type { ManagedMessage, MessageConversation, MessageHistoryPage } from './message-state';
 import type { AfterSaleCardPayload } from '@/features/order/after-sale-card';
 import { getRongConversationTargetId, getSystemConversationTitle, isSystemConversationId, normalizeSystemConversationId } from './system-conversations';
-import { loadConversationSnapshot } from './conversation-loader';
+import { getConversationSyncError, loadConversationSnapshot, observeRemoteConversationSync, resetConversationSync } from './conversation-loader';
 import { parseRongCommand, type RongCommand } from './rongcloud-command';
 import { KNOWN_RONG_COMMAND_NAMES } from './rongcloud-commands';
 import { fetchRongHistoryMessages } from './rong-history';
@@ -671,6 +671,10 @@ async function connectRongCloudOnce(accessToken: string, attemptEpoch: number) {
     const sdk = loadSdk();
     if (!currentEngine || !sdk) return false;
 
+    // 自动会话目录同步可能早于首次列表读取完成，必须在连接前订阅。
+    observeRemoteConversationSync(currentEngine, () => {
+      conversationSyncListeners.forEach((listener) => listener());
+    });
     const currentStatus = await currentEngine.getConnectionStatus().catch(() => undefined);
     if (attemptEpoch !== connectionEpoch) return false;
     if (typeof currentStatus === 'number') {
@@ -818,6 +822,10 @@ export async function getRongConversations(): Promise<RongConversation[]> {
   return Promise.all(entries.map(({ item, isShell }) =>
     (isShell ? hydrateShellPreview(item) : Promise.resolve(item)).then(hydrateConversation),
   ));
+}
+
+export function getRongConversationSyncError(): string | null {
+  return engine ? getConversationSyncError(engine) : null;
 }
 
 // REMOTE 拉取不落本地库（探针实测），会话壳每次列表刷新都需补拉最新一条；失败则保持原预览不阻塞列表
@@ -1005,6 +1013,7 @@ export async function disconnectRongCloud() {
   messageListeners.clear();
   connectionStatusListeners.clear();
   if (engine) {
+    resetConversationSync(engine);
     await engine.disconnect(false);
   }
 }

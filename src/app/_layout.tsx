@@ -39,6 +39,7 @@ import {
 import { RongCommandHost } from "@/features/message/rong-command-dispatch/RongCommandHost";
 import { TeenModeGate } from "@/features/mine/components/TeenModeGate";
 import { prefetchMemberCard } from "@/features/mine/hooks/use-member-card";
+import { NoGrabLobbyHost } from "@/features/match/components/NoGrabLobbyHost";
 import { OrderNotifySyncHost } from "@/features/order/order-notify-sync";
 import { PushyUpdateHost } from "@/features/ota/PushyUpdateHost";
 import { PrivacyConsentGate } from "@/features/privacy/components/PrivacyConsentGate";
@@ -402,6 +403,7 @@ export default function RootLayout() {
               <VoiceRoomKickListener />
               <RongCommandHost />
               <OrderNotifySyncHost />
+              <NoGrabLobbyHost />
               <AppConfirmHost />
               <OrderAcceptanceHost />
             </RootSiblingParent>

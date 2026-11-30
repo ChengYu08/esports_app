@@ -256,6 +256,11 @@ export default function MessageScreen() {
         <FlatList
           contentContainerStyle={listContentStyle}
           data={items}
+          ListHeaderComponent={conversationError ? (
+            <Pressable accessibilityRole="button" onPress={handleRetry} style={styles.syncRetry}>
+              <Text style={styles.syncRetryText}>历史会话恢复未完成，点击重试</Text>
+            </Pressable>
+          ) : null}
           // 会话行轻量但数量可能上百：收窄挂载窗口，进入页面只渲染首屏，
           // 滚动时分批挂载，避免一次性铺设全部行
           initialNumToRender={12}
@@ -271,6 +276,8 @@ export default function MessageScreen() {
 }
 
 const styles = StyleSheet.create({
+  syncRetry: { paddingHorizontal: 16, paddingVertical: 12, backgroundColor: "#FFF5F5" },
+  syncRetryText: { color: "#C62828", fontSize: 13 },
   screen: { flex: 1, backgroundColor: "#F7F7F7" },
   navbar: { backgroundColor: "#FFFFFF" },
   state: {
