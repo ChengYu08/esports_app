@@ -445,7 +445,6 @@ export default function MyMemberScreen() {
             title={`${page.nextGrade.gradeName}可解锁`}
             items={page.previewItems}
             theme={theme}
-            onPressItem={(benefit) => openBenefit(page.previewItems, benefit)}
           />
         ) : null}
       </>

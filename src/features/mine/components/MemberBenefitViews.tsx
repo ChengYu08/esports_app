@@ -210,12 +210,10 @@ export function MemberBenefitPreview({
   title,
   items,
   theme,
-  onPressItem,
 }: {
   title: string;
   items: MemberBenefit[];
   theme: MemberPageTheme;
-  onPressItem?: (benefit: MemberBenefitItem) => void;
 }) {
   if (items.length === 0) {
     return null;
@@ -233,11 +231,8 @@ export function MemberBenefitPreview({
         {items.map((benefit) => {
           const sub = resolveBenefitSub(benefit);
           return (
-            <Pressable
+            <View
               key={String(benefit.id)}
-              accessibilityRole="button"
-              accessibilityLabel={benefit.benefitName}
-              onPress={() => onPressItem?.(benefit)}
               style={[styles.previewCard, { shadowColor: theme.previewShadow }]}
             >
               <LinearGradient
@@ -265,7 +260,7 @@ export function MemberBenefitPreview({
                   </Text>
                 ) : null}
               </View>
-            </Pressable>
+            </View>
           );
         })}
       </ScrollView>
