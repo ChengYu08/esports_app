@@ -118,11 +118,13 @@ export function MemberBenefitGrid({
   theme,
   showHeader,
   onPressItem,
+  onPressSettings,
 }: {
   items: MemberBenefit[];
   litCount: number;
   theme: MemberPageTheme;
   showHeader?: boolean;
+  onPressSettings?: () => void;
   onPressItem?: (benefit: MemberBenefitItem) => void;
 }) {
   const rows: MemberBenefit[][] = [];
@@ -136,10 +138,10 @@ export function MemberBenefitGrid({
           <Text style={[styles.sectionTitle, { color: theme.sectionTitleColor }]}>
             {`等级权益 ${litCount}/${items.length}`}
           </Text>
-          <View style={styles.sectionExtra}>
+          <Pressable accessibilityRole="button" onPress={onPressSettings} style={styles.sectionExtra}>
             <Text style={[styles.settingsText, { color: theme.settingsColor }]}>权益设置</Text>
             <ChevronRight16Regular color={theme.settingsColor} width={16} height={16} />
-          </View>
+          </Pressable>
         </View>
       ) : null}
       <View

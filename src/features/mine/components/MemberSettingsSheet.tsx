@@ -1,0 +1,110 @@
+import { Dismiss24Regular, Phone24Regular, Scan24Regular } from "@fluentui/react-native-icons";
+import { useState } from "react";
+import { Image } from "expo-image";
+import { LinearGradient } from "expo-linear-gradient";
+import QRCode from "react-native-qrcode-svg";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import type { MemberPageTheme } from "./member-page-theme";
+import { BottomSheet } from "@/shared/ui/BottomSheet";
+
+type ContactKind = "number" | "service";
+
+const CONTACT_THEMES = {
+  gold: { colors: ["#F2CE9A", "#FAF6ED"], panel: "#FFF7E7", text: "#401F17", hint: "#89746B", pattern: require("../../../../assets/mine/member/contact-pattern-gold.png"), logo: require("../../../../assets/mine/member/contact-logo-gold.png") },
+  platinum: { colors: ["#A8C9ED", "#E5EFFF"], panel: "#F1F6FF", text: "#1C3670", hint: "#667380", pattern: require("../../../../assets/mine/member/contact-pattern-blue.png"), logo: require("../../../../assets/mine/member/contact-logo-blue.png") },
+  blue: { colors: ["#1D418F", "#3E6ACA"], panel: "#E6ECFF", text: "#1C3670", hint: "#CEDBFF", pattern: require("../../../../assets/mine/member/contact-pattern-blue.png"), logo: require("../../../../assets/mine/member/contact-logo-blue.png") },
+  purple: { colors: ["#38265F", "#6A52A0"], panel: "#F0EAFF", text: "#34245E", hint: "#E1D7FF", pattern: require("../../../../assets/mine/member/contact-pattern-blue.png"), logo: require("../../../../assets/mine/member/contact-logo-blue.png") },
+  black: { colors: ["#141413", "#1F1E1C"], panel: "#2E2D2B", text: "#FAE8CC", hint: "#FAE8CC", pattern: require("../../../../assets/mine/member/contact-bg-black.png"), logo: require("../../../../assets/mine/member/contact-logo-black.png") },
+} as const;
+
+export function MemberSettingsSheet({ visible, onClose, themeKey }: {
+  visible: boolean;
+  onClose: () => void;
+  themeKey: MemberPageTheme["key"];
+}) {
+  const insets = useSafeAreaInsets();
+  const contactTheme = CONTACT_THEMES[themeKey];
+  const [nicknameColor, setNicknameColor] = useState(false);
+  const [wealthHidden, setWealthHidden] = useState(false);
+  const [contact, setContact] = useState<ContactKind | null>(null);
+  const openContact = (kind: ContactKind) => {
+    setContact(kind);
+  };
+
+  const switchRow = (title: string, description: string, enabled: boolean, toggle: () => void) => (
+    <Pressable accessibilityRole="switch" accessibilityLabel={title} accessibilityState={{ checked: enabled }} onPress={toggle} style={styles.row}>
+      <View style={styles.copy}><Text style={styles.name}>{title}</Text><Text style={styles.description}>{description}</Text></View>
+      <View style={[styles.switch, enabled && styles.switchOn]}><View style={[styles.knob, enabled && styles.knobOn]} /></View>
+    </Pressable>
+  );
+  const contactRow = (kind: ContactKind, title: string, description: string, button: string) => (
+    <Pressable accessibilityRole="button" onPress={() => openContact(kind)} style={styles.row}>
+      <View style={styles.copy}><Text style={styles.name}>{title}</Text><Text style={styles.description}>{description}</Text></View>
+      <View style={styles.button}><Text style={styles.buttonText}>{button}</Text></View>
+    </Pressable>
+  );
+
+  return (
+    <BottomSheet visible={visible} onClose={onClose} onRequestClose={() => contact ? setContact(null) : onClose()} contentStyle={styles.sheet} overlay={contact ? (
+      <View style={styles.overlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={() => setContact(null)} accessibilityLabel="关闭二维码" />
+        <LinearGradient colors={contactTheme.colors} style={styles.qrCard}>
+          <Image source={contactTheme.pattern} contentFit="fill" style={themeKey === "black" ? styles.blackBackground : styles.pattern} />
+          <Image source={contactTheme.logo} contentFit="contain" style={styles.logo} />
+          <Text style={[styles.qrTitle, { color: contactTheme.hint }]}>{contact === "number" ? "尊享会员专属靓号" : "您的专属管家 1V1 在线服务"}</Text>
+          <View style={[styles.qrPanel, { backgroundColor: contactTheme.panel }]}>
+            <Text style={[styles.qrCaption, { color: contactTheme.text }]}>{contact === "number" ? "获取盼之专属靓号" : "获取盼之专属服务"}{"\n请添加客服企微"}</Text>
+            <View style={styles.qrImage}><QRCode value="https://example.com" size={151} /></View>
+            <Text style={[styles.exampleLabel, { color: contactTheme.text }]}>示例二维码</Text>
+          </View>
+          <View style={styles.steps}>
+            <View style={styles.step}><Phone24Regular color={contactTheme.hint} width={24} height={24} /><Text style={[styles.stepText, { color: contactTheme.hint }]}>手机截屏{"\n"}保存到相册</Text></View>
+            <View style={[styles.dash, { borderColor: contactTheme.hint }]} />
+            <View style={styles.step}><Scan24Regular color={contactTheme.hint} width={24} height={24} /><Text style={[styles.stepText, { color: contactTheme.hint }]}>微信扫一扫{"\n"}添加客服</Text></View>
+          </View>
+        </LinearGradient>
+        <Pressable onPress={() => setContact(null)} accessibilityRole="button" accessibilityLabel="关闭二维码" style={styles.closeCircle}><Dismiss24Regular color="#FFFFFF" /></Pressable>
+      </View>
+    ) : undefined}>
+      <View style={styles.header}><Text style={styles.title}>权益设置</Text><Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="关闭" hitSlop={8}><Dismiss24Regular color="#7F7F80" /></Pressable></View>
+      {switchRow("昵称变色", "关闭后昵称变为普通模式", nicknameColor, () => setNicknameColor((value) => !value))}
+      {switchRow("财富隐身", "开启后将在神豪榜匿名展示", wealthHidden, () => setWealthHidden((value) => !value))}
+      {contactRow("number", "靓号 ID 展示", "扫描二维码添加客服获取靓号", "获取靓号")}
+      {contactRow("service", "专属服务", "扫描二维码添加客服开启专属服务", "去添加")}
+      <View style={{ height: insets.bottom + 16 }} />
+    </BottomSheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  sheet: { borderTopLeftRadius: 12, borderTopRightRadius: 12, overflow: "hidden" },
+  header: { height: 56, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  title: { color: "#0D0D0F", fontSize: 16, lineHeight: 24, fontWeight: "600" },
+  row: { padding: 16, flexDirection: "row", alignItems: "center", gap: 16 },
+  copy: { flex: 1, gap: 2 },
+  name: { color: "#0D0D0F", fontSize: 14, lineHeight: 22, fontWeight: "500" },
+  description: { color: "#656566", fontSize: 12, lineHeight: 18 },
+  switch: { width: 38, height: 20, borderRadius: 10, backgroundColor: "#CCCCCC", padding: 2 },
+  switchOn: { backgroundColor: "#FE1F4C" },
+  knob: { width: 16, height: 16, borderRadius: 8, backgroundColor: "#FFFFFF" },
+  knobOn: { alignSelf: "flex-end" },
+  button: { borderRadius: 99, backgroundColor: "#FE1F4C", paddingHorizontal: 12, paddingVertical: 4 },
+  buttonText: { color: "#FFFFFF", fontSize: 12, lineHeight: 18, fontWeight: "500" },
+  overlay: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "center", alignItems: "center" },
+  qrCard: { width: 271, height: 455, borderRadius: 12, overflow: "hidden", alignItems: "center" },
+  pattern: { position: "absolute", top: 0, left: 0, width: 271, height: 288 },
+  blackBackground: { position: "absolute", top: 0, left: 0, width: 271, height: 455 },
+  logo: { position: "absolute", top: 32, width: 76, height: 22 },
+  qrTitle: { position: "absolute", top: 66, fontSize: 16, lineHeight: 22, fontWeight: "500", textAlign: "center" },
+  qrPanel: { position: "absolute", top: 112, width: 223, height: 247, borderRadius: 12, alignItems: "center", borderWidth: 0.5, borderColor: "rgba(255,255,255,0.15)" },
+  qrCaption: { position: "absolute", top: 16, fontSize: 11, lineHeight: 16, fontWeight: "500", textAlign: "center" },
+  qrImage: { position: "absolute", top: 64, width: 159, height: 159, borderRadius: 4, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  exampleLabel: { position: "absolute", bottom: 3, fontSize: 9, lineHeight: 14 },
+  steps: { position: "absolute", top: 375, left: 54, right: 54, flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" },
+  step: { alignItems: "center", gap: 4 },
+  stepText: { fontSize: 9, lineHeight: 14, fontWeight: "600", textAlign: "center" },
+  dash: { width: 36, borderTopWidth: 1, borderStyle: "dashed", marginBottom: 13 },
+  closeCircle: { marginTop: 24, width: 40, height: 40, borderWidth: 1, borderColor: "#FFFFFF", borderRadius: 20, alignItems: "center", justifyContent: "center" },
+});

@@ -24,6 +24,7 @@ import type { MemberBenefitItem } from "../member-benefits";
 import { formatMemberPoints, memberProgressPercent } from "../member-benefits";
 import { useMemberPage } from "../hooks/use-member-page";
 import { MemberBenefitGrid, MemberBenefitPreview } from "../components/MemberBenefitViews";
+import { MemberSettingsSheet } from "../components/MemberSettingsSheet";
 import { MemberGradeNav } from "../components/MemberGradeNav";
 import {
   MEMBER_PAGE_THEMES,
@@ -302,6 +303,7 @@ export default function MyMemberScreen() {
   const { width: windowWidth } = useWindowDimensions();
   const [canvasWidth, setCanvasWidth] = useState(windowWidth);
   const page = useMemberPage();
+  const [settingsVisible, setSettingsVisible] = useState(false);
   const [activeBenefit, setActiveBenefit] = useState<MemberBenefitItem | null>(null);
 
   const resolved = page.selectedGrade ? resolveMemberPageTheme(page.selectedGrade) : null;
@@ -387,6 +389,10 @@ export default function MyMemberScreen() {
       // 锁定等级：分组标题与口径同 PC 端 benefitGroups
       return (
         <>
+          <Pressable accessibilityRole="button" onPress={() => setSettingsVisible(true)} style={{ alignSelf: "flex-end", flexDirection: "row", alignItems: "center", marginHorizontal: 16, paddingVertical: 8 }}>
+            <Text style={{ color: theme.settingsColor, fontSize: 12, lineHeight: 18, fontWeight: "500" }}>权益设置</Text>
+            <ChevronRight20Regular color={theme.settingsColor} width={16} height={16} />
+          </Pressable>
           {benefits.gradeBenefits.length > 0 ? (
             <View style={styles.sectionWrap}>
               <Text style={[styles.groupTitle, { color: theme.sectionTitleColor }]}>
@@ -425,6 +431,7 @@ export default function MyMemberScreen() {
             litCount={benefits.gradeBenefits.length}
             theme={theme}
             showHeader
+            onPressSettings={() => setSettingsVisible(true)}
             onPressItem={setActiveBenefit}
           />
         </View>
@@ -527,6 +534,7 @@ export default function MyMemberScreen() {
           }
         />
       </View>
+      <MemberSettingsSheet visible={settingsVisible} onClose={() => setSettingsVisible(false)} themeKey={theme.key} />
       {/* 权益详情弹窗：说明图优先 APP 专用图，副标题 comingSoon 时为“敬请期待”（同 PC 端） */}
       <Modal
         transparent
