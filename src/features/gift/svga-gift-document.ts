@@ -1,14 +1,16 @@
 import player from "../../../assets/gift/svga-player-web.json";
+import zip from "../../../assets/gift/jszip-web.json";
 
 const MAX_PLAYBACK_SECONDS = 5;
 
 // 在隔离的 WebView 中运行随包分发的 SVGAPlayer-Web，仅接收已下载的素材数据。
-export function createSvgaGiftDocument(base64: string) {
+export function createSvgaGiftDocument(data: string, sourceType: "base64" | "file" = "base64") {
+  const source = sourceType === "file" ? data : `data:application/octet-stream;base64,${data}`;
   return `<!doctype html>
 <html>
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data:; connect-src data:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data:; connect-src data: file:">
   <style>
     html, body, #stage { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
     #stage {
@@ -26,17 +28,146 @@ export function createSvgaGiftDocument(base64: string) {
       -webkit-mask-size: var(--gift-mask-size, 100% 100%);
       mask-size: var(--gift-mask-size, 100% 100%);
     }
+    #stage.gift-fill {
+      --gift-mask-size: 100% 100%;
+      --gift-edge-mask: linear-gradient(to right, transparent 0%, white 6%, white 94%, transparent 100%),
+        linear-gradient(to bottom, transparent 0%, white 6%, white 94%, transparent 100%);
+    }
   </style>
 </head>
 <body>
   <div id="stage"></div>
+  <script>${zip.source}</script>
   <script>${player.source}</script>
   <script>
-    const report = (type, id) => window.ReactNativeWebView.postMessage(JSON.stringify({ type, id }));
+    let loadFailed = false;
+    const report = (type, id) => {
+      if (loadFailed) {
+        return;
+      }
+      if (type === 'invalid' || type === 'unavailable') {
+        loadFailed = true;
+      }
+      window.ReactNativeWebView.postMessage(JSON.stringify({ type, id }));
+    };
     try {
+      // 老版 ZIP 和新版 protobuf 素材共用本地读取，不能把 ZIP 当作 zlib 解压。
+      window.JSZipUtils = {
+        getBinaryContent(url, callback) {
+          const request = new XMLHttpRequest();
+          request.open('GET', url, true);
+          request.responseType = 'arraybuffer';
+          request.onload = () => {
+            if ((request.status === 0 || request.status === 200) && request.response?.byteLength) {
+              callback(null, request.response);
+            } else {
+              report('invalid');
+            }
+          };
+          request.onerror = () => report('unavailable');
+          request.send();
+        }
+      };
+      // 上游 ZIP 解析使用异步 Promise，损坏素材需要立即退出，不能等准备超时。
+      window.addEventListener?.('unhandledrejection', (event) => {
+        event.preventDefault();
+        report('invalid');
+      });
+      window.addEventListener?.('error', () => report('invalid'));
       const player = new SVGA.Player('#stage');
       player.loops = 1;
       player.setContentMode('AspectFit');
+      // 2.3.2 原准备器只识别一种 JPEG 文件头，且图片失败没有出口。
+      // 按实际格式创建位图，音轨由下方独立播放，纯矢量素材不等待图片。
+      let matteSprites = new Map();
+      player._renderer.prepare = function () {
+        this._prepared = false;
+        this._bitmapCache = {};
+        const video = this._owner._videoItem;
+        matteSprites = new Map((video.sprites || []).filter((sprite) => sprite.imageKey.endsWith('.matte'))
+          .map((sprite) => [sprite.imageKey, sprite]));
+        const audioKeys = new Set((video.audios || []).map((track) => track.audioKey));
+        const images = Object.entries(video.images || {}).filter(([key, value]) =>
+          !audioKeys.has(key) && typeof value === 'string' && !value.startsWith('SUQz'));
+        if (images.length === 0) {
+          this._prepared = true;
+          return;
+        }
+        let loaded = 0;
+        for (const [key, data] of images) {
+          const mime = data.startsWith('iVBO') ? 'image/png'
+            : data.startsWith('/9j/') ? 'image/jpeg'
+            : data.startsWith('UklGR') ? 'image/webp'
+            : data.startsWith('R0lGOD') ? 'image/gif' : undefined;
+          if (!mime) {
+            report('invalid');
+            return;
+          }
+          const image = document.createElement('img');
+          image.onload = () => {
+            loaded += 1;
+            if (loaded === images.length && !loadFailed) {
+              this._prepared = true;
+            }
+          };
+          image.onerror = () => report('invalid');
+          this._bitmapCache[key.replace('.matte', '')] = image;
+          image.src = 'data:' + mime + ';base64,' + data;
+        }
+      };
+      const renderer = player._renderer;
+      const drawFrame = renderer.drawFrame;
+      let matteCanvas;
+      renderer.drawFrame = function (frame) {
+        const sprites = this._owner._videoItem.sprites;
+        if (!this._prepared || matteSprites.size === 0) {
+          return drawFrame.call(this, frame);
+        }
+        // 上游在蒙版组切换时取错下一组的 key，空 key 会导致 drawSprite(undefined)。
+        // 每组先在独立画布合成再应用自身蒙版，避免遮掉已绘制的其他图层。
+        const canvas = this._owner._drawingCanvas || this._owner._container;
+        const context = canvas.getContext('2d');
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        matteCanvas = matteCanvas || document.createElement('canvas');
+        if (matteCanvas.width !== canvas.width || matteCanvas.height !== canvas.height) {
+          matteCanvas.width = canvas.width;
+          matteCanvas.height = canvas.height;
+        }
+        const layer = matteCanvas.getContext('2d');
+        let activeMatte;
+        const flush = () => {
+          if (!activeMatte) {
+            return;
+          }
+          const mask = matteSprites.get(activeMatte);
+          const maskFrame = mask?.frames[this._owner._currentFrame];
+          if (maskFrame && maskFrame.alpha >= 0.05) {
+            layer.globalCompositeOperation = 'destination-in';
+            this.drawSprite(mask, layer, frame);
+            layer.globalCompositeOperation = 'source-over';
+            context.drawImage(matteCanvas, 0, 0);
+          }
+          activeMatte = undefined;
+        };
+        for (const sprite of sprites) {
+          if (sprite.imageKey.endsWith('.matte')) {
+            continue;
+          }
+          // 部分旧导出器保留已删除蒙版的引用，缺少蒙版时按普通图层兼容。
+          const key = matteSprites.has(sprite.matteKey) ? sprite.matteKey : undefined;
+          if (key !== activeMatte) {
+            flush();
+            if (key) {
+              layer.clearRect(0, 0, canvas.width, canvas.height);
+              activeMatte = key;
+            }
+          }
+          if (sprite.frames[this._owner._currentFrame]) {
+            this.drawSprite(sprite, key ? layer : context, frame);
+          }
+        }
+        flush();
+      };
       let playbackId;
       let started = false;
       let tracks = [];
@@ -83,7 +214,7 @@ export function createSvgaGiftDocument(base64: string) {
           report('started', playbackId);
         }
       });
-      new SVGA.Parser().load('data:application/octet-stream;base64,' + ${JSON.stringify(base64)}, (video) => {
+      new SVGA.Parser().load(${JSON.stringify(source).replace(/</g, "\\u003c")}, (video) => {
         // 遮罩跟随等比适配后的素材边界，竖版素材两侧留白不参与渐隐。
         const { width, height } = video.videoSize || {};
         const aspect = width / height;
@@ -112,12 +243,22 @@ export function createSvgaGiftDocument(base64: string) {
         player.clear();
         // 选礼阶段只解析素材；实际赠送通过批次 ID 启动，连送复用同一个播放器。
         window.__giftPlayback = {
+          setPresentation(fillViewport) {
+            // 私聊大礼物铺满消息区，保留比例并居中裁切；其余规格仍完整放入。
+            document.getElementById('stage').classList.toggle('gift-fill', Boolean(fillViewport));
+            player.setContentMode(fillViewport ? 'AspectFill' : 'AspectFit');
+          },
           play(id) {
             stopAudio();
             player.stopAnimation(true);
             playbackId = id;
             started = false;
-            player.startAnimation();
+            try {
+              player.startAnimation();
+            } catch {
+              player.stopAnimation(true);
+              report('invalid');
+            }
           },
           stop() {
             playbackId = undefined;
@@ -129,6 +270,9 @@ export function createSvgaGiftDocument(base64: string) {
         // 大素材需要等渲染器就绪再启动帧时钟，否则可能整段都没有画面。
         const prepareDeadline = Date.now() + 8000;
         function reportWhenPrepared() {
+          if (loadFailed) {
+            return;
+          }
           if (player._renderer._prepared) {
             report('ready');
           } else if (Date.now() >= prepareDeadline) {

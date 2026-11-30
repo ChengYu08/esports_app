@@ -24,7 +24,7 @@ export function usePrivateGiftPlayback({ userId, conversationId, canPlay }: Play
   const enqueue = useCallback((added: ManagedGiftMessage[]) => {
     setQueue((previous) => {
       const waiting = previous?.userId === userId && previous?.conversationId === conversationId ? previous.entries : [];
-      const next = added.map((gift) => ({
+      const next = added.filter((gift) => gift.mobileAnimationUrl).map((gift) => ({
         gift,
         round: 0,
         count: !gift.isMine && Number.isSafeInteger(gift.quantity) && gift.quantity > 0
@@ -34,7 +34,7 @@ export function usePrivateGiftPlayback({ userId, conversationId, canPlay }: Play
     });
   }, [conversationId, userId]);
   const play = useCallback((gift: ManagedGiftMessage) => enqueue([gift]), [enqueue]);
-  const advance = useCallback((skipOrder: boolean) => {
+  const finish = useCallback(() => {
     if (!currentEntry) {
       return;
     }
@@ -45,12 +45,10 @@ export function usePrivateGiftPlayback({ userId, conversationId, canPlay }: Play
       const remaining = current.entries.slice(1);
       // 同一笔订单保留一条队列记录，结束一轮后再启动下一份。
       const nextRound = currentEntry.round + 1;
-      return { ...current, entries: !skipOrder && nextRound < currentEntry.count
+      return { ...current, entries: nextRound < currentEntry.count
         ? [{ ...currentEntry, round: nextRound }, ...remaining] : remaining };
     });
   }, [currentEntry]);
-  const finish = useCallback(() => advance(false), [advance]);
-  const skip = useCallback(() => advance(true), [advance]);
 
   const takeVisible = useCallback((ids: ReadonlySet<string>) => {
     if (canPlay && userId && ids.size) {
@@ -74,5 +72,5 @@ export function usePrivateGiftPlayback({ userId, conversationId, canPlay }: Play
     }
   }, [conversationId, pending, takeVisible, userId]);
 
-  return { playingGift, playbackId, play, finish, skip, updateViewableGifts };
+  return { playingGift, playbackId, play, finish, updateViewableGifts };
 }

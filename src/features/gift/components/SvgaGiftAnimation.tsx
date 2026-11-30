@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
-import { discardSvgaDocument, getCachedSvgaDocument, loadSvgaDocument } from "../svga-gift-cache";
+import { discardSvgaDocument, getCachedSvgaDocument, loadSvgaDocument, prioritizeSvgaGift } from "../svga-gift-cache";
+import type { SvgaGiftDocument } from "../svga-gift-source";
+import { recordGiftPerformance } from "../gift-performance";
 
 const PREPARE_TIMEOUT_MS = 10_000;
 const FIRST_FRAME_TIMEOUT_MS = 5_000;
@@ -12,6 +14,7 @@ type Props = {
   url: string;
   playbackId?: string;
   active?: boolean;
+  fillViewport?: boolean;
   onStarted?: () => void;
   onFinished: () => void;
   onUnavailable: () => void;
@@ -21,16 +24,31 @@ export function SvgaGiftAnimation(props: Props) {
   return <SvgaGiftPlayer key={props.url} {...props} />;
 }
 
-function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFinished, onUnavailable }: Props) {
-  const [html, setHtml] = useState<string | undefined>(() => getCachedSvgaDocument(url));
-  const source = useMemo(() => html ? { html } : undefined, [html]);
+function SvgaGiftPlayer({ url, playbackId = url, active = true, fillViewport = false, onStarted, onFinished, onUnavailable }: Props) {
+  const [document, setDocument] = useState<SvgaGiftDocument | undefined>(() => getCachedSvgaDocument(url));
+  const source = useMemo(() => document?.uri ? { uri: document.uri }
+    : document?.html !== undefined ? { html: document.html } : undefined, [document]);
+  const [attempt, setAttempt] = useState(0);
+  const generation = useRef(0);
   const webview = useRef<WebView>(null);
   const ready = useRef(false);
+  const presentation = useRef(fillViewport);
   const unavailable = useRef(false);
-  const playback = useRef<{ id: string; requested: boolean; started: boolean; settled: boolean; player?: WebView } | undefined>(undefined);
+  const playback = useRef<{ id: string; requested: boolean; started: boolean; settled: boolean; requestedAt: number; prewarmed: boolean; player?: WebView } | undefined>(undefined);
+  const prepareStartedAt = useRef(0);
   const prepareTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const callbacks = useRef({ onStarted, onFinished, onUnavailable });
+  const configurePresentation = useCallback(() => {
+    webview.current?.injectJavaScript(`window.__giftPlayback?.setPresentation?.(${presentation.current}); true;`);
+  }, []);
+  useEffect(() => {
+    presentation.current = fillViewport;
+    if (ready.current) {
+      // 仅调整布局，不重建已预热的 WebView，也不重置当前动画时钟。
+      configurePresentation();
+    }
+  }, [configurePresentation, fillViewport]);
   useEffect(() => {
     callbacks.current = { onStarted, onFinished, onUnavailable };
   }, [onStarted, onFinished, onUnavailable]);
@@ -50,7 +68,10 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFin
   }, []);
   const fail = useCallback(() => {
     unavailable.current = true;
+    ready.current = false;
     clearTimeout(prepareTimer.current);
+    // 失败后释放位图与 WebView，不能在静态降级期间继续占用大素材内存。
+    setDocument(undefined);
     settle(true);
   }, [settle]);
   const start = useCallback(() => {
@@ -67,9 +88,10 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFin
 
   useEffect(() => {
     let mounted = true;
-    loadSvgaDocument(url).then((document) => {
+    const controller = new AbortController();
+    loadSvgaDocument(url, { priority: "selected", signal: controller.signal }).then((document) => {
       if (mounted && !unavailable.current) {
-        setHtml(document);
+        setDocument(document);
       }
     }).catch(() => {
       if (mounted) {
@@ -77,26 +99,41 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFin
       }
     });
     return () => {
-      // 下载由预加载与播放共享；关闭当前舞台不能取消其他使用者的素材请求。
       mounted = false;
+      // 只撤销当前舞台的订阅；共享同一素材的其他使用者继续下载。
+      controller.abort();
     };
-  }, [fail, url]);
+  }, [attempt, fail, url]);
+
+  useEffect(() => {
+    if (active) {
+      prioritizeSvgaGift(url);
+    }
+  }, [active, attempt, url]);
 
   useEffect(() => {
     if (!source || ready.current || unavailable.current) {
       return;
     }
     prepareTimer.current = setTimeout(fail, PREPARE_TIMEOUT_MS);
+    prepareStartedAt.current = Date.now();
     return () => clearTimeout(prepareTimer.current);
-  }, [fail, source]);
+  }, [attempt, fail, source]);
 
   useEffect(() => {
     // 空闲时保持解码后的 WebView，切换订单只发送播放命令，不重新解析大文件。
-    const current: typeof playback.current = active ? { id: playbackId, requested: false, started: false, settled: false } : undefined;
+    const current: typeof playback.current = active ? {
+      id: playbackId, requested: false, started: false, settled: false, requestedAt: Date.now(), prewarmed: ready.current,
+    } : undefined;
     playback.current = current;
     if (active) {
       if (unavailable.current) {
-        settle(true);
+        // 预热或上一单失败只影响那一次；正式赠送及新批次允许重新加载。
+        unavailable.current = false;
+        ready.current = false;
+        setDocument(undefined);
+        generation.current += 1;
+        setAttempt(generation.current);
       } else {
         start();
       }
@@ -109,6 +146,9 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFin
   }, [active, playbackId, settle, start]);
 
   function handleMessage({ nativeEvent }: WebViewMessageEvent) {
+    if (attempt !== generation.current) {
+      return;
+    }
     let message: { type?: string; id?: string };
     try {
       message = JSON.parse(nativeEvent.data);
@@ -116,8 +156,10 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFin
       return;
     }
     if (message?.type === "ready" && !unavailable.current) {
+      recordGiftPerformance({ phase: "prepare", durationMs: Date.now() - prepareStartedAt.current });
       clearTimeout(prepareTimer.current);
       ready.current = true;
+      configurePresentation();
       start();
       return;
     }
@@ -136,6 +178,7 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFin
     if (message.type === "started" && !current.started) {
       clearTimeout(timer.current);
       current.started = true;
+      recordGiftPerformance({ phase: "first-frame", durationMs: Date.now() - current.requestedAt, prewarmed: current.prewarmed });
       timer.current = setTimeout(() => settle(false), PLAYBACK_TIMEOUT_MS);
       callbacks.current.onStarted?.();
     } else if (message.type === "finished") {
@@ -148,18 +191,23 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFin
   }
   return (
     <WebView
+      key={attempt}
       ref={webview}
       source={source}
       style={styles.webview}
       containerStyle={StyleSheet.absoluteFill}
       originWhitelist={["*"]}
-      onShouldStartLoadWithRequest={({ url }) => url === "about:blank"}
+      allowingReadAccessToURL={document?.readAccessUrl}
+      allowFileAccess={Boolean(document?.uri)}
+      allowFileAccessFromFileURLs={Boolean(document?.uri)}
+      allowUniversalAccessFromFileURLs={false}
+      onShouldStartLoadWithRequest={({ url }) => url === "about:blank" || url === document?.uri}
       scrollEnabled={false}
       mediaPlaybackRequiresUserAction={false}
       onMessage={handleMessage}
-      onError={fail}
-      onContentProcessDidTerminate={fail}
-      onRenderProcessGone={fail}
+      onError={() => { if (attempt === generation.current) { fail(); } }}
+      onContentProcessDidTerminate={() => { if (attempt === generation.current) { fail(); } }}
+      onRenderProcessGone={() => { if (attempt === generation.current) { fail(); } }}
     />
   );
 }

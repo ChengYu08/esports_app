@@ -198,6 +198,7 @@ export default function ProfileScreen() {
   const route = useLocalSearchParams<{
     clubId?: string | string[];
     userId?: string | string[];
+    initialTab?: string | string[];
     fromSearch?: string | string[];
     reorderGame?: string;
     reorderMode?: string;
@@ -218,7 +219,12 @@ export default function ProfileScreen() {
   const blockedUserIds = useCircleBlockedUserIds();
   const isProfileBlocked =
     !isMine && blockedUserIds?.has(routeParams?.userId ?? "") === true;
-  const [tab, setTab] = useState<ProfileTab>("技能");
+  const [initialTab] = useState<ProfileTab>(() => {
+    const requested = Array.isArray(route.initialTab) ? route.initialTab[0] : route.initialTab;
+    return requested === "gift" ? "礼物墙" : "技能";
+  });
+  const initialPage = PROFILE_TABS.indexOf(initialTab);
+  const [tab, setTab] = useState<ProfileTab>(initialTab);
   const [coverHeight, setCoverHeight] = useState(0);
   // 各内容页独立记录滚动位置与紧凑头部状态。
   const [skillCompactActive, setSkillCompactActive] = useState(false);
@@ -308,7 +314,7 @@ export default function ProfileScreen() {
     [fadeStart, giftCompactFlipped, giftScrollY, handleCompactFlip],
   );
   // 顶部标签 ↔ pager 双向同步：点击标签 setPage，滑动结束回写标签。
-  const pagerProgress = useSharedValue(0);
+  const pagerProgress = useSharedValue(initialPage);
   const onPageScroll = useEvent<{
     eventName: string;
     position: number;
@@ -323,7 +329,7 @@ export default function ProfileScreen() {
     ["onPageScroll"],
   );
   const pagerRef = useRef<PagerView>(null);
-  const pagerIndexRef = useRef(0);
+  const pagerIndexRef = useRef(initialPage);
   const [pagerSelection] = useState(createPagerSelection);
   const setPagerEnabled = useCallback((enabled: boolean) => {
     pagerRef.current?.setScrollEnabled(enabled);
@@ -1087,7 +1093,7 @@ export default function ProfileScreen() {
         <AnimatedPagerView
           ref={pagerRef}
           style={styles.scrollView}
-          initialPage={0}
+          initialPage={initialPage}
           onPageScroll={
             onPageScroll as unknown as NonNullable<
               React.ComponentProps<typeof PagerView>["onPageScroll"]

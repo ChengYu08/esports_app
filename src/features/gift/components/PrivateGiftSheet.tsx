@@ -45,6 +45,7 @@ type PrivateGiftSheetProps = {
   senderName: string;
   onClose: () => void;
   onRecharge: () => void;
+  onPrepare?: (gift?: ShopGift) => void;
 } & (
   | { room?: undefined; receiverId: string; receiverName: string; source?: "IM_SESSION" | "PERSONAL_HOME"; onSent: (message?: ManagedGiftMessage) => void; onHoldOrderStart?: () => (confirmedMessageId?: string) => void }
   | { room: RoomGiftPanelOptions; source?: undefined; receiverId?: undefined; receiverName?: undefined; onSent?: undefined; onHoldOrderStart?: undefined }
@@ -85,6 +86,7 @@ function PrivateGiftPanel({
   onRecharge,
   onSent,
   onHoldOrderStart,
+  onPrepare,
   requests,
   pendingRequests,
   setPendingRequests,
@@ -116,6 +118,7 @@ function PrivateGiftPanel({
     queryKey: ["gift", "shop", shopType, token],
     queryFn: ({ signal }) => fetchGiftShop(token, shopType, signal),
     enabled: active,
+    staleTime: 60_000,
     retry: false,
   });
   const wallet = useQuery({
@@ -133,14 +136,22 @@ function PrivateGiftPanel({
   const defaultGift = gifts.find((item) => !item.memberExclusiveLabel);
   const gift = giftId === null ? defaultGift : gifts.find((item) => item.giftId === giftId && !item.memberExclusiveLabel);
   const animationUrl = gift?.mobileAnimationUrl;
-  const prepareRoomGift = room?.onPrepare;
+  const prepareRoomGift = room?.onPrepare ?? onPrepare;
   useEffect(() => {
-    prepareRoomGift?.(active ? gift : undefined);
-    return () => prepareRoomGift?.(undefined);
+    if (!active || !prepareRoomGift) {
+      prepareRoomGift?.(undefined);
+      return;
+    }
+    // 快速扫过礼物列表时不连续创建大型位图，只解码停留选中的一份素材。
+    const timer = setTimeout(() => prepareRoomGift(gift), 150);
+    return () => {
+      clearTimeout(timer);
+      prepareRoomGift(undefined);
+    };
   }, [active, gift, prepareRoomGift]);
   useEffect(() => {
     if (active) {
-      preloadSvgaGift(animationUrl);
+      return preloadSvgaGift(animationUrl);
     }
   }, [active, animationUrl]);
   const quantities = catalog?.quantities ?? [];

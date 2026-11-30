@@ -1,0 +1,199 @@
+import { createRequire } from "node:module";
+import type { ComponentProps, ElementType } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  auth: { accessToken: "token", user: { id: "52" } },
+  fetchWall: vi.fn(),
+  fetchProfile: vi.fn(),
+  fetchGame: vi.fn(),
+  push: vi.fn(),
+  close: vi.fn(),
+}));
+
+vi.mock("@esports/auth", () => ({ useAuthStore: (select: (state: typeof mocks.auth) => unknown) => select(mocks.auth) }));
+vi.mock("@/features/gift/gift.api", () => ({ fetchGiftWall: mocks.fetchWall }));
+vi.mock("@/features/mine/api/profile.api", () => ({ fetchProfileDetail: mocks.fetchProfile, fetchProfileGameDetail: mocks.fetchGame }));
+vi.mock("@/features/mine/api/user-follow.api", () => ({ fetchUserFollowState: async () => ({ followed: false }), followUser: vi.fn(), unfollowUser: vi.fn() }));
+vi.mock("@/features/mine/room-companion-order-flow", () => ({ RoomCompanionOrderFlow: "OrderFlow" }));
+vi.mock("../api/channel.api", () => ({ channelRoomApi: {} }));
+vi.mock("@/shared/ui/app-toast", () => ({ showToast: vi.fn() }));
+vi.mock("@/shared/ui/AppPrompt", () => ({ AppPrompt: "AppPrompt" }));
+vi.mock("expo-router", () => ({ router: { push: mocks.push } }));
+vi.mock("expo-image", () => ({ Image: "Image" }));
+vi.mock("react-native-svg", () => ({ default: "Svg", Circle: "Circle", Path: "Path" }));
+vi.mock("@fluentui/react-native-icons", () => ({ ChevronLeft16Regular: "LeftIcon", ChevronRight16Regular: "RightIcon" }));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 44, bottom: 34 }) }));
+vi.mock("react-native-root-siblings", () => ({ RootSiblingParent: "RootSiblingParent" }));
+vi.mock("react-native", () => ({
+  ActivityIndicator: "ActivityIndicator", Modal: "Modal", Pressable: "Pressable", ScrollView: "ScrollView", Text: "Text", View: "View",
+  Platform: { OS: "ios" },
+  StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: {}, hairlineWidth: 0.5 },
+  Easing: { out: vi.fn(), cubic: vi.fn() },
+  Animated: { View: "AnimatedView", Value: class { interpolate() { return 0; } }, timing: () => ({ start: vi.fn() }) },
+}));
+
+const requireAsset = createRequire(import.meta.url);
+requireAsset.extensions[".png"] = (module) => { module.exports = 1; };
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+const { MemberProfileCard } = await import("./MemberProfileCard");
+type CardProps = ComponentProps<typeof MemberProfileCard>;
+const PressableHost = "Pressable" as ElementType;
+const TextHost = "Text" as ElementType;
+const member = { userId: "71", nickname: "小菲" };
+const gift = { giftId: "rose", name: "红花", price: 1 };
+const wall = { litGiftCount: 2, totalGiftCount: 2, selfView: false, gifts: [
+  { gift, lit: true, quantity: 6 },
+  { gift: { ...gift, giftId: "history", name: "已下架礼物" }, lit: true, quantity: 1 },
+  { gift: { ...gift, giftId: "unlit" }, lit: false, quantity: 0 },
+] };
+let client: QueryClient;
+let renderer: ReactTestRenderer | undefined;
+
+function textValues() {
+  return renderer!.root.findAllByType(TextHost).map((node) => node.props.children);
+}
+
+function button(label: string) {
+  return renderer!.root.findAllByType(PressableHost).find((node) => node.props.accessibilityLabel === label);
+}
+
+async function render(props: Partial<CardProps> = {}) {
+  await act(async () => {
+    const tree = <QueryClientProvider client={client}><MemberProfileCard member={member} clubId="club-1" onClose={mocks.close} onSendGift={vi.fn()} {...props} /></QueryClientProvider>;
+    if (renderer) {
+      renderer.update(tree);
+    } else {
+      renderer = create(tree);
+    }
+  });
+}
+
+async function settle(check: () => void) {
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    check();
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: 30_000 } } });
+  mocks.auth.accessToken = "token";
+  mocks.fetchWall.mockReset().mockResolvedValue(wall);
+  mocks.fetchProfile.mockReset().mockResolvedValue({ userId: 71, nickname: "小菲", signature: "这是签名", games: [], clubId: "club-1" });
+  mocks.fetchGame.mockReset().mockResolvedValue({ skillCards: [] });
+});
+
+afterEach(async () => {
+  await act(async () => { renderer?.unmount(); });
+  renderer = undefined;
+  client.clear();
+});
+
+describe("大厅账号卡片礼物墙", () => {
+  it("无服务卡时也显示礼物墙，点亮统计与主页的可见礼物列表一致", async () => {
+    await render();
+    await settle(() => expect(textValues()).toContain("点亮 2/3"));
+    expect(mocks.fetchWall).toHaveBeenCalledWith("71", "token", expect.any(AbortSignal));
+    expect(button("查看礼物墙")).toBeTruthy();
+    expect(button("主页")).toBeTruthy();
+    expect(button("送礼")).toBeTruthy();
+    expect(button("下单")).toBeUndefined();
+  });
+
+  it("有服务卡和管理权限时，礼物墙与服务卡及原有操作共同展示", async () => {
+    mocks.fetchProfile.mockResolvedValue({ userId: 71, nickname: "小菲", games: [{ gameId: 1, gameName: "三角洲" }], clubId: "club-1" });
+    mocks.fetchGame.mockResolvedValue({ skillCards: [{ companionServiceId: 1, gameId: 1, price: 400, modeName: "服务" }] });
+    await render({ permissions: { canManageRoom: true, canMoveMembers: true } as CardProps["permissions"] });
+    await settle(() => expect(textValues()).toContain("三角洲"));
+    const texts = textValues();
+    expect(texts.indexOf("礼物墙")).toBeLessThan(texts.indexOf("三角洲"));
+    for (const label of ["查看礼物墙", "主页", "送礼", "下单", "踢出", "移动", "强制下麦"]) {
+      expect(button(label)).toBeTruthy();
+    }
+  });
+
+  it("自己和接待的卡片同样展示礼物墙", async () => {
+    await render({ member: { userId: "52" } });
+    await settle(() => expect(textValues()).toContain("点亮 2/3"));
+    expect(mocks.fetchWall).toHaveBeenCalledWith("52", "token", expect.any(AbortSignal));
+    expect(button("送礼")).toBeUndefined();
+    await render({ member: { ...member, roleCode: "CLUB_SERVICE" } });
+    await settle(() => expect(textValues()).toContain("点亮 2/3"));
+    expect(button("查看礼物墙")).toBeTruthy();
+    expect(button("下单")).toBeUndefined();
+  });
+
+  it("点击礼物墙关闭卡片，并携带当前成员及俱乐部进入礼物页签", async () => {
+    await render();
+    await act(async () => { button("查看礼物墙")!.props.onPress(); });
+    expect(mocks.close).toHaveBeenCalledOnce();
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith({ pathname: "/profile", params: { userId: "71", clubId: "club-1", initialTab: "gift" } });
+  });
+
+  it("没有俱乐部参数仍可请求礼物墙并进入目标个人主页", async () => {
+    await render({ clubId: undefined });
+    await settle(() => expect(textValues()).toContain("点亮 2/3"));
+    await act(async () => { button("查看礼物墙")!.props.onPress(); });
+    expect(mocks.push).toHaveBeenCalledWith({ pathname: "/profile", params: { userId: "71", initialTab: "gift" } });
+  });
+
+  it("未点亮和空礼物列表展示真实零值", async () => {
+    mocks.fetchWall.mockResolvedValue({ ...wall, gifts: [{ gift, lit: false, quantity: 0 }] });
+    await render();
+    await settle(() => expect(textValues()).toContain("点亮 0/1"));
+    mocks.fetchWall.mockResolvedValue({ ...wall, gifts: [] });
+    await render({ member: { userId: "72" } });
+    await settle(() => expect(textValues()).toContain("点亮 0/0"));
+  });
+
+  it("切换成员不串用旧统计，晚到的旧成员响应不会覆盖新成员", async () => {
+    let resolveOld!: (value: typeof wall) => void;
+    mocks.fetchWall.mockReturnValueOnce(new Promise<typeof wall>((resolve) => { resolveOld = resolve; }));
+    await render();
+    expect(textValues()).toContain("加载中…");
+    expect(textValues()).not.toContain("点亮 0/0");
+    mocks.fetchWall.mockResolvedValue({ ...wall, gifts: [] });
+    await render({ member: { userId: "72" } });
+    await settle(() => expect(textValues()).toContain("点亮 0/0"));
+    await act(async () => { resolveOld(wall); });
+    expect(textValues()).not.toContain("点亮 2/3");
+  });
+
+  it("加载失败可点击重试，失败时不伪造统计或跳转", async () => {
+    mocks.fetchWall.mockRejectedValueOnce(new Error("网络错误"));
+    await render();
+    await settle(() => expect(textValues()).toContain("加载失败，点击重试"));
+    expect(textValues()).not.toContain("点亮 0/0");
+    await act(async () => { button("重试加载礼物墙")!.props.onPress(); });
+    await settle(() => expect(textValues()).toContain("点亮 2/3"));
+    expect(mocks.close).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("关闭时不请求，重新打开会更新统计", async () => {
+    await render({ member: null });
+    expect(mocks.fetchWall).not.toHaveBeenCalled();
+    await render();
+    await settle(() => expect(textValues()).toContain("点亮 2/3"));
+    await render({ member: null });
+    const previousCalls = mocks.fetchWall.mock.calls.length;
+    await act(async () => { await client.invalidateQueries({ queryKey: ["gift", "wall", "71"] }); });
+    expect(mocks.fetchWall).toHaveBeenCalledTimes(previousCalls);
+    mocks.fetchWall.mockResolvedValue({ ...wall, gifts: [] });
+    await render();
+    await settle(() => expect(textValues()).toContain("点亮 0/0"));
+  });
+
+  it("全局缓存尚未过期时，重新打开也刷新刚收到的礼物", async () => {
+    await render();
+    await settle(() => expect(textValues()).toContain("点亮 2/3"));
+    await render({ member: null });
+    mocks.fetchWall.mockResolvedValue({ ...wall, gifts: wall.gifts.map((item) => ({ ...item, lit: true })) });
+    await render();
+    await settle(() => expect(textValues()).toContain("点亮 3/3"));
+  });
+});

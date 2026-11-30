@@ -48,8 +48,8 @@ describe("SVGA 预加载与有界缓存", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchResource).toHaveBeenCalledOnce();
     resolve(response());
-    await expect(first).resolves.toBe("<html>c3ZnYQ==</html>");
-    expect(cache.getCachedSvgaDocument(url)).toBe("<html>c3ZnYQ==</html>");
+    await expect(first).resolves.toEqual({ html: "<html>c3ZnYQ==</html>" });
+    expect(cache.getCachedSvgaDocument(url)).toEqual({ html: "<html>c3ZnYQ==</html>" });
     await cache.loadSvgaDocument(url);
     cache.preloadSvgaGift(url);
     expect(fetchResource).toHaveBeenCalledOnce();
@@ -58,32 +58,53 @@ describe("SVGA 预加载与有界缓存", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("超出内存上限的素材写盘，后续播放命中磁盘且可清除无效素材", async () => {
-    const base64 = "AAAA".repeat(4 * 1024 * 1024);
-    let stored: string | undefined;
+  it("大素材只缓存本地路径，预热和播放不再转 base64，文件被系统清理后重新下载", async () => {
+    const document = { uri: "file:///cache/gift.html", readAccessUrl: "file:///cache/" };
+    let available = false;
     const disk = {
-      read: vi.fn(async () => stored),
-      write: vi.fn((data: string) => { stored = data; }),
-      remove: vi.fn(() => { stored = undefined; }),
+      read: vi.fn(async () => available ? document : undefined),
+      download: vi.fn(async () => { available = true; return document; }),
+      isAvailable: () => available,
+      remove: vi.fn(() => { available = false; }),
     };
     openDisk.mockResolvedValue(disk);
-    fetchResource.mockResolvedValue(response(base64));
-    expect((await cache.loadSvgaDocument(url)).length).toBeGreaterThan(base64.length);
+    expect(await cache.loadSvgaDocument(url)).toBe(document);
+    expect(cache.getCachedSvgaDocument(url)).toBe(document);
+    await cache.loadSvgaDocument(url);
+    expect(disk.download).toHaveBeenCalledOnce();
+    expect(fetchResource).not.toHaveBeenCalled();
+    expect(readResource).not.toHaveBeenCalled();
+    available = false;
     expect(cache.getCachedSvgaDocument(url)).toBeUndefined();
     await cache.loadSvgaDocument(url);
-    expect(disk.write).toHaveBeenCalledOnce();
-    expect(fetchResource).toHaveBeenCalledOnce();
+    expect(disk.download).toHaveBeenCalledTimes(2);
     await cache.discardSvgaDocument(url);
     expect(disk.remove).toHaveBeenCalledOnce();
     await cache.loadSvgaDocument(url);
-    expect(fetchResource).toHaveBeenCalledTimes(2);
+    expect(disk.download).toHaveBeenCalledTimes(3);
+  });
+
+  it("超出内存上限的兼容 HTML 不驻留内存", async () => {
+    const base64 = "AAAA".repeat(4 * 1024 * 1024);
+    fetchResource.mockResolvedValue(response(base64));
+    expect((await cache.loadSvgaDocument(url)).html?.length).toBeGreaterThan(base64.length);
+    expect(cache.getCachedSvgaDocument(url)).toBeUndefined();
+  });
+
+  it("本地已有素材时只恢复播放器页面，不重新下载", async () => {
+    const document = { uri: "file:///cache/gift.html", readAccessUrl: "file:///cache/" };
+    const disk = { read: vi.fn(async () => document), download: vi.fn(), isAvailable: () => true };
+    openDisk.mockResolvedValue(disk);
+    await expect(cache.loadSvgaDocument(url)).resolves.toEqual(document);
+    expect(disk.download).not.toHaveBeenCalled();
+    expect(fetchResource).not.toHaveBeenCalled();
   });
 
   it("下载失败不会污染缓存，实际播放可重新请求", async () => {
     fetchResource.mockRejectedValueOnce(new Error("网络失败"));
     await expect(cache.loadSvgaDocument(url)).rejects.toThrow("网络失败");
     expect(cache.getCachedSvgaDocument(url)).toBeUndefined();
-    await expect(cache.loadSvgaDocument(url)).resolves.toContain("c3ZnYQ==");
+    await expect(cache.loadSvgaDocument(url)).resolves.toEqual({ html: "<html>c3ZnYQ==</html>" });
     expect(fetchResource).toHaveBeenCalledTimes(2);
   });
 
@@ -94,7 +115,7 @@ describe("SVGA 预加载与有界缓存", () => {
     await vi.advanceTimersByTimeAsync(20_000);
     await rejected;
     expect(fetchResource.mock.calls[0][1].signal.aborted).toBe(true);
-    await expect(cache.loadSvgaDocument(url)).resolves.toContain("c3ZnYQ==");
+    await expect(cache.loadSvgaDocument(url)).resolves.toEqual({ html: "<html>c3ZnYQ==</html>" });
     expect(fetchResource).toHaveBeenCalledTimes(2);
   });
 
@@ -113,16 +134,19 @@ describe("SVGA 预加载与有界缓存", () => {
     expect(fetchResource).toHaveBeenCalledTimes(6);
   });
 
-  it("快速切换礼物最多并发预加载两份，但不会挡住实际播放的下载", async () => {
+  it("快速切换取消旧选择，实际播放抢占预取且不会被限额丢弃", async () => {
     fetchResource.mockImplementation(() => new Promise(() => {}));
-    cache.preloadSvgaGift("https://example.test/1.svga");
-    cache.preloadSvgaGift("https://example.test/2.svga");
-    cache.preloadSvgaGift(url);
+    const cancelFirst = cache.preloadSvgaGift("https://example.test/1.svga");
     await vi.advanceTimersByTimeAsync(0);
-    expect(fetchResource).toHaveBeenCalledTimes(2);
+    cancelFirst?.();
+    const cancelSecond = cache.preloadSvgaGift("https://example.test/2.svga");
+    await vi.advanceTimersByTimeAsync(0);
     const playing = expect(cache.loadSvgaDocument(url)).rejects.toThrow("下载超时");
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchResource).toHaveBeenCalledTimes(3);
+    expect(fetchResource.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(fetchResource.mock.calls[1][1].signal.aborted).toBe(true);
+    cancelSecond?.();
     await vi.advanceTimersByTimeAsync(20_000);
     await playing;
   });

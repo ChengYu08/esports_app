@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ComponentProps, type ElementType } from "react";
+import { useCallback, useEffect, useState, type ElementType } from "react";
 import type { View } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,22 +9,7 @@ import { measureGiftPoint, RoomGiftPlayback, type RoomGiftPlaybackEntry } from "
 
 vi.mock("react-native", () => ({ View: "View", StyleSheet: { create: <T,>(value: T) => value } }));
 vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
-vi.mock("./GiftAnimation", async () => {
-  const React = await import("react");
-  return { GiftAnimation: function MockGiftAnimation(props: ComponentProps<typeof import("./GiftAnimation").GiftAnimation>) {
-    const callbacks = React.useRef(props);
-    React.useEffect(() => { callbacks.current = props; });
-    React.useEffect(() => {
-      if (props.gift.mobileAnimationUrl || props.active === false) {
-        return;
-      }
-      callbacks.current.onStarted?.();
-      const timer = setTimeout(() => callbacks.current.onFinished(), 1500);
-      return () => clearTimeout(timer);
-    }, [props.gift.id, props.gift.mobileAnimationUrl, props.active]);
-    return React.createElement("GiftAnimation", props);
-  } };
-});
+vi.mock("./GiftAnimation", () => ({ GiftAnimation: "GiftAnimation" }));
 vi.mock("./RoomGiftFlight", () => ({ RoomGiftFlight: "Flight" }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -157,8 +142,6 @@ describe("房间送礼飞行与素材舞台", () => {
     const item = entry("a");
     await act(async () => { previewApi.start(item.order); });
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-    expect(previewApi.entries).toHaveLength(1);
-    await act(async () => { await vi.advanceTimersByTimeAsync(1300); });
     expect(previewApi.entries).toEqual([]);
     expect(previewApi.ids.has("a")).toBe(false);
     expect(previewApi.effectIds.has("a")).toBe(true);
@@ -229,7 +212,7 @@ describe("房间送礼飞行与素材舞台", () => {
     expect(onFinished).toHaveBeenCalledExactlyOnceWith("a");
   });
 
-  it("接口快速确认不重复飞行，跳过成功动效也不提前中断点击反馈", async () => {
+  it("接口快速确认不重复飞行，素材结束不提前中断点击反馈", async () => {
     await mountPreview();
     const item = entry("a");
     item.order.gift.mobileAnimationUrl = "gift.svga";
@@ -327,7 +310,7 @@ describe("房间送礼飞行与素材舞台", () => {
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
     await act(async () => { previewApi.start(entry("b").order); });
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
-    expect(renderer!.root.findByType(Stage).props.gift.id).toBe("b");
+    expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
     expect(onFinished).not.toHaveBeenCalled();
   });
 
@@ -343,7 +326,7 @@ describe("房间送礼飞行与素材舞台", () => {
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
   });
 
-  it("每轮多人赠送同时飞向头像，重复收礼人不增加弹道，中央只浮现一份礼物", async () => {
+  it("无素材多人赠送同时飞向头像，重复收礼人不增加弹道或中央效果", async () => {
     const item = entry("a");
     item.order.recipients.push(item.order.recipients[0]);
     await mount([item]);
@@ -353,7 +336,7 @@ describe("房间送礼飞行与素材舞台", () => {
       { from: { x: 180, y: 530 }, to: { x: 84, y: 94 } },
       { from: { x: 180, y: 530 }, to: { x: 244, y: 94 } },
     ]);
-    expect(renderer!.root.findAllByType(Stage)).toHaveLength(1);
+    expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
     await act(async () => { await vi.advanceTimersByTimeAsync(2399); });
     expect(onFinished).not.toHaveBeenCalled();
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
@@ -385,11 +368,11 @@ describe("房间送礼飞行与素材舞台", () => {
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
   });
 
-  it("没有 SVGA 的礼物按数量逐轮浮现和飞行，不同时堆出全部图标", async () => {
+  it("没有 SVGA 的礼物仅按数量逐轮飞行，不额外浮现图标", async () => {
     await mount([entry("batch", { quantity: 3 })]);
     for (let index = 0; index < 3; index += 1) {
       expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
-      expect(renderer!.root.findAllByType(Stage)).toHaveLength(1);
+      expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
       expect(onFinished).not.toHaveBeenCalled();
       await act(async () => { await vi.advanceTimersByTimeAsync(2400); });
     }
@@ -421,17 +404,20 @@ describe("房间送礼飞行与素材舞台", () => {
     expect(onFinished).toHaveBeenCalledExactlyOnceWith("batch");
   });
 
-  it("跳过结束整笔 177 次的剩余播放，确认回包不会补播", async () => {
+  it("播放没有跳过入口，当前轮结束后继续下一轮，确认回包不重置进度", async () => {
     await mountPreview();
-    const item = entry("batch", { quantity: 177 });
+    const item = entry("batch", { quantity: 3 });
     item.order.gift.mobileAnimationUrl = "gift.svga";
     await act(async () => { previewApi.start(item.order); });
-    await act(async () => { renderer!.root.findByType(Stage).props.onStarted(); });
-    await act(async () => { renderer!.root.findByType(Stage).props.onSkip(); });
-    expect(previewApi.effectIds.has("batch")).toBe(true);
-    expect(renderer!.root.findAllByType(Flight)).toHaveLength(2);
-    await act(async () => { await vi.advanceTimersByTimeAsync(2400); });
-    await act(async () => { renderer!.update(<PreviewHarness entries={[item]} />); });
+    for (let index = 0; index < 3; index += 1) {
+      const stage = renderer!.root.findByType(Stage);
+      expect(stage.props.onSkip).toBeUndefined();
+      expect(stage.props.gift.id).toBe(index === 0 ? "batch" : `batch:round:${index}`);
+      await act(async () => { stage.props.onStarted(); stage.props.onFinished(); });
+      expect(previewApi.effectIds.has("batch")).toBe(index === 2);
+      await act(async () => { renderer!.update(<PreviewHarness entries={[item]} />); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2400); });
+    }
     expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
     expect(onFinished).toHaveBeenCalledExactlyOnceWith("batch");
@@ -540,28 +526,21 @@ describe("房间送礼飞行与素材舞台", () => {
     }
   });
 
-  it("无可用素材或头像时仍逐笔浮现，播放结束后清理订单", async () => {
-    const missing = entry("missing-image");
+  it("无素材且无可用头像时直接清理整笔177份订单，不空转队列", async () => {
+    const missing = entry("missing-image", { quantity: 177 });
     missing.order.gift.iconUrl = undefined;
-    await mount([missing, entry("missing-seat", { recipients: [{ userId: "gone", nickname: "离房用户" }] })]);
+    await mount([missing, entry("missing-seat", { quantity: 177, recipients: [{ userId: "gone", nickname: "离房用户" }] })]);
     expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
-    expect(renderer!.root.findByType(Stage).props.gift.id).toBe("missing-image");
-    expect(onFinished).not.toHaveBeenCalled();
-    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
-    expect(renderer!.root.findByType(Stage).props.gift.id).toBe("missing-seat");
-    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
     expect(onFinished.mock.calls).toEqual([["missing-image"], ["missing-seat"]]);
   });
 
-  it("麦下对象的三份静态礼物逐轮浮现，迟到确认不重复播放整笔", async () => {
+  it("麦下对象的177份无素材礼物立即清理，迟到确认不产生额外效果", async () => {
     await mountPreview();
-    const item = entry("off-mic", { quantity: 3, recipients: [{ userId: "off-mic-user", nickname: "麦下用户" }] });
+    const item = entry("off-mic", { quantity: 177, recipients: [{ userId: "off-mic-user", nickname: "麦下用户" }] });
     await act(async () => { previewApi.start(item.order); });
-    for (let index = 0; index < 3; index += 1) {
-      expect(renderer!.root.findAllByType(Stage)).toHaveLength(1);
-      expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
-      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
-    }
+    expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
+    expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
     expect(previewApi.entries).toEqual([]);
     expect(previewApi.effectIds.has(item.order.id)).toBe(true);
     expect(previewApi.ids.has(item.order.id)).toBe(false);

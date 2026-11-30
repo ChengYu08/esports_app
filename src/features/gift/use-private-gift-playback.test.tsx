@@ -29,7 +29,7 @@ function Scenario(options: Options) {
 function gift(id: string, quantity: number, isMine = false): ManagedGiftMessage {
   return {
     id, kind: "gift", quantity, isMine, senderName: "发送者", receiverName: "收礼人",
-    giftName: "测试礼物", time: "", sentAt: 1000, status: "sent",
+    giftName: "测试礼物", time: "", sentAt: 1000, status: "sent", mobileAnimationUrl: "https://test/gift.svga",
   };
 }
 
@@ -65,8 +65,8 @@ it("私聊收礼按每笔数量逐份播放，再处理下一条礼物消息", a
   expect(playback.playingGift).toBeUndefined();
 });
 
-it("本机送礼不会覆盖正在播放的收礼，跳过只跳过当前订单", async () => {
-  const incoming = gift("received", 9999);
+it("本机送礼不会覆盖正在播放的收礼，所有轮次播完才开始下一笔", async () => {
+  const incoming = gift("received", 3);
   const outgoing = gift("sent", 3, true);
   const next = gift("next", 1);
   takeVisibleGifts.mockReturnValueOnce([incoming]).mockReturnValueOnce([next]);
@@ -75,10 +75,24 @@ it("本机送礼不会覆盖正在播放的收礼，跳过只跳过当前订单"
   await act(async () => { playback.updateViewableGifts([next.id]); });
 
   expect(playback.playingGift).toBe(incoming);
-  await act(async () => { playback.skip(); });
+  for (let index = 0; index < 3; index += 1) {
+    expect(playback.playingGift).toBe(incoming);
+    await act(async () => { playback.finish(); });
+  }
   expect(playback.playingGift).toBe(outgoing);
   await act(async () => { playback.finish(); });
   expect(playback.playingGift).toBe(next);
+});
+
+it("没配置动效的私聊礼物不入播放队列，也不阻塞后续动效", async () => {
+  const staticGift = { ...gift("static", 177), mobileAnimationUrl: undefined };
+  const animated = gift("animated", 1);
+  takeVisibleGifts.mockReturnValueOnce([staticGift, animated]);
+  await act(async () => { playback.updateViewableGifts([staticGift.id, animated.id]); });
+  expect(playback.playingGift).toBe(animated);
+  await act(async () => { playback.play({ ...staticGift, isMine: true }); });
+  await act(async () => { playback.finish(); });
+  expect(playback.playingGift).toBeUndefined();
 });
 
 it("回到原会话保留未播轮次，切换会话不会继续播旧会话", async () => {

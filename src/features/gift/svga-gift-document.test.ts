@@ -11,17 +11,19 @@ it("预解析不自动播放，批次切换复用素材并带 ID 上报首帧和
   const stop = vi.fn();
   const setVideo = vi.fn();
   const setProperty = vi.fn();
-  const getElementById = vi.fn(() => ({ style: { setProperty } }));
+  const toggle = vi.fn();
+  const setContentMode = vi.fn();
+  const getElementById = vi.fn(() => ({ style: { setProperty }, classList: { toggle } }));
   const parse = vi.fn((_url: string, ready: (video: object) => void) => ready({ videoSize: { width: 375, height: 812 } }));
   const window = {
     ReactNativeWebView: { postMessage: (data: string) => events.push(JSON.parse(data)) },
-    __giftPlayback: undefined as undefined | { play: (id: string) => void; stop: () => void },
+    __giftPlayback: undefined as undefined | { play: (id: string) => void; stop: () => void; setPresentation: (fill: boolean) => void },
   };
   let checkPrepared!: () => void;
   const renderer = { _prepared: false };
   class Player {
     _renderer = renderer;
-    setContentMode() {}
+    setContentMode = setContentMode;
     setVideoItem = setVideo;
     clear() {}
     onFrame(callback: () => void) { onFrame = callback; }
@@ -35,6 +37,9 @@ it("预解析不自动播放，批次切换复用素材并带 ID 上报首帧和
   expect(script).toBeDefined();
   expect(html).toContain("mask-composite: intersect");
   expect(html).toContain("transparent 0%, white 25%, white 75%, transparent 100%");
+  expect(html).toContain("#stage.gift-fill");
+  expect(html).toContain("--gift-mask-size: 100% 100%");
+  expect(html).toContain("transparent 0%, white 6%, white 94%, transparent 100%");
   runInNewContext(script!, {
     window,
     document: { getElementById },
@@ -47,6 +52,13 @@ it("预解析不自动播放，批次切换复用素材并带 ID 上报首帧和
   renderer._prepared = true;
   checkPrepared();
   expect(events).toEqual([{ type: "ready" }]);
+  expect(start).not.toHaveBeenCalled();
+  window.__giftPlayback!.setPresentation(true);
+  expect(toggle).toHaveBeenLastCalledWith("gift-fill", true);
+  expect(setContentMode).toHaveBeenLastCalledWith("AspectFill");
+  window.__giftPlayback!.setPresentation(false);
+  expect(toggle).toHaveBeenLastCalledWith("gift-fill", false);
+  expect(setContentMode).toHaveBeenLastCalledWith("AspectFit");
   expect(start).not.toHaveBeenCalled();
   for (const id of ["order-a", "order-a:round:1", "order-b"]) {
     window.__giftPlayback!.play(id);

@@ -43,6 +43,8 @@ import { GiftMessageCard } from "@/features/gift/components/GiftMessageCard";
 import { GiftAnimation } from "@/features/gift/components/GiftAnimation";
 import { PrivateGiftSheet, type PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
 import { usePrivateGiftPlayback } from "@/features/gift/use-private-gift-playback";
+import { useGiftPreload } from "@/features/gift/use-gift-preload";
+import type { ShopGift } from "@/features/gift/gift.api";
 import { groupSentGiftHolds, useSentGiftHolds } from "@/features/gift/use-sent-gift-holds";
 import type { AfterSaleCardPayload } from "@/features/order/after-sale-card";
 import { beginMediaPick } from "@/shared/media-picker/media-picker-session";
@@ -364,6 +366,15 @@ export function ChatConversation({
   const canSendGift = !isSheet && !!userId && /^[1-9]\d*$/.test(conversationId)
     && !isSystemConversation && !isSelfConversation && !isCustomerService && !isPeerBlacklisted;
   const giftPanelVisible = giftVisible && canSendGift && !!accessToken;
+  const giftScopeKey = `${userId}:${conversationId}`;
+  const { foreground: giftForeground, warmGift: idleGift } = useGiftPreload({
+    active: canSendGift && active && appStateActive && !settingsVisible && !noteVisible,
+    token: accessToken ?? "", shopType: "IM", scopeKey: giftScopeKey,
+  });
+  const [preparedGift, setPreparedGift] = useState<{ key: string; gift: ShopGift }>();
+  const prepareGift = useCallback((gift?: ShopGift) => {
+    setPreparedGift(gift?.mobileAnimationUrl ? { key: giftScopeKey, gift } : undefined);
+  }, [giftScopeKey]);
   const dismissGift = useCallback(() => giftSheetRef.current?.dismiss(), []);
   const toggleGift = useCallback(() => {
     if (giftPanelVisible) {
@@ -376,11 +387,13 @@ export function ChatConversation({
   const closeGift = useCallback(() => setGiftVisible(false), []);
   const openGiftRecharge = useCallback(() => router.push("/star-recharge"), []);
   const deferGiftEchoes = useCallback(() => messageStore.getState().deferSentGiftEchoes(conversationId), [conversationId]);
-  const { playingGift, playbackId, play, finish, skip, updateViewableGifts } = usePrivateGiftPlayback({
+  const { playingGift, playbackId, play, finish, updateViewableGifts } = usePrivateGiftPlayback({
     userId,
     conversationId,
-    canPlay: canSendGift && active && appStateActive && !settingsVisible && !noteVisible,
+    canPlay: giftForeground,
   });
+  const warmGift = giftForeground ? (preparedGift?.key === giftScopeKey ? preparedGift.gift : idleGift) : undefined;
+  const stageGift = playingGift ?? (warmGift ? { ...warmGift, id: `prepare:${warmGift.giftId}` } : undefined);
   const handleViewableItems = useCallback(({ viewableItems }: { viewableItems: ViewToken<ChatListRow>[] }) => {
     updateViewableGifts(viewableItems.flatMap(({ item, isViewable }) => (
       isViewable && item.kind === "message" && item.message.kind === "gift" && !item.message.isMine
@@ -1029,8 +1042,8 @@ export function ChatConversation({
             style={StyleSheet.absoluteFill}
           />
         ) : null}
-        {playingGift ? (
-          <GiftAnimation gift={playingGift} playbackId={playbackId} onFinished={finish} onSkip={skip} />
+        {giftForeground && stageGift ? (
+          <GiftAnimation gift={stageGift} active={Boolean(playingGift)} playbackId={playbackId} onFinished={finish} />
         ) : null}
       </View>
       {afterSalePayload ? (
@@ -1089,7 +1102,7 @@ export function ChatConversation({
           key={`${userId}:${conversationId}`}
           ref={giftSheetRef}
           visible={giftPanelVisible}
-          active={active && appStateActive}
+          active={giftForeground}
           token={accessToken}
           senderId={userId}
           senderName={myNickname || "我"}
@@ -1100,6 +1113,7 @@ export function ChatConversation({
           onRecharge={openGiftRecharge}
           onSent={handleGiftSent}
           onHoldOrderStart={deferGiftEchoes}
+          onPrepare={prepareGift}
         />
       ) : null}
       {!isSystemConversation ? (

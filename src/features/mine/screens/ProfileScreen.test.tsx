@@ -15,7 +15,7 @@ const { authState, route, push } = vi.hoisted(() => ({
       clubInfo: undefined,
     },
   },
-  route: { userId: undefined as string | undefined },
+  route: { userId: undefined as string | undefined, initialTab: undefined as string | string[] | undefined },
   push: vi.fn(),
 }));
 
@@ -178,6 +178,7 @@ let renderer: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.clearAllMocks();
   route.userId = undefined;
+  route.initialTab = undefined;
 });
 
 afterEach(async () => {
@@ -188,6 +189,26 @@ afterEach(async () => {
 });
 
 describe("ProfileScreen 个人资料入口", () => {
+  it.each([{ initialTab: "gift" }, { initialTab: ["gift"] }])("礼物墙入口参数 $initialTab 直接显示正确的原生页签", async ({ initialTab }) => {
+    route.userId = "71";
+    route.initialTab = initialTab;
+    await act(async () => { renderer = create(<ProfileScreen />); });
+    const pager = renderer!.root.findByType("PagerView" as ElementType);
+    expect(pager.props.initialPage).toBe(2);
+    const tabs = renderer!.root.findAll((node) => node.props.tab === "礼物墙" && typeof node.props.onSelect === "function");
+    expect(tabs.length).toBeGreaterThan(0);
+    await act(async () => { tabs[0].props.onSelect("技能"); });
+    expect(renderer!.root.findAll((node) => node.props.tab === "技能").length).toBeGreaterThan(0);
+    // 初始页固定，用户之后手动切页不会被路由参数拉回。
+    expect(pager.props.initialPage).toBe(2);
+  });
+
+  it.each([undefined, "unknown"])("普通或无效入口 %s 保持默认技能页签", async (initialTab) => {
+    route.initialTab = initialTab;
+    await act(async () => { renderer = create(<ProfileScreen />); });
+    expect(renderer!.root.findByType("PagerView" as ElementType).props.initialPage).toBe(0);
+  });
+
   it("自己的主页保留编辑个人资料且不显示右上角设置", async () => {
     await act(async () => {
       renderer = create(<ProfileScreen />);

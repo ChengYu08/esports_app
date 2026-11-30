@@ -137,6 +137,7 @@ const props = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  preloadSvgaGift.mockReset();
   send.mockReset();
   wallet.balance = 100;
   catalog.data = defaultCatalog;
@@ -226,6 +227,26 @@ it("打开面板和切换礼物时提前加载 SVGA，不触发送礼请求", as
   preloadSvgaGift.mockClear();
   await act(async () => { renderer!.update(<PrivateGiftSheet {...props} active={false} />); });
   expect(preloadSvgaGift).not.toHaveBeenCalled();
+});
+
+it("私聊只预解码停留选中的素材，快速切换与关闭面板释放旧预热", async () => {
+  vi.useFakeTimers();
+  const release = vi.fn();
+  preloadSvgaGift.mockReturnValue(release);
+  const prepare = vi.fn();
+  const second = { ...defaultCatalog.categories[0].gifts[0], giftId: "43", mobileAnimationUrl: "https://example.test/next.svga" };
+  catalog.data = { ...defaultCatalog, categories: [{ ...defaultCatalog.categories[0], gifts: [...defaultCatalog.categories[0].gifts, second] }] };
+  await act(async () => { renderer = create(<PrivateGiftSheet {...props} onPrepare={prepare} />); });
+  await act(async () => { giftTile("43").onPress(); });
+  expect(release).toHaveBeenCalledOnce();
+  expect(prepare).toHaveBeenCalledWith(undefined);
+  expect(prepare).not.toHaveBeenCalledWith(defaultCatalog.categories[0].gifts[0]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+  expect(prepare).toHaveBeenLastCalledWith(second);
+  await act(async () => { renderer!.update(<PrivateGiftSheet {...props} visible={false} onPrepare={prepare} />); });
+  expect(release).toHaveBeenCalledTimes(2);
+  expect(prepare).toHaveBeenLastCalledWith(undefined);
+  expect(send).not.toHaveBeenCalled();
 });
 
 it("点击赠送时先触发飞行，接口未返回不展示成功公屏", async () => {
@@ -553,7 +574,8 @@ it("竹子兑换先校验余额，再调用预览和确认接口并刷新流水"
   expect(onSuccess).toHaveBeenCalledExactlyOnceWith(100);
 });
 
-it.each([undefined, "https://example.test/unavailable.svga"])("礼物没有可播放的 SVGA 时播放轻动效 %s", async (mobileAnimationUrl) => {
+it("已配置的 SVGA 下载失败时仍有轻动效兜底", async () => {
+  const mobileAnimationUrl = "https://example.test/unavailable.svga";
   vi.useFakeTimers();
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("下载失败")));
   const { GiftAnimation } = await import("./GiftAnimation");
@@ -575,7 +597,8 @@ it.each([
 ] as const)("私聊礼物规格 %s 使用居中的 %s 热区", async (animationSize, region) => {
   const { GiftAnimation } = await import("./GiftAnimation");
   const iconUrl = "https://example.test/gift.png";
-  await act(async () => { renderer = create(<GiftAnimation gift={{ id: "order", animationSize, iconUrl }} onFinished={vi.fn()} />); });
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("下载失败")));
+  await act(async () => { renderer = create(<GiftAnimation gift={{ id: "order", animationSize, iconUrl, mobileAnimationUrl: `https://example.test/size-${animationSize}.svga` }} onFinished={vi.fn()} />); });
   const image = renderer!.root.findByType(AnimationImageHost);
   const viewport = renderer!.root.findAllByType("View" as unknown as ElementType).find(({ props }) => (
     props.pointerEvents === "none" && Array.isArray(props.style)
@@ -1258,7 +1281,7 @@ it.each([
 it.each([
   { room: "频道房", scene: "channel-room", panelVisible: true },
   { room: "语聊房", scene: "voice-room", panelVisible: false },
-] as const)("$room 飞行与大动效同步开始，跳过素材不打断飞行和七瓣礼物圈", async ({ scene, panelVisible }) => {
+] as const)("$room 飞行与大动效同步开始，素材播完不打断飞行和七瓣礼物圈", async ({ scene, panelVisible }) => {
   vi.useFakeTimers();
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, blob: async () => ({}) })));
   vi.stubGlobal("FileReader", class {
@@ -1326,7 +1349,10 @@ it.each([
   expect(stage.props.pointerEvents).toBe("box-none");
   expect(renderer!.root.findAllByType(AnimationImageHost).some(({ props: image }) => image.style?.width === 68)).toBe(true);
   expect(renderer!.root.findAllByType(AnimationImageHost)).toHaveLength(8);
-  await press("跳过礼物动效");
+  expect(button("跳过礼物动效")).toBeUndefined();
+  await act(async () => {
+    renderer!.root.findByType("WebView" as ElementType).props.onMessage({ nativeEvent: { data: JSON.stringify({ type: "finished", id: "local-order" }) } });
+  });
   expect(renderer!.root.findAllByType(AnimationImageHost)).toHaveLength(8);
   await act(async () => { await vi.advanceTimersByTimeAsync(2399); });
   expect(onFinished).not.toHaveBeenCalled();
@@ -1334,7 +1360,7 @@ it.each([
   expect(onFinished).toHaveBeenCalledWith("local-order");
 });
 
-it.each(["channel-room", "voice-room"] as const)("%s 无动画资源在中央轻量浮现1500ms，与飞行同步且不提前清理弹道", async (scene) => {
+it.each(["channel-room", "voice-room"] as const)("%s 无动画资源不挂中央效果，仅保留原有飞行和头像光圈", async (scene) => {
   vi.useFakeTimers();
   const { RoomGiftPlayback } = await import("./RoomGiftPlayback");
   const { StaticGiftEffect } = await import("./GiftAnimation");
@@ -1354,24 +1380,17 @@ it.each(["channel-room", "voice-room"] as const)("%s 无动画资源在中央轻
       onFinished={(id) => { onFinished(id); setFinished(true); }} />;
   }
   await act(async () => { renderer = create(<Playback />, { createNodeMock: () => seat }); });
-  const effect = renderer!.root.findByType(StaticGiftEffect);
-  expect(effect.findByType(AnimationImageHost).props.source).toBe(iconUrl);
-  expect(effect.parent!.props.style).toContainEqual({ width: 96, height: 96, overflow: "visible" });
-  expect(effect.parent!.props.pointerEvents).toBe("none");
-  expect(renderer!.root.findAllByType(RoomGiftFlight)).toHaveLength(1);
-  await act(async () => { await vi.advanceTimersByTimeAsync(1499); });
-  expect(renderer!.root.findAllByType(StaticGiftEffect)).toHaveLength(1);
-  expect(onFinished).not.toHaveBeenCalled();
-  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   expect(renderer!.root.findAllByType(StaticGiftEffect)).toHaveLength(0);
   expect(renderer!.root.findAllByType(RoomGiftFlight)).toHaveLength(1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(2399); });
   expect(onFinished).not.toHaveBeenCalled();
-  await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+  expect(renderer!.root.findAllByType(StaticGiftEffect)).toHaveLength(0);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   expect(renderer!.root.findAllByType(RoomGiftFlight)).toHaveLength(0);
   expect(onFinished).toHaveBeenCalledExactlyOnceWith("static-only");
 });
 
-it("其他人送给麦下成员的无动画礼物也浮现，1500ms后结束且不从本机画弹道", async () => {
+it("其他人送给麦下成员的无动画礼物立即完成，不挂图标或弹道", async () => {
   vi.useFakeTimers();
   const { RoomGiftPlayback } = await import("./RoomGiftPlayback");
   const { StaticGiftEffect } = await import("./GiftAnimation");
@@ -1388,12 +1407,9 @@ it("其他人送给麦下成员的无动画礼物也浮现，1500ms后结束且�
       onFinished={(id) => { onFinished(id); setFinished(true); }} />;
   }
   await act(async () => { renderer = create(<Playback />); });
-  expect(renderer!.root.findByType(StaticGiftEffect).findByType("Icon" as ElementType)).toBeTruthy();
+  expect(renderer!.root.findAllByType(StaticGiftEffect)).toHaveLength(0);
   expect(renderer!.root.findAllByType(RoomGiftFlight)).toHaveLength(0);
   expect(getSeat).not.toHaveBeenCalled();
-  await act(async () => { await vi.advanceTimersByTimeAsync(1499); });
-  expect(onFinished).not.toHaveBeenCalled();
-  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-  expect(renderer!.root.findAllByType(StaticGiftEffect)).toHaveLength(0);
   expect(onFinished).toHaveBeenCalledExactlyOnceWith("remote-static");
+  expect(vi.getTimerCount()).toBe(0);
 });

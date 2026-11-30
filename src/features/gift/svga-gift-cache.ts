@@ -1,33 +1,34 @@
 import { openSvgaDiskCache } from "./svga-gift-disk-cache";
 import { createSvgaGiftDocument } from "./svga-gift-document";
+import type { SvgaGiftDocument } from "./svga-gift-source";
+import { createGiftDownloadQueue, type GiftDownloadOptions } from "./svga-gift-download-queue";
+import { recordGiftPerformance } from "./gift-performance";
 
-const DOWNLOAD_TIMEOUT_MS = 20_000;
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_CACHED_DOCUMENTS = 4;
 const MAX_CACHED_CHARACTERS = 12 * 1024 * 1024;
-const documents = new Map<string, { html: string; expiresAt: number }>();
-const pending = new Map<string, Promise<string>>();
+const documents = new Map<string, { document: SvgaGiftDocument; expiresAt: number; isAvailable?: () => boolean }>();
 
-export function getCachedSvgaDocument(url: string): string | undefined {
+export function getCachedSvgaDocument(url: string): SvgaGiftDocument | undefined {
   const cached = documents.get(url);
   if (!cached) {
     return undefined;
   }
   documents.delete(url);
-  if (cached.expiresAt <= Date.now()) {
+  if (cached.expiresAt <= Date.now() || cached.isAvailable?.() === false) {
     return undefined;
   }
   documents.set(url, cached);
-  return cached.html;
+  return cached.document;
 }
 
-function cacheDocument(url: string, html: string) {
-  if (html.length > MAX_CACHED_CHARACTERS) {
+function cacheDocument(url: string, document: SvgaGiftDocument, isAvailable?: () => boolean) {
+  if ((document.html?.length ?? 0) > MAX_CACHED_CHARACTERS) {
     return;
   }
-  documents.set(url, { html, expiresAt: Date.now() + CACHE_TTL_MS });
+  documents.set(url, { document, isAvailable, expiresAt: Date.now() + CACHE_TTL_MS });
   while (documents.size > MAX_CACHED_DOCUMENTS
-    || [...documents.values()].reduce((total, item) => total + item.html.length, 0) > MAX_CACHED_CHARACTERS) {
+    || [...documents.values()].reduce((total, item) => total + (item.document.html?.length ?? 0), 0) > MAX_CACHED_CHARACTERS) {
     const oldest = documents.keys().next().value;
     if (oldest === undefined) {
       break;
@@ -44,6 +45,9 @@ async function downloadBase64(url: string, signal: AbortSignal) {
   }
   const blob = await response.blob();
   try {
+    if (signal.aborted) {
+      throw new Error("礼物动效下载已取消");
+    }
     return await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(reader.error);
@@ -62,18 +66,36 @@ async function downloadBase64(url: string, signal: AbortSignal) {
   }
 }
 
-async function loadDocument(url: string, signal: AbortSignal) {
+async function loadDocument(url: string, signal: AbortSignal, onProgress: (progress: { bytesWritten: number; totalBytes: number }) => void, background: () => boolean) {
+  const startedAt = Date.now();
   const disk = await openSvgaDiskCache(url);
-  const cached = await disk?.read();
-  if (cached) {
-    return createSvgaGiftDocument(cached);
+  if (signal.aborted) {
+    throw new Error("礼物动效下载已取消");
+  }
+  if (disk) {
+    // 原生下载直接落盘，WebView 读取同目录素材，不经 RN 传输几十 MB 的 base64 HTML。
+    const cached = await disk.read();
+    const document = cached ?? await disk.download(signal, onProgress);
+    recordGiftPerformance({ phase: "resource", durationMs: Date.now() - startedAt, cache: cached ? "disk" : "network" });
+    return { document, isAvailable: disk.isAvailable };
+  }
+  if (background()) {
+    // 后台预取必须能限流并直接落盘，不在 JS 中分配大型 base64。
+    throw new Error("当前环境不支持礼物后台文件预取");
   }
   const base64 = await downloadBase64(url, signal);
-  if (!signal.aborted) {
-    disk?.write(base64);
-  }
-  return createSvgaGiftDocument(base64);
+  recordGiftPerformance({ phase: "resource", durationMs: Date.now() - startedAt, cache: "network" });
+  return { document: { html: createSvgaGiftDocument(base64) } as SvgaGiftDocument };
 }
+
+const downloads = createGiftDownloadQueue(async (url, signal, onProgress, background) => {
+  const { document, isAvailable } = await loadDocument(url, signal, onProgress, background);
+  if (signal.aborted) {
+    throw new Error("礼物动效下载已取消");
+  }
+  cacheDocument(url, document, isAvailable);
+  return document;
+});
 
 export async function discardSvgaDocument(url: string) {
   documents.delete(url);
@@ -81,41 +103,26 @@ export async function discardSvgaDocument(url: string) {
   disk?.remove();
 }
 
-export function loadSvgaDocument(url: string): Promise<string> {
+export function loadSvgaDocument(url: string, options?: GiftDownloadOptions): Promise<SvgaGiftDocument> {
   if (!/^https?:\/\//i.test(url)) {
     return Promise.reject(new Error("无效的礼物动效资源地址"));
   }
   const cached = getCachedSvgaDocument(url);
   if (cached !== undefined) {
+    recordGiftPerformance({ phase: "resource", durationMs: 0, cache: "memory" });
     return Promise.resolve(cached);
   }
-  const existing = pending.get(url);
-  if (existing) {
-    return existing;
-  }
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new Error("礼物动效下载超时"));
-    }, DOWNLOAD_TIMEOUT_MS);
-  });
-  const request = Promise.race([loadDocument(url, controller.signal), timeout]).then((html) => {
-    cacheDocument(url, html);
-    return html;
-  }).finally(() => {
-    clearTimeout(timer);
-    pending.delete(url);
-  });
-  pending.set(url, request);
-  return request;
+  return downloads.request(url, options);
 }
 
 export function preloadSvgaGift(url: string | undefined) {
-  if (!url || pending.size >= 2 || getCachedSvgaDocument(url) !== undefined) {
+  if (!url || getCachedSvgaDocument(url) !== undefined) {
     return;
   }
+  const controller = new AbortController();
   // 预加载失败不打断选礼和下单；实际播放仍可重试并走原有降级。
-  loadSvgaDocument(url).catch(() => {});
+  loadSvgaDocument(url, { priority: "selected", signal: controller.signal }).catch(() => {});
+  return () => controller.abort();
 }
+
+export const prioritizeSvgaGift = downloads.promote;

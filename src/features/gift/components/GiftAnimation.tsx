@@ -1,7 +1,7 @@
 import { GiftRegular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { Animated, Platform, StyleSheet, Text, View, type ViewStyle } from "react-native";
 
 import { colors } from "@/shared/theme/tokens";
 import type { GiftAnimationSize } from "../gift.api";
@@ -24,49 +24,60 @@ const voiceRoomViewports = StyleSheet.create<Record<GiftAnimationSize, ViewStyle
 });
 
 type PlaybackGift = Pick<GiftChatMessage, "id" | "iconUrl" | "mobileAnimationUrl" | "animationSize">;
-type PlaybackProps = { gift: PlaybackGift; playbackId?: string; active?: boolean; onStarted?: () => void; onFinished: () => void; onSkip?: () => void };
+type PlaybackProps = { gift: PlaybackGift; playbackId?: string; active?: boolean; onStarted?: () => void; onFinished: () => void };
 type GiftScene = "private-chat" | "voice-room" | "channel-room";
 
-export function GiftAnimation({ gift, playbackId, active = true, onStarted, onFinished, onSkip, scene = "private-chat" }: PlaybackProps & { scene?: GiftScene }) {
+export function GiftAnimation({ gift, playbackId, active = true, onStarted, onFinished, scene = "private-chat" }: PlaybackProps & { scene?: GiftScene }) {
   const viewports = scene === "voice-room" ? voiceRoomViewports : privateChatViewports;
   return (
     <GiftPlayback
-      key={scene === "private-chat" ? gift.id : gift.mobileAnimationUrl ?? gift.id}
+      key={gift.mobileAnimationUrl ?? gift.id}
       gift={gift}
       playbackId={playbackId}
       active={active}
-      viewport={scene !== "private-chat" && !gift.mobileAnimationUrl
-        ? styles.lightweightViewport : viewports[gift.animationSize ?? "SMALL"] ?? viewports.SMALL}
+      viewport={viewports[gift.animationSize ?? "SMALL"] ?? viewports.SMALL}
+      fillViewport={scene === "private-chat" && gift.animationSize === "LARGE"}
       onStarted={onStarted}
       onFinished={onFinished}
-      onSkip={onSkip}
     />
   );
 }
 
-function GiftPlayback({ gift, playbackId = gift.id, viewport, active = true, onStarted, onFinished, onSkip }: PlaybackProps & { viewport: ViewStyle }) {
-  const [failed, setFailed] = useState(false);
+function GiftPlayback({ gift, playbackId = gift.id, viewport, fillViewport, active = true, onStarted, onFinished }: PlaybackProps & { viewport: ViewStyle; fillViewport: boolean }) {
+  const [failedPlaybackId, setFailedPlaybackId] = useState<string>();
+  const failed = failedPlaybackId === playbackId;
   const [startedPlaybackId, setStartedPlaybackId] = useState<string>();
   const handleStarted = useCallback(() => {
     setStartedPlaybackId(playbackId);
     onStarted?.();
   }, [onStarted, playbackId]);
-  const showFallback = useCallback(() => setFailed(true), []);
-  const mobileAnimationUrl = !failed && Platform.OS !== "web" ? gift.mobileAnimationUrl : undefined;
+  const showFallback = useCallback(() => setFailedPlaybackId(playbackId), [playbackId]);
+  const mobileAnimationUrl = Platform.OS !== "web" ? gift.mobileAnimationUrl : undefined;
+  const completed = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    // 未配置动效时直接完成本轮，不额外播放礼物图标的浮现动画。
+    if (active && !mobileAnimationUrl && completed.current !== playbackId) {
+      completed.current = playbackId;
+      onFinished();
+    }
+  }, [active, mobileAnimationUrl, onFinished, playbackId]);
+  if (!mobileAnimationUrl) {
+    return null;
+  }
 
   return (
     <View pointerEvents={active ? "box-none" : "none"} style={[StyleSheet.absoluteFill, styles.stage, !active && styles.preparing]}>
       <View pointerEvents="none" style={[styles.viewport, viewport]}>
         {mobileAnimationUrl ? (
-          <SvgaGiftAnimation url={mobileAnimationUrl} playbackId={playbackId} active={active} onStarted={handleStarted} onFinished={onFinished} onUnavailable={showFallback} />
-        ) : active ? (
+          <View style={[StyleSheet.absoluteFill, failed && styles.preparing]}>
+            <SvgaGiftAnimation url={mobileAnimationUrl} playbackId={playbackId} active={active && !failed} fillViewport={fillViewport} onStarted={handleStarted} onFinished={onFinished} onUnavailable={showFallback} />
+          </View>
+        ) : null}
+        {active && failed ? (
           <StaticGiftEffect key={playbackId} gift={gift} onStarted={onStarted} onFinished={onFinished} />
         ) : null}
       </View>
-      {active && mobileAnimationUrl && startedPlaybackId !== playbackId ? <GiftLoadingHint key={playbackId} /> : null}
-      {active ? <Pressable accessibilityRole="button" accessibilityLabel="跳过礼物动效" onPress={onSkip ?? onFinished} style={styles.skip}>
-        <Text style={styles.skipText}>跳过</Text>
-      </Pressable> : null}
+      {active && mobileAnimationUrl && !failed && startedPlaybackId !== playbackId ? <GiftLoadingHint key={playbackId} /> : null}
     </View>
   );
 }
@@ -130,12 +141,9 @@ const styles = StyleSheet.create({
   stage: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
   preparing: { opacity: 0 },
   viewport: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  lightweightViewport: { width: 96, height: 96, overflow: "visible" },
   // 降级图片与缺图图标也填满当前规格的画布，不能把中屏和大屏都固定成 88px。
   staticStage: { width: "100%", height: "100%", alignItems: "center", justifyContent: "center" },
   staticGift: { width: "100%", height: "100%" },
   loading: { position: "absolute", paddingVertical: 8, paddingHorizontal: 12, borderRadius: 16, backgroundColor: "#000000AA" },
   loadingText: { color: "#FFFFFF", fontSize: 13 },
-  skip: { position: "absolute", top: 8, right: 12, paddingVertical: 7, paddingHorizontal: 12, borderRadius: 16, backgroundColor: "#00000066" },
-  skipText: { color: "#FFFFFF", fontSize: 12 },
 });

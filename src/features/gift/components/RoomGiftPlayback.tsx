@@ -62,7 +62,7 @@ export function RoomGiftPlayback(props: Props) {
   const { entries, previewEntries, previewedIds, previewedEffectIds, onPreviewStarted, onPreviewEffectFinished, onPreviewFinished, onFinished } = props;
   const [rounds, setRounds] = useState<ReadonlyMap<string, number>>(() => new Map());
   const completed = useRef<ReadonlyMap<string, number>>(new Map());
-  const skipped = useRef<ReadonlyMap<string, number>>(new Map());
+  const flown = useRef<ReadonlyMap<string, number>>(new Map());
   const playback = useMemo(() => {
     const toRound = (entry: RoomGiftPlaybackEntry, preview: boolean): GiftRound => {
       const { order } = entry;
@@ -97,48 +97,47 @@ export function RoomGiftPlayback(props: Props) {
       return;
     }
     completed.current = rememberRound(completed.current, completionKey, index);
-    // 特效完成记录覆盖整笔数量；麦下对象没有弹道，也不能在确认回包时重播浮现。
+    // 特效完成记录覆盖整笔数量；无素材又无弹道时整笔直接完成，避免空转数百轮。
     const previewCompleted = !preview && previewedEffectIds?.has(batchId);
-    if (index + 1 < count && !skipped.current.has(batchId) && !previewCompleted) {
+    const hasVisual = Boolean(round.entry.order.gift.mobileAnimationUrl) || flown.current.get(batchId) === index;
+    if (index + 1 < count && !previewCompleted && hasVisual) {
       setRounds((current) => rememberRound(current, batchId, index + 1));
     } else if (preview) {
+      if (!round.entry.order.gift.mobileAnimationUrl) {
+        onPreviewEffectFinished?.(batchId);
+      }
       onPreviewFinished?.(batchId);
     } else {
       onFinished(batchId);
     }
-  }, [onFinished, onPreviewFinished, playback, previewedEffectIds]);
+  }, [onFinished, onPreviewEffectFinished, onPreviewFinished, playback, previewedEffectIds]);
   const markStarted = useCallback((id: string) => {
     const round = playback.byId.get(id);
     if (round) {
+      flown.current = rememberRound(flown.current, round.batchId, round.index);
       onPreviewStarted?.(round.batchId);
     }
   }, [onPreviewStarted, playback]);
   const markEffectFinished = useCallback((id: string) => {
     const round = playback.byId.get(id);
-    if (round && (round.index + 1 === round.count || skipped.current.has(round.batchId))) {
+    if (round && round.index + 1 === round.count) {
       onPreviewEffectFinished?.(round.batchId);
     }
   }, [onPreviewEffectFinished, playback]);
-  const skipRemaining = useCallback((id: string) => {
-    const round = playback.byId.get(id);
-    if (round) {
-      skipped.current = rememberRound(skipped.current, round.batchId, round.index);
-    }
-  }, [playback]);
 
   return <RoomGiftPlaybackRound {...props}
     entries={playback.entries} previewEntries={playback.previews}
     previewedIds={playback.previewedIds} previewedEffectIds={playback.previewedEffectIds}
     onPreviewStarted={markStarted} onPreviewEffectFinished={markEffectFinished}
-    onPreviewFinished={onPreviewFinished ? finishRound : undefined} onFinished={finishRound} onSkipped={skipRemaining}
+    onPreviewFinished={onPreviewFinished ? finishRound : undefined} onFinished={finishRound}
   />;
 }
 
-function RoomGiftPlaybackRound({ entries, previewEntries, preparedGift, previewedIds, previewedEffectIds, onPreviewStarted, onPreviewEffectFinished, onPreviewFinished, scene, viewport, onFinished, onSkipped, ...props }: Props & { onSkipped: (id: string) => void }) {
+function RoomGiftPlaybackRound({ entries, previewEntries, preparedGift, previewedIds, previewedEffectIds, onPreviewStarted, onPreviewEffectFinished, onPreviewFinished, scene, viewport, onFinished, ...props }: Props) {
   const [finishedEffects, setFinishedEffects] = useState<ReadonlySet<string>>(() => new Set());
   const [effectPlayback, setEffectPlayback] = useState<{ id: string; started: boolean }>();
   const effectQueue = [...(previewEntries ?? []), ...entries].filter(({ order }) => (
-    !finishedEffects.has(order.id) && !previewedEffectIds?.has(order.id)
+    Boolean(order.gift.mobileAnimationUrl) && !finishedEffects.has(order.id) && !previewedEffectIds?.has(order.id)
   ));
   // 回包及 IM 回声不能替换正在播放的预览，也不能打断其他订单的舞台。
   const playing = (effectQueue.find(({ order }) => order.id === effectPlayback?.id) ?? effectQueue[0])?.order;
@@ -170,12 +169,6 @@ function RoomGiftPlaybackRound({ entries, previewEntries, preparedGift, previewe
       }
     }
   }, [onPreviewEffectFinished, playingId, previewEntries]);
-  const skipEffect = useCallback(() => {
-    if (playingId) {
-      onSkipped(playingId);
-      finishEffect();
-    }
-  }, [finishEffect, onSkipped, playingId]);
   const finishGift = useCallback((id: string) => {
     setFinishedEffects((finished) => {
       if (!finished.has(id)) {
@@ -188,10 +181,10 @@ function RoomGiftPlaybackRound({ entries, previewEntries, preparedGift, previewe
     onFinished(id);
   }, [onFinished]);
   const effectFinished = (order: RoomGiftOrder) => (
-    finishedEffects.has(order.id) || Boolean(previewedEffectIds?.has(order.id))
+    !order.gift.mobileAnimationUrl || finishedEffects.has(order.id) || Boolean(previewedEffectIds?.has(order.id))
   );
   const waitForEffect = (order: RoomGiftOrder) => (
-    // 无动画资源不等待中央队列，弹道立即开始；订单仍等浮现和弹道都结束才清理。
+    // 无动画资源不进入中央队列，仅保留原有的收礼头像弹道。
     Boolean(order.gift.mobileAnimationUrl) && !effectFinished(order) && !(effectPlayback?.id === order.id && effectPlayback.started)
   );
   return (
@@ -210,13 +203,14 @@ function RoomGiftPlaybackRound({ entries, previewEntries, preparedGift, previewe
           waitForEffect={waitForEffect(entry.order)}
           skipFlight={previewedIds?.has(entry.order.id)}
           waitForPreview={previewEntries?.some(({ order }) => order.id === entry.order.id)}
+          onStarted={onPreviewStarted}
           onFinished={finishGift}
           {...props}
         />
       ))}
       {stageGift ? (
         <View pointerEvents="box-none" style={[styles.stage, viewport]}>
-          <GiftAnimation gift={stageGift} active={Boolean(playing)} scene={scene} onStarted={startEffect} onFinished={finishEffect} onSkip={skipEffect} />
+          <GiftAnimation gift={stageGift} active={Boolean(playing)} scene={scene} onStarted={startEffect} onFinished={finishEffect} />
         </View>
       ) : null}
     </>

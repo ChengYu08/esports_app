@@ -1,6 +1,7 @@
 import { fetchRoomGiftRecords, nextGiftPage, type RoomGiftOrder, type RoomGiftRecipient } from "@/features/gift/gift.api";
 import { useRoomGifts } from "@/features/gift/use-room-gifts";
 import { useRoomGiftPreview } from "@/features/gift/use-room-gift-preview";
+import { useGiftPreload } from "@/features/gift/use-gift-preload";
 import { useAuthStore } from "@esports/auth";
 import { ChevronRight16Regular, Dismiss24Regular, Gift20Regular } from "@fluentui/react-native-icons";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -298,6 +299,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
   const [giftPlayback, setGiftPlayback] = useState<RoomGiftPlaybackEntry[]>([]);
   const giftPanelRef = useRef<PrivateGiftSheetHandle>(null);
   const giftOriginRef = useRef<View>(null);
+  const { foreground: giftForeground, warmGift: idleGift } = useGiftPreload({ active: isGiftVisible, token: token ?? "", shopType: "ROOM", scopeKey: giftRoomKey });
   const giftPreview = useRoomGiftPreview(isGiftVisible && giftRoomKey ? `${giftRoomKey}:${selfUserId}` : "", giftOriginRef);
   const giftButtonRef = useRef<View>(null);
   const giftSeats = useRef(new Map<string, View>());
@@ -884,6 +886,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
             <Animated.View pointerEvents="none" style={[styles.underline, tabIndicatorStyle]} />
           </View>
           <View style={styles.feed} onLayout={measureGiftFeed}>
+            {/* PagerView 8 会直接读取子节点 props；未就绪时用空数组移除礼物页，不能传 null。 */}
             <AnimatedPagerView key={giftRoomKey} ref={tabPagerRef} style={styles.pager} initialPage={tab === "gifts" ? 2 : tab === "orders" ? 1 : 0} onPageScroll={onTabPagerScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>} onPageSelected={(event) => setTab(event.nativeEvent.position === 2 ? "gifts" : event.nativeEvent.position === 1 ? "orders" : "chat")}>
               <View style={styles.pagerPage} collapsable={false}>
                 <FlatList ref={listRef} onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; if (nearBottom.current && hasNewMessages) { setHasNewMessages(false); } }} onContentSizeChange={() => { if (nearBottom.current) { listRef.current?.scrollToEnd({ animated: false }); } }} style={styles.messages} data={chatFeed} keyExtractor={(item) => item.id} ListHeaderComponent={<><View onLayout={measureGiftComboAnchor} style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>官方不会以任何名义引导线下交易、索要账号密码或验证码，请仅在平台内完成支付。</Text></View>{room.notice?.trim() ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => { if ("giftNotice" in item) { return <View style={styles.giftFeedRow}><ChannelGiftNoticeCard notice={item.giftNotice} /></View>; } const sender = messageSenderInfo(item, memberById); return <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: sender.nickname, avatar: sender.avatar, roleCode: sender.roleCode })}><Image source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} /></Pressable> : <Image source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.messageAvatar} />}<View style={styles.messageBody}><View style={styles.messageName}>{(() => { const color = sender.roleCode ? ROLE_TAG_COLORS[sender.roleCode] : undefined; return sender.roleName && color ? <View style={[styles.roleTag, { backgroundColor: color.bg }]}><Text style={[styles.roleTagText, { color: color.text }]}>{sender.roleName}</Text></View> : null; })()}<Text numberOfLines={1} style={styles.messageNameText}>{sender.nickname}</Text></View><View style={item.orderInviteId ? undefined : [styles.bubble, styles.bubbleHug]}>{item.orderInviteId && orderById.get(String(item.orderInviteId)) ? <RoomOrderNoticeCard invite={orderById.get(String(item.orderInviteId))!} canCancelOrder={canDispatchOrder} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} canCancelOrder={canDispatchOrder} orderInviteId={item.orderInviteId} token={token} /> : item.imageUrl ? <Pressable accessibilityLabel="查看图片" onPress={() => openMessageImage(String(item.imageUrl))}><Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /></Pressable> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>; } } />
@@ -902,7 +905,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
                   loading={giftRecords.isLoading}
                   failed={giftRecords.isError}
                 />
-              </View> : null}
+              </View> : []}
             </AnimatedPagerView>
           </View>
           {error || (tab === "orders" && orderError) ? <Text style={styles.error}>{error || orderError}</Text> : null}
@@ -933,7 +936,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
                 initialRecipient={giftPanel.recipient}
                 initialRecipientOnMic={giftPanel.onMic}
                 visible={giftPanelVisible}
-                active={giftPanelVisible && isGiftVisible && !voiceSettingsVisible && !micOfferVisible}
+                active={giftPanelVisible && giftForeground && !voiceSettingsVisible && !micOfferVisible}
                 token={token}
                 onClose={closeGiftPanel}
                 onRecharge={openGiftRecharge}
@@ -1006,11 +1009,11 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
               latestGiftAt={Math.max(roomGiftOrders.at(-1)?.sentAt ?? 0, pendingGiftOrders.at(-1)?.sentAt ?? 0)}
             />
           ) : null}
-          {giftRoomKey && isGiftVisible ? (
+          {giftRoomKey && giftForeground ? (
             <RoomGiftPlayback
               entries={giftPlayback}
               previewEntries={giftPreview.entries}
-              preparedGift={giftPreview.preparedGift}
+              preparedGift={giftPreview.preparedGift ?? idleGift}
               previewedIds={giftPreview.ids}
               previewedEffectIds={giftPreview.effectIds}
               onPreviewStarted={giftPreview.markStarted}

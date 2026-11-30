@@ -1,6 +1,7 @@
 import type { RoomGiftOrder } from "@/features/gift/gift.api";
 import { useRoomGifts } from "@/features/gift/use-room-gifts";
 import { useRoomGiftPreview } from "@/features/gift/use-room-gift-preview";
+import { useGiftPreload } from "@/features/gift/use-gift-preload";
 import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
 import type { PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
 import { RoomGiftPlayback, measureGiftPoint, type RoomGiftPlaybackEntry } from "@/features/gift/components/RoomGiftPlayback";
@@ -355,6 +356,7 @@ export default function VoiceRoomScreen() {
   const roomTitle = room?.roomName || "语聊房";
   const roomGiftKey = roomId && room && room.roomType !== "CHANNEL" ? `${roomId}:${room.roomVersion}` : "";
   const canOpenRoomGift = Boolean(roomGiftKey && currentUser?.id && accessToken);
+  const { foreground: giftForeground, warmGift: idleGift } = useGiftPreload({ active: isFocused && canOpenRoomGift, token: accessToken ?? "", shopType: "ROOM", scopeKey: roomGiftKey });
   const giftPreview = useRoomGiftPreview(isFocused && canOpenRoomGift ? `${roomGiftKey}:${currentUser?.id}` : "", giftOriginRef);
   const roomGiftVisible = canOpenRoomGift && openedRoomGift?.roomKey === roomGiftKey;
   const roomGiftEntries = giftPlayback?.roomKey === roomGiftKey ? giftPlayback.entries : EMPTY_GIFT_PLAYBACK;
@@ -1362,7 +1364,7 @@ export default function VoiceRoomScreen() {
             members={members}
             initialRecipientId={openedRoomGift?.recipientId}
             bottomInset={insets.bottom}
-            active={isFocused && !leaving && !exitDialogVisible && !memberSheetVisible}
+            active={giftForeground && !leaving && !exitDialogVisible && !memberSheetVisible}
             token={accessToken}
             onClose={closeRoomGift}
             onRecharge={openRoomGiftRecharge}
@@ -1404,12 +1406,12 @@ export default function VoiceRoomScreen() {
             onSelectCompanion={openSelectCompanion}
           />
         )}
-        {canOpenRoomGift && isFocused && (roomGiftVisible || roomGiftEntries.length > 0 || giftPreview.entries.length > 0) ? (
+        {canOpenRoomGift && giftForeground && (roomGiftVisible || idleGift || roomGiftEntries.length > 0 || giftPreview.entries.length > 0) ? (
           <RoomGiftPlayback
             key={`gift-playback:${roomGiftKey}`}
             entries={roomGiftEntries}
             previewEntries={giftPreview.entries}
-            preparedGift={giftPreview.preparedGift}
+            preparedGift={giftPreview.preparedGift ?? idleGift}
             previewedIds={giftPreview.ids}
             previewedEffectIds={giftPreview.effectIds}
             onPreviewStarted={giftPreview.markStarted}

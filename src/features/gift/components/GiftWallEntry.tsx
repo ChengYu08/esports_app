@@ -1,0 +1,59 @@
+import { useAuthStore } from "@esports/auth";
+import { useQuery } from "@tanstack/react-query";
+import { Image } from "expo-image";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+
+import { fetchGiftWall } from "../gift.api";
+
+const flower = require("../../../../assets/gift/gift-wall-flower.png");
+
+/** 账号卡片的礼物墙入口，与个人主页共用查询缓存和点亮数量口径。 */
+export function GiftWallEntry({ userId, active, onPress }: {
+  userId: string;
+  active: boolean;
+  onPress: () => void;
+}) {
+  const token = useAuthStore((state) => state.accessToken);
+  const wall = useQuery({
+    queryKey: ["gift", "wall", userId, token],
+    queryFn: ({ signal }) => fetchGiftWall(userId, token, signal),
+    enabled: active && Boolean(userId),
+    // 每次重新打开都刷新，避免沿用全局缓存时效而漏掉刚收到的礼物。
+    staleTime: 0,
+  });
+  // 列表包含已点亮的历史礼物，按实际可见项统计，避免与主页展示不一致。
+  const summary = wall.data
+    ? `点亮 ${wall.data.gifts.filter((item) => item.lit).length}/${wall.data.gifts.length}`
+    : wall.isError ? "加载失败，点击重试" : "加载中…";
+  const retry = !wall.data && wall.isError;
+
+  function handlePress() {
+    if (retry) {
+      wall.refetch();
+      return;
+    }
+    onPress();
+  }
+
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={retry ? "重试加载礼物墙" : "查看礼物墙"} onPress={handlePress} style={styles.entry}>
+      <View style={styles.icon}>
+        <Image source={flower} style={styles.flower} contentFit="contain" />
+      </View>
+      <View style={styles.copy}>
+        <Text style={styles.title}>礼物墙</Text>
+        <Text numberOfLines={1} style={styles.summary}>{summary}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  entry: { flexDirection: "row", alignItems: "center", gap: 4, padding: 12, borderRadius: 8, backgroundColor: "#F5F6F7" },
+  icon: { width: 40, height: 40, borderRadius: 8, overflow: "hidden", alignItems: "center", justifyContent: "center" },
+  // 保留设计中原图的裁切比例，使用原始位图保证高密度屏清晰度。
+  flower: { width: 49.904, height: 49.904, flexShrink: 0 },
+  copy: { flex: 1, minWidth: 0 },
+  title: { color: "#0D0D0F", fontSize: 14, lineHeight: 22, fontWeight: "500" },
+  summary: { color: "#656566", fontSize: 12, lineHeight: 18 },
+});
