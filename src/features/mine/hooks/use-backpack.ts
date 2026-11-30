@@ -23,6 +23,7 @@ export type BackpackListStatus = "loading" | "error" | "relogin" | "ready";
  */
 export function useBackpackList(): {
   status: BackpackListStatus;
+  fetching: boolean;
   items: BackpackItem[];
   error: string;
   reload: () => void;
@@ -55,6 +56,7 @@ export function useBackpackList(): {
 
   return {
     status,
+    fetching: query.isFetching,
     items: query.data ?? [],
     error: query.error instanceof Error ? query.error.message : "背包加载失败",
     reload,

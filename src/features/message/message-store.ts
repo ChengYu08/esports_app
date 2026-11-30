@@ -51,9 +51,11 @@ import {
 import {
   getSystemConversationTitle,
   isSystemConversationId,
+  isPlatformNotificationConversationId,
   normalizeSystemConversationId,
 } from './system-conversations';
 import { dispatchInAppNotification } from './notification-hub';
+import { parsePropGrantNotification } from './prop-grant-notification';
 
 export type MessageConnectionState = 'idle' | 'connecting' | 'ready' | 'unavailable' | 'error';
 
@@ -283,6 +285,9 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
           preview: preview || '新消息',
           avatar: normalizedConversation.avatar,
           isSystem: isSystemConversationId(normalizedPeerId),
+          propGrant: isPlatformNotificationConversationId(normalizedPeerId) && message.kind === 'markdown'
+            ? parsePropGrantNotification(message.text) ?? undefined
+            : undefined,
         });
       }
       set((state) => {

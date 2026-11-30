@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -40,11 +40,27 @@ const DEFAULT_CATEGORY: BackpackPropType = "CARD";
  */
 export default function MyBackpackScreen() {
   const insets = useSafeAreaInsets();
+  const { propName } = useLocalSearchParams<{ propName?: string }>();
   const list = useBackpackList();
   const wear = useBackpackWear();
-  const [category, setCategory] = useState<BackpackPropType>(
-    CATEGORY_TABS[0]?.key ?? DEFAULT_CATEGORY,
-  );
+  const [selectedCategory, setCategory] = useState<BackpackPropType | null>(null);
+  const matches = typeof propName === "string" ? list.items.filter((item) => item.name === propName) : [];
+  const types = [...new Set(matches.map((item) => item.propType))];
+  const categoryFound = types.length === 1 && CATEGORY_TABS.some((tab) => tab.key === types[0]);
+  const matchedCategory = categoryFound ? types[0] : DEFAULT_CATEGORY;
+  const category = selectedCategory ?? matchedCategory;
+  const resolvingCategory = Boolean(propName) && selectedCategory === null && (list.status === "loading" || list.fetching);
+  useEffect(() => {
+    if (typeof propName !== "string" || selectedCategory !== null || list.fetching || list.status !== "ready") {
+      return;
+    }
+    // 在数据首次加载后固定目标页签，后续刷新不重置用户选择
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCategory(matchedCategory);
+    if (!categoryFound) {
+      showToast("无法确定道具分类，请在背包中查看");
+    }
+  }, [propName, selectedCategory, list.fetching, list.status, matchedCategory, categoryFound]);
   const [activeItem, setActiveItem] = useState<BackpackItem | null>(null);
   // 弹层开合单独用状态控制：关闭后退场动画期间继续保留 activeItem，避免内容闪空
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -199,14 +215,14 @@ export default function MyBackpackScreen() {
         }
       />
       <View style={styles.editLayout}>
-        <BackpackPager options={CATEGORY_TABS} value={category} onChange={selectCategory} scrollEnabled={!editing && !applying} renderPage={(pageCategory) => {
+        {resolvingCategory ? <BackpackFeedback message="正在加载道具…" loading /> : <BackpackPager options={CATEGORY_TABS} value={category} onChange={selectCategory} scrollEnabled={!editing && !applying} renderPage={(pageCategory) => {
           const hasContent = list.status === "ready" && filterBackpackByType(list.items, pageCategory).length > 0;
           return (
             <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, { paddingBottom: hasContent ? insets.bottom + 16 : insets.bottom }]} showsVerticalScrollIndicator={false}>
               {renderBody(pageCategory)}
             </ScrollView>
           );
-        }} />
+        }} />}
         {editing ? <BackpackBadgeEditBar busy={applying} onCancel={cancelEdit} onFinish={editor.finish} /> : null}
       </View>
       <BackpackWearSheet

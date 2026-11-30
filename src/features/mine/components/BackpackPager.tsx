@@ -15,7 +15,8 @@ export function BackpackPager<T extends string>({ options, value, onChange, rend
   scrollEnabled?: boolean;
 }) {
   const pager = useRef<PagerView>(null);
-  const progress = useSharedValue(0);
+  const initialIndex = Math.max(0, options.findIndex((option) => option.key === value));
+  const progress = useSharedValue(initialIndex);
   const onPageScroll = useEvent<{ eventName: string; position: number; offset: number }>((event) => {
     "worklet";
     if (event.eventName.endsWith("onPageScroll")) {
@@ -33,7 +34,7 @@ export function BackpackPager<T extends string>({ options, value, onChange, rend
           pager.current?.setPage(index);
         }
       }} />
-      <AnimatedPager ref={pager} style={{ flex: 1 }} initialPage={Math.max(0, options.findIndex((option) => option.key === value))} scrollEnabled={scrollEnabled} onPageScroll={onPageScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>} onPageSelected={(event) => {
+      <AnimatedPager ref={pager} style={{ flex: 1 }} initialPage={initialIndex} scrollEnabled={scrollEnabled} onPageScroll={onPageScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>} onPageSelected={(event) => {
         const option = options[event.nativeEvent.position];
         if (option) {
           onChange(option.key);

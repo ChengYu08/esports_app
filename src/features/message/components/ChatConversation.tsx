@@ -50,6 +50,8 @@ import { resolveChannelInviteTarget } from "@/features/channel/channel-invite";
 import { leaveActiveRoomForChannelInvite } from "@/features/channel/channel-invite-entry";
 import { CsInviteCard } from "./CsInviteCard";
 import { AfterSaleOrderCard, type TransferManageTarget } from "./AfterSaleOrderCard";
+import { PropGrantCard } from "./PropGrantCard";
+import { parsePropGrantNotification } from "../prop-grant-notification";
 import { ExamNotifyCard } from "./ExamNotifyCard";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { OrderNotifyCard } from "./OrderNotifyCard";
@@ -1592,6 +1594,7 @@ const ChatBubble = memo(function ChatBubble({
   const isGifMessage = item.kind === "image" && isGifMessageImage(item.imageUrl);
   // 技能考核平台通知：按标题识别，命中后渲染设计稿卡片（未通过附「去查看」按钮）
   const examNotify = item.kind === "markdown" ? parseExamNotifyCard(item.text) : null;
+  const propGrant = isPlatformNotification && item.kind === "markdown" ? parsePropGrantNotification(item.text) : null;
   // 缩略图宽度不足以铺满气泡的物理像素时会被放大发虚，这种消息继续用原图（解码尺寸由图片库按气泡缩小）
   const isThumbnailSharpEnough = item.kind === "image"
     && !isGifMessage
@@ -1614,7 +1617,7 @@ const ChatBubble = memo(function ChatBubble({
       style={[
         styles.bubbleRow,
         item.isMine && styles.mineRow,
-        (item.kind === "orderNotify" || item.kind === "csInvite" || examNotify) &&
+        (item.kind === "orderNotify" || item.kind === "csInvite" || examNotify || propGrant) &&
           !item.isMine &&
           styles.orderNotifyMessageRow,
         isPlatformNotification && styles.platformNotificationRow,
@@ -1644,7 +1647,7 @@ const ChatBubble = memo(function ChatBubble({
           (item.kind === "roomInvite" || item.kind === "channelInvite") && styles.roomInviteBubble,
           (item.kind === "orderNotify" || item.kind === "csInvite" || item.kind === "roomOrderInvite") &&
             styles.orderNotifyBubble,
-          examNotify && styles.examNotifyBubble,
+          (examNotify || propGrant) && styles.examNotifyBubble,
           item.kind === "csInvite" && {
             maxWidth: Math.round(windowWidth * 0.68),
           },
@@ -1755,6 +1758,8 @@ const ChatBubble = memo(function ChatBubble({
             onOpenTransferManage={onOpenTransferManage} onContactTransferBuyer={onContactTransferBuyer} />
         ) : item.kind === "csInvite" ? (
           <CsInviteCard item={item} />
+        ) : propGrant ? (
+          <PropGrantCard grant={propGrant} />
         ) : item.kind === "markdown" && examNotify ? (
           <ExamNotifyCard notify={examNotify} onView={onOpenExamOrders} />
         ) : item.kind === "markdown" ? (
