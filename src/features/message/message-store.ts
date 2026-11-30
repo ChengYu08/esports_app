@@ -6,6 +6,7 @@ import {
   disconnectRongCloud,
   downloadRongImageMessage,
   getRongConversations,
+  getRongConversationSyncError,
   getRongMessages,
   initializeRongCloud,
   isRongCloudAvailable,
@@ -62,6 +63,8 @@ export type MessageAdapter = {
   /** SDK 长连接是否实际处于已连接状态（区别于 store 的 connectionState 标记） */
   isConnected?: () => boolean;
   getConversations: () => Promise<MessageConversation[]>;
+  /** 本地列表可用但远端目录尚未恢复时，保留部分列表并显示可重试状态。 */
+  getConversationSyncError?: () => string | null;
   getMessages: (peerId: string, beforeSentTime?: number) => Promise<MessageHistoryPage>;
   sendText: (peerId: string, text: string, useChatPush?: boolean) => Promise<ManagedMessage>;
   sendImage: (peerId: string, path: string, useChatPush?: boolean) => Promise<ManagedMessage>;
@@ -170,6 +173,7 @@ function createAdapter(): MessageAdapter {
     initialize: initializeRongCloud,
     isConnected: isRongCloudConnected,
     getConversations: getRongConversations,
+    getConversationSyncError: getRongConversationSyncError,
     getMessages: getRongMessages,
     sendText: sendRongText,
     sendImage: sendRongImage,
@@ -352,6 +356,7 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         throw error;
       }
       if (expectedLifecycleRevision !== lifecycleRevision) return;
+      const conversationError = adapter.getConversationSyncError?.() ?? null;
       const blockedUserIds = new Set(get().blacklistedUserIds);
       const unreadSnapshot = conversations
         .filter((conversation) => conversation.unreadCount > 0)
@@ -385,9 +390,9 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
           changed = true;
           nextById.set(incoming.id, merged);
         }
-        if (!changed && state.conversationError === null) return state;
+        if (!changed && state.conversationError === conversationError) return state;
         return {
-          conversationError: null,
+          conversationError,
           conversations: Array.from(nextById.values()).sort(
             (left, right) =>
               Number(Boolean(right.isPinned)) - Number(Boolean(left.isPinned))
