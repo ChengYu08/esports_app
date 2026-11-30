@@ -27,6 +27,7 @@ import {
 import { useAuthStore } from "@esports/auth";
 import { readLastTeenEnabled } from "@/features/mine/teen-mode-store";
 import { useSmsNotifyStatus } from "@/features/mine/hooks/use-sms-notify";
+import { useLowWeightDispatchStatus } from "@/features/mine/hooks/use-low-weight-dispatch";
 
 const backIcon = require("../../../../assets/svgs/icon-back.svg");
 const arrowIcon = require("../../../../assets/svgs/mine-arrow-right.svg");
@@ -63,6 +64,7 @@ export default function BasicSettingsScreen() {
 
   // 提前预热短信通知开关缓存，进入消息通知页时无需再等待加载
   useSmsNotifyStatus();
+  useLowWeightDispatchStatus();
 
   // 缓存大小要递归遍历整个缓存目录（同步调用），不能放在渲染期执行；
   // 等进入本页的转场动画结束后再计算，避免卡住首帧

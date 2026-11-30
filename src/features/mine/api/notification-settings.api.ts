@@ -39,3 +39,22 @@ export async function updateSmsNotifySwitch(
     throw new Error(response.info || "短信通知设置保存失败");
   }
 }
+
+/** 查询低权重技能派单开关。 */
+export async function fetchLowWeightDispatchStatus(token: string, signal?: AbortSignal): Promise<0 | 1> {
+  const response = await apiClient<ApiEnvelope<unknown>>("/client/v1/userExtend/lowWeightDispatch/status", { token, signal });
+  if (response.code !== "SUCCESS" || (response.data !== 0 && response.data !== 1)) {
+    throw new Error(response.info || "低权重技能派单设置加载失败");
+  }
+  return response.data;
+}
+
+/** 保存低权重技能派单开关。 */
+export async function updateLowWeightDispatchSwitch(token: string, enabled: boolean): Promise<void> {
+  const response = await apiClient<ApiEnvelope<unknown>>("/client/v1/userExtend/lowWeightDispatch/switch", {
+    token, method: "POST", body: { enabled: enabled ? 1 : 0 },
+  });
+  if (response.code !== "SUCCESS") {
+    throw new Error(response.info || "低权重技能派单设置保存失败");
+  }
+}
