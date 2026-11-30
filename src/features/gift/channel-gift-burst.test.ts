@@ -9,23 +9,36 @@ function harness(balance = 10000) {
   let sequence = 0;
   const execute = vi.fn<(batch: ChannelGiftClick) => Promise<ChannelGiftBatchResult>>().mockResolvedValue({ status: "success" });
   const notify = vi.fn();
-  const sender = createChannelGiftBurst({ requestNo: () => `request-${++sequence}`, execute, notify, changed: vi.fn() });
+  const pending = vi.fn();
+  const sender = createChannelGiftBurst({
+    requestNo: () => `request-${++sequence}`, execute, notify, changed: vi.fn(),
+    pendingChanged: (batches) => pending(batches.map(({ requestNo, quantity }) => ({ requestNo, quantity }))),
+  });
   sender.configure(channelGiftContext(click), true, balance);
-  return { sender, execute, notify };
+  return { sender, execute, notify, pending };
 }
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-it("连续点击按300ms停顿合并，数量按每人计且仅发起一次请求", async () => {
-  const { sender, execute } = harness();
+it("持续点击会实时更新待确认数量，每 300ms 封批发送", async () => {
+  const { sender, execute, pending } = harness();
+  sender.enqueue(click);
+  await vi.advanceTimersByTimeAsync(100);
+  sender.enqueue(click);
+  await vi.advanceTimersByTimeAsync(100);
+  sender.enqueue(click);
+  expect(pending).toHaveBeenLastCalledWith([{ requestNo: "request-1", quantity: 30 }]);
+  expect(execute).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(execute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ quantity: 30, requestNo: "request-1" }));
   sender.enqueue(click);
   await vi.advanceTimersByTimeAsync(200);
   sender.enqueue(click);
-  await vi.advanceTimersByTimeAsync(299);
-  expect(execute).not.toHaveBeenCalled();
-  await vi.advanceTimersByTimeAsync(1);
-  expect(execute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ quantity: 20, requestNo: "request-1" }));
+  await vi.advanceTimersByTimeAsync(100);
+  expect(execute).toHaveBeenCalledTimes(2);
+  expect(execute).toHaveBeenLastCalledWith(expect.objectContaining({ quantity: 20, requestNo: "request-2" }));
+  expect(pending).toHaveBeenLastCalledWith([]);
 });
 
 it("请求进行中继续点击排队，保持批次快照且不并发扣款", async () => {

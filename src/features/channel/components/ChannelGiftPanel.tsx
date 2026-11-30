@@ -1,11 +1,11 @@
 import { Couch24Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
-import { useEffect, useState, type Ref } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type View as NativeView } from "react-native";
 
+import { GiftRecipientLeftPrompt } from "@/features/gift/components/GiftRecipientLeftPrompt";
 import { PrivateGiftSheet, type PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
 import type { RoomGiftOrder, RoomGiftRecipient, ShopGift } from "@/features/gift/gift.api";
-import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { showToast } from "@/shared/ui/app-toast";
 import { channelGiftRecipients, MAX_CHANNEL_GIFT_RECIPIENTS, toggleChannelGiftMicGroup } from "../channel-gift-recipients";
 
@@ -21,6 +21,7 @@ type Props = {
   micRecipients: RoomGiftRecipient[];
   members: RoomGiftRecipient[];
   initialRecipient?: RoomGiftRecipient;
+  initialRecipientOnMic?: boolean;
   visible: boolean;
   active: boolean;
   token: string;
@@ -29,22 +30,37 @@ type Props = {
   onSendStart?: (order: RoomGiftOrder) => (() => void) | undefined;
   onPrepare?: (gift?: ShopGift) => void;
   onSent: (order: RoomGiftOrder) => void;
+  onPendingOrders?: (orders: RoomGiftOrder[]) => void;
 };
 
 export function ChannelGiftPanel({
-  ref, giftOriginRef, roomId, roomVersion, sender, micRecipients, members, initialRecipient,
-  visible, active, token, onClose, onRecharge, onSendStart, onSent, onPrepare,
+  ref, giftOriginRef, roomId, roomVersion, sender, micRecipients, members, initialRecipient, initialRecipientOnMic,
+  visible, active, token, onClose, onRecharge, onSendStart, onSent, onPrepare, onPendingOrders,
 }: Props) {
   // 工具栏默认不选人；成员卡入口追加选中本人，关闭面板后保留已有选择。
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [memberLeft, setMemberLeft] = useState(false);
-  const people = channelGiftRecipients(members, micRecipients, sender.userId);
+  if (!visible && memberLeft) {
+    setMemberLeft(false);
+  }
+  const presetId = initialRecipient?.userId;
+  const previousPresetId = useRef(presetId);
+  const roomPeople = channelGiftRecipients(members, micRecipients, sender.userId);
+  const micIdSet = new Set(micRecipients.map(({ userId }) => userId));
+  const onMic = roomPeople.filter(({ userId }) => micIdSet.has(userId));
+  const micIds = onMic.map(({ userId }) => userId);
+  // 麦下成员只能由本次资料卡入口预填，工具栏重开时只展示麦上成员。
+  const offMicPreset = presetId && !initialRecipientOnMic && !micIdSet.has(presetId)
+    ? roomPeople.find(({ userId }) => userId === presetId)
+    : undefined;
+  const people = offMicPreset ? [...onMic, offMicPreset] : onMic;
   const validIds = new Set(people.map(({ userId }) => userId));
-  const micIds = [...new Set(micRecipients.map(({ userId }) => userId))].filter((id) => validIds.has(id));
+  const roomIds = new Set(roomPeople.map(({ userId }) => userId));
   const recipients = people.filter(({ userId }) => selectedIds.includes(userId));
   const fullMic = micIds.length > 0 && micIds.every((id) => selectedIds.includes(id));
   const removed = selectedIds.filter((id) => !validIds.has(id));
   const removedKey = removed.join(",");
+  const recipientLeftRoom = removed.some((id) => !roomIds.has(id));
 
   useEffect(() => {
     if (!initialRecipient || initialRecipient.userId === sender.userId) {
@@ -57,16 +73,22 @@ export function ChannelGiftPanel({
   }, [initialRecipient, sender.userId]);
 
   useEffect(() => {
+    const sameEntry = previousPresetId.current === presetId;
+    previousPresetId.current = presetId;
     if (!removedKey) {
       return;
     }
     const frame = requestAnimationFrame(() => {
       const ids = new Set(removedKey.split(","));
       setSelectedIds((current) => current.filter((id) => !ids.has(id)));
-      setMemberLeft(true);
+      if (visible && recipientLeftRoom) {
+        setMemberLeft(true);
+      } else if (visible && sameEntry) {
+        showToast("收礼人已下麦，请重新确认赠送对象");
+      }
     });
     return () => cancelAnimationFrame(frame);
-  }, [removedKey]);
+  }, [presetId, recipientLeftRoom, removedKey, visible]);
 
   function toggleRecipient(id: string) {
     if (!selectedIds.includes(id) && selectedIds.length >= MAX_CHANNEL_GIFT_RECIPIENTS) {
@@ -135,17 +157,9 @@ export function ChannelGiftPanel({
         senderName={sender.nickname}
         onClose={onClose}
         onRecharge={onRecharge}
-        room={{ roomId, roomVersion, source: initialRecipient ? "ROOM_MEMBER_CARD" : "ROOM_BAR", channel: true, senderAvatar: sender.avatar, recipients, recipientBar, bottomInset: 0, giftOriginRef, onSendStart, onSent, onPrepare }}
+        room={{ roomId, roomVersion, source: initialRecipient ? "ROOM_MEMBER_CARD" : "ROOM_BAR", channel: true, senderAvatar: sender.avatar, recipients, recipientBar, bottomInset: 0, giftOriginRef, onSendStart, onSent, onPrepare, onPendingOrders }}
       />
-      <AppPrompt
-        visible={active && memberLeft}
-        title="成员已离房"
-        message="成员已离开房间，请重新确认赠送对象"
-        confirmText="确认"
-        cancelText="取消"
-        onConfirm={() => setMemberLeft(false)}
-        onCancel={onClose}
-      />
+      <GiftRecipientLeftPrompt visible={active && memberLeft} onDismiss={() => setMemberLeft(false)} />
     </KeyboardAvoidingView>
   );
 }

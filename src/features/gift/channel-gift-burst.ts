@@ -14,6 +14,7 @@ export type ChannelGiftBatch = ChannelGiftClick & {
   requestNo: string;
   identity: string;
   quantityPerClick: number;
+  sentAt: number;
   retrying?: boolean;
 };
 export type ChannelGiftBatchResult = {
@@ -35,12 +36,13 @@ function cost(batch: ChannelGiftClick) {
   return batch.gift.price * batch.quantity * batch.recipients.length;
 }
 
-/** 频道连续点击停顿 300ms 后按批次发送；余额预留、幂等重试与房间生命周期集中管理。 */
+/** 连续点击每 300ms 封批，保持串行扣款、余额预留与幂等重试。 */
 export function createChannelGiftBurst(options: {
   requestNo: () => string;
   execute: (batch: ChannelGiftBatch) => Promise<ChannelGiftBatchResult>;
   notify: (message: string, recharge?: boolean) => void;
   changed: (pending: boolean) => void;
+  pendingChanged?: (batches: readonly ChannelGiftBatch[]) => void;
 }) {
   let context = "";
   let active = false;
@@ -53,7 +55,19 @@ export function createChannelGiftBurst(options: {
   let queue: ChannelGiftBatch[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const changed = () => options.changed(Boolean(collecting || current || queue.length));
+  let published = "";
+  function changed() {
+    options.changed(Boolean(collecting || current || queue.length));
+    if (!options.pendingChanged) {
+      return;
+    }
+    const batches = [current, ...queue, collecting].filter((batch): batch is ChannelGiftBatch => Boolean(batch && !batch.retrying));
+    const key = batches.map(({ requestNo, quantity }) => `${requestNo}:${quantity}`).join(",");
+    if (published !== key) {
+      published = key;
+      options.pendingChanged(batches);
+    }
+  }
   function refund(batch: ChannelGiftBatch) {
     if (available !== undefined) {
       available += cost(batch);
@@ -186,17 +200,19 @@ export function createChannelGiftBurst(options: {
         available -= cost(click);
         if (collecting) {
           collecting.quantity += click.quantity;
+          collecting.sentAt = Date.now();
         } else {
           collecting = { ...click, gift: { ...click.gift }, sender: { ...click.sender },
             recipients: click.recipients.map((person) => ({ ...person })),
-            requestNo: options.requestNo(), identity: key, quantityPerClick: click.quantity };
+            requestNo: options.requestNo(), identity: key, quantityPerClick: click.quantity, sentAt: Date.now() };
         }
       }
-      clearTimer();
       if (mode === "immediate") {
         seal();
       } else {
-        timer = setTimeout(seal, 300);
+        if (timer === undefined) {
+          timer = setTimeout(seal, 300);
+        }
         changed();
       }
     },
@@ -210,6 +226,10 @@ export function createChannelGiftBurst(options: {
       clearTimer();
       collecting = retry = current = undefined;
       queue = [];
+      if (published) {
+        published = "";
+        options.pendingChanged?.([]);
+      }
     },
   };
 }

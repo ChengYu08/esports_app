@@ -1,11 +1,14 @@
 import { Image } from "expo-image";
 import { useEffect, useState } from "react";
-import { Animated, Easing, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Animated, Easing, StyleSheet, Text, View, useWindowDimensions, type LayoutRectangle } from "react-native";
 
-import { GIFT_BUBBLE_MS, GIFT_COMBO_DISPLAY_MS, type ChannelGiftCombo, type ChannelGiftNotice } from "../channel-gift-feedback";
+import { GIFT_BUBBLE_MS, GIFT_COMBO_MS, type ChannelGiftCombo, type ChannelGiftNotice } from "../channel-gift-feedback";
 import { ChannelGiftComboBanner } from "./ChannelGiftComboBanner";
 
 const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
+const BUBBLE_HEIGHT = 40;
+const BUBBLE_TOP = 4;
+const BUBBLE_ROW_OFFSET = 3;
 
 export function ChannelGiftNoticeCard({ notice }: { notice: ChannelGiftNotice }) {
   return <GiftLine notice={notice} variant="notice" />;
@@ -28,15 +31,22 @@ function GiftLine({ notice, variant }: { notice: ChannelGiftNotice; variant: "no
 }
 
 export function ChannelGiftFeedEffects({
-  bubbles, combos, latestGiftAt, comboTop = 4,
-}: { bubbles: ChannelGiftNotice[]; combos: ChannelGiftCombo[]; latestGiftAt: number; comboTop?: number }) {
+  bubbles, combos, latestGiftAt, comboTop = 4, feedLayout, panelVisible = false,
+}: {
+  bubbles: ChannelGiftNotice[];
+  combos: ChannelGiftCombo[];
+  latestGiftAt: number;
+  comboTop?: number;
+  feedLayout: Pick<LayoutRectangle, "y" | "height">;
+  panelVisible?: boolean;
+}) {
   const [tick, setTick] = useState(() => Date.now());
   const now = Math.max(tick, latestGiftAt);
   const visibleBubbles = bubbles.filter(({ sentAt }) => now < sentAt + GIFT_BUBBLE_MS).slice(-3);
-  const visibleCombos = combos.filter(({ updatedAt }) => now < updatedAt + GIFT_COMBO_DISPLAY_MS).slice(0, 3);
+  const visibleCombos = combos.filter(({ updatedAt }) => now < updatedAt + GIFT_COMBO_MS).slice(0, 3);
   const deadline = Math.min(
     ...visibleBubbles.map(({ sentAt }) => sentAt + GIFT_BUBBLE_MS),
-    ...visibleCombos.map(({ updatedAt }) => updatedAt + GIFT_COMBO_DISPLAY_MS),
+    ...visibleCombos.map(({ updatedAt }) => updatedAt + GIFT_COMBO_MS),
   );
   useEffect(() => {
     if (!Number.isFinite(deadline)) {
@@ -46,11 +56,31 @@ export function ChannelGiftFeedEffects({
     return () => clearTimeout(timer);
   }, [deadline]);
 
+  const bubbleHeight = visibleBubbles.length
+    ? BUBBLE_TOP + BUBBLE_HEIGHT + (visibleBubbles.length - 1) * BUBBLE_ROW_OFFSET : 0;
+  // 展开送礼面板时消息区会缩短。从消息区底边往上排，保留浮窗的完整高度。
+  const bounds = panelVisible
+    ? { top: 0, height: feedLayout.y + feedLayout.height }
+    : { top: feedLayout.y, height: feedLayout.height };
   return (
-    <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={styles.effects}>
-      {visibleBubbles.map((notice, index) => <ScrollingGiftBubble key={notice.id} notice={notice} row={index} />)}
-      <View style={[styles.combos, { top: Math.max(comboTop, visibleBubbles.length > 0 ? 49 : 4) }]}>
-        {visibleCombos.map((combo) => <ChannelGiftComboBanner key={combo.id} combo={combo} />)}
+    <View
+      testID="channel-gift-effects"
+      pointerEvents="none"
+      accessible={false}
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.effects, bounds]}
+    >
+      <View testID="channel-gift-effects-stack" style={[styles.stack, panelVisible ? styles.stackBottom : styles.stackTop]}>
+        {bubbleHeight > 0 ? (
+          <View style={{ height: bubbleHeight }}>
+            {visibleBubbles.map((notice, index) => <ScrollingGiftBubble key={notice.id} notice={notice} row={index} />)}
+          </View>
+        ) : null}
+        {visibleCombos.length > 0 ? (
+          <View style={[styles.combos, { marginTop: panelVisible ? 4 : Math.max(4, comboTop - bubbleHeight) }]}>
+            {visibleCombos.map((combo) => <ChannelGiftComboBanner key={combo.id} combo={combo} />)}
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -69,8 +99,8 @@ function ScrollingGiftBubble({ notice, row }: { notice: ChannelGiftNotice; row: 
     return () => animation.stop();
   }, [notice.sentAt, progress]);
   return (
-    <Animated.View style={[styles.scrolling, {
-      top: 4 + row * 3,
+    <Animated.View testID="channel-gift-bubble" style={[styles.scrolling, {
+      top: BUBBLE_TOP + row * BUBBLE_ROW_OFFSET,
       maxWidth: width - 32,
       opacity: progress.interpolate({ inputRange: [0, 0.14, 0.9, 1], outputRange: [0, 1, 1, 0] }),
       transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [-width, width] }) }],
@@ -90,7 +120,10 @@ const styles = StyleSheet.create({
   recipient: { flexShrink: 1, color: "#FF6B86", fontSize: 13, lineHeight: 20 },
   icon: { width: 26, height: 26 },
   count: { color: "#FE1F4C", fontSize: 16, fontWeight: "700", lineHeight: 21 },
-  effects: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, overflow: "hidden" },
-  scrolling: { position: "absolute", left: 16, minHeight: 40, justifyContent: "center", backgroundColor: "#38343BF5", borderRadius: 8, paddingHorizontal: 8 },
-  combos: { position: "absolute", left: 16, right: 16, gap: 5 },
+  effects: { position: "absolute", left: 0, right: 0, overflow: "hidden" },
+  stack: { position: "absolute", left: 0, right: 0 },
+  stackTop: { top: 0 },
+  stackBottom: { bottom: 4 },
+  scrolling: { position: "absolute", left: 16, minHeight: BUBBLE_HEIGHT, justifyContent: "center", backgroundColor: "#38343BF5", borderRadius: 8, paddingHorizontal: 8 },
+  combos: { marginHorizontal: 16, gap: 5 },
 });

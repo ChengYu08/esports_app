@@ -4,8 +4,8 @@ import { StyleSheet, Text, View } from "react-native";
 export type WalletTransaction = {
   id: string;
   amount: number | null;
-  title: string;
   type: string;
+  sourceInfo?: string;
   balanceAfter?: number | string | null;
   orderId?: string;
   timestamp: string;
@@ -19,7 +19,7 @@ export function WalletTransactionCard({ entry, unit }: { entry: WalletTransactio
     <View style={styles.card}>
       <View style={styles.section}>
         <View style={styles.row}>
-          <Text style={styles.label} numberOfLines={1}>{entry.title}</Text>
+          <Text style={styles.label}>金额变化</Text>
           <View style={styles.amountGroup}>
             <Text style={[styles.amount, amountColor]}>{amountText}</Text>
             <Text style={[styles.unit, amountColor]}>{unit}</Text>
@@ -27,6 +27,7 @@ export function WalletTransactionCard({ entry, unit }: { entry: WalletTransactio
         </View>
         {entry.balanceAfter != null ? <LedgerRow label={`剩余${unit}`} value={String(entry.balanceAfter)} /> : null}
         <LedgerRow label="类型" value={entry.type} />
+        <LedgerRow label="来源信息" value={entry.sourceInfo || "-"} />
       </View>
       <View style={styles.divider} />
       <View style={styles.section}>

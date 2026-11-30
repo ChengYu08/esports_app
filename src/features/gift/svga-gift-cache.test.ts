@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./svga-gift-document", () => ({ createSvgaGiftDocument: (data: string) => `<html>${data}</html>` }));
+const { openDisk } = vi.hoisted(() => ({ openDisk: vi.fn() }));
+vi.mock("./svga-gift-disk-cache", () => ({ openSvgaDiskCache: openDisk }));
 let cache: typeof import("./svga-gift-cache");
 const fetchResource = vi.fn();
 const readResource = vi.fn();
@@ -14,6 +16,7 @@ function response(data = "c3ZnYQ==") {
 beforeEach(async () => {
   vi.resetModules();
   vi.useFakeTimers();
+  openDisk.mockReset().mockResolvedValue(undefined);
   fetchResource.mockReset().mockResolvedValue(response());
   readResource.mockClear();
   closeResource.mockClear();
@@ -42,6 +45,7 @@ describe("SVGA 预加载与有界缓存", () => {
     cache.preloadSvgaGift(url);
     const first = cache.loadSvgaDocument(url);
     expect(cache.loadSvgaDocument(url)).toBe(first);
+    await vi.advanceTimersByTimeAsync(0);
     expect(fetchResource).toHaveBeenCalledOnce();
     resolve(response());
     await expect(first).resolves.toBe("<html>c3ZnYQ==</html>");
@@ -54,6 +58,27 @@ describe("SVGA 预加载与有界缓存", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("超出内存上限的素材写盘，后续播放命中磁盘且可清除无效素材", async () => {
+    const base64 = "AAAA".repeat(4 * 1024 * 1024);
+    let stored: string | undefined;
+    const disk = {
+      read: vi.fn(async () => stored),
+      write: vi.fn((data: string) => { stored = data; }),
+      remove: vi.fn(() => { stored = undefined; }),
+    };
+    openDisk.mockResolvedValue(disk);
+    fetchResource.mockResolvedValue(response(base64));
+    expect((await cache.loadSvgaDocument(url)).length).toBeGreaterThan(base64.length);
+    expect(cache.getCachedSvgaDocument(url)).toBeUndefined();
+    await cache.loadSvgaDocument(url);
+    expect(disk.write).toHaveBeenCalledOnce();
+    expect(fetchResource).toHaveBeenCalledOnce();
+    await cache.discardSvgaDocument(url);
+    expect(disk.remove).toHaveBeenCalledOnce();
+    await cache.loadSvgaDocument(url);
+    expect(fetchResource).toHaveBeenCalledTimes(2);
+  });
+
   it("下载失败不会污染缓存，实际播放可重新请求", async () => {
     fetchResource.mockRejectedValueOnce(new Error("网络失败"));
     await expect(cache.loadSvgaDocument(url)).rejects.toThrow("网络失败");
@@ -62,11 +87,11 @@ describe("SVGA 预加载与有界缓存", () => {
     expect(fetchResource).toHaveBeenCalledTimes(2);
   });
 
-  it("五秒超时终止下载并释放请求，随后可重试", async () => {
+  it("二十秒超时终止下载并释放请求，随后可重试", async () => {
     fetchResource.mockImplementationOnce(() => new Promise(() => {}));
     const request = cache.loadSvgaDocument(url);
     const rejected = expect(request).rejects.toThrow("下载超时");
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(20_000);
     await rejected;
     expect(fetchResource.mock.calls[0][1].signal.aborted).toBe(true);
     await expect(cache.loadSvgaDocument(url)).resolves.toContain("c3ZnYQ==");
@@ -93,10 +118,12 @@ describe("SVGA 预加载与有界缓存", () => {
     cache.preloadSvgaGift("https://example.test/1.svga");
     cache.preloadSvgaGift("https://example.test/2.svga");
     cache.preloadSvgaGift(url);
+    await vi.advanceTimersByTimeAsync(0);
     expect(fetchResource).toHaveBeenCalledTimes(2);
     const playing = expect(cache.loadSvgaDocument(url)).rejects.toThrow("下载超时");
+    await vi.advanceTimersByTimeAsync(0);
     expect(fetchResource).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(20_000);
     await playing;
   });
 

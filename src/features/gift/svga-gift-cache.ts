@@ -1,6 +1,7 @@
+import { openSvgaDiskCache } from "./svga-gift-disk-cache";
 import { createSvgaGiftDocument } from "./svga-gift-document";
 
-const DOWNLOAD_TIMEOUT_MS = 5000;
+const DOWNLOAD_TIMEOUT_MS = 20_000;
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_CACHED_DOCUMENTS = 4;
 const MAX_CACHED_CHARACTERS = 12 * 1024 * 1024;
@@ -35,15 +36,15 @@ function cacheDocument(url: string, html: string) {
   }
 }
 
-async function downloadDocument(url: string, signal: AbortSignal) {
-  // 使用原生下载和内存缓存，连续赠送复用素材，播放不依赖 CDN 跨域配置。
+async function downloadBase64(url: string, signal: AbortSignal) {
+  // 使用原生下载，播放不依赖 CDN 跨域配置。
   const response = await fetch(url, { signal, credentials: "omit" });
   if (!response.ok) {
     throw new Error("礼物动效下载失败");
   }
   const blob = await response.blob();
   try {
-    const base64 = await new Promise<string>((resolve, reject) => {
+    return await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(reader.error);
       reader.onload = () => {
@@ -56,10 +57,28 @@ async function downloadDocument(url: string, signal: AbortSignal) {
       };
       reader.readAsDataURL(blob);
     });
-    return createSvgaGiftDocument(base64);
   } finally {
     (blob as Blob & { close?: () => void }).close?.();
   }
+}
+
+async function loadDocument(url: string, signal: AbortSignal) {
+  const disk = await openSvgaDiskCache(url);
+  const cached = await disk?.read();
+  if (cached) {
+    return createSvgaGiftDocument(cached);
+  }
+  const base64 = await downloadBase64(url, signal);
+  if (!signal.aborted) {
+    disk?.write(base64);
+  }
+  return createSvgaGiftDocument(base64);
+}
+
+export async function discardSvgaDocument(url: string) {
+  documents.delete(url);
+  const disk = await openSvgaDiskCache(url);
+  disk?.remove();
 }
 
 export function loadSvgaDocument(url: string): Promise<string> {
@@ -82,7 +101,7 @@ export function loadSvgaDocument(url: string): Promise<string> {
       reject(new Error("礼物动效下载超时"));
     }, DOWNLOAD_TIMEOUT_MS);
   });
-  const request = Promise.race([downloadDocument(url, controller.signal), timeout]).then((html) => {
+  const request = Promise.race([loadDocument(url, controller.signal), timeout]).then((html) => {
     cacheDocument(url, html);
     return html;
   }).finally(() => {

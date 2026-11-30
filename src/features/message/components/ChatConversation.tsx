@@ -376,7 +376,7 @@ export function ChatConversation({
   const closeGift = useCallback(() => setGiftVisible(false), []);
   const openGiftRecharge = useCallback(() => router.push("/star-recharge"), []);
   const deferGiftEchoes = useCallback(() => messageStore.getState().deferSentGiftEchoes(conversationId), [conversationId]);
-  const { playingGift, play, finish, updateViewableGifts } = usePrivateGiftPlayback({
+  const { playingGift, playbackId, play, finish, skip, updateViewableGifts } = usePrivateGiftPlayback({
     userId,
     conversationId,
     canPlay: canSendGift && active && appStateActive && !settingsVisible && !noteVisible,
@@ -1030,7 +1030,7 @@ export function ChatConversation({
           />
         ) : null}
         {playingGift ? (
-          <GiftAnimation gift={playingGift} onFinished={finish} />
+          <GiftAnimation gift={playingGift} playbackId={playbackId} onFinished={finish} onSkip={skip} />
         ) : null}
       </View>
       {afterSalePayload ? (

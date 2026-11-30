@@ -3,10 +3,10 @@ import { Image } from "expo-image";
 import { useEffect, useMemo, useState, type ComponentProps, type Ref, type ReactNode } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { GiftRecipientLeftPrompt } from "@/features/gift/components/GiftRecipientLeftPrompt";
 import { PrivateGiftSheet, type PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
 import type { RoomGiftOrder, RoomGiftRecipient, ShopGift } from "@/features/gift/gift.api";
 import { colors } from "@/shared/theme/tokens";
-import { showToast } from "@/shared/ui/app-toast";
 
 const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
 
@@ -38,6 +38,7 @@ export function VoiceRoomGiftPanel({
   const [selection, setSelection] = useState<RoomGiftRecipient[] | null>(() => initialRecipientId
     ? recipients.filter((recipient) => recipient.userId === initialRecipientId)
     : recipients.length ? recipients : null);
+  const [memberLeft, setMemberLeft] = useState(false);
   // 成员可能在面板打开后才同步到，首次有可选成员时保存默认全麦。
   if (selection === null && recipients.length) {
     setSelection(recipients);
@@ -45,22 +46,19 @@ export function VoiceRoomGiftPanel({
   const selected = selection === null
     ? recipients
     : recipients.filter((recipient) => selection.some((item) => item.userId === recipient.userId));
+  const hasDepartedRecipient = selection !== null && selected.length < selection.length;
   const allSelected = recipients.length > 0 && selected.length === recipients.length;
 
   useEffect(() => {
-    if (selection === null) {
-      return;
-    }
-    const left = selection.filter((item) => !recipients.some(({ userId }) => userId === item.userId));
-    if (!left.length) {
+    if (!hasDepartedRecipient) {
       return;
     }
     const frame = requestAnimationFrame(() => {
       setSelection((previous) => previous?.filter((item) => recipients.some(({ userId }) => userId === item.userId)) ?? null);
-      showToast(left.length === 1 ? `${left[0].nickname} 已离开房间` : `${left.length} 位收礼人已离开房间`);
+      setMemberLeft(true);
     });
     return () => cancelAnimationFrame(frame);
-  }, [recipients, selection]);
+  }, [hasDepartedRecipient, recipients]);
 
   function toggleRecipient(recipient: RoomGiftRecipient) {
     setSelection((previous) => {
@@ -102,7 +100,7 @@ export function VoiceRoomGiftPanel({
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.keyboardAvoider}>
       <PrivateGiftSheet
         ref={ref}
-        active={active}
+        active={active && !memberLeft && !hasDepartedRecipient}
         token={token}
         senderId={sender.userId}
         senderName={sender.nickname}
@@ -110,6 +108,7 @@ export function VoiceRoomGiftPanel({
         onRecharge={onRecharge}
         room={{ roomId, source: initialRecipientId ? "ROOM_MEMBER_CARD" : "ROOM_BAR", senderAvatar: sender.avatar, recipients: selected, recipientBar, bottomInset, giftOriginRef, onSendStart, onSent, onPrepare }}
       />
+      <GiftRecipientLeftPrompt visible={active && memberLeft} onDismiss={() => setMemberLeft(false)} />
     </KeyboardAvoidingView>
   );
 }

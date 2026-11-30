@@ -5,11 +5,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MyDiamondsScreen from "../screens/MyDiamondsScreen";
 import { WalletExchangeDialog } from "./WalletExchangeDialog";
 
-const { exchange, invalidateQueries, showSuccessToast, platform } = vi.hoisted(() => ({
+const { exchange, invalidateQueries, showSuccessToast, platform, keyboardListeners } = vi.hoisted(() => ({
   exchange: vi.fn(),
   invalidateQueries: vi.fn(),
   showSuccessToast: vi.fn(),
   platform: { OS: "ios" },
+  keyboardListeners: new Map<string, (event: { endCoordinates: { height: number; screenY: number } }) => void>(),
 }));
 
 vi.mock("@/features/gift/gift.api", () => ({
@@ -31,7 +32,13 @@ vi.mock("@/shared/ui/app-toast", () => ({ showSuccessToast }));
 vi.mock("../wallet-navigation", () => ({ openWalletRecharge: vi.fn() }));
 vi.mock("./WalletBalanceCard", () => ({ WalletCurrencyIcon: "Icon", WalletBalanceCard: "WalletBalanceCard" }));
 vi.mock("react-native", () => ({
-  Keyboard: { dismiss: vi.fn(), addListener: () => ({ remove: vi.fn() }) },
+  Keyboard: {
+    dismiss: vi.fn(),
+    addListener: (event: string, listener: (event: { endCoordinates: { height: number; screenY: number } }) => void) => {
+      keyboardListeners.set(event, listener);
+      return { remove: () => { keyboardListeners.delete(event); } };
+    },
+  },
   KeyboardAvoidingView: "KeyboardAvoidingView", Modal: "Modal", Pressable: "Pressable",
   ScrollView: "ScrollView", Text: "Text", TextInput: "TextInput", View: "View",
   Platform: platform,
@@ -46,6 +53,7 @@ const host = (name: string) => name as ElementType;
 beforeEach(() => {
   vi.clearAllMocks();
   platform.OS = "ios";
+  keyboardListeners.clear();
   exchange.mockReset().mockImplementation(async (_token, amount: number) => ({ canExchange: true, bambooAmount: amount, diamondAmount: String(amount) }));
 });
 
@@ -68,6 +76,34 @@ function confirmButton() {
     node.findAllByType(host("Text")).some((text) => text.props.children === "确认兑换")
   ))!;
 }
+
+it.each(["android", "ios"])("%s 输入时底部弹窗启用键盘避让，收起后恢复居中且保留数量", async (os) => {
+  platform.OS = os;
+  await openDialog();
+  await enterQuantity("200");
+  const showEvent = os === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+  const hideEvent = os === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+  await act(async () => { keyboardListeners.get(showEvent)!({ endCoordinates: { height: 320, screenY: 520 } }); });
+  const container = renderer.root.findByType(host("KeyboardAvoidingView"));
+  expect(["height", "padding", "position"]).toContain(container.props.behavior);
+  expect(Object.assign({}, ...container.props.style)).toMatchObject({ justifyContent: "flex-end" });
+  expect(renderer.root.findByType(host("TextInput")).props.value).toBe("200");
+  expect(confirmButton().props.disabled).toBe(false);
+  await act(async () => { keyboardListeners.get(hideEvent)!({ endCoordinates: { height: 0, screenY: 840 } }); });
+  expect(Object.assign({}, ...container.props.style)).toMatchObject({ justifyContent: "center" });
+  expect(renderer.root.findByType(host("TextInput")).props.value).toBe("200");
+  expect(exchange).not.toHaveBeenCalled();
+});
+
+it.each(["android", "ios"])("%s 仅显示外接键盘工具栏时保持弹窗居中", async (os) => {
+  platform.OS = os;
+  await openDialog();
+  const showEvent = os === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+  await act(async () => { keyboardListeners.get(showEvent)!({ endCoordinates: { height: 60, screenY: 780 } }); });
+  const container = renderer.root.findByType(host("KeyboardAvoidingView"));
+  expect(Object.assign({}, ...container.props.style)).toMatchObject({ justifyContent: "center" });
+  expect(exchange).not.toHaveBeenCalled();
+});
 
 it("钱包卡片与兑换弹窗均显示已结算余额，不包含待结算竹子", async () => {
   await act(async () => { renderer = create(<MyDiamondsScreen />); });

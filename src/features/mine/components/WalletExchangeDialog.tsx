@@ -89,7 +89,8 @@ export function WalletExchangeDialog({ balance, token, onClose, onSuccess }: {
   return (
     <Modal transparent visible={visible} animationType="fade" onDismiss={completeExchange} onRequestClose={busy ? undefined : onClose} onShow={() => input.current?.focus()}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        // Android 弹窗同样需要避让，否则底部对齐后会落到输入键盘后方。
+        behavior="padding"
         style={[styles.overlay, keyboardVisible && styles.keyboardOverlay]}
       >
         <Pressable accessibilityLabel="关闭兑换弹窗" style={StyleSheet.absoluteFill} onPress={onClose} disabled={busy} />

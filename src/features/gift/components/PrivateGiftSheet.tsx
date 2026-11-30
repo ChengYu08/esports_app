@@ -2,7 +2,7 @@ import { Checkmark16Regular, ChevronDown16Regular, ChevronRight16Regular, GiftRe
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
-import { ActivityIndicator, AppState, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, AppState, BackHandler, FlatList, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 
 import type { ManagedGiftMessage } from "@/features/message/message-state";
 import { colors } from "@/shared/theme/tokens";
@@ -34,6 +34,7 @@ type RoomGiftPanelOptions = {
   onPrepare?: (gift?: ShopGift) => void;
   onSendStart?: (order: RoomGiftOrder) => (() => void) | undefined;
   onSent: (order: RoomGiftOrder) => void;
+  onPendingOrders?: (orders: RoomGiftOrder[]) => void;
 };
 
 type PrivateGiftSheetProps = {
@@ -101,6 +102,10 @@ function PrivateGiftPanel({
   const [sending, setSending] = useState(false);
   const [repeatMode, setRepeatMode] = useState<"tile" | "button" | null>(null);
   const [customQuantity, setCustomQuantity] = useState<string | null>(null);
+  const editingQuantity = customQuantity !== null;
+  const [quantityKeyboardInset, setQuantityKeyboardInset] = useState(0);
+  const panelRef = useRef<View>(null);
+  const keyboardTopRef = useRef<number | null>(null);
   const [prompt, setPrompt] = useState<{ message: string; recharge?: boolean } | null>(null);
   const sendingRef = useRef(false);
   const roomGiftPress = useRef<"tap" | "holding" | "held">("tap");
@@ -162,6 +167,7 @@ function PrivateGiftPanel({
     balance,
     onStart: room?.onSendStart,
     onSent: room?.onSent,
+    onPendingOrders: room?.onPendingOrders,
     notify: (message, recharge) => {
       stopRepeating();
       setPrompt({ message, recharge });
@@ -179,12 +185,54 @@ function PrivateGiftPanel({
     },
   });
 
+  const alignQuantityInput = useCallback(() => {
+    const keyboardTop = keyboardTopRef.current;
+    if (keyboardTop === null) {
+      return;
+    }
+    // 宿主可能已随键盘调整布局，只补面板实际被覆盖的距离。
+    panelRef.current?.measureInWindow((_x, y, _width, panelHeight) => {
+      if (panelHeight > 0 && keyboardTopRef.current === keyboardTop) {
+        setQuantityKeyboardInset(Math.max(0, Math.ceil(y + panelHeight - keyboardTop)));
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!editingQuantity) {
+      return;
+    }
+    const show = (keyboardTop: number) => {
+      keyboardTopRef.current = keyboardTop;
+      alignQuantityInput();
+    };
+    const hide = () => {
+      keyboardTopRef.current = null;
+      setQuantityKeyboardInset(0);
+    };
+    const showSubscription = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardDidChangeFrame" : "keyboardDidShow",
+      (event) => show(event.endCoordinates.screenY),
+    );
+    const hideSubscription = Keyboard.addListener("keyboardDidHide", hide);
+    const keyboard = Keyboard.metrics();
+    if (keyboard) {
+      show(keyboard.screenY);
+    }
+    return () => {
+      keyboardTopRef.current = null;
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
+  }, [alignQuantityInput, editingQuantity]);
+
   const closeQuantities = useCallback(() => {
     if (customQuantity !== null) {
       Keyboard.dismiss();
     }
     setQuantityOpen(false);
     setCustomQuantity(null);
+    setQuantityKeyboardInset(0);
   }, [customQuantity]);
 
   const dismiss = useCallback(() => {
@@ -390,6 +438,9 @@ function PrivateGiftPanel({
 
   function sendOnce() {
     if (roomGiftPress.current === "tap" && !tileHold.current) {
+      if (needsRecharge) {
+        return recharge();
+      }
       return send(false);
     }
   }
@@ -461,8 +512,16 @@ function PrivateGiftPanel({
   const quantityOptionStyle = room?.channel ? [styles.quantityOption, styles.channelQuantityOption] : styles.quantityOption;
   const emptyText = catalog && !catalog.enabled ? "礼物商店暂未开放" : "暂无可赠送的礼物";
 
+  const panelBottomPadding = room ? Math.max(room.channel ? 6 : 12, room.bottomInset) : 12;
+
   return (
-    <View style={[styles.sheet, room && [styles.roomSheet, { paddingBottom: Math.max(room.channel ? 6 : 12, room.bottomInset) }], room?.channel && styles.channelSheet]}>
+    <View
+      ref={panelRef}
+      collapsable={false}
+      onLayout={editingQuantity ? alignQuantityInput : undefined}
+      style={[styles.sheet, room && styles.roomSheet, room?.channel && styles.channelSheet,
+        { paddingBottom: panelBottomPadding + (editingQuantity ? quantityKeyboardInset : 0) }]}
+    >
       {room?.recipientBar}
       <View style={styles.header}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabsScroll} contentContainerStyle={styles.tabs}>
@@ -590,7 +649,7 @@ function PrivateGiftPanel({
           style={StyleSheet.absoluteFill}
         />
       ) : null}
-      <View pointerEvents="box-none" style={[styles.footer, room && styles.roomFooter]}>
+      {!editingQuantity ? <View pointerEvents="box-none" style={[styles.footer, room && styles.roomFooter]}>
         <View pointerEvents="none" style={styles.total}>
           <Text style={[styles.totalLabel, room && styles.roomMuted]}>合计</Text>
           <Text numberOfLines={1} style={styles.totalValue}>{formatDiamonds(total)}</Text>
@@ -623,61 +682,60 @@ function PrivateGiftPanel({
             <Text style={styles.sendText}>{sendLabel}</Text>
           </Pressable>
         </View>
-      </View>
-      {quantityOpen ? (
+      </View> : null}
+      {quantityOpen && !editingQuantity ? (
         <View style={[
           styles.quantityMenu,
-          room && [styles.roomQuantityMenu, { bottom: Math.max(room.channel ? 6 : 12, room.bottomInset) + 45 }],
+          room && [styles.roomQuantityMenu, { bottom: panelBottomPadding + 45 }],
           room?.channel && styles.channelQuantityMenu,
-          customQuantity !== null && styles.customMenu,
-          customQuantity !== null && room?.channel && styles.channelCustomMenu,
         ]}>
-          {customQuantity === null ? (
-            <ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
-              {quantities.map((value) => (
-                <Pressable
-                  key={value}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: value === selectedQuantity }}
-                  onPress={() => {
-                    setSelectedQuantity(value);
-                    closeQuantities();
-                  }}
-                  style={quantityOptionStyle}
-                >
-                  <Text style={[styles.quantityText, room && styles.roomText, !room?.channel && value === selectedQuantity && styles.retry]}>{value}</Text>
-                  {room?.channel && value === selectedQuantity ? <Checkmark16Regular color={colors.brand} /> : null}
-                </Pressable>
-              ))}
-              <Pressable accessibilityRole="button" onPress={() => setCustomQuantity(String(selectedQuantity))} style={quantityOptionStyle}>
-                <Text style={[styles.quantityText, room && styles.roomText]}>自定义</Text>
-              </Pressable>
-            </ScrollView>
-          ) : (
-            <View style={styles.customRow}>
-              <TextInput
-                autoFocus
-                selectTextOnFocus
-                accessibilityLabel="自定义赠送数量"
-                keyboardType="number-pad"
-                placeholder="1–9999"
-                placeholderTextColor={room ? "#A6A6AD" : undefined}
-                value={customQuantity}
-                onChangeText={setCustomQuantity}
-                onSubmitEditing={confirmCustomQuantity}
-                style={[styles.customInput, room && !room.channel && styles.roomText]}
-              />
+          <ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
+            {quantities.map((value) => (
               <Pressable
+                key={value}
                 accessibilityRole="button"
-                accessibilityLabel="确认数量"
-                disabled={!customValid}
-                onPress={confirmCustomQuantity}
-                style={[styles.confirmQuantity, room?.channel && styles.channelConfirmQuantity, !customValid && styles.sendDisabled]}
+                accessibilityState={{ selected: value === selectedQuantity }}
+                onPress={() => {
+                  setSelectedQuantity(value);
+                  closeQuantities();
+                }}
+                style={quantityOptionStyle}
               >
-                <Text style={room?.channel ? styles.channelConfirmText : styles.retry}>确定</Text>
+                <Text style={[styles.quantityText, room && styles.roomText, !room?.channel && value === selectedQuantity && styles.retry]}>{value}</Text>
+                {room?.channel && value === selectedQuantity ? <Checkmark16Regular color={colors.brand} /> : null}
               </Pressable>
-            </View>
-          )}
+            ))}
+            <Pressable accessibilityRole="button" onPress={() => setCustomQuantity(String(selectedQuantity))} style={quantityOptionStyle}>
+              <Text style={[styles.quantityText, room && styles.roomText]}>自定义</Text>
+            </Pressable>
+          </ScrollView>
+        </View>
+      ) : null}
+      {editingQuantity ? (
+        <View style={[styles.customMenu, room && styles.roomQuantityMenu, room?.channel && styles.channelCustomMenu]}>
+          <View style={styles.customRow}>
+            <TextInput
+              autoFocus
+              selectTextOnFocus
+              accessibilityLabel="自定义赠送数量"
+              keyboardType="number-pad"
+              placeholder="1–9999"
+              placeholderTextColor={room ? "#A6A6AD" : undefined}
+              value={customQuantity}
+              onChangeText={setCustomQuantity}
+              onSubmitEditing={confirmCustomQuantity}
+              style={[styles.customInput, room && !room.channel && styles.roomText]}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="确认数量"
+              disabled={!customValid}
+              onPress={confirmCustomQuantity}
+              style={[styles.confirmQuantity, room?.channel && styles.channelConfirmQuantity, !customValid && styles.sendDisabled]}
+            >
+              <Text style={room?.channel ? styles.channelConfirmText : styles.retry}>确定</Text>
+            </Pressable>
+          </View>
         </View>
       ) : null}
       <AppPrompt
@@ -694,7 +752,7 @@ function PrivateGiftPanel({
 }
 
 const styles = StyleSheet.create({
-  sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, backgroundColor: colors.surface, paddingBottom: 12, flexShrink: 1 },
+  sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, backgroundColor: colors.surface, flexShrink: 1 },
   roomSheet: {
     borderTopLeftRadius: 32, borderTopRightRadius: 32, backgroundColor: "rgba(37,37,42,0.89)",
     borderTopWidth: 1, borderTopColor: "#FFFFFF33",
@@ -748,8 +806,8 @@ const styles = StyleSheet.create({
   quantityOption: { minHeight: 38, alignItems: "center", justifyContent: "center" },
   channelQuantityMenu: { width: 148 },
   channelQuantityOption: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 16 },
-  customMenu: { width: 188 },
-  channelCustomMenu: { left: 0, right: 0, bottom: 0, width: "100%", borderRadius: 0, backgroundColor: "#FFF" },
+  customMenu: { alignSelf: "flex-end", width: 188, marginRight: 16, borderRadius: 12, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, backgroundColor: colors.surface },
+  channelCustomMenu: { alignSelf: "stretch", width: "auto", marginRight: 0, borderRadius: 0, backgroundColor: "#FFF" },
   customRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12 },
   customInput: { flex: 1, height: 44, color: colors.text, fontSize: 16 },
   confirmQuantity: { minHeight: 44, justifyContent: "center", paddingLeft: 12 },

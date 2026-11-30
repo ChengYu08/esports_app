@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Animated, Easing, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import Svg, { Text as SvgText } from "react-native-svg";
 
-import { GIFT_COMBO_DISPLAY_MS, type ChannelGiftCombo } from "../channel-gift-feedback";
+import { GIFT_COMBO_MS, type ChannelGiftCombo } from "../channel-gift-feedback";
 
 const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
 const sparks = [
@@ -32,8 +32,8 @@ export function ChannelGiftComboBanner({ combo }: { combo: ChannelGiftCombo }) {
   }, [entrance]);
 
   useEffect(() => {
-    const remaining = Math.max(0, GIFT_COMBO_DISPLAY_MS - (Date.now() - combo.updatedAt));
-    lifetime.setValue(remaining / GIFT_COMBO_DISPLAY_MS);
+    const remaining = Math.max(0, GIFT_COMBO_MS - Math.max(0, Date.now() - combo.updatedAt));
+    lifetime.setValue(remaining / GIFT_COMBO_MS);
     const animation = Animated.timing(lifetime, {
       toValue: 0, duration: remaining, easing: Easing.linear, useNativeDriver: true, isInteraction: false,
     });
@@ -83,6 +83,11 @@ export function ChannelGiftComboBanner({ combo }: { combo: ChannelGiftCombo }) {
           }]}>
             <LinearGradient colors={["#FFFFFF00", "#D5F5FFB3", "#FFFFFF00"]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={StyleSheet.absoluteFill} />
           </Animated.View>
+        </View>
+        <View style={styles.progressTrack}>
+          <Animated.View testID="channel-gift-combo-progress" style={[styles.progressFill, {
+            transform: [{ scaleX: lifetime }],
+          }]} />
         </View>
         <Image source={combo.sender.avatar ? { uri: combo.sender.avatar } : defaultAvatar} style={styles.avatar} />
         <Text numberOfLines={1} ellipsizeMode="tail" style={styles.sender}>{combo.sender.nickname}</Text>
@@ -134,6 +139,8 @@ const styles = StyleSheet.create({
   content: { minHeight: 40, flexDirection: "row", alignItems: "center", paddingLeft: 8, paddingRight: 4, gap: 4 },
   backgroundClip: { ...StyleSheet.absoluteFill, borderRadius: 8, overflow: "hidden" },
   shine: { position: "absolute", left: 0, top: 0, bottom: 0, width: 64 },
+  progressTrack: { position: "absolute", left: 8, right: 8, bottom: 3, height: 2, borderRadius: 1, backgroundColor: "#FFE9A633" },
+  progressFill: { ...StyleSheet.absoluteFill, borderRadius: 1, backgroundColor: "#FFD875", transformOrigin: "left center" },
   avatar: { width: 24, height: 24, borderRadius: 12, flexShrink: 0 },
   sender: { minWidth: 0, maxWidth: 160, flexShrink: 1, color: "#FFF", fontSize: 14, lineHeight: 20, fontWeight: "500" },
   action: { flexShrink: 0, color: "#FFF", fontSize: 13, lineHeight: 20 },

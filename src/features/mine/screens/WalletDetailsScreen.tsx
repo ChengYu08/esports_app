@@ -45,8 +45,8 @@ export default function WalletDetailsScreen() {
     const type = entry.typeLabel || walletTypes[entry.type] || "其他";
     return {
       id: `${pageIndex}:${index}:${entry.time}`,
-      title: entry.sourceInfo?.trim() || type,
       type,
+      sourceInfo: entry.sourceInfo,
       amount: Number.isFinite(amount) ? Math.abs(amount) * (entry.direction === "EXPENSE" ? -1 : 1) : null,
       timestamp: entry.time?.replace("T", " ").slice(0, 16) || "-",
     };

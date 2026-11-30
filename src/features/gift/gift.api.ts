@@ -285,7 +285,7 @@ function mapGiftRecord(item: RawGiftRecord, page: number, index: number) {
 }
 
 export async function fetchGiftReceipts(token: string, page: number, signal?: AbortSignal): Promise<GiftPage<GiftReceipt>> {
-  const result = await fetchGiftPage<RawGiftRecord & { scene?: string; diamondValue?: Numeric }>(
+  const result = await fetchGiftPage<RawGiftRecord & { scene?: string; sceneDescription?: string | null; diamondValue?: Numeric }>(
     token, "/client/v1/gift/wall/received/page", page, {}, signal,
   );
   const sceneNames: Record<string, string> = { IM_PRIVATE: "私聊", IM_SESSION: "私聊", PERSONAL_HOME: "个人主页", VOICE_ROOM: "语聊房", GIFT_MALL: "礼物商城" };
@@ -293,7 +293,7 @@ export async function fetchGiftReceipts(token: string, page: number, signal?: Ab
     total: result.total,
     records: (result.records ?? []).map((item, index) => ({
       ...mapGiftRecord(item, page, index), value: giftNumber(item.diamondValue),
-      source: sceneNames[item.scene ?? ""] || "礼物",
+      source: item.sceneDescription?.trim() || sceneNames[item.scene ?? ""] || "礼物",
     })),
   };
 }
@@ -321,36 +321,36 @@ type GiftWalletDetail = {
   sourceInfo?: string;
   amountChange: Numeric;
 };
-type BambooWalletDetail = {
+type WalletLedgerRecord = {
   createTime?: string;
   transactionType?: string;
   transactionTypeDesc?: string;
-  amount?: Numeric;
+  sourceDescription?: string | null;
+  remark?: string | null;
+  amount?: Numeric | null;
 };
 
 export async function fetchGiftWalletDetails(
   token: string, currency: "DIAMOND" | "BAMBOO", direction: "ALL" | "INCOME" | "EXPENSE", page: number, signal?: AbortSignal,
 ): Promise<GiftPage<GiftWalletDetail>> {
-  if (currency === "BAMBOO") {
-    // 与 PC 共用可用竹子流水接口，由服务端排除待结算记录，保持筛选与分页总数一致。
-    const result = await fetchGiftPage<BambooWalletDetail>(
-      token, "/client/v1/companion/wallet/detail/page", page, { direction }, signal,
-    );
-    return {
-      total: result.total,
-      records: (result.records ?? []).map((entry) => ({
-        time: entry.createTime ?? "",
-        direction: Number(entry.amount) < 0 ? "EXPENSE" : "INCOME",
-        type: entry.transactionType ?? "",
-        typeLabel: entry.transactionTypeDesc,
-        sourceInfo: entry.transactionTypeDesc,
-        amountChange: entry.amount ?? 0,
-      })),
-    };
-  }
-  return fetchGiftPage<GiftWalletDetail>(
-    token, "/client/v1/gift/wallet/detail/page", page, { currency, direction }, signal,
+  // 与 PC 使用同一组流水接口，保留服务端的来源、收支筛选和分页口径。
+  const path = currency === "BAMBOO"
+    ? "/client/v1/companion/wallet/detail/page"
+    : "/client/v1/pay/chargeRecords";
+  const result = await fetchGiftPage<WalletLedgerRecord>(
+    token, path, page, { direction }, signal,
   );
+  return {
+    total: result.total,
+    records: (result.records ?? []).map((entry) => ({
+      time: entry.createTime ?? "",
+      direction: Number(entry.amount) < 0 ? "EXPENSE" : "INCOME",
+      type: entry.transactionType ?? "",
+      typeLabel: entry.transactionTypeDesc,
+      sourceInfo: entry.sourceDescription?.trim() || entry.remark?.trim() || undefined,
+      amountChange: entry.amount ?? 0,
+    })),
+  };
 }
 
 type GiftExchangeResponse = {

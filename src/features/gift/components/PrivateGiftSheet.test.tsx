@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { createRef, useState, type ElementType, type ReactNode } from "react";
-import { Keyboard, StyleSheet, type View } from "react-native";
+import { Keyboard, Platform, StyleSheet, type KeyboardEvent, type View } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -39,6 +39,7 @@ vi.mock("../gift.api", async (importOriginal) => ({
   exchangeGiftBamboo: exchange,
 }));
 vi.mock("expo-crypto", () => ({ randomUUID }));
+vi.mock("../svga-gift-disk-cache", () => ({ openSvgaDiskCache: async () => undefined }));
 vi.mock("../svga-gift-cache", async (importOriginal) => ({
   ...await importOriginal<typeof import("../svga-gift-cache")>(), preloadSvgaGift,
 }));
@@ -74,7 +75,7 @@ vi.mock("react-native", () => ({
   AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
   BackHandler: { addEventListener: () => ({ remove: vi.fn() }) },
   Easing: { linear: vi.fn(), quad: vi.fn(), inOut: vi.fn(), bezier: vi.fn() },
-  Keyboard: { dismiss: vi.fn(), addListener: () => ({ remove: vi.fn() }) },
+  Keyboard: { dismiss: vi.fn(), metrics: () => undefined, addListener: () => ({ remove: vi.fn() }) },
   FlatList: "List", KeyboardAvoidingView: "KeyboardAvoider", Modal: "Modal", Pressable: "Pressable",
   ScrollView: "ScrollView", Text: "Text", TextInput: "TextInput", View: "View",
   Platform: { OS: "ios", select: <T,>(options: { ios?: T; default?: T }) => options.ios ?? options.default },
@@ -119,6 +120,7 @@ const { PrivateGiftSheet } = await import("./PrivateGiftSheet");
 const PressableHost = "Pressable" as unknown as ElementType;
 const TextInputHost = "TextInput" as unknown as ElementType;
 const ListHost = "List" as unknown as ElementType;
+const ViewHost = "View" as unknown as ElementType;
 const AnimationImageHost = "AnimationImage" as unknown as ElementType;
 let renderer: ReactTestRenderer | undefined;
 const props = {
@@ -398,6 +400,55 @@ it("快捷档位不包含 1 时仍默认送 1，自定义数量只接受 1–999
   expect(send).not.toHaveBeenCalled();
 });
 
+it.each([
+  { os: "android", showEvent: "keyboardDidShow" },
+  { os: "ios", showEvent: "keyboardDidChangeFrame" },
+])("$os 频道自定义数量只补实际键盘遮挡，宿主已避让时不重复偏移", async ({ os, showEvent }) => {
+  useRoomCatalog();
+  const platform = Platform.OS;
+  Object.assign(Platform, { OS: os });
+  const keyboardEvents = new Map<string, (event: KeyboardEvent) => void>();
+  const remove = vi.fn();
+  const listeners = vi.spyOn(Keyboard, "addListener").mockImplementation((name, handler) => {
+    keyboardEvents.set(name, handler);
+    return { remove } as unknown as ReturnType<typeof Keyboard.addListener>;
+  });
+  try {
+    let panelBottom = 800;
+    await act(async () => {
+      renderer = create(channelSheet(), { createNodeMock: () => ({
+        measureInWindow: (callback: (x: number, y: number, width: number, height: number) => void) =>
+          callback(0, 200, 360, panelBottom - 200),
+      }) });
+    });
+    await press("赠送数量，当前1");
+    await press("自定义");
+    const panel = () => renderer!.root.find((node) => node.type === ViewHost && Boolean(node.props.onLayout));
+    const paddingBottom = () => panel().props.style.at(-1).paddingBottom;
+    const event = { endCoordinates: { screenY: 500 } } as KeyboardEvent;
+    await act(async () => { keyboardEvents.get(showEvent)!(event); });
+    expect(paddingBottom()).toBe(316);
+    expect(button("确认数量")).toBeTruthy();
+
+    panelBottom = 500;
+    await act(async () => { panel().props.onLayout(); });
+    expect(paddingBottom()).toBe(16);
+
+    panelBottom = 800;
+    await act(async () => { keyboardEvents.get(showEvent)!(event); });
+    expect(paddingBottom()).toBe(316);
+    await act(async () => { keyboardEvents.get("keyboardDidHide")!(event); });
+    expect(paddingBottom()).toBe(16);
+    await press("确认数量");
+    expect(button("赠送数量，当前1")).toBeTruthy();
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledTimes(2);
+  } finally {
+    listeners.mockRestore();
+    Object.assign(Platform, { OS: platform });
+  }
+});
+
 it("点击数量菜单外的面板空白或聊天空白时，先收起菜单，再关闭礼物面板", async () => {
   const sheet = createRef<PrivateGiftSheetHandle>();
   await act(async () => { renderer = create(<PrivateGiftSheet {...props} ref={sheet} />); });
@@ -610,13 +661,12 @@ it("语聊房可全麦或单选，按人数计费，送出后保留面板和选�
   expect(send).not.toHaveBeenCalled();
 });
 
-it("资料卡预选成员离房后会取消选择并阻止赠送", async () => {
+it("语聊房预选成员离房时取消提示，留在送礼面板并可改选", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("requestAnimationFrame", (callback: () => void) => setTimeout(callback, 16));
   vi.stubGlobal("cancelAnimationFrame", clearTimeout);
   useRoomCatalog();
   const { VoiceRoomGiftPanel } = await import("@/features/voice-room/components/VoiceRoomGiftPanel");
-  const { showToast } = await import("@/shared/ui/app-toast");
   const sender = { userId: "52", nickname: "小泽" };
   const first = { userId: "71", nickname: "小菲" };
   const second = { userId: "82", nickname: "小周" };
@@ -629,7 +679,16 @@ it("资料卡预选成员离房后会取消选择并阻止赠送", async () => {
   await act(async () => { renderer!.update(panel([sender, second])); });
   expect(button("请选择收礼人").props.disabled).toBe(true);
   await act(async () => { await vi.advanceTimersByTimeAsync(16); });
-  expect(showToast).toHaveBeenCalledWith("小菲 已离开房间");
+  const prompt = () => renderer!.root.findAllByType(AppPrompt).find(({ props: item }) => item.title === "成员已离房")!;
+  expect(prompt().props.visible).toBe(true);
+  await act(async () => { prompt().props.onCancel(); });
+  expect(prompt().props.visible).toBe(false);
+  expect(props.onClose).not.toHaveBeenCalled();
+  await press("小周");
+  expect(button("赠送礼物").props.disabled).toBe(false);
+  await act(async () => { renderer!.unmount(); });
+  await act(async () => { renderer = create(panel([sender, second])); });
+  expect(prompt().props.visible).toBe(false);
 });
 
 it("语聊房面板打开后首批成员同步时默认选中，主动取消后可重新选择并赠送", async () => {
@@ -865,13 +924,15 @@ it("语聊房长按时余额不足会停下，点击后才打开充值", async (
   expect(props.onRecharge).toHaveBeenCalledOnce();
 });
 
-it("礼物墙展示接口统计和灰度图，收礼记录仅本人可见并按时间倒序", async () => {
+it("礼物墙数量与实际卡片一致，收礼记录仅本人可见并按时间倒序", async () => {
   const { ProfileGiftWall } = await import("./ProfileGiftWall");
   const firstLitAt = new Date(2026, 10, 20, 10, 15).getTime();
   const gift = { giftId: "91", name: "星光之约", price: 99, iconUrl: "https://example.test/91.png" };
   const unlitGift = { ...gift, giftId: "92", name: "红花", iconUrl: "https://example.test/92.png" };
-  profile.wall = { litGiftCount: 1, totalGiftCount: 2, gifts: [
+  const historicalGift = { ...gift, giftId: "93", name: "已下架的礼物" };
+  profile.wall = { litGiftCount: 2, totalGiftCount: 2, gifts: [
     { gift, quantity: 5, firstLitAt, lit: true },
+    { gift: historicalGift, quantity: 1, firstLitAt, lit: true },
     { gift: unlitGift, quantity: 0, lit: false },
   ] };
   const sender = { userId: props.senderId, nickname: props.senderName };
@@ -881,6 +942,9 @@ it("礼物墙展示接口统计和灰度图，收礼记录仅本人可见并按�
   ] }] };
   await act(async () => { renderer = create(<ProfileGiftWall userId="71" isMine={false} />); });
   expect(button("星光之约，已收到5份")).toBeTruthy();
+  const headerTexts = renderer!.root.findAllByType("Text" as unknown as ElementType).map((node) => node.props.children);
+  expect(headerTexts).toContainEqual(["已点亮 ", expect.objectContaining({ props: expect.objectContaining({ children: 2 }) })]);
+  expect(headerTexts).toContainEqual(["未点亮 ", expect.objectContaining({ props: expect.objectContaining({ children: 1 }) })]);
   expect(button("收礼记录")).toBeUndefined();
   const image = renderer!.root.findByType("FilterImage" as unknown as ElementType);
   expect(image.props.source).toEqual({ uri: unlitGift.iconUrl });
@@ -972,6 +1036,15 @@ it.each(["收起面板", "切换收礼人"])("频道长按在%s后停止，恢�
   expect(button("赠送礼物").props.disabled).toBe(false);
 });
 
+it("频道点击充值后赠送直接打开充值页，不再提示余额不足", async () => {
+  useRoomCatalog(100);
+  await act(async () => { renderer = create(channelSheet()); });
+  await tapRoomGift("充值后赠送");
+  expect(props.onRecharge).toHaveBeenCalledOnce();
+  expect(sendRoom).not.toHaveBeenCalled();
+  expect(renderer!.root.findByType(AppPrompt).props.visible).toBe(false);
+});
+
 it("频道长按余额不足时停止并提示，不自动充值或继续下单", async () => {
   vi.useFakeTimers();
   useRoomCatalog(500);
@@ -1013,20 +1086,62 @@ it("频道未选择收礼人时长按只提示，不发请求", async () => {
   expect(showToast).toHaveBeenCalledWith("请先选择收礼人");
 });
 
+it("频道连续点击第十份立即显示连击，确认前续点并在请求失败后撤回", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(1000);
+  useRoomCatalog();
+  const { ChannelGiftPanel } = await import("@/features/channel/components/ChannelGiftPanel");
+  const { getChannelGiftCombos } = await import("@/features/channel/channel-gift-feedback");
+  const { GiftSendRejectedError } = await import("../gift.api");
+  const sender = { userId: "52", nickname: "小泽" };
+  const mic = { userId: "82", nickname: "小周" };
+  const onPendingOrders = vi.fn<(orders: RoomGiftOrder[]) => void>();
+  let rejectSend!: (reason: Error) => void;
+  sendRoom.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectSend = reject; }));
+  await act(async () => {
+    renderer = create(<ChannelGiftPanel {...props} ref={createRef<PrivateGiftSheetHandle>()}
+      giftOriginRef={() => undefined} sender={sender} micRecipients={[mic]} members={[sender, mic]}
+      onPendingOrders={onPendingOrders} visible roomId="88" roomVersion="1" />);
+  });
+  await press("小周");
+  const combos = () => getChannelGiftCombos([], onPendingOrders.mock.lastCall?.[0]);
+  for (let count = 0; count < 9; count += 1) {
+    await tapRoomGift();
+  }
+  expect(combos()).toEqual([]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  await tapRoomGift();
+  expect(sendRoom).not.toHaveBeenCalled();
+  expect(combos()).toMatchObject([{ quantity: 10, updatedAt: 1100 }]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  await tapRoomGift();
+  expect(combos()).toMatchObject([{ quantity: 11, updatedAt: 1200 }]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(sendRoom).toHaveBeenCalledExactlyOnceWith("token", expect.objectContaining({ quantity: 11 }));
+  await act(async () => { rejectSend(new GiftSendRejectedError("赠送失败")); });
+  expect(combos()).toEqual([]);
+  expect(props.onSent).not.toHaveBeenCalled();
+});
+
 it("频道资料卡预填麦下成员，全部麦序替换选择，连续点击合并人数计费", async () => {
   vi.useFakeTimers();
+  vi.stubGlobal("requestAnimationFrame", (callback: () => void) => setTimeout(callback, 16));
+  vi.stubGlobal("cancelAnimationFrame", clearTimeout);
   useRoomCatalog();
   const { ChannelGiftPanel } = await import("@/features/channel/components/ChannelGiftPanel");
   const sender = { userId: "52", nickname: "小泽" };
   const offMic = { userId: "71", nickname: "小菲" };
   const mic = { userId: "82", nickname: "小周" };
+  const otherOffMic = { userId: "83", nickname: "其他麦下成员" };
   const onSent = vi.fn();
-  await act(async () => {
-    renderer = create(<ChannelGiftPanel {...props} ref={createRef<PrivateGiftSheetHandle>()}
-      giftOriginRef={() => undefined} sender={sender} micRecipients={[mic]} members={[sender, offMic, mic]}
-      initialRecipient={offMic} visible roomId="88" roomVersion="1" onSent={onSent} />);
-  });
+  const panel = (visible: boolean, initialRecipient?: typeof offMic) => (
+    <ChannelGiftPanel {...props} ref={createRef<PrivateGiftSheetHandle>()}
+      giftOriginRef={() => undefined} sender={sender} micRecipients={[mic]} members={[sender, offMic, mic, otherOffMic]}
+      initialRecipient={initialRecipient} active={visible} visible={visible} roomId="88" roomVersion="1" onSent={onSent} />
+  );
+  await act(async () => { renderer = create(panel(true, offMic)); });
   expect(button("小泽")).toBeUndefined();
+  expect(button("其他麦下成员")).toBeUndefined();
   expect(button("小菲").props.accessibilityState.checked).toBe(true);
   await press("全部麦序");
   expect(button("小菲").props.accessibilityState.checked).toBe(false);
@@ -1042,30 +1157,41 @@ it("频道资料卡预填麦下成员，全部麦序替换选择，连续点击�
   }));
   expect(props.onClose).not.toHaveBeenCalled();
   expect(button("小菲").props.accessibilityState.checked).toBe(true);
+  await act(async () => { renderer!.update(panel(false, offMic)); });
+  await act(async () => { renderer!.update(panel(true)); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(16); });
+  expect(button("小菲")).toBeUndefined();
+  expect(button("小周").props.accessibilityState.checked).toBe(true);
+  expect(showToast).not.toHaveBeenCalled();
 });
 
-it("频道工具栏默认不选人，麦下成员可选，收起再打开保留选择和数量", async () => {
+it("频道工具栏只按麦序显示麦上成员，收起再打开保留选择和数量", async () => {
   useRoomCatalog();
   const { ChannelGiftPanel } = await import("@/features/channel/components/ChannelGiftPanel");
   const sender = { userId: "52", nickname: "小泽" };
   const offMic = { userId: "71", nickname: "小菲" };
+  const first = { userId: "82", nickname: "一麦" };
+  const second = { userId: "83", nickname: "二麦" };
   const panel = (active: boolean) => <ChannelGiftPanel {...props} active={active} visible={active}
     ref={createRef<PrivateGiftSheetHandle>()} giftOriginRef={() => undefined} sender={sender}
-    micRecipients={[]} members={[sender, offMic]} roomId="88" roomVersion="1" />;
+    micRecipients={[first, second]} members={[sender, offMic, second, first]} roomId="88" roomVersion="1" />;
   await act(async () => { renderer = create(panel(true)); });
   expect(button("请选择收礼人").props.disabled).toBe(true);
-  expect(button("全部麦序").props.disabled).toBe(true);
-  expect(button("小菲").props.accessibilityState.checked).toBe(false);
-  await press("小菲");
+  expect(button("全部麦序").props.disabled).toBe(false);
+  expect(renderer!.root.findAllByType(PressableHost).filter((node) => node.props.accessibilityRole === "checkbox")
+    .map((node) => node.props.accessibilityLabel)).toEqual(["全部麦序", "一麦", "二麦"]);
+  expect(button("小菲")).toBeUndefined();
+  expect(button("一麦").props.accessibilityState.checked).toBe(false);
+  await press("一麦");
   await press("赠送数量，当前1");
   await press(10);
   await act(async () => { renderer!.update(panel(false)); });
   await act(async () => { renderer!.update(panel(true)); });
-  expect(button("小菲").props.accessibilityState.checked).toBe(true);
+  expect(button("一麦").props.accessibilityState.checked).toBe(true);
   expect(button("赠送数量，当前10")).toBeTruthy();
 });
 
-it("频道成员下麦保留选择，真正离房时移除并要求重新确认", async () => {
+it("频道资料卡预填成员离房后，取消提示保留面板且重开无旧提示", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("requestAnimationFrame", (callback: () => void) => setTimeout(callback, 16));
   vi.stubGlobal("cancelAnimationFrame", clearTimeout);
@@ -1074,19 +1200,59 @@ it("频道成员下麦保留选择，真正离房时移除并要求重新确认"
   const sender = { userId: "52", nickname: "小泽" };
   const first = { userId: "71", nickname: "小菲" };
   const second = { userId: "82", nickname: "小周" };
-  const panel = (micRecipients: typeof first[], members: typeof first[]) => (
+  const panel = (micRecipients: typeof first[], members: typeof first[], visible = true) => (
     <ChannelGiftPanel {...props} ref={createRef<PrivateGiftSheetHandle>()} giftOriginRef={() => undefined}
       sender={sender} micRecipients={micRecipients} members={members} initialRecipient={first}
-      visible roomId="88" roomVersion="1" />
+      visible={visible} active={visible} roomId="88" roomVersion="1" />
   );
-  await act(async () => { renderer = create(panel([first, second], [first, second])); });
-  await act(async () => { renderer!.update(panel([second], [first, second])); });
+  await act(async () => { renderer = create(panel([second], [first, second])); });
   expect(button("小菲").props.accessibilityState.checked).toBe(true);
   await act(async () => { renderer!.update(panel([second], [second])); });
   await act(async () => { await vi.advanceTimersByTimeAsync(16); });
-  const prompt = renderer!.root.findAllByType(AppPrompt).find(({ props: item }) => item.title === "成员已离房");
-  expect(prompt?.props.visible).toBe(true);
+  const prompt = () => renderer!.root.findAllByType(AppPrompt).find(({ props: item }) => item.title === "成员已离房")!;
+  expect(prompt().props.visible).toBe(true);
   expect(button("请选择收礼人").props.disabled).toBe(true);
+  await act(async () => { prompt().props.onCancel(); });
+  expect(prompt().props.visible).toBe(false);
+  expect(props.onClose).not.toHaveBeenCalled();
+  await press("小周");
+  expect(button("赠送礼物").props.disabled).toBe(false);
+  await act(async () => { renderer!.update(panel([second], [second], false)); });
+  await act(async () => { renderer!.update(panel([second], [second])); });
+  expect(prompt().props.visible).toBe(false);
+  expect(button("小周").props.accessibilityState.checked).toBe(true);
+});
+
+it.each([
+  { entry: "工具栏", profile: false },
+  { entry: "麦上成员资料卡", profile: true },
+])("频道从$entry选中的成员下麦后移出列表，重新上麦时保持未选中", async ({ profile }) => {
+  vi.useFakeTimers();
+  vi.stubGlobal("requestAnimationFrame", (callback: () => void) => setTimeout(callback, 16));
+  vi.stubGlobal("cancelAnimationFrame", clearTimeout);
+  useRoomCatalog();
+  const { ChannelGiftPanel } = await import("@/features/channel/components/ChannelGiftPanel");
+  const sender = { userId: "52", nickname: "小泽" };
+  const mic = { userId: "82", nickname: "小周" };
+  const panel = (micRecipients: typeof mic[]) => (
+    <ChannelGiftPanel {...props} ref={createRef<PrivateGiftSheetHandle>()} giftOriginRef={() => undefined}
+      sender={sender} micRecipients={micRecipients} members={[sender, mic]}
+      initialRecipient={profile ? mic : undefined} initialRecipientOnMic={profile} visible roomId="88" roomVersion="1" />
+  );
+  await act(async () => { renderer = create(panel([mic])); });
+  if (!profile) {
+    await press("小周");
+  }
+  expect(button("赠送礼物").props.disabled).toBe(false);
+  await act(async () => { renderer!.update(panel([])); });
+  expect(button("小周")).toBeUndefined();
+  expect(button("请选择收礼人").props.disabled).toBe(true);
+  await act(async () => { await vi.advanceTimersByTimeAsync(16); });
+  expect(showToast).toHaveBeenCalledExactlyOnceWith("收礼人已下麦，请重新确认赠送对象");
+  const prompt = renderer!.root.findAllByType(AppPrompt).find(({ props: item }) => item.title === "成员已离房");
+  expect(prompt?.props.visible).toBe(false);
+  await act(async () => { renderer!.update(panel([mic])); });
+  expect(button("小周").props.accessibilityState.checked).toBe(false);
 });
 
 it.each([
@@ -1139,11 +1305,17 @@ it.each([
     );
   });
   expect(renderer!.root.findAllByType(AnimationImageHost)).toHaveLength(0);
+  const hasLoadingHint = () => renderer!.root.findAll((node) => node.type === "Text" as ElementType
+    && node.props.children === "动效加载中…").length > 0;
+  expect(hasLoadingHint()).toBe(false);
+  await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+  expect(hasLoadingHint()).toBe(true);
   await act(async () => {
     const player = renderer!.root.findByType("WebView" as ElementType);
     player.props.onMessage({ nativeEvent: { data: JSON.stringify({ type: "ready" }) } });
     player.props.onMessage({ nativeEvent: { data: JSON.stringify({ type: "started", id: "local-order" }) } });
   });
+  expect(hasLoadingHint()).toBe(false);
   expect(getSeat).not.toHaveBeenCalledWith("71");
   expect(getSeat).toHaveBeenCalledWith("82");
   expect(seat.measureInWindow).toHaveBeenCalledOnce();

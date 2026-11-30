@@ -10,6 +10,7 @@ type Options = {
   balance?: number;
   onStart?: (order: RoomGiftOrder) => (() => void) | undefined;
   onSent?: (order: RoomGiftOrder) => void;
+  onPendingOrders?: (orders: RoomGiftOrder[]) => void;
   notify: (message: string, recharge?: boolean) => void;
   refresh: () => Promise<number | undefined>;
   unavailable: (giftId: string) => void;
@@ -25,6 +26,10 @@ export function useChannelGiftBurst(options: Options) {
     const controller = createChannelGiftBurst({
       requestNo: randomUUID,
       changed: setPending,
+      pendingChanged: (batches) => latest.current.onPendingOrders?.(batches.map((batch) => ({
+        id: roomGiftMessageId(batch.requestNo), sender: batch.sender, gift: batch.gift,
+        recipients: batch.recipients, quantity: batch.quantity, sentAt: batch.sentAt,
+      }))),
       notify: (message, recharge) => latest.current.notify(message, recharge),
       execute: async (batch): Promise<ChannelGiftBatchResult> => {
         const callbacks = latest.current;
@@ -44,7 +49,7 @@ export function useChannelGiftBurst(options: Options) {
             return { status: "success" };
           }
           const recipients = batch.recipients.filter(({ userId }) => sent.has(userId));
-          callbacks.onSent?.({ ...preview, recipients, sentAt: Date.now() });
+          callbacks.onSent?.({ ...preview, recipients, sentAt: batch.sentAt });
           if (recipients.length < batch.recipients.length) {
             latest.current.notify(`已成功赠送给${recipients.length}人，${batch.recipients.length - recipients.length}人赠送失败`);
           }

@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
-import { getCachedSvgaDocument, loadSvgaDocument } from "../svga-gift-cache";
+import { discardSvgaDocument, getCachedSvgaDocument, loadSvgaDocument } from "../svga-gift-cache";
 
-const LOAD_TIMEOUT_MS = 5000;
+const PREPARE_TIMEOUT_MS = 10_000;
+const FIRST_FRAME_TIMEOUT_MS = 5_000;
 const PLAYBACK_TIMEOUT_MS = 30_000;
 
 type Props = {
@@ -27,7 +28,7 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFin
   const ready = useRef(false);
   const unavailable = useRef(false);
   const playback = useRef<{ id: string; requested: boolean; started: boolean; settled: boolean; player?: WebView } | undefined>(undefined);
-  const loadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const prepareTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const callbacks = useRef({ onStarted, onFinished, onUnavailable });
   useEffect(() => {
@@ -49,7 +50,7 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFin
   }, []);
   const fail = useCallback(() => {
     unavailable.current = true;
-    clearTimeout(loadTimer.current);
+    clearTimeout(prepareTimer.current);
     settle(true);
   }, [settle]);
   const start = useCallback(() => {
@@ -60,13 +61,12 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFin
     clearTimeout(timer.current);
     current.requested = true;
     current.player = webview.current;
-    timer.current = setTimeout(fail, LOAD_TIMEOUT_MS);
+    timer.current = setTimeout(fail, FIRST_FRAME_TIMEOUT_MS);
     current.player.injectJavaScript(`window.__giftPlayback?.play(${JSON.stringify(current.id)}); true;`);
   }, [fail]);
 
   useEffect(() => {
     let mounted = true;
-    loadTimer.current = setTimeout(fail, LOAD_TIMEOUT_MS);
     loadSvgaDocument(url).then((document) => {
       if (mounted && !unavailable.current) {
         setHtml(document);
@@ -79,10 +79,16 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFin
     return () => {
       // 下载由预加载与播放共享；关闭当前舞台不能取消其他使用者的素材请求。
       mounted = false;
-      clearTimeout(loadTimer.current);
-      clearTimeout(timer.current);
     };
   }, [fail, url]);
+
+  useEffect(() => {
+    if (!source || ready.current || unavailable.current) {
+      return;
+    }
+    prepareTimer.current = setTimeout(fail, PREPARE_TIMEOUT_MS);
+    return () => clearTimeout(prepareTimer.current);
+  }, [fail, source]);
 
   useEffect(() => {
     // 空闲时保持解码后的 WebView，切换订单只发送播放命令，不重新解析大文件。
@@ -110,12 +116,15 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFin
       return;
     }
     if (message?.type === "ready" && !unavailable.current) {
-      clearTimeout(loadTimer.current);
+      clearTimeout(prepareTimer.current);
       ready.current = true;
       start();
       return;
     }
-    if (message?.type === "unavailable") {
+    if (message?.type === "invalid") {
+      discardSvgaDocument(url);
+    }
+    if (message?.type === "unavailable" || message?.type === "invalid") {
       fail();
       return;
     }
@@ -130,7 +139,7 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFin
       timer.current = setTimeout(() => settle(false), PLAYBACK_TIMEOUT_MS);
       callbacks.current.onStarted?.();
     } else if (message.type === "finished") {
-      settle(false);
+      settle(!current.started);
     }
   }
 
@@ -146,6 +155,7 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, onStarted, onFin
       originWhitelist={["*"]}
       onShouldStartLoadWithRequest={({ url }) => url === "about:blank"}
       scrollEnabled={false}
+      mediaPlaybackRequiresUserAction={false}
       onMessage={handleMessage}
       onError={fail}
       onContentProcessDidTerminate={fail}

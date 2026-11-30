@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/core/network/api-client";
-import { fetchGiftBalance, fetchGiftWalletDetails, fetchPrivateGiftShop, GiftSendRejectedError, nextGiftPage, sendGift, sendPrivateGift } from "./gift.api";
+import { fetchGiftBalance, fetchGiftReceipts, fetchGiftWalletDetails, fetchPrivateGiftShop, GiftSendRejectedError, nextGiftPage, sendGift, sendPrivateGift } from "./gift.api";
 
 vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
 
@@ -10,6 +10,49 @@ const gift = { giftId: "9223372036854775807", name: "粉玫晶束", price: "300"
 const action = { giftId: gift.giftId, receiverId: "987654321012345678", quantity: 3, requestNo: "gift-request-1" };
 
 beforeEach(() => request.mockReset());
+
+describe("个人主页收礼记录的赠送场景", () => {
+  it.each([
+    ["VOICE_ROOM", "小明的语聊房", "小明的语聊房"],
+    ["VOICE_ROOM", "频道大厅：哈哈电竞-接待大厅-接待房间A", "频道大厅：哈哈电竞-接待大厅-接待房间A"],
+    ["VOICE_ROOM", "语聊房（房间信息已失效）", "语聊房（房间信息已失效）"],
+    ["IM_PRIVATE", " 私聊（房外资料卡） ", "私聊（房外资料卡）"],
+    ["NEW_SCENE", "活动赠礼", "活动赠礼"],
+    [undefined, "个人主页", "个人主页"],
+    ["VOICE_ROOM", undefined, "语聊房"],
+    ["PERSONAL_HOME", null, "个人主页"],
+    ["IM_PRIVATE", "", "私聊"],
+    ["GIFT_MALL", "  ", "礼物商城"],
+    ["NEW_SCENE", undefined, "礼物"],
+  ])("场景 %s、接口描述 %s 显示为 %s", async (scene, sceneDescription, expected) => {
+    request.mockResolvedValue({ code: "SUCCESS", data: { total: 1, records: [{
+      senderId: "1001", giftId: "2001", giftName: "玫瑰", quantity: 2,
+      sentAt: "2026-11-30 14:20:00", scene, sceneDescription,
+    }] } });
+    const page = await fetchGiftReceipts("token", 1);
+    expect(page.records?.[0].source).toBe(expected);
+  });
+
+  it("采用接口场景描述时保留记录内容、分页及请求取消信号", async () => {
+    request.mockResolvedValue({ code: "SUCCESS", data: { total: "41", records: [{
+      senderId: "9223372036854775807", senderNickname: "赠送人", senderAvatar: "sender.png",
+      giftId: "2001", giftName: "玫瑰", iconUrl: "rose.png", quantity: 2, diamondValue: "60",
+      sentAt: "2026-11-30 14:20:00", scene: "VOICE_ROOM", sceneDescription: "频道大厅：俱乐部-大厅-房间A",
+    }] } });
+    const signal = new AbortController().signal;
+    const page = await fetchGiftReceipts("token", 2, signal);
+    expect(page).toEqual({ total: "41", records: [{
+      id: "2:0:9223372036854775807:2001:2026-11-30 14:20:00",
+      sender: { userId: "9223372036854775807", nickname: "赠送人", avatar: "sender.png" },
+      gift: { giftId: "2001", name: "玫瑰", price: 0, iconUrl: "rose.png" },
+      quantity: 2, value: 60, sentAt: new Date("2026-11-30T14:20:00").getTime(),
+      source: "频道大厅：俱乐部-大厅-房间A",
+    }] });
+    expect(request).toHaveBeenCalledExactlyOnceWith("/client/v1/gift/wall/received/page", {
+      method: "POST", token: "token", signal, body: { page: 2, pageSize: 20, action: {} },
+    });
+  });
+});
 
 describe("私聊礼物接口", () => {
   it("保留服务端礼物顺序和数量档位，去除分类内的重复礼物", async () => {
@@ -94,13 +137,13 @@ describe("钱包明细与 PC 的可用竹子口径一致", () => {
 
   it("保留已结算收入、兑换支出的金额方向和服务端分页总数", async () => {
     request.mockResolvedValue({ code: "SUCCESS", data: { total: 3, records: [
-      { transactionType: "BAMBOO_EXCHANGE", transactionTypeDesc: "竹子兑换", amount: "-100.00", createTime: "2026-11-26T16:20:00" },
-      { transactionType: "GIFT_REWARD_SETTLEMENT", transactionTypeDesc: "礼物结算到账", amount: "3603.60", createTime: "2026-11-26T16:10:00" },
+      { transactionType: "BAMBOO_EXCHANGE", transactionTypeDesc: "竹子兑换", sourceDescription: " ", remark: "竹子兑换钻石", amount: "-100.00", createTime: "2026-11-26T16:20:00" },
+      { transactionType: "GIFT_REWARD_SETTLEMENT", transactionTypeDesc: "礼物结算到账", sourceDescription: " 礼物合计 6006 钻石，分成 60% ", remark: "收礼入账", amount: "3603.60", createTime: "2026-11-26T16:10:00" },
     ] } });
     const page = await fetchGiftWalletDetails("token", "BAMBOO", "ALL", 1);
     expect(page).toEqual({ total: 3, records: [
-      { type: "BAMBOO_EXCHANGE", typeLabel: "竹子兑换", sourceInfo: "竹子兑换", direction: "EXPENSE", amountChange: "-100.00", time: "2026-11-26T16:20:00" },
-      { type: "GIFT_REWARD_SETTLEMENT", typeLabel: "礼物结算到账", sourceInfo: "礼物结算到账", direction: "INCOME", amountChange: "3603.60", time: "2026-11-26T16:10:00" },
+      { type: "BAMBOO_EXCHANGE", typeLabel: "竹子兑换", sourceInfo: "竹子兑换钻石", direction: "EXPENSE", amountChange: "-100.00", time: "2026-11-26T16:20:00" },
+      { type: "GIFT_REWARD_SETTLEMENT", typeLabel: "礼物结算到账", sourceInfo: "礼物合计 6006 钻石，分成 60%", direction: "INCOME", amountChange: "3603.60", time: "2026-11-26T16:10:00" },
     ] });
     expect(nextGiftPage(page, [page])).toBe(2);
     const last = { total: 3, records: [page.records![1]] };
@@ -118,13 +161,21 @@ describe("钱包明细与 PC 的可用竹子口径一致", () => {
     expect(request).toHaveBeenCalledOnce();
   });
 
-  it("钻石明细沿用原接口和收支字段", async () => {
-    const data = { total: 1, records: [{ type: "GIFT_EXPENSE", direction: "EXPENSE", amountChange: "6", time: "2026-11-26T16:00:00" }] };
-    request.mockResolvedValue({ code: "SUCCESS", data });
-    await expect(fetchGiftWalletDetails("token", "DIAMOND", "EXPENSE", 1)).resolves.toEqual(data);
-    expect(request).toHaveBeenCalledExactlyOnceWith("/client/v1/gift/wallet/detail/page", {
-      method: "POST", token: "token", signal: undefined,
-      body: { page: 1, pageSize: 20, action: { currency: "DIAMOND", direction: "EXPENSE" } },
+  it("钻石流水保留 PC 接口返回的礼物来源，缺少来源时保留空值", async () => {
+    request.mockResolvedValue({ code: "SUCCESS", data: { total: 2, records: [
+      { transactionType: "GIFT_EXPENSE", transactionTypeDesc: "送礼支出", sourceDescription: "私聊送出玫瑰 ×2", amount: "-6", createTime: "2026-11-26T16:00:00" },
+      { transactionType: "PAY", transactionTypeDesc: "订单支付", sourceDescription: null, remark: " ", amount: "-9", createTime: "2026-11-26T15:00:00" },
+    ] } });
+    const signal = new AbortController().signal;
+    await expect(fetchGiftWalletDetails("token", "DIAMOND", "EXPENSE", 1, signal)).resolves.toEqual({
+      total: 2, records: [
+        { type: "GIFT_EXPENSE", typeLabel: "送礼支出", sourceInfo: "私聊送出玫瑰 ×2", direction: "EXPENSE", amountChange: "-6", time: "2026-11-26T16:00:00" },
+        { type: "PAY", typeLabel: "订单支付", sourceInfo: undefined, direction: "EXPENSE", amountChange: "-9", time: "2026-11-26T15:00:00" },
+      ],
+    });
+    expect(request).toHaveBeenCalledExactlyOnceWith("/client/v1/pay/chargeRecords", {
+      method: "POST", token: "token", signal,
+      body: { page: 1, pageSize: 20, action: { direction: "EXPENSE" } },
     });
   });
 });

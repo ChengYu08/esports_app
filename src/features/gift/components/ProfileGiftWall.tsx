@@ -51,8 +51,6 @@ export function ProfileGiftWall({ userId, isMine }: { userId: string; isMine: bo
   const unlit = wall.data?.gifts.filter((item) => !item.lit).map((item) => item.gift) ?? [];
   const openedGift = openedGiftId ? detail.data ?? lit.find(({ gift }) => gift.giftId === openedGiftId) : undefined;
   const historyRows = history.data?.pages.flatMap((page) => page.records ?? []) ?? [];
-  const litCount = wall.data?.litGiftCount ?? lit.length;
-  const unlitCount = wall.data ? Math.max(0, wall.data.totalGiftCount - litCount) : unlit.length;
   function loadMoreHistory() {
     if (history.hasNextPage && !history.isFetching) {
       history.fetchNextPage();
@@ -64,7 +62,7 @@ export function ProfileGiftWall({ userId, isMine }: { userId: string; isMine: bo
   return (
     <View style={styles.wall}>
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>已点亮 <Text style={styles.count}>{litCount}</Text></Text>
+        <Text style={styles.sectionTitle}>已点亮 <Text style={styles.count}>{lit.length}</Text></Text>
         {isMine ? (
           <Pressable accessibilityRole="button" onPress={() => setHistoryVisible(true)} style={styles.historyLink}>
             <Text style={styles.historyLinkText}>收礼记录</Text>
@@ -94,7 +92,7 @@ export function ProfileGiftWall({ userId, isMine }: { userId: string; isMine: bo
         <Text style={styles.empty}>暂无已点亮的礼物</Text>
       )}
       <View style={[styles.sectionHeader, styles.unlitHeader]}>
-        <Text style={styles.sectionTitle}>未点亮 <Text style={styles.count}>{unlitCount}</Text></Text>
+        <Text style={styles.sectionTitle}>未点亮 <Text style={styles.count}>{unlit.length}</Text></Text>
       </View>
       <View style={styles.grid}>
         {unlit.map((gift) => (

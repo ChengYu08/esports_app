@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SvgaGiftAnimation } from "./SvgaGiftAnimation";
 
-const { cached, load } = vi.hoisted(() => ({ cached: new Map<string, string>(), load: vi.fn() }));
-vi.mock("../svga-gift-cache", () => ({ getCachedSvgaDocument: (url: string) => cached.get(url), loadSvgaDocument: load }));
+const { cached, load, discard } = vi.hoisted(() => ({ cached: new Map<string, string>(), load: vi.fn(), discard: vi.fn() }));
+vi.mock("../svga-gift-cache", () => ({ getCachedSvgaDocument: (url: string) => cached.get(url), loadSvgaDocument: load, discardSvgaDocument: discard }));
 vi.mock("react-native", () => ({ StyleSheet: { absoluteFill: {}, create: <T,>(value: T) => value } }));
 vi.mock("react-native-webview", () => ({ WebView: "WebView" }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -21,6 +21,7 @@ let renderer: ReactTestRenderer | undefined;
 beforeEach(() => {
   vi.useFakeTimers();
   cached.clear();
+  discard.mockClear();
   load.mockReset().mockImplementation(() => new Promise(() => {}));
   finished.mockClear();
   started.mockClear();
@@ -82,8 +83,14 @@ describe("SVGA 缓存播放", () => {
     load.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
     await mount();
     expect(renderer!.root.findAllByType(WebView)).toHaveLength(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(unavailable).not.toHaveBeenCalled();
     await act(async () => { resolve("downloaded-html"); });
     expect(renderer!.root.findByType(WebView).props.source.html).toBe("downloaded-html");
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(unavailable).not.toHaveBeenCalled();
+    message("ready");
+    expect(inject).toHaveBeenCalledWith(`window.__giftPlayback?.play(${JSON.stringify(url)}); true;`);
     let resolveLate!: (html: string) => void;
     load.mockImplementationOnce(() => new Promise((done) => { resolveLate = done; }));
     await act(async () => {
@@ -97,10 +104,12 @@ describe("SVGA 缓存播放", () => {
     expect(finished).not.toHaveBeenCalled();
   });
 
-  it("下载超时只降级一次，素材地址切换会重置播放器", async () => {
+  it("解码超时只降级一次，素材地址切换会重置播放器", async () => {
+    cached.set(url, "cached-html");
     await mount();
-    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(unavailable).toHaveBeenCalledOnce();
+    expect(discard).not.toHaveBeenCalled();
     cached.set("https://example.test/next.svga", "next-html");
     await act(async () => {
       renderer!.update(<SvgaGiftAnimation url="https://example.test/next.svga" onFinished={finished} onUnavailable={unavailable} />);
@@ -110,6 +119,24 @@ describe("SVGA 缓存播放", () => {
     message("started", "https://example.test/next.svga");
     message("finished", "https://example.test/next.svga");
     expect(finished).toHaveBeenCalledOnce();
+    expect(unavailable).toHaveBeenCalledOnce();
+  });
+
+  it("播放器确认素材无效时清理缓存并降级", async () => {
+    cached.set(url, "cached-html");
+    await mount();
+    message("invalid");
+    expect(discard).toHaveBeenCalledExactlyOnceWith(url);
+    expect(unavailable).toHaveBeenCalledOnce();
+  });
+
+  it("播放结束前始终没有收到首帧时展示降级动效", async () => {
+    cached.set(url, "cached-html");
+    await mount();
+    message("ready");
+    message("finished");
+    expect(started).not.toHaveBeenCalled();
+    expect(finished).not.toHaveBeenCalled();
     expect(unavailable).toHaveBeenCalledOnce();
   });
 
@@ -158,8 +185,8 @@ describe("SVGA 缓存播放", () => {
   });
 
   it("后台预热失败不触发动画，真正赠送时才启用原有降级", async () => {
+    load.mockRejectedValueOnce(new Error("素材下载失败"));
     await mount(false);
-    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(unavailable).not.toHaveBeenCalled();
     await act(async () => { renderer!.update(<SvgaGiftAnimation url={url} playbackId="send" onFinished={finished} onUnavailable={unavailable} />); });
     expect(unavailable).toHaveBeenCalledOnce();
