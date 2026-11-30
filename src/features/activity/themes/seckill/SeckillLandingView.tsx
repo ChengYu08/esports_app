@@ -1,8 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Image } from "expo-image";
 import { router, type Href } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Modal,
   Pressable,
   StyleSheet,
@@ -23,6 +23,8 @@ import type { MyActivityCoupon } from "@/features/coupon/api/coupon.types";
 import { fitContainSize } from "@/features/home/home-popup-layout";
 
 import { ACTIVITY_SECKILL_ASSETS } from "./assets";
+import { SeckillImage } from "./SeckillImage";
+import { useSeckillAssets } from "./use-seckill-assets";
 import { CouponClaimSuccessDialog } from "./CouponClaimSuccessDialog";
 import { useSeckillCouponClaim } from "./use-seckill-coupon-claim";
 import { useSeckillJoin } from "./use-seckill-join";
@@ -39,9 +41,10 @@ const DIALOG_VERTICAL_INSET = 48;
 /** 秒杀活动 Theme：UI + 状态机 + 倒计时 + 预约/进试音房交互。 */
 export default function SeckillLandingView({ detail, insets, headerOffset }: ActivityThemeProps) {
   const queryClient = useQueryClient();
+  const is880Price = detail.product.activityPrice === 880;
+  const assets = useSeckillAssets(is880Price);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { nowMs, offsetMs } = useActivityCountdown(detail.serverTime);
-  const is880Price = detail.product.activityPrice === 880;
 
   const computed = useMemo(
     () =>
@@ -154,11 +157,20 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
     </View>
   );
 
+  if (!assets) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator color="#4D8BFF" />
+      </View>
+    );
+  }
+
   return (
     <View style={styles.root}>
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Image
-          source={{ uri: ACTIVITY_SECKILL_ASSETS.bg }}
+        <SeckillImage
+          uri={assets.bg}
+          fallbackUri={ACTIVITY_SECKILL_ASSETS.bg}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
         />
@@ -175,8 +187,9 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
             style={styles.rulesButton}
             onPress={openRules}
           >
-            <Image
-              source={{ uri: ACTIVITY_SECKILL_ASSETS.rules }}
+            <SeckillImage
+              uri={assets.rules}
+              fallbackUri={ACTIVITY_SECKILL_ASSETS.rules}
               style={styles.rulesImage}
               contentFit="contain"
             />
@@ -184,16 +197,18 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
         ) : null}
 
         <View style={styles.hero}>
-          <Image
-            source={{ uri: is880Price ? ACTIVITY_SECKILL_ASSETS.title88 : ACTIVITY_SECKILL_ASSETS.title99 }}
+          <SeckillImage
+            uri={is880Price ? assets.title88 : assets.title99}
+            fallbackUri={is880Price ? ACTIVITY_SECKILL_ASSETS.title88 : ACTIVITY_SECKILL_ASSETS.title99}
             style={styles.titleImage}
             contentFit="contain"
           />
         </View>
 
         <View style={styles.priceBlock}>
-          <Image
-            source={{ uri: is880Price ? ACTIVITY_SECKILL_ASSETS.price880 : ACTIVITY_SECKILL_ASSETS.price990 }}
+          <SeckillImage
+            uri={is880Price ? assets.price880 : assets.price990}
+            fallbackUri={is880Price ? ACTIVITY_SECKILL_ASSETS.price880 : ACTIVITY_SECKILL_ASSETS.price990}
             style={styles.priceImage}
             contentFit="contain"
           />
@@ -204,8 +219,9 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
         <View style={styles.ctaWrap}>
           {showGoUse && !activityEnded ? (
             <View style={styles.grabbedBadgeWrap} pointerEvents="none">
-              <Image
-                source={{ uri: ACTIVITY_SECKILL_ASSETS.grabbedBadge }}
+              <SeckillImage
+                uri={assets.grabbedBadge}
+                fallbackUri={ACTIVITY_SECKILL_ASSETS.grabbedBadge}
                 style={styles.grabbedBadgeImage}
                 contentFit="contain"
                 accessibilityLabel="已抢到"
@@ -213,8 +229,9 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
             </View>
           ) : showCountdown ? (
             <View style={styles.countdownWrap}>
-              <Image
-                source={{ uri: ACTIVITY_SECKILL_ASSETS.countdownBg }}
+              <SeckillImage
+                uri={assets.countdownBg}
+                fallbackUri={ACTIVITY_SECKILL_ASSETS.countdownBg}
                 style={styles.countdownBg}
                 contentFit="fill"
               />
@@ -234,8 +251,9 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
               disabled
               style={styles.joinButton}
             >
-              <Image
-                source={{ uri: ACTIVITY_SECKILL_ASSETS.endedBtn }}
+              <SeckillImage
+                uri={assets.endedBtn}
+                fallbackUri={ACTIVITY_SECKILL_ASSETS.endedBtn}
                 style={styles.joinBg}
                 contentFit="fill"
               />
@@ -252,8 +270,9 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
                 pressed && !resuming && styles.joinPressed,
               ]}
             >
-              <Image
-                source={{ uri: ACTIVITY_SECKILL_ASSETS.matchingBtn }}
+              <SeckillImage
+                uri={assets.matchingBtn}
+                fallbackUri={ACTIVITY_SECKILL_ASSETS.matchingBtn}
                 style={styles.joinBg}
                 contentFit="fill"
               />
@@ -268,8 +287,9 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
                 pressed && styles.joinPressed,
               ]}
             >
-              <Image
-                source={{ uri: ACTIVITY_SECKILL_ASSETS.goUseBtn }}
+              <SeckillImage
+                uri={assets.goUseBtn}
+                fallbackUri={ACTIVITY_SECKILL_ASSETS.goUseBtn}
                 style={styles.joinBg}
                 contentFit="fill"
               />
@@ -281,8 +301,9 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
               disabled
               style={styles.joinButton}
             >
-              <Image
-                source={{ uri: ACTIVITY_SECKILL_ASSETS.soldOutBtn }}
+              <SeckillImage
+                uri={assets.soldOutBtn}
+                fallbackUri={ACTIVITY_SECKILL_ASSETS.soldOutBtn}
                 style={styles.joinBg}
                 contentFit="fill"
               />
@@ -299,8 +320,9 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
                 pressed && !reserving && styles.joinPressed,
               ]}
             >
-              <Image
-                source={{ uri: ACTIVITY_SECKILL_ASSETS.reserveBtn }}
+              <SeckillImage
+                uri={assets.reserveBtn}
+                fallbackUri={ACTIVITY_SECKILL_ASSETS.reserveBtn}
                 style={styles.joinBg}
                 contentFit="fill"
               />
@@ -313,8 +335,9 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
               disabled
               style={styles.joinButton}
             >
-              <Image
-                source={{ uri: ACTIVITY_SECKILL_ASSETS.incomingBtn }}
+              <SeckillImage
+                uri={assets.incomingBtn}
+                fallbackUri={ACTIVITY_SECKILL_ASSETS.incomingBtn}
                 style={styles.joinBg}
                 contentFit="fill"
               />
@@ -332,8 +355,9 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
                 pressed && canClaim && !claiming && styles.joinPressed,
               ]}
             >
-              <Image
-                source={{ uri: ACTIVITY_SECKILL_ASSETS.grabCouponBtn }}
+              <SeckillImage
+                uri={assets.grabCouponBtn}
+                fallbackUri={ACTIVITY_SECKILL_ASSETS.grabCouponBtn}
                 style={styles.joinBg}
                 contentFit="fill"
               />
@@ -351,8 +375,9 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
                 pressed && joinable && styles.joinPressed,
               ]}
             >
-              <Image
-                source={{ uri: ACTIVITY_SECKILL_ASSETS.joinBtn }}
+              <SeckillImage
+                uri={assets.joinBtn}
+                fallbackUri={ACTIVITY_SECKILL_ASSETS.joinBtn}
                 style={styles.joinBg}
                 contentFit="fill"
               />
@@ -380,8 +405,9 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
             onPress={closeSuccessDialog}
             style={({ pressed }) => [pressed && styles.joinPressed]}
           >
-            <Image
-              source={{ uri: ACTIVITY_SECKILL_ASSETS.reserveSuccessDialog }}
+            <SeckillImage
+              uri={assets.reserveSuccessDialog}
+              fallbackUri={ACTIVITY_SECKILL_ASSETS.reserveSuccessDialog}
               style={{ width: dialogSize.width, height: dialogSize.height }}
               contentFit="contain"
               onLoad={({ source }) => {
@@ -405,6 +431,7 @@ export default function SeckillLandingView({ detail, insets, headerOffset }: Act
 }
 
 const styles = StyleSheet.create({
+  loading: { flex: 1, backgroundColor: "#0C0C2E", alignItems: "center", justifyContent: "center" },
   root: {
     flex: 1,
   },
