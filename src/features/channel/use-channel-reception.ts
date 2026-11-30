@@ -24,6 +24,8 @@ export function useChannelReception(options: {
 }) {
   const { roomId, roomVersion, rongChatroomId, token } = options;
   const [state, setState] = useState<ChannelReceptionState | null>(null);
+  // state 镜像：成员离开兜底等非渲染路径需要读取/推进最新状态
+  const stateRef = useRef<ChannelReceptionState | null>(null);
   const [callLoading, setCallLoading] = useState(false);
   /** 呼叫中倒计时（秒）：由冷却截止时刻每秒重算 */
   const [countdown, setCountdown] = useState(0);
@@ -46,6 +48,7 @@ export function useChannelReception(options: {
   }, []);
 
   const applyState = useCallback((next: ChannelReceptionState | null) => {
+    stateRef.current = next;
     setState(next);
     clearRetry();
     const remaining = Math.max(0, next?.remainingCooldownMillis ?? 0);
@@ -157,5 +160,20 @@ export function useChannelReception(options: {
   // 若服务端冷却实际未结束，点击会被后端频控拒绝（toast 提示）并带回最新倒计时
   const calling = callLoading || (state?.calling === true && countdown > 0);
   const canCall = visible && !callLoading && (state?.canCall === true || (state?.calling === true && countdown <= 0));
-  return { visible, canCall, calling, countdown, call };
+
+  /**
+   * APP 兜底：房间成员离开后，由调用方按成员表判定「语聊接待是否已全部离开」。
+   * 接待离开的 KV 推送存在缺失/延迟，服务端状态仍标记接待在房时，本地立即恢复
+   * 「呼叫接待」按钮并重拉服务端状态校准（服务端仍为准，按钮可能随后被纠正）。
+   */
+  const applyReceptionPresenceFallback = useCallback(() => {
+    const current = stateRef.current;
+    if (current?.receptionPresent !== true) {
+      return;
+    }
+    applyStateRef.current({ ...current, receptionPresent: false });
+    refreshRef.current();
+  }, []);
+
+  return { visible, canCall, calling, countdown, call, applyReceptionPresenceFallback };
 }

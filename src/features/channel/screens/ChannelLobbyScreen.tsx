@@ -365,6 +365,22 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
     rongChatroomId: room?.rongChatroomId,
     token: token ?? undefined,
   });
+  // APP 兜底：成员离开且房内已无语聊接待（CLUB_SERVICE）时，立即恢复「呼叫接待」按钮——
+  // 接待离开的 KV 推送（reception_revision）存在缺失/延迟，reception.receptionPresent
+  // 会滞留为 true；本地按成员表即时判定拉起按钮，随后重拉服务端状态校准
+  const prevMemberIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const currentIds = new Set(members.map((member) => String(member.userId)));
+    const hasLeft = [...prevMemberIdsRef.current].some((id) => !currentIds.has(id));
+    prevMemberIdsRef.current = currentIds;
+    if (!hasLeft) {
+      return;
+    }
+    const hasReceptionInRoom = members.some((member) => member.roleCode === "CLUB_SERVICE");
+    if (!hasReceptionInRoom) {
+      reception.applyReceptionPresenceFallback();
+    }
+  }, [members, reception]);
   const orderById = useMemo(() => new Map(orders.map((order) => [String(order.inviteId), order])), [orders]);
   const noticeMessages = messages.flatMap((message) => {
     if (!message.orderInviteId) {
