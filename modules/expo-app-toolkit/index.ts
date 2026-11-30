@@ -60,6 +60,8 @@ declare class ExpoAppToolkitModule extends NativeModule<ExpoAppToolkitEvents> {
   consumeRongPushClick(): boolean;
   /** 清除融云离线推送通知，不修改应用内未读数 */
   clearRongPushNotifications?(): Promise<void>;
+  /** 清除 Android 通知栏中本应用可撤销的通知 */
+  clearAllNotifications?(): Promise<void>;
 }
 
 // Expo Go / 未重新 prebuild 的构建中不存在，保持 nullable 由调用方回退
