@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  joined: vi.fn(), create: vi.fn(), send: vi.fn(), paidSend: vi.fn(), navigate: vi.fn(), toast: vi.fn(), dismissTo: vi.fn(),
+  joined: vi.fn(), create: vi.fn(), send: vi.fn(), paidSend: vi.fn(), navigate: vi.fn(), toast: vi.fn(), dismissTo: vi.fn(), channelLink: vi.fn(),
 }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn(), replace: vi.fn(), dismissTo: mocks.dismissTo } }));
 vi.mock("@esports/auth", () => ({ useAuthStore: { getState: () => ({ user: { nickname: "老板" }, accessToken: "token" }) } }));
-vi.mock("@/features/channel/channel-invite", () => ({ buildChannelRoomInviteLink: vi.fn() }));
+vi.mock("@/features/channel/channel-invite", () => ({ buildChannelRoomInviteLink: mocks.channelLink }));
 vi.mock("@/features/voice-room/voice-room-session", () => ({ useVoiceRoomSessionStore: { getState: () => ({ activeRoom: null }) } }));
 vi.mock("@/features/voice-room/voice-room-device", () => ({ checkVoiceOccupancy: async () => ({ room: await mocks.joined() }), ensureVoiceDevice: vi.fn() }));
 vi.mock("@/features/message/message-store", () => ({ messageStore: { getState: () => ({ connectionState: "ready", sendText: mocks.paidSend }) } }));
@@ -24,6 +24,7 @@ describe("不试音派单支付后的语聊房", () => {
     vi.resetAllMocks();
     mocks.send.mockResolvedValue({});
     mocks.paidSend.mockResolvedValue(undefined);
+    mocks.channelLink.mockReturnValue("频道房邀请链接");
   });
 
   it("复用当前房间并向所有不同的陪玩发送邀请", async () => {
@@ -36,20 +37,31 @@ describe("不试音派单支付后的语聊房", () => {
     expect(mocks.dismissTo).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])("在频道房时不创建或发送飞机票，提示先退出频道房（匹配页入口：%s）", async (returnToOrders) => {
-    mocks.joined.mockResolvedValue({ id: "channel-1", roomVersion: 2, roomType: "CHANNEL" });
+  it.each([false, true])("在频道房时私聊发送频道邀请（匹配页入口：%s）", async (returnToOrders) => {
+    mocks.joined.mockResolvedValue({ id: "channel-1", clubId: "9", roomVersion: 2, roomType: "CHANNEL" });
     await afterQuickMatchPaidOpenRoom({
       token: "token",
-      companionUserIds: ["11"],
+      companionUserIds: ["11", "12", "11"],
       returnToOrders,
     });
 
-    expect(mocks.toast).toHaveBeenCalledExactlyOnceWith("自动创建语聊房失败，请先退出当前频道语聊房。");
+    expect(mocks.toast).not.toHaveBeenCalled();
     expect(mocks.create).not.toHaveBeenCalled();
-    expect(mocks.send).not.toHaveBeenCalled();
+    expect(mocks.channelLink).toHaveBeenCalledWith("9", "channel-1");
+    expect(mocks.send).toHaveBeenCalledTimes(2);
+    expect(mocks.send).toHaveBeenCalledWith("11", "频道房邀请链接");
+    expect(mocks.send).toHaveBeenCalledWith("12", "频道房邀请链接");
     expect(mocks.navigate).not.toHaveBeenCalled();
     expect(mocks.paidSend).toHaveBeenCalledWith("11", "我已支付订单~");
     expect(mocks.dismissTo).toHaveBeenCalledTimes(returnToOrders ? 1 : 0);
+  });
+
+  it("频道邀请发送失败时提示手动邀请", async () => {
+    mocks.joined.mockResolvedValue({ id: "channel-1", clubId: "9", roomType: "CHANNEL" });
+    mocks.send.mockRejectedValue(new Error("发送失败"));
+    await afterQuickMatchPaidOpenRoom({ token: "token", companionUserIds: ["11"] });
+    expect(mocks.toast).toHaveBeenCalledWith("部分房间邀请发送失败，请手动邀请陪玩");
+    expect(mocks.create).not.toHaveBeenCalled();
   });
 
   it("没有房间时创建，邀请失败仍进入房间并提示", async () => {

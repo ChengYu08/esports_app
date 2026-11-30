@@ -10,7 +10,8 @@ import { useUserProfileStore } from "@/features/auth/user-profile-store";
 import { uploadChatImage } from "@/features/message/chat-image-upload";
 import { initializeRongCloud, subscribeRongChatRoomEntries, subscribeRongCommands, subscribeRongMessageEvents } from "@/features/message/rongcloud-im";
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
-import { checkVoiceDeviceRelease, confirmVoiceDevice } from "@/features/voice-room/voice-room-device";
+import { checkVoiceDeviceRelease, checkVoiceOccupancy, confirmVoiceDevice } from "@/features/voice-room/voice-room-device";
+import { exitOccupiedVoiceRoom } from "@/features/voice-room/exit-voice-room";
 import { getCachedVoiceChatMessages, setCachedVoiceChatMessages, subscribeCachedVoiceChatAppends } from "@/features/voice-room/voice-room-message-cache";
 import { joinVoiceChatRoom, leaveVoiceChatRoom, sendVoiceChatImage, sendVoiceChatMessage, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
 import { applyVoiceRtcRole, getVoiceRtcSnapshot, isVoiceRtcPublishing, joinVoiceRtc, leaveVoiceRtc, muteVoiceRtc, type VoiceRtcCallbacks, type VoiceRtcPublishRole } from "@/features/voice-room/voice-room-rtc";
@@ -31,6 +32,7 @@ import { beginChannelMediaExit, bindChannelMediaScheduler, isChannelMediaExiting
 import { acceptChannelMicState } from "./channel-seat-state";
 import { canViewRoomOrder } from "./room-order-visibility";
 import { leaveActiveRoomForChannelInvite } from "./channel-invite-entry";
+import { clearChannelReceptionEntry, isChannelReceptionEntry } from "./channel-reception-entry";
 
 type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; roleWeight: number };
 
@@ -315,6 +317,53 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           throw new Error("房间已下架，请选择其他房间");
         }
         const candidates = targetNode ? [targetNode.room as ChannelRoom] : getChannelRoomCandidates(directory);
+        if (targetRoomId && isChannelReceptionEntry(targetRoomId, clubId, String(user.id))) {
+          const occupancy = await checkVoiceOccupancy(token);
+          if (!valid()) {
+            return;
+          }
+          const occupied = occupancy.room;
+          const alreadyHere = occupied && String(occupied.id) === targetRoomId && occupancy.currentSession
+            && initialRoom?.roomId === targetRoomId && initialRoom.roomVersion === String(occupied.roomVersion);
+          if (!alreadyHere) {
+            try {
+              await channelRoomApi.preflight(targetRoomId, randomUUID(), token, password, moveToken);
+            } catch (cause) {
+              if (!password && candidates[0]?.accessType === "PASSWORD" && cause instanceof Error && cause.message.includes("密码")) {
+                setPasswordBlockedRoom(candidates[0]);
+              }
+              throw cause;
+            }
+            if (!valid()) {
+              return;
+            }
+            if (initialRoom && (!occupied || initialRoom.roomId !== String(occupied.id) || initialRoom.roomVersion !== String(occupied.roomVersion))) {
+              throw new Error("当前语聊房状态已变化，请重试");
+            }
+            if (occupied) {
+              if (occupied.roomVersion == null) {
+                throw new Error("当前语聊房信息不完整，请重试");
+              }
+              if (initialRoom?.roomType === "CHANNEL") {
+                beginChannelMediaExit();
+              }
+              await exitOccupiedVoiceRoom({
+                roomId: String(occupied.id),
+                roomVersion: occupied.roomVersion,
+                creatorUserId: occupied.creatorUserId,
+                rongChatroomId: occupied.rongChatroomId,
+              }, String(user.id), token);
+              if (cancelled || useAuthStore.getState().accessToken !== token || String(useAuthStore.getState().user?.id) !== String(user.id)) {
+                return;
+              }
+              if (useVoiceRoomSessionStore.getState().activeRoom || useVoiceRoomSessionStore.getState().joiningRoom) {
+                throw new Error("当前语聊房状态已变化，请重试");
+              }
+              initialRoom = null;
+            }
+          }
+          clearChannelReceptionEntry(targetRoomId, clubId, String(user.id));
+        }
         if (initialRoom && targetRoomId && initialRoom.roomId !== targetRoomId) {
           const target = candidates[0];
           try {

@@ -4,6 +4,8 @@
  * - QUICK_MATCH_CREATED：接待代发创建 → 写入 quickMatchCreated 场景标记
  * - CHANNEL_RECEPTION_CALL：频道房呼叫接待 → 全局 ActionNotice 条，可「进入房间」
  */
+import { useAuthStore } from "@esports/auth";
+
 import { logger } from "@/core/logging/logger";
 import { showToast } from "@/shared/ui/app-toast";
 
@@ -11,6 +13,8 @@ import { markCsInviteClaimed, markCsInviteUnclaimed } from "@/features/message/c
 import type { RongCommand } from "@/features/message/rongcloud-command";
 import { registerRongCommandHandler } from "@/features/message/rong-command-dispatch/rong-command-registry";
 import { parseReceptionCallNotice } from "@/features/channel/channel-reception-notice";
+import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
+import { markChannelReceptionEntry, clearChannelReceptionEntry } from "@/features/channel/channel-reception-entry";
 import { formatServerDateTime, parseServerDateTime } from "@/shared/time/server-date";
 import { actionNotice } from "@/shared/ui/action-notice/action-notice-store";
 import { TRADE_NOTICE_ICON } from "@/shared/ui/action-notice/trade-notice-icon";
@@ -206,6 +210,7 @@ export function handleChannelReceptionCall(command: RongCommand, now = Date.now(
   channelReceptionCallKeys.set(notice.key, notice.callId);
 
   const noticeId = `channel-call:${notice.key}`;
+  let checkingEntry = false;
   logger.info("channel_reception_call.received", {
     roomId: notice.roomId,
     clubId: notice.clubId,
@@ -222,15 +227,36 @@ export function handleChannelReceptionCall(command: RongCommand, now = Date.now(
       maxDurationMs: CHANNEL_CALL_DURATION_MS,
     },
     {
-      onAction: () => {
-        // expo-router 静态引入会把 RN 原生依赖链带进 node 测试环境，动态取用（点击时才加载）；
-        // 跳频道大厅并定位目标房：大厅进房流程自行处理切房/密码等，通知条随跳转撤下
-        const { router } = require("expo-router");
-        router.push({
-          pathname: "/club/channel-lobby",
-          params: { clubId: notice.clubId, channelId: notice.channelId, roomId: notice.roomId },
-        });
-        actionNotice.dismiss(noticeId);
+      onAction: async () => {
+        if (checkingEntry) {
+          return;
+        }
+        const token = useAuthStore.getState().accessToken;
+        const userId = String(useAuthStore.getState().user?.id || "");
+        if (!token || !userId) {
+          showToast("请登录后进入频道");
+          return;
+        }
+        checkingEntry = true;
+        try {
+          await checkChannelEntryCapacity(notice.clubId, notice.channelId, token, notice.roomId);
+          if (useAuthStore.getState().accessToken !== token || channelReceptionCallKeys.get(notice.key) !== notice.callId) {
+            return;
+          }
+          // 动态取用路由，避免测试环境加载原生依赖；大厅继续处理切房和密码。
+          const { router } = require("expo-router");
+          markChannelReceptionEntry(notice.roomId, notice.clubId, userId, Date.now() + 120_000);
+          router.push({
+            pathname: "/club/channel-lobby",
+            params: { clubId: notice.clubId, channelId: notice.channelId, roomId: notice.roomId },
+          });
+          actionNotice.dismiss(noticeId);
+        } catch (cause) {
+          clearChannelReceptionEntry(notice.roomId, notice.clubId, userId);
+          showToast(cause instanceof Error ? cause.message : "进入频道失败，请稍后重试");
+        } finally {
+          checkingEntry = false;
+        }
       },
       onDisappear: () => {
         if (channelReceptionCallKeys.get(notice.key) === notice.callId) {

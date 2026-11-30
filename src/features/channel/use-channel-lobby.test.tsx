@@ -81,7 +81,9 @@ vi.mock("@/features/voice-room/voice-room.api", () => ({
 vi.mock("@/features/voice-room/voice-room-device", () => ({
   confirmVoiceDevice: vi.fn(async () => undefined),
   checkVoiceDeviceRelease: vi.fn(async () => undefined),
+  checkVoiceOccupancy: vi.fn(),
 }));
+vi.mock("@/features/voice-room/exit-voice-room", () => ({ exitOccupiedVoiceRoom: vi.fn(async () => undefined) }));
 vi.mock("@/features/voice-room/voice-room-message-cache", () => ({
   getCachedVoiceChatMessages: vi.fn(() => []),
   setCachedVoiceChatMessages: vi.fn(),
@@ -154,6 +156,10 @@ const { useVoiceRoomSessionStore } = await import("@/features/voice-room/voice-r
 const { voiceRoomApi } = await import("@/features/voice-room/voice-room.api");
 const rtc = await import("@/features/voice-room/voice-room-rtc");
 const { confirmVoiceDevice } = await import("@/features/voice-room/voice-room-device");
+const { checkVoiceOccupancy } = await import("@/features/voice-room/voice-room-device");
+const { exitOccupiedVoiceRoom } = await import("@/features/voice-room/exit-voice-room");
+const { markChannelReceptionEntry, clearChannelReceptionEntry } = await import("./channel-reception-entry");
+const { channelRoomApi } = await import("./api/channel.api");
 const { leaveVoiceChatRoom } = await import("@/features/voice-room/voice-room-rongcloud");
 const { fetchClubChannelDirectory } = await import("./api/channel.api");
 vi.mocked(fetchClubChannelDirectory).mockResolvedValue(mocks.directory as never);
@@ -254,6 +260,28 @@ describe("频道大厅语音协调", () => {
     vi.mocked(rtc.getVoiceRtcSnapshot).mockReset().mockImplementation(mocks.snapshot);
     vi.mocked(voiceRoomApi.leave).mockReset().mockResolvedValue(undefined);
     useVoiceRoomSessionStore.setState({ activeRoom: null, joiningRoom: null, lastKickedRoom: null });
+    clearChannelReceptionEntry("10", "club1", "5");
+  });
+
+  it("接待通知从其他设备的个人房切入时，预检后退出旧房再进频道", async () => {
+    vi.mocked(checkVoiceOccupancy).mockResolvedValue({
+      room: { id: "20", roomVersion: "3", roomType: "PERSONAL", creatorUserId: "9", rongChatroomId: "old" },
+      currentSession: false, releaseRequired: false, switchAllowed: true,
+    } as never);
+    markChannelReceptionEntry("10", "club1", "5", Date.now() + 60_000);
+    const queryClient = new QueryClient();
+    function Component() {
+      latest = useChannelLobby("club1", "c1", "10");
+      return null;
+    }
+    await act(async () => {
+      renderer = create(<QueryClientProvider client={queryClient}><Component /></QueryClientProvider>);
+      await flush();
+    });
+    expect(exitOccupiedVoiceRoom).toHaveBeenCalledWith(expect.objectContaining({ roomId: "20", roomVersion: "3" }), "5", "token");
+    expect(vi.mocked(channelRoomApi.preflight).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(exitOccupiedVoiceRoom).mock.invocationCallOrder[0]);
+    expect(vi.mocked(exitOccupiedVoiceRoom).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(channelRoomApi.join).mock.invocationCallOrder[0]);
+    expect(latest.room?.id).toBe("10");
   });
   afterEach(async () => {
     await act(async () => {
