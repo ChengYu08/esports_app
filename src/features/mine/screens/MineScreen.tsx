@@ -302,7 +302,7 @@ export default function MineScreen() {
     },
   };
 
-  // 会员背包为固定入口（PC 端「我的背包」侧边菜单的移动端对应项）：插在动态项之后、「我的卡券」前。
+  // 会员背包为固定入口，位于「我的房间」之后。
   const backpackMenuItem: MenuItem = {
     key: "backpack",
     title: "我的背包",
@@ -321,10 +321,10 @@ export default function MineScreen() {
       icon: menuIcon(menuRoomIcon),
       onPress: () => void openMyRoom(),
     },
+    backpackMenuItem,
     ...resolveMineMenuKeys(user?.sidebarMenus, { hasClub, isCompanion }).map(
       dynamicMenuItem,
     ),
-    backpackMenuItem,
     {
       key: "my-cards",
       title: "我的卡券",

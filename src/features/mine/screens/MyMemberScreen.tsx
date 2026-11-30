@@ -1,7 +1,6 @@
 import {
   ChevronLeft20Regular,
   ChevronRight20Regular,
-  Dismiss24Regular,
 } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -9,7 +8,6 @@ import { router } from "expo-router";
 import { useState } from "react";
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -24,6 +22,7 @@ import type { MemberBenefitItem } from "../member-benefits";
 import { formatMemberPoints, memberProgressPercent } from "../member-benefits";
 import { useMemberPage } from "../hooks/use-member-page";
 import { MemberBenefitGrid, MemberBenefitPreview } from "../components/MemberBenefitViews";
+import { MemberBenefitCarousel } from "../components/MemberBenefitCarousel";
 import { MemberSettingsSheet } from "../components/MemberSettingsSheet";
 import { MemberGradeNav } from "../components/MemberGradeNav";
 import {
@@ -304,7 +303,13 @@ export default function MyMemberScreen() {
   const [canvasWidth, setCanvasWidth] = useState(windowWidth);
   const page = useMemberPage();
   const [settingsVisible, setSettingsVisible] = useState(false);
-  const [activeBenefit, setActiveBenefit] = useState<MemberBenefitItem | null>(null);
+  const [carousel, setCarousel] = useState<{ items: MemberBenefitItem[]; index: number } | null>(null);
+  const openBenefit = (items: MemberBenefitItem[], benefit: MemberBenefitItem) => {
+    const index = items.findIndex((item) => String(item.id) === String(benefit.id));
+    if (index >= 0) {
+      setCarousel({ items, index });
+    }
+  };
 
   const resolved = page.selectedGrade ? resolveMemberPageTheme(page.selectedGrade) : null;
   // 未收录等级（服务端新增且设计未出图）沿用黄金主题，标题回退为文字
@@ -402,7 +407,7 @@ export default function MyMemberScreen() {
                 items={benefits.gradeBenefits}
                 litCount={0}
                 theme={theme}
-                onPressItem={setActiveBenefit}
+                onPressItem={(benefit) => openBenefit([...benefits.gradeBenefits, ...benefits.otherBenefits], benefit)}
               />
             </View>
           ) : null}
@@ -415,7 +420,7 @@ export default function MyMemberScreen() {
                 items={benefits.otherBenefits}
                 litCount={0}
                 theme={theme}
-                onPressItem={setActiveBenefit}
+                onPressItem={(benefit) => openBenefit([...benefits.gradeBenefits, ...benefits.otherBenefits], benefit)}
               />
             </View>
           ) : null}
@@ -432,7 +437,7 @@ export default function MyMemberScreen() {
             theme={theme}
             showHeader
             onPressSettings={() => setSettingsVisible(true)}
-            onPressItem={setActiveBenefit}
+            onPressItem={(benefit) => openBenefit([...benefits.gradeBenefits, ...benefits.otherBenefits], benefit)}
           />
         </View>
         {page.nextGrade ? (
@@ -440,7 +445,7 @@ export default function MyMemberScreen() {
             title={`${page.nextGrade.gradeName}可解锁`}
             items={page.previewItems}
             theme={theme}
-            onPressItem={setActiveBenefit}
+            onPressItem={(benefit) => openBenefit(page.previewItems, benefit)}
           />
         ) : null}
       </>
@@ -535,41 +540,9 @@ export default function MyMemberScreen() {
         />
       </View>
       <MemberSettingsSheet visible={settingsVisible} onClose={() => setSettingsVisible(false)} themeKey={theme.key} />
-      {/* 权益详情弹窗：说明图优先 APP 专用图，副标题 comingSoon 时为“敬请期待”（同 PC 端） */}
-      <Modal
-        transparent
-        animationType="fade"
-        visible={activeBenefit !== null}
-        onRequestClose={() => setActiveBenefit(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            accessibilityLabel="关闭权益详情"
-            onPress={() => setActiveBenefit(null)}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.modalCard}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="关闭"
-              hitSlop={10}
-              onPress={() => setActiveBenefit(null)}
-              style={styles.modalClose}
-            >
-              <Dismiss24Regular color="#999999" width={20} height={20} />
-            </Pressable>
-            {activeBenefit?.appIntroImageUrl || activeBenefit?.introImageUrl ? (
-              <Image
-                source={{ uri: activeBenefit.appIntroImageUrl || activeBenefit.introImageUrl || "" }}
-                contentFit="contain"
-                style={styles.modalImage}
-              />
-            ) : null}
-            <Text style={styles.modalTitle}>{activeBenefit?.benefitName ?? ""}</Text>
-            {activeBenefit?.comingSoon ? <Text style={styles.modalSubtitle}>敬请期待</Text> : null}
-          </View>
-        </View>
-      </Modal>
+      {carousel ? (
+        <MemberBenefitCarousel items={carousel.items} initialIndex={carousel.index} onClose={() => setCarousel(null)} />
+      ) : null}
     </View>
   );
 }
@@ -607,37 +580,4 @@ const styles = StyleSheet.create({
   feedbackButtonText: { color: "#666666", fontSize: 12, lineHeight: 18 },
   ruleWrap: { paddingRight: 16, opacity: 0.6 },
   ruleText: { fontSize: 12, lineHeight: 18, fontWeight: "500" },
-  modalBackdrop: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(0, 0, 0, 0.6)",
-    paddingHorizontal: 32,
-  },
-  modalCard: {
-    width: "100%",
-    maxWidth: 280,
-    borderRadius: 12,
-    backgroundColor: "#FFFFFF",
-    alignItems: "center",
-    padding: 16,
-  },
-  modalClose: {
-    position: "absolute",
-    right: 8,
-    top: 8,
-    width: 28,
-    height: 28,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  modalImage: { width: 216, height: 216, marginBottom: 12 },
-  modalTitle: {
-    color: "#0A0A0A",
-    fontSize: 16,
-    lineHeight: 24,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-  modalSubtitle: { color: "#999999", fontSize: 12, lineHeight: 18, marginTop: 4 },
 });

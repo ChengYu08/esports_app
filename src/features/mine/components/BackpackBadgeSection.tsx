@@ -115,7 +115,7 @@ function SlotBadge({
   );
 
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: x.get() }, { scale: 1 + lifted.get() * 0.06 }],
+    transform: [{ translateX: x.get() - index * pitch }, { scale: 1 + lifted.get() * 0.06 }],
   }));
 
   // 短按交给 tap（取消选中），按住达到长按时长才交给 pan（拖拽换位）
@@ -312,51 +312,55 @@ export function BackpackBadgeSection({
 
   return (
     <View style={styles.section}>
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>已佩戴</Text>
-        {editing ? (
-          <Text style={styles.editHint}>长按拖动可调整佩戴顺序</Text>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="编辑佩戴徽章"
-            hitSlop={{ top: 8, bottom: 8, left: 12 }}
-            onPress={handleStartEdit}
-            style={({ pressed }) => pressed && styles.pressed}
-          >
-            <Text style={styles.editText}>编辑</Text>
-          </Pressable>
-        )}
+      <View>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>已佩戴</Text>
+          {editing ? (
+            <Text style={styles.editHint}>长按拖动可调整佩戴顺序</Text>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="编辑佩戴徽章"
+              hitSlop={{ top: 8, bottom: 8, left: 12 }}
+              onPress={handleStartEdit}
+              style={({ pressed }) => pressed && styles.pressed}
+            >
+              <Text style={styles.editText}>编辑</Text>
+            </Pressable>
+          )}
+        </View>
+        <View style={styles.wornWrap}>
+          <WornCard
+            worn={worn}
+            editing={editing}
+            applying={applying}
+            draggingId={draggingId}
+            pitch={pitch}
+            onStartEdit={handleStartEdit}
+            onDragChange={onDragChange}
+            onReorder={onReorder}
+            onRemove={onToggle}
+          />
+        </View>
       </View>
-      <View style={styles.wornWrap}>
-        <WornCard
-          worn={worn}
-          editing={editing}
-          applying={applying}
-          draggingId={draggingId}
-          pitch={pitch}
-          onStartEdit={handleStartEdit}
-          onDragChange={onDragChange}
-          onReorder={onReorder}
-          onRemove={onToggle}
+      <View>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>{editing ? "选择徽章" : "我的徽章"}</Text>
+        </View>
+        <BackpackGrid
+          columns={3}
+          items={items}
+          renderItem={(item) => (
+            <BadgeCard
+              item={item}
+              editing={editing}
+              selected={editing && worn.some((wornItem) => wornItem.id === item.id)}
+              disabled={applying || Boolean(draggingId)}
+              onPress={onToggle}
+            />
+          )}
         />
       </View>
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>{editing ? "选择徽章" : "我的徽章"}</Text>
-      </View>
-      <BackpackGrid
-        columns={3}
-        items={items}
-        renderItem={(item) => (
-          <BadgeCard
-            item={item}
-            editing={editing}
-            selected={editing && worn.some((wornItem) => wornItem.id === item.id)}
-            disabled={applying || Boolean(draggingId)}
-            onPress={onToggle}
-          />
-        )}
-      />
     </View>
   );
 }

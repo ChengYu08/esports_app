@@ -11,7 +11,7 @@ import {
 } from "../backpack";
 import { BackpackFeedback } from "../components/BackpackFeedback";
 import { BackpackRecordCard } from "../components/BackpackRecordCard";
-import { BackpackTabs } from "../components/BackpackTabs";
+import { BackpackPager } from "../components/BackpackPager";
 import { backpackColors } from "../components/backpack-theme";
 import { useBackpackList } from "../hooks/use-backpack";
 import { ListFallbackState } from "@/shared/ui/AsyncStates";
@@ -27,9 +27,7 @@ export default function BackpackDetailScreen() {
   const list = useBackpackList();
   const [filter, setFilter] = useState<BackpackRecordFilter>("all");
 
-  const visible = filterBackpackRecords(list.items.map(toBackpackRecord), filter);
-
-  const renderBody = (): ReactNode => {
+  const renderBody = (visible: ReturnType<typeof filterBackpackRecords>): ReactNode => {
     if (list.status === "loading") {
       return <BackpackFeedback message="正在加载记录…" loading />;
     }
@@ -63,7 +61,6 @@ export default function BackpackDetailScreen() {
     );
   };
 
-  const hasContent = list.status === "ready" && visible.length > 0;
 
   return (
     <View style={styles.screen}>
@@ -74,18 +71,15 @@ export default function BackpackDetailScreen() {
         backgroundColor={backpackColors.pageBg}
         style={{ paddingTop: insets.top, height: insets.top + 44 }}
       />
-      <BackpackTabs options={BACKPACK_RECORD_FILTERS} value={filter} onChange={setFilter} />
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={[
-          styles.content,
-          // 空态在页签与底部安全区之间垂直居中（同设计稿），有内容时另留 16 底距
-          { paddingBottom: hasContent ? insets.bottom + 16 : insets.bottom },
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        {renderBody()}
-      </ScrollView>
+      <BackpackPager options={BACKPACK_RECORD_FILTERS} value={filter} onChange={setFilter} renderPage={(pageFilter) => {
+        const visible = filterBackpackRecords(list.items.map(toBackpackRecord), pageFilter);
+        const hasContent = list.status === "ready" && visible.length > 0;
+        return (
+          <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, { paddingBottom: hasContent ? insets.bottom + 16 : insets.bottom }]} showsVerticalScrollIndicator={false}>
+            {renderBody(visible)}
+          </ScrollView>
+        );
+      }} />
     </View>
   );
 }

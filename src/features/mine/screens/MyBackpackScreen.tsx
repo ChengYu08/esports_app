@@ -15,7 +15,7 @@ import {
 } from "../components/BackpackBadgeSection";
 import { BackpackFeedback } from "../components/BackpackFeedback";
 import { BackpackGrid, BackpackPropCard } from "../components/BackpackPropCard";
-import { BackpackTabs } from "../components/BackpackTabs";
+import { BackpackPager } from "../components/BackpackPager";
 import { BackpackWearSheet } from "../components/BackpackWearSheet";
 import { backpackColors } from "../components/backpack-theme";
 import { useBackpackList, useBackpackWear } from "../hooks/use-backpack";
@@ -32,7 +32,7 @@ const CATEGORY_TABS = BACKPACK_CATEGORIES.map((category) => ({
 const DEFAULT_CATEGORY: BackpackPropType = "CARD";
 
 // 编辑态底部操作栏：上留白 8 + 按钮 42 + 下留白 16（另加底部安全区）
-const EDIT_BAR_HEIGHT = 8 + 42 + 16;
+
 
 /**
  * 我的背包：分类页签 + 两列道具卡；徽章页签为独立版式（已佩戴横条 + 三列网格 + 编辑态）。
@@ -49,11 +49,15 @@ export default function MyBackpackScreen() {
   // 弹层开合单独用状态控制：关闭后退场动画期间继续保留 activeItem，避免内容闪空
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  const isBadge = category === "BADGE";
-  const categoryItems = filterBackpackByType(list.items, category);
   const badgeItems = filterBackpackByType(list.items, "BADGE");
   const editor = useBadgeEditor(badgeItems.filter((item) => item.wearing));
   const { editing, applying, cancelEdit } = editor;
+  const displayedBadges = editing
+    ? editor.selectedIds.flatMap((id) => {
+        const item = badgeItems.find((badge) => badge.id === id);
+        return item ? [item] : [];
+      })
+    : editor.wornItems;
 
   // 安卓返回键：编辑态先退出编辑，再按一次才离开页面（提交中不响应）
   useEffect(() => {
@@ -99,7 +103,7 @@ export default function MyBackpackScreen() {
   };
 
   const handleWearConfirm = (item: BackpackItem) => {
-    wear.mutate(item, {
+    wear.mutate({ id: item.id, wearing: !item.wearing }, {
       onSuccess: () => {
         closeWearSheet();
         showToast(item.wearing ? "卸下成功" : "佩戴成功");
@@ -111,7 +115,9 @@ export default function MyBackpackScreen() {
     });
   };
 
-  const renderBody = (): ReactNode => {
+  const renderBody = (pageCategory: BackpackPropType): ReactNode => {
+    const isBadge = pageCategory === "BADGE";
+    const categoryItems = filterBackpackByType(list.items, pageCategory);
     if (list.status === "loading") {
       return <BackpackFeedback message="正在加载道具…" loading />;
     }
@@ -141,7 +147,7 @@ export default function MyBackpackScreen() {
         <View style={styles.badgeSection}>
           <BackpackBadgeSection
             items={badgeItems}
-            worn={editor.wornItems}
+            worn={displayedBadges}
             editing={editing}
             applying={applying}
             onStartEdit={editor.startEdit}
@@ -171,8 +177,6 @@ export default function MyBackpackScreen() {
     );
   };
 
-  const ready = list.status === "ready";
-  const hasContent = ready && (isBadge ? badgeItems.length > 0 : categoryItems.length > 0);
 
   return (
     <View style={styles.screen}>
@@ -194,35 +198,17 @@ export default function MyBackpackScreen() {
           </Pressable>
         }
       />
-      <BackpackTabs options={CATEGORY_TABS} value={category} onChange={selectCategory} />
-      {editing ? (
-        <View style={styles.editLayout}>
-          <ScrollView
-            style={styles.scroll}
-            contentContainerStyle={[
-              styles.editContent,
-              // 内容区避让底部操作栏，并另留 16 间距
-              { paddingBottom: EDIT_BAR_HEIGHT + insets.bottom + 16 },
-            ]}
-            showsVerticalScrollIndicator={false}
-          >
-            {renderBody()}
-          </ScrollView>
-          <BackpackBadgeEditBar busy={applying} onCancel={cancelEdit} onFinish={editor.finish} />
-        </View>
-      ) : (
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={[
-            styles.content,
-            // 空态在页签与底部安全区之间垂直居中（同设计稿），有内容时另留 16 底距
-            { paddingBottom: hasContent ? insets.bottom + 16 : insets.bottom },
-          ]}
-          showsVerticalScrollIndicator={false}
-        >
-          {renderBody()}
-        </ScrollView>
-      )}
+      <View style={styles.editLayout}>
+        <BackpackPager options={CATEGORY_TABS} value={category} onChange={selectCategory} scrollEnabled={!editing && !applying} renderPage={(pageCategory) => {
+          const hasContent = list.status === "ready" && filterBackpackByType(list.items, pageCategory).length > 0;
+          return (
+            <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, { paddingBottom: hasContent ? insets.bottom + 16 : insets.bottom }]} showsVerticalScrollIndicator={false}>
+              {renderBody(pageCategory)}
+            </ScrollView>
+          );
+        }} />
+        {editing ? <BackpackBadgeEditBar busy={applying} onCancel={cancelEdit} onFinish={editor.finish} /> : null}
+      </View>
       <BackpackWearSheet
         item={activeItem}
         visible={sheetOpen}
@@ -252,5 +238,4 @@ const styles = StyleSheet.create({
   grid: { paddingTop: 16 },
   badgeSection: { paddingTop: 8 },
   editLayout: { flex: 1 },
-  editContent: { flexGrow: 1, paddingTop: 8 },
 });
