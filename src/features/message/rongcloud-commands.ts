@@ -45,6 +45,11 @@ export const KNOWN_RONG_COMMAND_NAMES = new Set<string>([
   "ORDER_NOTIFY",
   "ROOM_KICKED",
   "ACTIVITY_ROOM_NOTICE",
+  // 频道命令：CHANNEL_EVENT（上/下麦等房间提示，channel-event-notice）、
+  // 移动邀请与其结果回执（channel-move-invite），均已接入 subscribeRongCommands 消费
+  "CHANNEL_EVENT",
+  "CHANNEL_ROOM_MOVE_INVITATION",
+  "CHANNEL_ROOM_MOVE_INVITATION_RESULT",
 ]);
 
 function stringField(data: Record<string, unknown>, key: string): string {

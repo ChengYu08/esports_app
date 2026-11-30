@@ -8,7 +8,7 @@ import { logger } from "@/core/logging/logger";
 import { ApiError } from "@/core/network/api-client";
 import { useUserProfileStore } from "@/features/auth/user-profile-store";
 import { uploadChatImage } from "@/features/message/chat-image-upload";
-import { initializeRongCloud, subscribeRongChatRoomEntries, subscribeRongMessageEvents } from "@/features/message/rongcloud-im";
+import { initializeRongCloud, subscribeRongChatRoomEntries, subscribeRongCommands, subscribeRongMessageEvents } from "@/features/message/rongcloud-im";
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
 import { checkVoiceDeviceRelease, checkVoiceOccupancy, confirmVoiceDevice, ensureVoiceDevice } from "@/features/voice-room/voice-room-device";
 import { getCachedVoiceChatMessages, setCachedVoiceChatMessages, subscribeCachedVoiceChatAppends } from "@/features/voice-room/voice-room-message-cache";
@@ -24,6 +24,7 @@ import { showToast } from "@/shared/ui/app-toast";
 
 import { channelRoomApi, fetchClubChannelDirectory, getChannelRoomCandidates, type ChannelMicState, type ChannelOrderInvite, type ChannelRoom, type ChannelRoomPermissions } from "./api/channel.api";
 import { useChannelWindow } from "./channel-window";
+import { buildChannelEventNotice } from "./channel-event-notice";
 import { fetchChannelMemberRoles } from "./channel-member-roles";
 import { createChannelMediaScheduler, type ChannelMediaIntent } from "./channel-media-scheduler";
 import { beginChannelMediaExit, bindChannelMediaScheduler, isChannelMediaExiting, requestChannelMediaSync, resetChannelMediaExit, resumeChannelMedia, stopChannelMediaScheduler } from "./channel-media-exit";
@@ -765,7 +766,25 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         });
       }
     });
-    return () => { active = false; messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopCachedAppends(); stopEntries(); stopMembers(); stopPrivateOrderMessages(); unsubscribe(); };
+    // 频道事件命令（上麦/下麦/被房管请下麦的公屏提示与排队私有提醒）：对齐 PC 端 CHANNEL_EVENT 分支，
+    // 校验发送方、时效与房间实例后落成系统提示；正文前缀的用户 ID 在到达时刻从成员表镜像解析昵称，
+    // 同一 eventId 只落一条（融云可能重复投递）
+    const stopChannelEvents = subscribeRongCommands((command) => {
+      if (!active) {
+        return;
+      }
+      const notice = buildChannelEventNotice({
+        command,
+        roomId,
+        roomVersion,
+        nicknameOf: (userId) => membersRef.current.find((member) => String(member.userId) === userId)?.nickname,
+      });
+      if (!notice) {
+        return;
+      }
+      setMessages((items) => items.some((item) => item.id === notice.id) ? items : [...items, notice].slice(-500));
+    });
+    return () => { active = false; messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopCachedAppends(); stopEntries(); stopMembers(); stopPrivateOrderMessages(); stopChannelEvents(); unsubscribe(); };
   }, [currentRoomId, currentRoomVersion, room?.rongChatroomId, token, clubId, queryClient, user?.id, setMessages, refreshRoomConfig]);
 
   const orderMessageIds = JSON.stringify([...new Set(messages.flatMap((message) => message.orderInviteId ? [message.orderInviteId] : []))].sort());
