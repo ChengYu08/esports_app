@@ -25,6 +25,7 @@ import { showToast } from "@/shared/ui/app-toast";
 import { channelRoomApi, fetchClubChannelDirectory, getChannelRoomCandidates, type ChannelMicState, type ChannelOrderInvite, type ChannelRoom, type ChannelRoomPermissions } from "./api/channel.api";
 import { useChannelWindow } from "./channel-window";
 import { buildChannelEventNotice } from "./channel-event-notice";
+import { buildChannelMemberChangeNotice } from "./channel-member-notice";
 import { fetchChannelMemberRoles } from "./channel-member-roles";
 import { createChannelMediaScheduler, type ChannelMediaIntent } from "./channel-media-scheduler";
 import { beginChannelMediaExit, bindChannelMediaScheduler, isChannelMediaExiting, requestChannelMediaSync, resetChannelMediaExit, resumeChannelMedia, stopChannelMediaScheduler } from "./channel-media-exit";
@@ -714,7 +715,47 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         refreshRoomConfig();
       }
     });
-    const stopMembers = subscribeVoiceChatMembers((id) => { if (id === chatroomId) { refresh(); } });
+    const stopMembers = subscribeVoiceChatMembers((id, actions) => {
+      if (id !== chatroomId) {
+        return;
+      }
+      refresh();
+      // 进出房系统提示（对齐 PC 端 noticeRoomMemberChange）：他人 join/leave 各补一条「xx 进入了/离开了房间」
+      // 本地提示；自己的进出不提示（频道房进房只出公告）。昵称取不到先用「用户{id}」占位，
+      // 资料批量补全后按 messageId 原地更新（消息 text 只存动词，昵称在独立字段，渲染时拼接）
+      const selfId = user?.id != null ? String(user.id) : "";
+      const { tips, placeholderTips } = buildChannelMemberChangeNotice({
+        roomId,
+        roomVersion,
+        selfId,
+        members: membersRef.current,
+        actions,
+      });
+      if (tips.length > 0) {
+        setMessages((items) => [...items, ...tips].slice(-500));
+      }
+      if (placeholderTips.length > 0) {
+        // 占位昵称统一走全局资料缓存批量补全，避免逐条 N+1 直查（同 VoiceRoomScreen 的做法）
+        const userIds = Array.from(new Set(placeholderTips.map((tip) => tip.userId)));
+        void useUserProfileStore.getState().hydrateProfiles(userIds, accessToken).then((profiles) => {
+          if (profiles.length === 0) {
+            return;
+          }
+          const nicknameById = new Map(profiles.filter((profile) => profile.nickname).map((profile) => [profile.id, profile.nickname]));
+          if (nicknameById.size === 0) {
+            return;
+          }
+          setMessages((items) => items.map((item) => {
+            const tip = placeholderTips.find((entry) => entry.messageId === item.id);
+            if (!tip) {
+              return item;
+            }
+            const nickname = nicknameById.get(tip.userId);
+            return nickname ? { ...item, nickname } : item;
+          }));
+        });
+      }
+    });
     // 指定单的私聊卡是持久消息而非命令。仅接收在房期间的新消息，核对付款人和房间后同步到房内。
     const stopPrivateOrderMessages = subscribeRongMessageEvents((peerId, message) => {
       if (message.kind !== "roomOrderInvite" || message.isMine || message.receivedOffline || !user?.id) {
