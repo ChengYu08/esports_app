@@ -1,11 +1,10 @@
 import { useAuthStore } from "@esports/auth";
+import { Gift24Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { fetchGiftWall } from "../gift.api";
-
-const flower = require("../../../../assets/gift/gift-wall-flower.png");
 
 /** 账号卡片的礼物墙入口，与个人主页共用查询缓存和点亮数量口径。 */
 export function GiftWallEntry({ userId, active, onPress }: {
@@ -26,6 +25,8 @@ export function GiftWallEntry({ userId, active, onPress }: {
     ? `点亮 ${wall.data.gifts.filter((item) => item.lit).length}/${wall.data.gifts.length}`
     : wall.isError ? "加载失败，点击重试" : "加载中…";
   const retry = !wall.data && wall.isError;
+  // 与礼物墙分组顺序一致：已点亮优先，同组沿用接口顺序。
+  const firstGift = wall.data?.gifts.find((item) => item.lit)?.gift ?? wall.data?.gifts[0]?.gift;
 
   function handlePress() {
     if (retry) {
@@ -38,7 +39,11 @@ export function GiftWallEntry({ userId, active, onPress }: {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={retry ? "重试加载礼物墙" : "查看礼物墙"} onPress={handlePress} style={styles.entry}>
       <View style={styles.icon}>
-        <Image source={flower} style={styles.flower} contentFit="contain" />
+        {firstGift?.iconUrl ? (
+          <Image source={{ uri: firstGift.iconUrl }} style={styles.giftImage} contentFit="contain" />
+        ) : (
+          <Gift24Regular width={32} height={32} color="#A6A6AD" />
+        )}
       </View>
       <View style={styles.copy}>
         <Text style={styles.title}>礼物墙</Text>
@@ -51,8 +56,7 @@ export function GiftWallEntry({ userId, active, onPress }: {
 const styles = StyleSheet.create({
   entry: { flexDirection: "row", alignItems: "center", gap: 4, padding: 12, borderRadius: 8, backgroundColor: "#F5F6F7" },
   icon: { width: 40, height: 40, borderRadius: 8, overflow: "hidden", alignItems: "center", justifyContent: "center" },
-  // 保留设计中原图的裁切比例，使用原始位图保证高密度屏清晰度。
-  flower: { width: 49.904, height: 49.904, flexShrink: 0 },
+  giftImage: { width: 40, height: 40 },
   copy: { flex: 1, minWidth: 0 },
   title: { color: "#0D0D0F", fontSize: 14, lineHeight: 22, fontWeight: "500" },
   summary: { color: "#656566", fontSize: 12, lineHeight: 18 },

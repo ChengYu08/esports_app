@@ -83,7 +83,7 @@ export function ProfileGiftWall({ userId, isMine }: { userId: string; isMine: bo
               <Pressable accessibilityRole="button" accessibilityLabel={`${gift.name}，已收到${quantity}份`} onPress={() => setOpenedGiftId(gift.giftId)} style={styles.card}>
                 <GiftImage gift={gift} size={60} />
                 <Text numberOfLines={1} style={styles.cardName}>{gift.name}</Text>
-                <Text style={styles.cardCount}>×{quantity}</Text>
+                <GiftCardPrice price={gift.price} quantity={quantity} />
               </Pressable>
             </View>
           ))}
@@ -100,6 +100,7 @@ export function ProfileGiftWall({ userId, isMine }: { userId: string; isMine: bo
             <View style={styles.card}>
               <GiftImage gift={gift} size={60} unlit />
               <Text numberOfLines={1} style={[styles.cardName, styles.unlitName]}>{gift.name}</Text>
+              <GiftCardPrice price={gift.price} unlit />
             </View>
           </View>
         ))}
@@ -142,6 +143,16 @@ export function ProfileGiftWall({ userId, isMine }: { userId: string; isMine: bo
           onRetry={history.isError ? () => history.refetch() : undefined}
         />
       ) : null}
+    </View>
+  );
+}
+
+function GiftCardPrice({ price, quantity, unlit = false }: { price: number; quantity?: number; unlit?: boolean }) {
+  return (
+    <View style={styles.cardPrice}>
+      <Text style={[styles.cardCount, unlit && styles.unlitName]}>{price}</Text>
+      <Image source={diamond} style={styles.cardDiamond} contentFit="contain" />
+      {quantity !== undefined ? <Text style={styles.cardCount}>×{quantity}</Text> : null}
     </View>
   );
 }
@@ -216,6 +227,8 @@ const styles = StyleSheet.create({
   card: { paddingVertical: 12, paddingHorizontal: 4, backgroundColor: "#E8E8EA", borderRadius: 12, alignItems: "center", minHeight: 112 },
   cardName: { fontSize: 14, lineHeight: 22, color: colors.text, marginTop: 4, maxWidth: "100%" },
   cardCount: { fontSize: 12, lineHeight: 18, color: colors.textSecondary },
+  cardPrice: { flexDirection: "row", alignItems: "center", justifyContent: "center", flexWrap: "wrap", columnGap: 2, maxWidth: "100%" },
+  cardDiamond: { width: 10, height: 10 },
   unlitName: { color: colors.textMuted },
   empty: { color: colors.textMuted, fontSize: 14, lineHeight: 22, textAlign: "center", paddingVertical: 24 },
   detailBackdrop: { flex: 1, padding: 24, backgroundColor: "#000000B3", alignItems: "center", justifyContent: "center" },

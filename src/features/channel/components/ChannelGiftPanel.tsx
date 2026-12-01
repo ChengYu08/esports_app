@@ -45,6 +45,7 @@ export function ChannelGiftPanel({
   }
   const presetId = initialRecipient?.userId;
   const previousPresetId = useRef(presetId);
+  const offMicRecipientIds = useRef(new Set<string>());
   // 麦位快照可能晚于退房事件，不能把已不在成员名单的人重新加入可送礼列表。
   const memberIds = new Set(members.map(({ userId }) => userId));
   const roomPeople = channelGiftRecipients(members, micRecipients.filter(({ userId }) => memberIds.has(userId)), sender.userId);
@@ -57,17 +58,18 @@ export function ChannelGiftPanel({
     : undefined;
   const people = offMicPreset ? [...onMic, offMicPreset] : onMic;
   const validIds = new Set(people.map(({ userId }) => userId));
-  const roomIds = new Set(roomPeople.map(({ userId }) => userId));
+  const roomIdsKey = roomPeople.map(({ userId }) => userId).sort().join(",");
+  const micIdsKey = micIds.join(",");
   const recipients = people.filter(({ userId }) => selectedIds.includes(userId));
   const fullMic = micIds.length > 0 && micIds.every((id) => selectedIds.includes(id));
   const removed = selectedIds.filter((id) => !validIds.has(id));
   const removedKey = removed.join(",");
-  const recipientLeftRoom = removed.some((id) => !roomIds.has(id));
 
   useEffect(() => {
     if (!initialRecipient || initialRecipient.userId === sender.userId) {
       return;
     }
+    offMicRecipientIds.current.clear();
     // 成员卡请求属于外部入口事件，不在渲染阶段改写选择。
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelectedIds((current) => current.includes(initialRecipient.userId) || current.length >= MAX_CHANNEL_GIFT_RECIPIENTS
@@ -77,36 +79,67 @@ export function ChannelGiftPanel({
   useEffect(() => {
     const sameEntry = previousPresetId.current === presetId;
     previousPresetId.current = presetId;
-    if (!removedKey) {
+    if (!visible || !active || !sameEntry) {
+      offMicRecipientIds.current.clear();
+    }
+    const roomIds = new Set(roomIdsKey ? roomIdsKey.split(",") : []);
+    const currentMicIds = new Set(micIdsKey ? micIdsKey.split(",") : []);
+    // 下麦和离房分别同步；选择移除后继续识别本次对象的离房，重新上麦则结束跟踪。
+    for (const id of offMicRecipientIds.current) {
+      if (currentMicIds.has(id)) {
+        offMicRecipientIds.current.delete(id);
+      }
+    }
+    const ids = new Set(removedKey ? removedKey.split(",") : []);
+    const departedOffMicIds = [...offMicRecipientIds.current].filter((id) => !roomIds.has(id));
+    if (!ids.size && !departedOffMicIds.length) {
       return;
     }
     const frame = requestAnimationFrame(() => {
-      const ids = new Set(removedKey.split(","));
-      setSelectedIds((current) => current.filter((id) => !ids.has(id)));
-      if (visible && recipientLeftRoom) {
+      const recipientLeftRoom = [...ids].some((id) => !roomIds.has(id))
+        || departedOffMicIds.some((id) => offMicRecipientIds.current.has(id));
+      if (ids.size) {
+        setSelectedIds((current) => current.filter((id) => !ids.has(id)));
+      }
+      for (const id of departedOffMicIds) {
+        offMicRecipientIds.current.delete(id);
+      }
+      if (visible && active && recipientLeftRoom) {
         setMemberLeft(true);
-      } else if (visible && sameEntry) {
+      } else if (visible && active && sameEntry && ids.size) {
+        for (const id of ids) {
+          offMicRecipientIds.current.add(id);
+        }
         showToast("收礼人已下麦，请重新确认赠送对象");
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [presetId, recipientLeftRoom, removedKey, visible]);
+  }, [active, micIdsKey, presetId, removedKey, roomIdsKey, visible]);
 
   function toggleRecipient(id: string) {
     if (!selectedIds.includes(id) && selectedIds.length >= MAX_CHANNEL_GIFT_RECIPIENTS) {
       showToast("单次最多赠送100人");
       return;
     }
+    offMicRecipientIds.current.clear();
     setSelectedIds((current) => current.includes(id)
       ? current.filter((userId) => userId !== id)
       : [...current, id]);
   }
 
   function handleRecipientsLeft(ids: string[]) {
+    for (const id of ids) {
+      offMicRecipientIds.current.delete(id);
+    }
     setSelectedIds((current) => current.filter((id) => !ids.includes(id)));
     if (visible && active) {
       setMemberLeft(true);
     }
+  }
+
+  function dismissMemberLeft() {
+    offMicRecipientIds.current.clear();
+    setMemberLeft(false);
   }
 
   function toggleFullMic() {
@@ -114,6 +147,7 @@ export function ChannelGiftPanel({
       showToast("单次最多赠送100人");
       return;
     }
+    offMicRecipientIds.current.clear();
     setSelectedIds(toggleChannelGiftMicGroup(selectedIds, micIds));
   }
 
@@ -168,7 +202,7 @@ export function ChannelGiftPanel({
         onRecharge={onRecharge}
         room={{ roomId, roomVersion, source: initialRecipient ? "ROOM_MEMBER_CARD" : "ROOM_BAR", channel: true, senderAvatar: sender.avatar, recipients, recipientBar, bottomInset: 0, giftOriginRef, onSendStart, onSent, onPrepare, onPendingOrders, onRecipientsLeft: handleRecipientsLeft }}
       />
-      <GiftRecipientLeftPrompt visible={active && memberLeft} onDismiss={() => setMemberLeft(false)} />
+      <GiftRecipientLeftPrompt visible={active && memberLeft} onDismiss={dismissMemberLeft} />
     </KeyboardAvoidingView>
   );
 }

@@ -24,7 +24,7 @@ vi.mock("@/shared/ui/AppPrompt", () => ({ AppPrompt: "AppPrompt" }));
 vi.mock("expo-router", () => ({ router: { push: mocks.push } }));
 vi.mock("expo-image", () => ({ Image: "Image" }));
 vi.mock("react-native-svg", () => ({ default: "Svg", Circle: "Circle", Path: "Path" }));
-vi.mock("@fluentui/react-native-icons", () => ({ ChevronLeft16Regular: "LeftIcon", ChevronRight16Regular: "RightIcon" }));
+vi.mock("@fluentui/react-native-icons", () => ({ ChevronLeft16Regular: "LeftIcon", ChevronRight16Regular: "RightIcon", Gift24Regular: "GiftIcon" }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 44, bottom: 34 }) }));
 vi.mock("react-native-root-siblings", () => ({ RootSiblingParent: "RootSiblingParent" }));
 vi.mock("react-native", () => ({
