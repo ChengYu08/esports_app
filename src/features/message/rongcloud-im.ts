@@ -540,7 +540,9 @@ function installListeners() {
   });
   engine.setOnChatRoomEntriesChangedListener((_operation, roomId, entries) => {
     const keys = entries instanceof Map ? [...entries.keys()] : Object.keys(entries || {});
-    if (keys.some((key) => key === 'mic_revision' || key === 'room_meta' || key.startsWith('member_role_'))) {
+    // channel_music_：PC 包房音乐播放标识（写/删均带通知），移动端据此展示播放中角标；
+    // reception_revision：呼叫接待状态变化（发起呼叫/接待入房清理），房间内据此刷新呼叫按钮
+    if (keys.some((key) => key === 'mic_revision' || key === 'room_meta' || key === 'reception_revision' || key.startsWith('member_role_') || key.startsWith('channel_music_'))) {
       chatRoomEntryListeners.forEach((listener) => listener(roomId));
     }
   });

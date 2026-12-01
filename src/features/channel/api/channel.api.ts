@@ -46,6 +46,10 @@ export interface ChannelRoom {
   micMode?: "FREE" | "QUEUE";
   micCount?: number;
   backgroundUrl?: string;
+  /** 房间选择的背景主题 ID（后端 Long 序列化为字符串），空表示跟随平台默认 */
+  backgroundThemeId?: string;
+  /** 移动端实际生效的背景图地址（按生效主题推导，未配置时为空） */
+  mobileBackgroundUrl?: string;
   coverUrl?: string | null;
   accessType?: string;
   notice?: string;
@@ -135,6 +139,32 @@ export interface ChannelRoomPermissions {
   canApproveMic: boolean;
   /** 派单（仅语聊接待） */
   canDispatchOrder: boolean;
+}
+
+/** 已上架的房间背景主题（对齐 PC 端 ChannelBackgroundOption / 后端 ChannelBackgroundOptionVO） */
+export interface ChannelBackgroundOption {
+  /** 背景主题 ID（后端 Long 序列化为字符串） */
+  id: string;
+  themeName: string;
+  /** 移动端背景图（后台配置必填），预览与房间实际背景同源 */
+  mobileImageUrl?: string;
+  pcImageUrl?: string;
+  /** 是否平台默认主题（后台全局配置的默认主题 ID） */
+  isDefault: boolean;
+}
+
+/** 频道房呼叫接待状态（对齐 PC 端 ChannelReceptionState / 后端 ChannelReceptionStateVO） */
+export interface ChannelReceptionState {
+  /** 本俱乐部接待是否已在房（在房则不展示呼叫入口） */
+  receptionPresent: boolean;
+  /** 是否处于呼叫中（60s 冷却期内） */
+  calling: boolean;
+  /** 当前用户是否可发起呼叫（无接待在房、冷却结束、非管理岗） */
+  canCall: boolean;
+  /** 呼叫冷却剩余毫秒，呼叫中即倒计时剩余 */
+  remainingCooldownMillis: number;
+  /** 本轮呼叫标识，呼叫中非空 */
+  callId: string | null;
 }
 
 /** 俱乐部频道目录（对齐 PC 端 ClubChannel / 后端 ChannelVO，字段本身为驼峰、ID 为字符串） */
@@ -280,6 +310,22 @@ export const channelRoomApi = {
   /** 当前用户在目标频道房的操作权限（对齐 PC 端 useClubChannel.permissions，实时查岗位表） */
   permissions(roomId: string, token: string) {
     return channelPost<ChannelRoomPermissions>("/client/v1/channel/rooms/permissions", token, { roomId });
+  },
+  /** 已上架房间背景主题（对齐 PC 端 useChannelRoom.backgroundOptions） */
+  backgroundOptions(token: string) {
+    return channelPost<ChannelBackgroundOption[]>("/client/v1/channel/room/background/options", token, {});
+  },
+  /** 频道房呼叫接待状态：接待在房/呼叫中/可呼叫判定由后端按房间实例与岗位实时计算 */
+  receptionState(roomId: string, roomVersion: string | number, token: string) {
+    return channelPost<ChannelReceptionState>("/client/v1/channel/room/reception/state", token, { roomId, roomVersion });
+  },
+  /** 发起呼叫接待：实例内全局唯一，60s 冷却内重复发起会被后端拒绝 */
+  callReception(roomId: string, roomVersion: string | number, token: string) {
+    return channelPost<ChannelReceptionState>("/client/v1/channel/room/reception/call", token, { roomId, roomVersion });
+  },
+  /** 接待端确认呼叫仍有效（呼叫已结束/本人已非接待时返回 false，通知不再弹） */
+  isReceptionNoticeActive(roomId: string, roomVersion: string | number, callId: string, token: string) {
+    return channelPost<boolean>("/client/v1/channel/room/reception/notice/active", token, { roomId, roomVersion, callId });
   },
   operateMic(roomId: string, roomVersion: string | number, token: string, action: { type: string; seatNo?: number; micId?: string; entryId?: string; offerId?: string; userId?: string; muted?: boolean }) {
     return channelPost<ChannelMicState>("/client/v1/channelRoom/mic", token, { ...action, roomId, roomVersion }).then(requireMicState);

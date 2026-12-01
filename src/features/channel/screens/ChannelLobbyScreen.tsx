@@ -40,6 +40,8 @@ import { mergeChannelGiftRecords } from "../channel-gift-records";
 import { useChannelWindow, type ChannelWindowParams } from "../channel-window";
 import { buildChannelRoomInviteLink } from "../channel-invite";
 import { ROLE_TAG_COLORS } from "../channel-member-roles";
+import { useChannelMusicIndicators } from "../use-channel-music-indicators";
+import { useChannelReception } from "../use-channel-reception";
 import { channelPasswordLockRemaining, parseChannelPasswordRejection, rememberChannelPasswordLock, type ChannelPasswordRejection } from "../channel-password";
 import { ChannelMicOfferDialog } from "../components/ChannelMicOfferDialog";
 import { ChannelGiftFeedEffects, ChannelGiftNoticeCard } from "../components/ChannelGiftFeed";
@@ -67,21 +69,35 @@ import { canViewRoomOrder } from "../room-order-visibility";
 const dispatchIcon = require("../../../../assets/svgs/channel/capsule-dispatch.svg");
 const micCapsuleIcon = require("../../../../assets/svgs/channel/capsule-queue.svg");
 const roomListIcon = require("../../../../assets/svgs/channel/capsule-room-list.svg");
+const callReceptionIcon = require("../../../../assets/svgs/channel/capsule-call-reception.svg");
+// 呼叫中专用弱化图标：白 25% 灰描边电话（设计稿 4108:228381 独立切图，非文字透明度可控的纯色图标）
+const callReceptionCallingIcon = require("../../../../assets/svgs/channel/capsule-call-reception-calling.svg");
 const navSettingsIcon = require("../../../../assets/svgs/channel/nav-settings.svg");
 type ChannelFeedItem = VoiceRoomMessage | { id: string; sentAt: number; giftNotice: ChannelGiftNotice };
 
-/** 底部胶囊按钮（设计稿 3308:141752：16 图标 + 12 Medium 白色文案，白 30% 描边圆角） */
-function LobbyCapsule({ icon, label, accessibilityLabel, onPress }: { icon: number; label: string; accessibilityLabel: string; onPress?: () => void }) {
+/** 底部胶囊按钮（设计稿 3308:141752：16 图标 + 12 Medium 白色文案，白 30% 描边圆角）；
+    muted：呼叫中态（设计稿 4108-228380，描边/文字白 25% 弱化、图标换灰色切图、不可点）。
+    两个图标都预挂载、用透明度切换（expo-image 首次解码新源是异步的，按需挂载会慢一拍） */
+function LobbyCapsule({ icon, label, accessibilityLabel, muted, mutedIcon, onPress }: { icon: number; label: string; accessibilityLabel: string; muted?: boolean; mutedIcon?: number; onPress?: () => void }) {
   return (
-    <Pressable accessibilityLabel={accessibilityLabel} onPress={onPress} style={styles.capsule}>
-      <Image source={icon} style={styles.capsuleIcon} contentFit="contain" />
-      <Text style={styles.capsuleText}>{label}</Text>
+    <Pressable accessibilityLabel={accessibilityLabel} onPress={muted ? undefined : onPress} style={[styles.capsule, muted && styles.capsuleMuted]}>
+      <View style={styles.capsuleIconWrap}>
+        <Image source={icon} style={[styles.capsuleIcon, muted && styles.capsuleIconHidden]} contentFit="contain" />
+        {mutedIcon ? <Image source={mutedIcon} style={[styles.capsuleIcon, styles.capsuleIconOverlay, !muted && styles.capsuleIconHidden]} contentFit="contain" /> : null}
+      </View>
+      <Text style={[styles.capsuleText, muted && styles.capsuleTextMuted]}>{label}</Text>
     </Pressable>
   );
 }
 
 // Animated 包装以支持 onPageScroll worklet：驱动 tab 下划线跟手滑动
 const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
+
+/** 呼叫中倒计时 mm:ss 格式（60 秒起步：01:00 → 00:00，对齐设计稿「呼叫中 00:59」） */
+function formatCallCountdown(seconds: number) {
+  const safe = Math.max(0, Math.floor(seconds));
+  return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
+}
 
 /**
  * 消息发送者展示信息。历史气泡是发出那一刻的定格，昵称、头像、角色一律以消息自身携带的快照为准；
@@ -494,6 +510,33 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
   // 邀请详情由订单轮询补齐，未参与派单拉不到详情、或历史遗留在公屏之外的邀请都不进本页签
   const selfId = String(user?.id ?? "");
   const memberById = useMemo(() => new Map(members.map((member) => [String(member.userId), member])), [members]);
+  // 包房音乐：PC 端在房间操作区播放音乐时，融云聊天室 KV 带播放标识（20s 心跳续期、60s TTL），
+  // 据此在麦位头像右上角展示音乐角标，知道房间谁在放音乐
+  const musicByUser = useChannelMusicIndicators(room?.rongChatroomId, room?.roomVersion != null ? String(room.roomVersion) : undefined);
+  // 呼叫接待（对齐 PC 端 useChannelReception）：仅普通用户可见（负责人/语聊接待不展示）；
+  // 呼叫为房间实例内全局唯一，60s 冷却期内按钮呈「呼叫中 {n}s」弱化态，接待入房后消失
+  const reception = useChannelReception({
+    roomId: room?.id != null ? String(room.id) : undefined,
+    roomVersion: room?.roomVersion != null ? String(room.roomVersion) : undefined,
+    rongChatroomId: room?.rongChatroomId,
+    token: token ?? undefined,
+  });
+  // APP 兜底：成员离开且房内已无语聊接待（CLUB_SERVICE）时，立即恢复「呼叫接待」按钮——
+  // 接待离开的 KV 推送（reception_revision）存在缺失/延迟，reception.receptionPresent
+  // 会滞留为 true；本地按成员表即时判定拉起按钮，随后重拉服务端状态校准
+  const prevMemberIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const currentIds = new Set(members.map((member) => String(member.userId)));
+    const hasLeft = [...prevMemberIdsRef.current].some((id) => !currentIds.has(id));
+    prevMemberIdsRef.current = currentIds;
+    if (!hasLeft) {
+      return;
+    }
+    const hasReceptionInRoom = members.some((member) => member.roleCode === "CLUB_SERVICE");
+    if (!hasReceptionInRoom) {
+      reception.applyReceptionPresenceFallback();
+    }
+  }, [members, reception]);
   const orderById = useMemo(() => new Map(orders.map((order) => [String(order.inviteId), order])), [orders]);
   const noticeMessages = messages.flatMap((message) => {
     if (!message.orderInviteId) {
@@ -862,7 +905,8 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
 
   return (
     <View style={styles.screen}>
-      <Image source={room?.backgroundUrl && !room.backgroundUrl.startsWith("theme:") ? { uri: room.backgroundUrl } : require("../../../../assets/images/channel/lobby-background.png")} style={StyleSheet.absoluteFill} contentFit="fill" />
+      {/* 房间背景：优先移动端有效背景（管理端配置远端主题后由 15s 房间刷新同步），旧数据回落 PC 图，未配置用内置默认 */}
+      <Image source={room?.mobileBackgroundUrl ? { uri: room.mobileBackgroundUrl } : room?.backgroundUrl && !room.backgroundUrl.startsWith("theme:") ? { uri: room.backgroundUrl } : require("../../../../assets/images/channel/lobby-background.png")} style={StyleSheet.absoluteFill} contentFit="fill" />
       <View style={[styles.header, { paddingTop: insets.top }]}>
         <View style={styles.roomTitle}>
           <Image source={clubQuery.data?.logoUrl ? { uri: clubQuery.data.logoUrl } : require("../../../../assets/images/channel/club-icon.png")} style={styles.clubIcon} contentFit="cover" />
@@ -903,7 +947,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
       ) : (
         <>
           <View style={styles.seatsContainer}>
-            <ScrollView style={styles.seatsScroll} contentContainerStyle={styles.seatsContent}>{mic ? <ChannelSeats state={mic} members={members} speaking={speaking} onSeatPress={pressSeat} onMemberPress={(member) => setProfileMember({ ...member, avatar: member.headImage })} onAvatarRef={giftRoomKey ? registerGiftSeat : undefined} /> : error ? <Pressable onPress={retry}><Text style={styles.retry}>麦位加载失败，点击重试</Text></Pressable> : <ActivityIndicator color="#fff" />}</ScrollView>
+            <ScrollView style={styles.seatsScroll} contentContainerStyle={styles.seatsContent}>{mic ? <ChannelSeats state={mic} members={members} speaking={speaking} musicByUser={musicByUser} onSeatPress={pressSeat} onMemberPress={(member) => setProfileMember({ ...member, avatar: member.headImage })} onAvatarRef={giftRoomKey ? registerGiftSeat : undefined} /> : error ? <Pressable onPress={retry}><Text style={styles.retry}>麦位加载失败，点击重试</Text></Pressable> : <ActivityIndicator color="#fff" />}</ScrollView>
             {entryEffect ? <View pointerEvents="none" style={[styles.entryEffect, entryEffect.animationUrl.split("?")[0].endsWith("default_a3fc8abb79e343e2b3b214071a0848c1.svga") && styles.entryEffectOffset]}><RNSvgaPlayer key={entryEffect.id} source={entryEffect.animationUrl} align="center" autoPlay loops={1} onLoaded={() => entryEffectLoaded(entryEffect.id)} onFinished={() => entryEffectFinished(entryEffect.id)} onError={() => entryEffectFailed(entryEffect.id)} style={styles.entryEffectPlayer} /></View> : null}
           </View>
           <View style={styles.tabs}>
@@ -918,7 +962,6 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
             <AnimatedPagerView key={giftRoomKey} ref={tabPagerRef} style={styles.pager} initialPage={tab === "gifts" ? 2 : tab === "orders" ? 1 : 0} onPageScroll={onTabPagerScroll as unknown as NonNullable<React.ComponentProps<typeof PagerView>["onPageScroll"]>} onPageSelected={(event) => setTab(event.nativeEvent.position === 2 ? "gifts" : event.nativeEvent.position === 1 ? "orders" : "chat")}>
             <View style={styles.pagerPage} collapsable={false}>
       <FlatList
-        key={historyRoomKey}
         ref={listRef}
         inverted
         onScroll={onChatScroll}
@@ -954,6 +997,9 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
             {/* 连麦管理：有审批权限的角色（会长/语聊接待）可见可拉起审批面板，人数为当前排队长度；普通用户可见「排队中」 */}
             {canApproveMic ? <LobbyCapsule icon={micCapsuleIcon} label={`连麦管理 ${queueCount}`} accessibilityLabel="连麦管理" onPress={() => setMicManageVisible(true)} /> : permissionsReady && !isAdminRole && queueCount > 0 ? <LobbyCapsule icon={micCapsuleIcon} label={`排队中 ${queueCount}`} accessibilityLabel="排队中" onPress={() => setQueueSheetVisible(true)} /> : null}
             <LobbyCapsule icon={roomListIcon} label="房间列表" accessibilityLabel="打开房间列表" onPress={() => setRoomListVisible(true)} />
+            {/* 呼叫接待：无本俱乐部接待在房且本人为普通用户时展示（进房时由服务端重判）；
+                呼叫中（60s 冷却）按钮换灰色弱化图标并显示 mm:ss 递减倒计时，结束恢复可点，接待入房后消失 */}
+            {reception.visible && !isAdminRole ? <LobbyCapsule icon={callReceptionIcon} mutedIcon={callReceptionCallingIcon} label={reception.calling ? (reception.countdown > 0 ? `呼叫中 ${formatCallCountdown(reception.countdown)}` : "呼叫中...") : "呼叫接待"} accessibilityLabel="呼叫接待" muted={reception.calling} onPress={reception.canCall ? reception.call : undefined} /> : null}
           </View>
           {/* 聊天面板展开时覆盖其余区域的点击捕获层：点外部收起键盘并关闭面板（与语聊房一致） */}
           {commentOpen ? <Pressable accessibilityLabel="关闭聊天面板" style={styles.commentBackdrop} onPress={dismissCommentFromOutside} /> : null}
@@ -1179,7 +1225,7 @@ const styles = StyleSheet.create({
   bubbleHug: { alignSelf: "flex-start" }, empty: { color: "rgba(255,255,255,0.6)", fontSize: 14, textAlign: "center", marginTop: 32 },
   pager: { flex: 1 }, pagerPage: { flex: 1 },
   messageImage: { width: 80, height: 73, borderRadius: 8 },
-  error: { color: "#FF943D", paddingHorizontal: 16, fontSize: 12 }, capsules: { paddingHorizontal: 16, paddingVertical: 4, flexDirection: "row", gap: 8 }, capsule: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderColor: "rgba(255,255,255,0.3)", borderRadius: 20, paddingHorizontal: 8, paddingVertical: 4 }, capsuleIcon: { width: 16, height: 16 }, capsuleText: { color: "#fff", fontSize: 12, lineHeight: 18, fontWeight: "500" }, navIcon: { width: 24, height: 24 },
+  error: { color: "#FF943D", paddingHorizontal: 16, fontSize: 12 }, capsules: { paddingHorizontal: 16, paddingVertical: 4, flexDirection: "row", gap: 8 }, capsule: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderColor: "rgba(255,255,255,0.3)", borderRadius: 20, paddingHorizontal: 8, paddingVertical: 4 }, capsuleMuted: { borderColor: "rgba(255,255,255,0.25)" }, capsuleIcon: { width: 16, height: 16 }, capsuleIconWrap: { width: 16, height: 16 }, capsuleIconOverlay: { position: "absolute", left: 0, top: 0 }, capsuleIconHidden: { opacity: 0 }, capsuleText: { color: "#fff", fontSize: 12, lineHeight: 18, fontWeight: "500" }, capsuleTextMuted: { color: "rgba(255,255,255,0.25)" }, navIcon: { width: 24, height: 24 },
   commentBackdrop: StyleSheet.absoluteFill,
   toolbar: { paddingHorizontal: 16, paddingTop: 12, flexDirection: "row", alignItems: "center", gap: 8 }, composer: { flex: 1, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.08)", justifyContent: "center", paddingHorizontal: 12 }, composerText: { color: "#979799", fontSize: 14 }, tool: { width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.08)", alignItems: "center", justifyContent: "center" }, up: { width: 72, height: 36, borderRadius: 18, backgroundColor: "#FE1F4C", alignItems: "center", justifyContent: "center" }, upText: { color: "#fff", fontSize: 12, fontWeight: "500" },
 });

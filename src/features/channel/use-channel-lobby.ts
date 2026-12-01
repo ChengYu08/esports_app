@@ -11,6 +11,7 @@ import { uploadChatImage } from "@/features/message/chat-image-upload";
 import { initializeRongCloud, subscribeRongChatRoomEntries, subscribeRongCommands, subscribeRongMessageEvents } from "@/features/message/rongcloud-im";
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
 import { checkVoiceDeviceRelease, checkVoiceOccupancy, confirmVoiceDevice, ensureVoiceDevice } from "@/features/voice-room/voice-room-device";
+import { exitOccupiedVoiceRoom } from "@/features/voice-room/exit-voice-room";
 import { getCachedVoiceChatMessages, setCachedVoiceChatMessages, subscribeCachedVoiceChatAppends } from "@/features/voice-room/voice-room-message-cache";
 import { createMemberSnapshotEvents } from "@/features/voice-room/member-snapshot-events";
 import { joinVoiceChatRoom, leaveVoiceChatRoom, sendVoiceChatImage, sendVoiceChatMessage, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
@@ -28,6 +29,8 @@ import { showToast } from "@/shared/ui/app-toast";
 import { channelRoomApi, fetchClubChannelDirectory, getChannelRoomCandidates, type ChannelMicState, type ChannelOrderInvite, type ChannelRoom, type ChannelRoomPermissions } from "./api/channel.api";
 import { useChannelWindow } from "./channel-window";
 import { buildChannelEventNotice } from "./channel-event-notice";
+import { CHANNEL_JOIN_SOUND_REPEAT_GAP_MS, CHANNEL_MEMBER_ACTION_JOIN, CHANNEL_MEMBER_ACTION_LEAVE, playChannelJoinSound } from "./channel-join-sound";
+import { buildChannelMemberChangeNotice } from "./channel-member-notice";
 import { fetchChannelMemberRoles } from "./channel-member-roles";
 import { createChannelMediaScheduler, type ChannelMediaIntent } from "./channel-media-scheduler";
 import { beginChannelMediaExit, bindChannelMediaScheduler, isChannelMediaExiting, requestChannelMediaSync, resetChannelMediaExit, resumeChannelMedia, stopChannelMediaScheduler } from "./channel-media-exit";
@@ -36,6 +39,7 @@ import { canViewRoomOrder } from "./room-order-visibility";
 import { leaveActiveRoomForChannelInvite } from "./channel-invite-entry";
 import { mergeChannelMemberFrames } from "./channel-member-avatar";
 import { createChannelEntryEffects, type ChannelEntryEffect } from "./channel-entry-effects";
+import { clearChannelReceptionEntry, isChannelReceptionEntry } from "./channel-reception-entry";
 
 type Member = { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null; badges?: UserBadge[] | null; roleName?: string; roleCode?: string; roleWeight: number };
 
@@ -142,6 +146,8 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   // 本人房内操作权限：来自 /rooms/permissions 实时查岗位表，进房/切房/房间事件刷新时重取，
   // 后台中途提权后下一次刷新即生效（KV 岗位标签仅做展示，不承担权限判定）
   const [permissions, setPermissions] = useState<ChannelRoomPermissions | null>(null);
+  // 权限镜像：入房提示音等长驻事件闭包读 state 只能拿到旧值，落地时同步写入
+  const permissionsRef = useRef<ChannelRoomPermissions | null>(null);
   const [permissionsReady, setPermissionsReady] = useState(false);
   // 麦克风开麦偏好（对齐 PC 端 micOpenPreference）：未上麦时只记录偏好，上麦后自动对齐服务端席位闭麦状态
   const [micOpenPreference, setMicOpenPreference] = useState(false);
@@ -292,6 +298,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     async function enter() {
       resetChannelMediaExit();
       setPermissions(null);
+      permissionsRef.current = null;
       setPermissionsReady(false);
       if (!clubId || !channelId || !token || !user?.id) {
         setError("请登录后进入频道");
@@ -331,6 +338,49 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         let remoteRoom = occupancy.currentSession ? null : occupancy.room;
         if (remoteRoom && initialRoom) {
           throw new Error("当前语聊房状态正在同步，请稍后重试");
+        }
+        if (targetRoomId && isChannelReceptionEntry(targetRoomId, clubId, String(user.id))) {
+          const occupied = occupancy.room;
+          const alreadyHere = occupied && String(occupied.id) === targetRoomId && occupancy.currentSession
+            && initialRoom?.roomId === targetRoomId && initialRoom.roomVersion === String(occupied.roomVersion);
+          if (!alreadyHere) {
+            try {
+              await channelRoomApi.preflight(targetRoomId, randomUUID(), token, password, moveToken);
+            } catch (cause) {
+              if (!password && candidates[0]?.accessType === "PASSWORD" && cause instanceof Error && cause.message.includes("密码")) {
+                setPasswordBlockedRoom(candidates[0]);
+              }
+              throw cause;
+            }
+            if (!valid()) {
+              return;
+            }
+            if (initialRoom && (!occupied || initialRoom.roomId !== String(occupied.id) || initialRoom.roomVersion !== String(occupied.roomVersion))) {
+              throw new Error("当前语聊房状态已变化，请重试");
+            }
+            if (occupied) {
+              if (occupied.roomVersion == null) {
+                throw new Error("当前语聊房信息不完整，请重试");
+              }
+              if (initialRoom?.roomType === "CHANNEL") {
+                beginChannelMediaExit();
+              }
+              await exitOccupiedVoiceRoom({
+                roomId: String(occupied.id),
+                roomVersion: occupied.roomVersion,
+                creatorUserId: occupied.creatorUserId,
+                rongChatroomId: occupied.rongChatroomId,
+              }, String(user.id), token);
+              if (cancelled || useAuthStore.getState().accessToken !== token || String(useAuthStore.getState().user?.id) !== String(user.id)) {
+                return;
+              }
+              if (useVoiceRoomSessionStore.getState().activeRoom || useVoiceRoomSessionStore.getState().joiningRoom) {
+                throw new Error("当前语聊房状态已变化，请重试");
+              }
+              initialRoom = null;
+            }
+          }
+          clearChannelReceptionEntry(targetRoomId, clubId, String(user.id));
         }
         if (initialRoom && targetRoomId && initialRoom.roomId !== targetRoomId) {
           const target = candidates[0];
@@ -582,10 +632,10 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         if (!current || String(current.id) !== currentRoomId || String(current.roomVersion) !== currentRoomVersion) {
           return current;
         }
-        if (current.roomName === updated.roomName && current.notice === updated.notice && current.accessType === updated.accessType && current.backgroundUrl === updated.backgroundUrl && current.micMode === updated.micMode && current.micCount === updated.micCount) {
+        if (current.roomName === updated.roomName && current.notice === updated.notice && current.accessType === updated.accessType && current.backgroundUrl === updated.backgroundUrl && current.mobileBackgroundUrl === updated.mobileBackgroundUrl && current.micMode === updated.micMode && current.micCount === updated.micCount) {
           return current;
         }
-        return { ...current, roomName: updated.roomName, notice: updated.notice, accessType: updated.accessType, backgroundUrl: updated.backgroundUrl, micMode: updated.micMode, micCount: updated.micCount };
+        return { ...current, roomName: updated.roomName, notice: updated.notice, accessType: updated.accessType, backgroundUrl: updated.backgroundUrl, mobileBackgroundUrl: updated.mobileBackgroundUrl, micMode: updated.micMode, micCount: updated.micCount };
       });
     } catch {
       // 下次房间事件或定时刷新时重试。
@@ -607,7 +657,17 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     const roomId = currentRoomId;
     const chatroomId = room.rongChatroomId;
     messagesRoomRef.current = chatroomId;
-    // 频道房不拉云端历史，同一会话重进时只恢复缓存中实际收到的消息。
+    // 入房提示音基线（对齐 PC 端 seedChannelJoinSoundBaseline）：首刷把当前在房成员全量记入，
+    // 自己进房后的既有成员补推 JOIN 不误响；收到其 LEAVE 时移出基线，退出再进可重新提醒。
+    // 切房/重进时 effect 重建自动清零
+    const joinSoundBaseline = new Set<string>();
+    // 首刷完成前不响：进房瞬间基线未建立，无法区分既有成员与真实新进入
+    let joinSoundBaselineSeeded = false;
+    // 每成员上次响提示音的时间：同一条 JOIN 被融云补推多条时窗口内只响一声，
+    // 不依赖 LEAVE 解锁——LEAVE 丢失/迟到也不会把后续真实进入全部拦掉
+    const joinSoundPlayedAt = new Map<string, number>();
+    // 进房不拉云端历史（对齐 PC 端 CHANNEL 房跳过 fetchRoomMessages）；会话内重进
+    // 同房从模块缓存整体恢复，首进/切到新缓存为空时只展示进房后的实时消息
     const stopCachedAppends = subscribeCachedVoiceChatAppends(chatroomId, (message) => {
       setMessages((items) => {
         // 同一订单被新消息顶替时继承旧消息的资料快照，避免资料完整的消息被空资料消息覆盖
@@ -699,6 +759,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         }
         // 拉取成功才覆盖：失败保留上次权限展示，由后续刷新重试
         if (roomPermissions) {
+          permissionsRef.current = roomPermissions;
           setPermissions(roomPermissions);
         }
         setPermissionsReady(true);
@@ -708,6 +769,12 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           const role = currentRoles[id];
           return { userId: id, nickname: profiles[id]?.nickname || member?.nickname, headImage: profiles[id]?.headImage || member?.avatar, avatarFrame: memberFrames.get(id), badges: appearanceById.get(id)?.badges, roleName: role?.name, roleCode: role?.code, roleWeight: role?.weight ?? 0 };
         }));
+        // 入房提示音基线只在首刷播种一次（此后 refresh 仅扩张，LEAVE 单独移除）：
+        // 后续轮次若反复重建，会把中途退出又进入的成员重新拦进基线，导致其再次进入不响
+        if (!joinSoundBaselineSeeded) {
+          ids.forEach((id) => { joinSoundBaseline.add(id); });
+          joinSoundBaselineSeeded = true;
+        }
         return true;
       } catch (cause) {
         if (active) {
@@ -760,7 +827,68 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       if (leftIds.size) {
         setMembers((items) => items.filter((member) => !leftIds.has(String(member.userId))));
       }
+      // 有人真实进入大厅的提示音（对齐 PC 端 notifyChannelMemberJoined）：事件到达时同步判定——
+      // 基线成员的补推 JOIN 静默；其余 JOIN 按成员 3 秒去重窗口响（只信 canManageRoom 权限镜像），
+      // 不再等 refresh 落地校验「成员仍在」：旧快照会提前消费待提醒名单，成员快速退出再进入时
+      // 两次进入都会被漏掉。LEAVE 仅用于移出基线，其丢失不影响后续进入的提醒
+      const selfUserId = String(user?.id ?? "");
+      for (const item of actions ?? []) {
+        const userId = item?.userId ? String(item.userId) : "";
+        if (!userId || userId === selfUserId) {
+          continue;
+        }
+        if (item.actionType === CHANNEL_MEMBER_ACTION_JOIN) {
+          if (!joinSoundBaselineSeeded || joinSoundBaseline.has(userId)) {
+            continue;
+          }
+          const now = Date.now();
+          if (now - (joinSoundPlayedAt.get(userId) ?? 0) < CHANNEL_JOIN_SOUND_REPEAT_GAP_MS) {
+            continue;
+          }
+          joinSoundPlayedAt.set(userId, now);
+          if (permissionsRef.current?.canManageRoom) {
+            playChannelJoinSound();
+          }
+        } else if (item.actionType === CHANNEL_MEMBER_ACTION_LEAVE) {
+          joinSoundBaseline.delete(userId);
+        }
+      }
       refresh();
+      // 进出房系统提示（对齐 PC 端 noticeRoomMemberChange）：他人 join/leave 各补一条「xx 进入了/离开了房间」
+      // 本地提示；自己的进出不提示（频道房进房只出公告）。昵称取不到先用「用户{id}」占位，
+      // 资料批量补全后按 messageId 原地更新（消息 text 只存动词，昵称在独立字段，渲染时拼接）
+      const selfId = user?.id != null ? String(user.id) : "";
+      const { tips, placeholderTips } = buildChannelMemberChangeNotice({
+        roomId,
+        roomVersion,
+        selfId,
+        members: membersRef.current,
+        actions,
+      });
+      if (tips.length > 0) {
+        setMessages((items) => [...items, ...tips].slice(-500));
+      }
+      if (placeholderTips.length > 0) {
+        // 占位昵称统一走全局资料缓存批量补全，避免逐条 N+1 直查（同 VoiceRoomScreen 的做法）
+        const userIds = Array.from(new Set(placeholderTips.map((tip) => tip.userId)));
+        void useUserProfileStore.getState().hydrateProfiles(userIds, accessToken).then((profiles) => {
+          if (profiles.length === 0) {
+            return;
+          }
+          const nicknameById = new Map(profiles.filter((profile) => profile.nickname).map((profile) => [profile.id, profile.nickname]));
+          if (nicknameById.size === 0) {
+            return;
+          }
+          setMessages((items) => items.map((item) => {
+            const tip = placeholderTips.find((entry) => entry.messageId === item.id);
+            if (!tip) {
+              return item;
+            }
+            const nickname = nicknameById.get(tip.userId);
+            return nickname ? { ...item, nickname } : item;
+          }));
+        });
+      }
     });
     // 指定单的私聊卡是持久消息而非命令。仅接收在房期间的新消息，核对付款人和房间后同步到房内。
     const stopPrivateOrderMessages = subscribeRongMessageEvents((peerId, message) => {

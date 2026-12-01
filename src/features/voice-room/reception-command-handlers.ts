@@ -2,13 +2,19 @@
  * 全局接待/代发相关融云命令：
  * - CUSTOMER_SERVICE_INVITE：接待邀请 → 全局 ActionNotice 抢单条（到期自动消失）
  * - QUICK_MATCH_CREATED：接待代发创建 → 写入 quickMatchCreated 场景标记
+ * - CHANNEL_RECEPTION_CALL：频道房呼叫接待 → 全局 ActionNotice 条，可「进入房间」
  */
+import { useAuthStore } from "@esports/auth";
+
 import { logger } from "@/core/logging/logger";
 import { showToast } from "@/shared/ui/app-toast";
 
 import { markCsInviteClaimed, markCsInviteUnclaimed } from "@/features/message/cs-invite-claim-state";
 import type { RongCommand } from "@/features/message/rongcloud-command";
 import { registerRongCommandHandler } from "@/features/message/rong-command-dispatch/rong-command-registry";
+import { parseReceptionCallNotice } from "@/features/channel/channel-reception-notice";
+import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
+import { markChannelReceptionEntry, clearChannelReceptionEntry } from "@/features/channel/channel-reception-entry";
 import { formatServerDateTime, parseServerDateTime } from "@/shared/time/server-date";
 import { actionNotice } from "@/shared/ui/action-notice/action-notice-store";
 import { TRADE_NOTICE_ICON } from "@/shared/ui/action-notice/trade-notice-icon";
@@ -19,14 +25,19 @@ import { useVoiceRoomSessionStore } from "./voice-room-session";
 const PLATFORM_NOTICE_USER_ID = "50000000";
 const CUSTOMER_SERVICE_INVITE = "CUSTOMER_SERVICE_INVITE";
 const QUICK_MATCH_CREATED = "QUICK_MATCH_CREATED";
+const CHANNEL_RECEPTION_CALL = "CHANNEL_RECEPTION_CALL";
 const MAX_BAR_DURATION_MS = 15_000;
 /** 离线消息重放门控：命令通知比这更旧视为离线积压，不再处理（超过即为离线重放） */
 const COMMAND_STALE_MAX_MS = 15 * 60_000;
+/** 频道呼叫冷却时长：后端固定 60s，通知条随呼叫到期自然消失 */
+const CHANNEL_CALL_DURATION_MS = 60_000;
 
 /** 邀请通知去重：roomId_roomVersion（条到期后清除，允许同房间下一轮邀请再次提示） */
 const csInviteKeys = new Map<string, number>();
 /** 代发创建通知去重：requestNo */
 const quickMatchCreatedKeys = new Set<string>();
+/** 频道呼叫通知去重：clubId:roomId → callId（同房间保留最新一轮） */
+const channelReceptionCallKeys = new Map<string, string>();
 
 function stringField(data: Record<string, unknown>, key: string): string {
   const value = data[key];
@@ -168,12 +179,101 @@ export function releaseCsInviteKey(key: string) {
   csInviteKeys.delete(key);
 }
 
+/**
+ * 频道房呼叫接待（对齐 PC 端 chat.ts 的 CHANNEL_RECEPTION_CALL 处理）：
+ * 平台通知只发给同俱乐部在线接待；同房间保留最新一轮（60s 冷却内只有一轮呼叫），
+ * 通知条展示「{玩家} 呼叫接待」，点「进入房间」跳频道大厅，60s 到期自动消失。
+ */
+export function handleChannelReceptionCall(command: RongCommand, now = Date.now()) {
+  if (command.name !== CHANNEL_RECEPTION_CALL || command.senderId !== PLATFORM_NOTICE_USER_ID) return;
+
+  const notice = parseReceptionCallNotice(command.data);
+  if (!notice) {
+    logger.warn("channel_reception_call.dropped_invalid_payload", { senderId: command.senderId });
+    return;
+  }
+  // 呼叫已过冷却期：多为离线/断连期间积压，或设备时钟偏差
+  if (notice.calledAt + CHANNEL_CALL_DURATION_MS <= now) {
+    logger.warn("channel_reception_call.dropped_expired", {
+      roomId: notice.roomId,
+      callId: notice.callId,
+      calledAtMs: notice.calledAt,
+      skewMs: now - notice.calledAt,
+    });
+    return;
+  }
+  // 同房间新一轮呼叫才重推：同 callId 重放或更旧的通知直接忽略
+  const previousCallId = channelReceptionCallKeys.get(notice.key);
+  if (previousCallId === notice.callId) {
+    return;
+  }
+  channelReceptionCallKeys.set(notice.key, notice.callId);
+
+  const noticeId = `channel-call:${notice.key}`;
+  let checkingEntry = false;
+  logger.info("channel_reception_call.received", {
+    roomId: notice.roomId,
+    clubId: notice.clubId,
+    callId: notice.callId,
+    playerUserId: notice.playerName,
+  });
+  actionNotice.push(
+    {
+      id: noticeId,
+      text: `${notice.playerName} 呼叫接待`,
+      actionText: "进入房间",
+      icon: TRADE_NOTICE_ICON,
+      expireAt: notice.calledAt + CHANNEL_CALL_DURATION_MS,
+      maxDurationMs: CHANNEL_CALL_DURATION_MS,
+    },
+    {
+      onAction: async () => {
+        if (checkingEntry) {
+          return;
+        }
+        const token = useAuthStore.getState().accessToken;
+        const userId = String(useAuthStore.getState().user?.id || "");
+        if (!token || !userId) {
+          showToast("请登录后进入频道");
+          return;
+        }
+        checkingEntry = true;
+        try {
+          await checkChannelEntryCapacity(notice.clubId, notice.channelId, token, notice.roomId);
+          if (useAuthStore.getState().accessToken !== token || channelReceptionCallKeys.get(notice.key) !== notice.callId) {
+            return;
+          }
+          // 动态取用路由，避免测试环境加载原生依赖；大厅继续处理切房和密码。
+          const { router } = require("expo-router");
+          markChannelReceptionEntry(notice.roomId, notice.clubId, userId, Date.now() + 120_000);
+          router.push({
+            pathname: "/club/channel-lobby",
+            params: { clubId: notice.clubId, channelId: notice.channelId, roomId: notice.roomId },
+          });
+          actionNotice.dismiss(noticeId);
+        } catch (cause) {
+          clearChannelReceptionEntry(notice.roomId, notice.clubId, userId);
+          showToast(cause instanceof Error ? cause.message : "进入频道失败，请稍后重试");
+        } finally {
+          checkingEntry = false;
+        }
+      },
+      onDisappear: () => {
+        if (channelReceptionCallKeys.get(notice.key) === notice.callId) {
+          channelReceptionCallKeys.delete(notice.key);
+        }
+      },
+    },
+  );
+}
+
 export function registerReceptionCommandHandlers(): () => void {
   return registerRongCommandHandler({
     id: "reception-command",
     handle(command) {
       handleCustomerServiceInvite(command);
       handleQuickMatchCreated(command);
+      handleChannelReceptionCall(command);
     },
   });
 }

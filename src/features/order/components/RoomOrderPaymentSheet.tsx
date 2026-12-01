@@ -10,7 +10,7 @@ import { storage } from "@/core/storage/storage";
 import { channelRoomApi, type ChannelOrderInvite } from "@/features/channel/api/channel.api";
 import { afterProxyMatchPaidInviteChannel } from "@/features/order/notify-order-paid";
 import { proxyBillingLabel } from "@/features/order/proxy-order-presentation";
-import { showToast } from "@/shared/ui/app-toast";
+import { showGlobalToast, showToast } from "@/shared/ui/app-toast";
 import { roomOrderApi, type RoomOrderRechargeCommand } from "@/features/channel/api/room-order.api";
 import { roomOrderPresentation } from "@/features/channel/room-order-status";
 import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
@@ -100,8 +100,24 @@ export function RoomOrderPaymentSheet({ inviteId, onClose }: { inviteId: string 
   }, [qr, token, userId, inviteId, key, refetchInvite, refetchBalance, client, onClose, notifyPaidCompanions, invite]);
   const load = async (): Promise<Saved> => { const value = await storage.get(key); return value ? JSON.parse(value) as Saved : {}; };
   const save = async (saved: Saved) => { await storage.set(key, JSON.stringify(saved)); };
+  const checkPayable = (current: ChannelOrderInvite, updatedAt: number) => {
+    const state = roomOrderPresentation(current, Math.max(0, Date.now() - updatedAt));
+    if (state.payable) {
+      return true;
+    }
+    if (["订单已失效", "订单已关闭", "派单已取消", "订单已支付"].includes(state.title)) {
+      onClose();
+      showGlobalToast(state.title === "订单已失效" ? "订单已失效，请重新下单" : `${state.title}，无法继续支付`);
+      return false;
+    }
+    setError(state.title === "订单待支付" ? "订单暂不可支付，请刷新后重试" : `${state.title}，暂时无法支付`);
+    return false;
+  };
   const confirm = async () => {
-    if (!invite || !token || !userId || !inviteId || invite.version == null || !roomOrderPresentation(invite, Date.now() - query.dataUpdatedAt).payable || String(invite.buyerUserId) !== String(userId) || busyRef.current || runningCommands.has(key)) { return; }
+    if (!invite || !token || !userId || !inviteId || invite.version == null || String(invite.buyerUserId) !== String(userId) || busyRef.current || runningCommands.has(key)) { return; }
+    if (!checkPayable(invite, query.dataUpdatedAt)) {
+      return;
+    }
     runningCommands.add(key);
     busyRef.current = true; setBusy(true); setError("");
     try {
@@ -122,13 +138,19 @@ export function RoomOrderPaymentSheet({ inviteId, onClose }: { inviteId: string 
         notifyPaidCompanions(latest.data ?? invite);
         await client.invalidateQueries({ queryKey: ["orders"] }); onClose(); return;
       }
+      if (latest.isSuccess && latest.data && !checkPayable(latest.data, latest.dataUpdatedAt)) {
+        return;
+      }
       if (latest.data?.tradeStatus === "PENDING_PAY" && latestBalance.data != null && latestBalance.data < Number(latest.data.totalAmount)) { setShowRecharge(true); return; }
       setError(result.error?.message || "支付结果确认中，请稍后重试");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "支付结果未知，请重试原请求"); }
     finally { runningCommands.delete(key); busyRef.current = false; setBusy(false); }
   };
   const recharge = async () => {
-    if (!invite || !token || !userId || !inviteId || invite.version == null || !roomOrderPresentation(invite, Date.now() - query.dataUpdatedAt).payable || String(invite.buyerUserId) !== String(userId) || busyRef.current || runningCommands.has(key)) { return; }
+    if (!invite || !token || !userId || !inviteId || invite.version == null || String(invite.buyerUserId) !== String(userId) || busyRef.current || runningCommands.has(key)) { return; }
+    if (!checkPayable(invite, query.dataUpdatedAt)) {
+      return;
+    }
     const plan = config.data?.plans?.[planIndex]; const channel = config.data?.channels?.[channelIndex];
     if (!plan?.moneyAmount || !channel?.payChannel || !channel.payWay) { setError("请选择充值档位和支付方式"); return; }
     runningCommands.add(key); busyRef.current = true; setBusy(true); setError("");
@@ -171,7 +193,7 @@ export function RoomOrderPaymentSheet({ inviteId, onClose }: { inviteId: string 
             </View>
             <View style={styles.quantityColumn}>
               <Text style={styles.itemLabel}>{proxyBillingLabel(item.unitName)}</Text>
-              <Text style={styles.itemValue} numberOfLines={1}>{item.quantity}{item.unitName === "局" ? "" : item.unitName}</Text>
+              <Text style={styles.itemValue} numberOfLines={1}>{item.quantity}{item.unitName}</Text>
             </View>
             <View style={styles.amountColumn}>
               <Text style={styles.itemLabel}>价格</Text>
