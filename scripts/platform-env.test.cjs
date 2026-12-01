@@ -1,3 +1,4 @@
+/* global __dirname */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -29,3 +30,20 @@ test('平台加载只保留共用配置与本端配置', (t) => {
   fs.appendFileSync(path.join(dir, 'production.ios.env'), 'EXPO_PUBLIC_MI_PUSH_APP_KEY=wrong\n');
   assert.throws(() => loadPlatformEnvironment('prod', 'ios', inherited, root), /不支持配置项/);
 });
+
+for (const environment of ['test', 'prod']) {
+  test(`${environment} 埋点地址仅注入 Android，iOS 清除继承的埋点变量`, () => {
+    const root = path.resolve(__dirname, '..');
+    const inherited = {
+      EXPO_PUBLIC_TRACK_BASE_URL_ANDROID: 'https://inherited.invalid',
+      EXPO_PUBLIC_TRACK_DEBUG_ANDROID: 'true',
+    };
+    const android = loadPlatformEnvironment(environment, 'android', inherited, root);
+    const ios = loadPlatformEnvironment(environment, 'ios', inherited, root);
+    const host = environment === 'prod' ? 'djmcs.panzhi.com' : 'djmcs.yingbowl.com';
+    assert.equal(android.EXPO_PUBLIC_TRACK_BASE_URL_ANDROID, `https://${host}`);
+    assert.equal(android.EXPO_PUBLIC_TRACK_DEBUG_ANDROID, 'false');
+    assert.equal(ios.EXPO_PUBLIC_TRACK_BASE_URL_ANDROID, undefined);
+    assert.equal(ios.EXPO_PUBLIC_TRACK_DEBUG_ANDROID, undefined);
+  });
+}

@@ -1,3 +1,4 @@
+/* global __dirname */
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseEnv } = require('node:util');
@@ -8,6 +9,9 @@ const allowedKeys = {
   ios: new Set(['EXPO_PUBLIC_API_BASE_URL_IOS', 'EXPO_PUBLIC_SSO_BASE_URL_IOS', 'EXPO_PUBLIC_PROTOCOL_BASE_URL_IOS', 'EXPO_PUBLIC_SSO_IOS_CLIENT_SECRET', 'EXPO_PUBLIC_ALIYUN_IOS_AUTH_KEY']),
   web: new Set(),
 };
+// 埋点配置只允许存在于 Android 环境文件。
+allowedKeys.android.add('EXPO_PUBLIC_TRACK_BASE_URL_ANDROID');
+allowedKeys.android.add('EXPO_PUBLIC_TRACK_DEBUG_ANDROID');
 
 function loadPlatformEnvironment(environment, platform, inherited = process.env, root = path.resolve(__dirname, '..')) {
   if (!['test', 'prod'].includes(environment) || !['android', 'ios', 'web'].includes(platform)) {
