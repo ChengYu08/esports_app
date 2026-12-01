@@ -25,6 +25,7 @@ import { AppUpgradeHost } from "@/features/app-upgrade/AppUpgradeHost";
 import AliFaceVerify from "../../modules/ali-face-verify";
 import { toAuthUser } from "@/features/auth/client-auth-flow";
 import { clientAuthApi } from "@/features/auth/client-auth.api";
+import { refreshCurrentAvatarFrame } from "@/features/auth/avatar-frame-sync";
 import {
   clearAuthSession,
   readAuthSession,
@@ -110,6 +111,18 @@ export default function RootLayout() {
   const initializeMessages = useMessageStore((state) => state.initialize);
   const resetMessages = useMessageStore((state) => state.reset);
   const messageConnectionState = useMessageStore((state) => state.connectionState);
+
+  useEffect(() => {
+    if (!accessToken || !privacyAccepted) {
+      return;
+    }
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        refreshCurrentAvatarFrame().catch(() => undefined);
+      }
+    });
+    return () => subscription.remove();
+  }, [accessToken, privacyAccepted]);
 
   useEffect(() => {
     // 全局「未进行实名认证」拦截：接口 info 精确命中时引导跳实名认证页

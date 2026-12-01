@@ -1,3 +1,5 @@
+import type { AvatarFrame } from '@esports/auth';
+
 export type ClientApiResponse<T> = {
   success: boolean;
   code: string;
@@ -14,6 +16,7 @@ export type ClientUserInfo = {
   id: number;
   nickname: string;
   headImage: string;
+  memberOverview?: { memberUserBenefits?: { appearance?: { avatarFrame?: AvatarFrame | null } | null } | null } | null;
   phone?: string;
   gender?: number;
   birth?: string;

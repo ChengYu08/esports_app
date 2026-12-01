@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@esports/auth";
+import { invalidateAvatarFrameRefresh, refreshCurrentAvatarFrame, setCurrentAvatarFrame } from "@/features/auth/avatar-frame-sync";
 
 import { changeBackpackWear, fetchBackpackList } from "../api/backpack.api";
 import {
@@ -80,6 +81,9 @@ export function useBackpackWear() {
     onMutate: async (params) => {
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<BackpackItem[]>(queryKey);
+      if (previous?.find((item) => item.id === params.id)?.propType === "AVATAR_FRAME") {
+        invalidateAvatarFrameRefresh();
+      }
       queryClient.setQueryData<BackpackItem[]>(queryKey, (items) => {
         if (!items) {
           return items;
@@ -92,6 +96,22 @@ export function useBackpackWear() {
       if (context?.previous) {
         queryClient.setQueryData(queryKey, context.previous);
       }
+    },
+    onSuccess: (_result, params, context) => {
+      const item = context?.previous?.find((entry) => entry.id === params.id);
+      if (!item) {
+        refreshCurrentAvatarFrame().catch(() => undefined);
+        return;
+      }
+      if (item.propType !== "AVATAR_FRAME" || !token || !userId || (!params.wearing && !item.wearing)) {
+        return;
+      }
+      setCurrentAvatarFrame(token, userId, params.wearing ? {
+        propId: item.propId,
+        coverUrl: item.coverUrl,
+        animationUrl: item.animationUrl,
+        animationType: item.animationType,
+      } : null);
     },
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey });

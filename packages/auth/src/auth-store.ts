@@ -1,10 +1,18 @@
 import { create } from "zustand";
 import type { CompanionProfile } from "../../../src/types/companion";
 
+export type AvatarFrame = {
+  propId?: string;
+  coverUrl?: string | null;
+  animationUrl?: string | null;
+  animationType?: string | null;
+};
+
 export type AuthUser = {
   id: string;
   nickname?: string;
   headImage?: string;
+  avatarFrame?: AvatarFrame | null;
   phone?: string;
   gender?: number;
   birth?: string;
@@ -34,11 +42,14 @@ export const useAuthStore = create<AuthState>((set) => ({
   accessToken: null,
   isCompanion: false,
   companionProfile: null,
-  setSession: (session) => set({
+  setSession: (session) => set((state) => ({
     ...session,
+    user: session.user.avatarFrame === undefined && state.accessToken === session.accessToken && state.user?.id === session.user.id
+      ? { ...session.user, avatarFrame: state.user.avatarFrame }
+      : session.user,
     isCompanion: session.user.positions?.some((position) => position.code === "COMPANION") ?? false,
     companionProfile: null,
-  }),
+  })),
   setCompanionStatus: (isCompanion, profile) => set({ isCompanion, companionProfile: profile }),
   clearSession: () => set({ user: null, accessToken: null, isCompanion: false, companionProfile: null }),
 }));

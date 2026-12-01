@@ -1,5 +1,5 @@
 import { ensureVoiceDevice } from '@/features/voice-room/voice-room-device';
-import { CachedImage } from "@/shared/ui/CachedImage";
+import { UserAvatar } from "@/shared/ui/UserAvatar";
 import { useAuthStore } from "@esports/auth";
 import {
   ChevronRight16Regular,
@@ -25,6 +25,7 @@ import { showToast } from "@/shared/ui/app-toast";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { clientAuthApi } from "@/features/auth/client-auth.api";
+import { getAvatarFrameRevision } from "@/features/auth/avatar-frame-sync";
 import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
 import { MemberGradeCard } from "@/features/mine/components/MemberGradeCard";
 import { resolveMineMenuKeys, type MineMenuKey } from "@/features/mine/mine-menu";
@@ -95,6 +96,7 @@ export default function MineScreen() {
       // 资料走 login/info：昵称、头像、性别、生日、俱乐部等在资料编辑后回首页保持最新。
       const refreshProfile = () => {
         const current = ++sequence;
+        const frameRevision = getAvatarFrameRevision();
         clientAuthApi
         .fetchCurrentUser(accessToken)
         .then((profile) => {
@@ -108,6 +110,11 @@ export default function MineScreen() {
             }
             const nextUser = {
               ...state.user,
+              avatarFrame: frameRevision === getAvatarFrameRevision()
+                ? profile.memberOverview?.memberUserBenefits?.appearance?.avatarFrame === undefined
+                  ? state.user.avatarFrame
+                  : profile.memberOverview?.memberUserBenefits?.appearance?.avatarFrame
+                : state.user.avatarFrame,
               nickname: profile.nickname ?? state.user.nickname,
               headImage: profile.headImage || state.user.headImage,
               gender: profile.gender ?? state.user.gender,
@@ -404,9 +411,11 @@ export default function MineScreen() {
               onPress={() => router.push(user ? "/edit-profile" : "/login")}
               style={styles.profileMain}
             >
-              <CachedImage
+              <UserAvatar
                 source={user?.headImage ? { uri: user.headImage } : avatar}
-                style={styles.avatar}
+                size={56}
+                frame={user?.avatarFrame}
+                animated
               />
               <View style={styles.profileCopy}>
                 <View style={styles.nameLine}>
@@ -630,7 +639,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
   },
-  avatar: { width: 56, height: 56, borderRadius: 28 },
   profileMain: {
     flex: 1,
     flexDirection: "row",

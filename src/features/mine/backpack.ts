@@ -56,6 +56,7 @@ const HOUR_MS = 60 * 60 * 1000;
 /** 背包视图模型：页面只消费该结构，不直接接触接口字段 */
 export interface BackpackItem {
   id: string;
+  propId?: string;
   propType: BackpackPropType;
   name: string;
   coverUrl: string;
@@ -76,6 +77,7 @@ export function toBackpackItem(entry: BackpackEntry): BackpackItem {
   const channelName = entry.channelName?.trim() ?? "";
   return {
     id: entry.id,
+    propId: entry.propId,
     propType: entry.propType,
     name: entry.propName ?? "",
     coverUrl: entry.coverUrl?.trim() ?? "",

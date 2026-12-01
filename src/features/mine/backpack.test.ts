@@ -139,9 +139,12 @@ describe("toBackpackItem", () => {
       ),
     ).toEqual({
       id: "7",
+      propId: "10",
       propType: "AVATAR_FRAME",
       name: "黑钻头像框",
       coverUrl: "https://a.b/c.png",
+      animationUrl: null,
+      animationType: null,
       source: "活动限定",
       validType: "FOREVER",
       validStartTime: "2026-11-01 00:00:00",
