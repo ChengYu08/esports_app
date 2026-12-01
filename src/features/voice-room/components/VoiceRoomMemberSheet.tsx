@@ -349,7 +349,7 @@ export function VoiceRoomMemberSheet({
                 style={StyleSheet.absoluteFill}
               />
               <View style={styles.avatarShadow}>
-                <UserAvatar userId={member.userId} source={avatarSource} size={80} imageStyle={styles.avatar} accessibilityLabel={`${nickname}的头像`} />
+                <UserAvatar userId={member.userId} frame={profile?.appearance?.avatarFrame} source={avatarSource} size={80} imageStyle={styles.avatar} accessibilityLabel={`${nickname}的头像`} />
               </View>
             </View>
 
@@ -385,7 +385,7 @@ export function VoiceRoomMemberSheet({
                   </Text>
                 </View>
               </View>
-              <SessionUserBadges userId={member.userId} />
+              <SessionUserBadges userId={member.userId} badges={profile?.appearance?.badges} />
               <Pressable
                 disabled={!profileQuery.isError}
                 accessibilityRole={profileQuery.isError ? "button" : undefined}

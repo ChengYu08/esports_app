@@ -381,7 +381,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                     </>
                   ) : null}
                 </View>
-                {avatar ? <UserAvatar userId={targetUserId} frame={current?.avatarFrame} source={{ uri: avatar }} size={72} imageStyle={styles.avatar} /> : <View style={[styles.avatar, styles.avatarFallback]}><Text style={styles.avatarFallbackText}>{nickname.slice(0, 1)}</Text></View>}
+                {avatar ? <UserAvatar userId={targetUserId} frame={detail?.appearance === null ? null : detail?.appearance?.avatarFrame !== undefined ? detail.appearance.avatarFrame : current?.avatarFrame} source={{ uri: avatar }} size={72} imageStyle={styles.avatar} /> : <View style={[styles.avatar, styles.avatarFallback]}><Text style={styles.avatarFallbackText}>{nickname.slice(0, 1)}</Text></View>}
                 <Text numberOfLines={1} style={styles.nickname}>{nickname}</Text>
                 <View style={styles.metaRow}>
                   {detail?.sex ? <GenderIcon sex={detail.sex} /> : null}
@@ -389,7 +389,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                   {detail?.sex && age ? <View style={styles.metaDivider} /> : null}
                   <Text style={styles.idText}>ID {detail?.userId ?? current?.userId}</Text>
                 </View>
-                <SessionUserBadges userId={targetUserId} />
+                <SessionUserBadges userId={targetUserId} badges={detail?.appearance?.badges} />
                 {detail?.signature ? (
                   <Text numberOfLines={2} style={styles.signature}>{detail.signature}</Text>
                 ) : null}

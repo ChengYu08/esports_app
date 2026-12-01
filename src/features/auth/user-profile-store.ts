@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 import { clientAuthApi, type ClientUserProfile } from './client-auth.api';
+import type { UserAppearance } from '@/types/user-appearance';
 
 /** 缓存有效期：到期视为缺失重拉（不做主动失效，改名/换头像的陈旧窗口以 5 分钟为限） */
 const PROFILE_TTL_MS = 5 * 60 * 1000;
@@ -14,6 +15,9 @@ export type CachedUserProfile = {
   fetchedAt: number;
 };
 
+/** 装扮信息仅随本次请求结果返回，不写入资料缓存。 */
+export type FetchedUserProfile = CachedUserProfile & { appearance?: UserAppearance | null };
+
 type UserProfileState = {
   byId: Record<string, CachedUserProfile>;
   inflightIds: string[];
@@ -22,7 +26,7 @@ type UserProfileState = {
   setProfiles: (profiles: ClientUserProfile[]) => void;
   isFetching: (id: string) => boolean;
   /** 拉取缺失资料并写缓存；返回本轮新拉到的条目（失败不缓存，下轮自然重试） */
-  hydrateProfiles: (ids: string[], token: string) => Promise<CachedUserProfile[]>;
+  hydrateProfiles: (ids: string[], token: string) => Promise<FetchedUserProfile[]>;
   reset: () => void;
 };
 
@@ -79,12 +83,12 @@ export const useUserProfileStore = create<UserProfileState>((set, get) => ({
       const settled = await Promise.all(
         chunks.map((chunk) => clientAuthApi.getUserProfiles(token, chunk).catch(() => null)),
       );
-      const fetched: CachedUserProfile[] = [];
+      const fetched: FetchedUserProfile[] = [];
       for (const profiles of settled) {
         if (!profiles) continue;
         get().setProfiles(profiles);
         for (const profile of profiles) {
-          fetched.push(get().byId[profile.id]);
+          fetched.push({ ...get().byId[profile.id], ...(profile.appearance === undefined ? {} : { appearance: profile.appearance }) });
         }
       }
       return fetched;

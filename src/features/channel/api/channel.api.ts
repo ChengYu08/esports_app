@@ -1,9 +1,11 @@
 import { apiClient } from "@/core/network/api-client";
 import type { AvatarFrame } from "@/types/avatar";
+import type { UserBadge } from "@/types/user-badge";
 
 export type ChannelMemberAppearance = {
   avatarFrame?: AvatarFrame | null;
   entryEffect?: AvatarFrame | null;
+  badges?: UserBadge[] | null;
 };
 
 export type ChannelMemberSnapshot = {

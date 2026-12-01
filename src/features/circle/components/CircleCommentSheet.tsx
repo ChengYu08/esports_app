@@ -1,4 +1,5 @@
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import {
   ChevronDown16Regular,
   Dismiss24Regular,
@@ -458,7 +459,7 @@ export function CircleCommentSheet({
     >
       <View style={styles.header}>
         <View style={styles.headerRow}>
-          <UserAvatar userId={post.authorId} source={post.avatar} size={20} imageStyle={styles.headerAvatar} />
+          <UserAvatar userId={post.authorId} frame={post.appearance?.avatarFrame} source={post.avatar} size={20} imageStyle={styles.headerAvatar} />
           <Text style={styles.headerNickname} numberOfLines={1}>
             {nickname}
           </Text>
@@ -956,7 +957,7 @@ function CommentRow({
             onOpenProfile(comment);
           }}
         >
-          <UserAvatar userId={comment.userId} source={comment.avatar} size={32} imageStyle={styles.commentAvatar} />
+          <UserAvatar userId={comment.userId} frame={comment.appearance?.avatarFrame} source={comment.avatar} size={32} imageStyle={styles.commentAvatar} />
         </Pressable>
         <View style={styles.commentBody}>
           <View style={styles.commentNameRow}>
@@ -970,6 +971,7 @@ function CommentRow({
             ) : null}
             <CommentMoreButton comment={comment} onOpenReport={onOpenReport} />
           </View>
+          <SessionUserBadges userId={comment.userId} badges={comment.appearance?.badges} />
           <Text style={styles.commentContent}>
             {comment.deleted ? "该评论已删除" : (
               <CircleContentText
@@ -1095,7 +1097,7 @@ function ReplyRow({
           onOpenProfile(reply);
         }}
       >
-        <UserAvatar userId={reply.userId} source={reply.avatar} size={24} imageStyle={styles.replyAvatar} />
+        <UserAvatar userId={reply.userId} frame={reply.appearance?.avatarFrame} source={reply.avatar} size={24} imageStyle={styles.replyAvatar} />
       </Pressable>
       <View style={styles.commentBody}>
         <View style={styles.commentNameRow}>
@@ -1109,6 +1111,7 @@ function ReplyRow({
           ) : null}
           <CommentMoreButton comment={reply} onOpenReport={onOpenReport} />
         </View>
+        <SessionUserBadges userId={reply.userId} badges={reply.appearance?.badges} />
         <Text style={styles.commentContent}>
           {reply.replyNickname ? (
             <Text style={styles.replyPrefix}>

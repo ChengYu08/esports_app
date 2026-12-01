@@ -1202,7 +1202,7 @@ export default function ProfileScreen() {
             pointerEvents="none"
             style={[styles.compactIdentity, compactIdentityFadeStyle]}
           >
-            <UserAvatar userId={profile.userId} source={profile.headImage ? { uri: profile.headImage } : fallbackAvatar} size={32} imageStyle={styles.compactAvatar} />
+            <UserAvatar userId={profile.userId} frame={profile.appearance?.avatarFrame} source={profile.headImage ? { uri: profile.headImage } : fallbackAvatar} size={32} imageStyle={styles.compactAvatar} />
             <Text numberOfLines={1} style={styles.compactName}>
               {profile.nickname}
             </Text>
@@ -1594,7 +1594,7 @@ function ProfileIdentity({
     profile.headImage,
   );
   const avatarImage = (
-    <UserAvatar userId={profile.userId} source={profile.headImage ? { uri: profile.headImage } : fallbackAvatar} size={72} imageStyle={styles.avatar} />
+    <UserAvatar userId={profile.userId} frame={profile.appearance?.avatarFrame} source={profile.headImage ? { uri: profile.headImage } : fallbackAvatar} size={72} imageStyle={styles.avatar} />
   );
 
   return (
@@ -1655,7 +1655,7 @@ function ProfileIdentity({
             </View>
           ) : null}
         </View>
-        <SessionUserBadges userId={profile.userId} />
+        <SessionUserBadges userId={profile.userId} badges={profile.appearance?.badges} />
         <View style={styles.idClubRow}>
           {profile.tagName ? (
             <View
@@ -2663,7 +2663,7 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 36,
-    overflow: "hidden",
+    overflow: "visible",
   },
   identityCopy: { flex: 1, minWidth: 0, gap: 6 },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 4 },

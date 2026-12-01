@@ -1,5 +1,6 @@
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import type { AvatarFrame } from "@/types/avatar";
+import type { UserBadge } from "@/types/user-badge";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { Image } from "expo-image";
 import { memo } from "react";
@@ -9,7 +10,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ChannelMicState } from "../api/channel.api";
 import { ROLE_TAG_COLORS } from "../channel-member-roles";
 
-type Member = { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null; roleName?: string; roleCode?: string };
+type Member = { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null; badges?: UserBadge[] | null; roleName?: string; roleCode?: string };
 
 /** 空闲麦位占位图与闭麦角标（Figma 3308-141750 / 3393-124935 切图） */
 const SEAT_EMPTY = require("../../../../assets/images/channel/seat-empty.svg");
@@ -71,7 +72,7 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
               <Text numberOfLines={1} style={styles.name}>{seat ? member?.nickname || `用户${seat.userId}` : reserved ? "" : state.micMode === "FREE" ? "点击上麦" : "空闲"}</Text>
               {member?.roleName && roleColor ? <View style={[styles.tag, { backgroundColor: roleColor.bg }]}><Text style={[styles.tagText, { color: roleColor.text }]}>{member.roleName}</Text></View> : null}
             </View>
-            {seat ? <SessionUserBadges userId={seat.userId} height={8} style={styles.badges} /> : null}
+            {seat ? <SessionUserBadges userId={seat.userId} badges={member?.badges} height={8} style={styles.badges} /> : null}
           </Pressable>
         );
       })}

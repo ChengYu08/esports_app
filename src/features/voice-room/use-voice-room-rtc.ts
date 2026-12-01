@@ -2,7 +2,7 @@ import { useAuthStore } from "@esports/auth";
 import { checkVoiceDeviceRelease, confirmVoiceDevice } from './voice-room-device';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
-import { useUserProfileStore, type CachedUserProfile } from "@/features/auth/user-profile-store";
+import { useUserProfileStore, type FetchedUserProfile } from "@/features/auth/user-profile-store";
 import { showToast } from "@/shared/ui/app-toast";
 
 import { promptSelfRealNameIfNeeded } from "./ensure-real-name-before-enter";
@@ -48,7 +48,7 @@ import { isTerminalRtcAccessStatus } from "./voice-rtc-access";
 /** 凭证续期失败后的退避重试时长，封顶 30 秒 */
 const RENEWAL_RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 30_000];
 
-const mergeMemberProfiles = (items: VoiceRoomMember[], profiles: CachedUserProfile[]) => {
+const mergeMemberProfiles = (items: VoiceRoomMember[], profiles: FetchedUserProfile[]) => {
   if (profiles.length === 0) return items;
   const byId = new Map(profiles.map((profile) => [profile.id, profile]));
   return items.map((member) => {
@@ -58,6 +58,7 @@ const mergeMemberProfiles = (items: VoiceRoomMember[], profiles: CachedUserProfi
       ...member,
       nickname: profile.nickname || member.nickname,
       avatar: profile.headImage || member.avatar,
+      appearance: profile.appearance === undefined ? member.appearance : profile.appearance,
     };
   });
 };
@@ -134,7 +135,7 @@ export function useVoiceRoomRtc(options: UseVoiceRoomRtcOptions) {
         .getState()
         .hydrateProfiles(missing, token)
         .then((fetched) => {
-          if (fetched.length > 0) {
+          if (fetched.length > 0 && useAuthStore.getState().accessToken === token && useAuthStore.getState().user?.id === currentUser?.id) {
             setMembers((items) => mergeMemberProfiles(items, fetched));
           }
         });

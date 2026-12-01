@@ -1,3 +1,5 @@
+import type { UserAppearance } from "@/types/user-appearance";
+
 export type ProfileRouteParams = {
   clubId?: string;
   userId: string;
@@ -19,6 +21,7 @@ export type ProfileGame = {
 
 export type ProfileDetail = {
   userId: number;
+  appearance?: UserAppearance | null;
   nickname: string;
   signature: string;
   headImage?: string;

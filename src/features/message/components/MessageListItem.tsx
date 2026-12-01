@@ -33,7 +33,7 @@ export const MessageListItem = memo(function MessageListItem({
       ]}
     >
       <View style={styles.avatarWrap}>
-        <UserAvatar userId={item.id} source={item.avatar} size={40} imageStyle={styles.avatar} />
+        <UserAvatar userId={item.id} frame={item.appearance?.avatarFrame} source={item.avatar} size={40} imageStyle={styles.avatar} />
         {item.isOnline ? (
           <View style={styles.onlineDot}>
             <View style={styles.onlineDotCore} />
@@ -51,7 +51,7 @@ export const MessageListItem = memo(function MessageListItem({
                 <Text style={styles.csTagText}>官方客服</Text>
               </View>
             ) : null}
-            {item.kind === "conversation" ? <SessionUserBadges userId={item.id} height={10} /> : null}
+            {item.kind === "conversation" ? <SessionUserBadges userId={item.id} badges={item.appearance?.badges} height={10} /> : null}
           </View>
           <Text style={styles.time}>{item.time}</Text>
         </View>

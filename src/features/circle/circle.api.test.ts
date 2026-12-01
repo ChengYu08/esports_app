@@ -21,6 +21,13 @@ vi.mock("react-native", () => ({
 }));
 
 describe("fetchCircleFeedPage", () => {
+  it("每次请求透传作者最新的头像框与徽章", async () => {
+    const appearance = { avatarFrame: { propId: "16" }, badges: [{ propId: "2" }] };
+    vi.mocked(apiClient).mockResolvedValueOnce({ code: "SUCCESS", data: { list: [{ videoId: 1, url: "video", coverUrl: "cover", authorInfo: { id: "2", headImage: "avatar", appearance } }] } });
+    vi.mocked(apiClient).mockResolvedValueOnce({ code: "SUCCESS", data: { list: [{ videoId: 1, url: "video", coverUrl: "cover", authorInfo: { id: "2", headImage: "avatar", appearance: { avatarFrame: null, badges: [] } } }] } });
+    expect((await fetchCircleFeedPage({ kind: "latest", cursor: null })).list[0].appearance).toEqual(appearance);
+    expect((await fetchCircleFeedPage({ kind: "latest", cursor: null })).list[0].appearance).toEqual({ avatarFrame: null, badges: [] });
+  });
   it("视频描述优先使用服务端返回的带位置 @用户 引用", async () => {
     const mentions = [{ id: "42", label: "旧昵称", offset: 0, length: 4 }];
     vi.mocked(apiClient).mockResolvedValueOnce({

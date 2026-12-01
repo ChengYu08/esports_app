@@ -103,6 +103,7 @@ type ProfileSnapshot = {
   title: string;
   avatar?: string;
   isCustomerService?: boolean;
+  appearance?: import('@/types/user-appearance').UserAppearance | null;
 };
 
 // 用户资料内存缓存：会话快照同步与每条收到的消息都要补拉昵称/头像，
@@ -123,12 +124,18 @@ async function fetchProfileSnapshot(userId: string): Promise<ProfileSnapshot | n
   if (cached) return cached;
   let pending = profileInFlight.get(userId);
   if (!pending) {
+    const requestedToken = businessToken;
+    const requestedEpoch = connectionEpoch;
     pending = getClientAuthApi()
-      .getUserProfile(businessToken, userId)
+      .getUserProfile(requestedToken, userId)
       .then((profile) => {
+        if (businessToken !== requestedToken || connectionEpoch !== requestedEpoch) {
+          return null;
+        }
         const snapshot: ProfileSnapshot = {
           title: profile.nickname || '',
           avatar: profile.headImage || undefined,
+          appearance: profile.appearance,
           // 后端不下发该字段时保持 undefined（mergeConversations 保留本地标记）；
           // 下发 "0" 时显式置 false，让客服身份始终以服务端为准（客服被移除后标签能退掉）
           isCustomerService:
@@ -139,13 +146,15 @@ async function fetchProfileSnapshot(userId: string): Promise<ProfileSnapshot | n
         // 昵称为空时只回退不落缓存：该用户资料可能未完善，落缓存会把
         // 原始 ID 当标题钉住 5 分钟，完善后再收到消息也拿不到真名
         if (profile.nickname) {
-          profileCache.set(userId, { profile: snapshot, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS });
+          profileCache.set(userId, { profile: { title: snapshot.title, avatar: snapshot.avatar, isCustomerService: snapshot.isCustomerService }, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS });
         }
         return snapshot;
       })
       .catch(() => null)
       .finally(() => {
-        profileInFlight.delete(userId);
+        if (profileInFlight.get(userId) === pending) {
+          profileInFlight.delete(userId);
+        }
       });
     profileInFlight.set(userId, pending);
   }
@@ -157,6 +166,7 @@ function applyProfileSnapshot(conversation: RongConversation, profile: ProfileSn
     ...conversation,
     title: profile.title || conversation.title,
     avatar: profile.avatar || undefined,
+    ...(profile.appearance === undefined ? {} : { appearance: profile.appearance }),
     ...(profile.isCustomerService === undefined
       ? {}
       : { isCustomerService: profile.isCustomerService }),

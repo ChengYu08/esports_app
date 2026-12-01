@@ -1,4 +1,5 @@
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { requireLogin } from "@/shared/navigation/require-login";
 import { useAuthStore } from "@esports/auth";
 import { Add16Filled } from "@fluentui/react-native-icons";
@@ -474,7 +475,7 @@ export const CircleVideoCard = memo(function CircleVideoCard({
                 });
               }}
             >
-              <UserAvatar userId={post.authorId} source={post.avatar} size={48} imageStyle={styles.avatar} />
+              <UserAvatar userId={post.authorId} frame={post.appearance?.avatarFrame} source={post.avatar} size={48} imageStyle={styles.avatar} />
             </Pressable>
             {!followed && !isOwnPost ? (
               <Pressable
@@ -550,6 +551,7 @@ export const CircleVideoCard = memo(function CircleVideoCard({
               </Pressable>
             ) : null}
             <Text style={styles.title}>{post.author}</Text>
+            <SessionUserBadges userId={post.authorId} badges={post.appearance?.badges} />
             {post.headline ? (
               <Text style={styles.headline}>{post.headline}</Text>
             ) : null}

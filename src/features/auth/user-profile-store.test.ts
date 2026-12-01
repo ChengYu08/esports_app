@@ -17,6 +17,13 @@ const profile = (id: string, nickname = `昵称${id}`) => ({
 });
 
 describe('user profile store', () => {
+  it('本次接口返回装扮但不写入资料缓存', async () => {
+    const appearance = { avatarFrame: { propId: '1' }, badges: [{ propId: '2' }] };
+    getUserProfiles.mockResolvedValue([{ ...profile('1'), appearance }]);
+    const fetched = await useUserProfileStore.getState().hydrateProfiles(['1'], 'token');
+    expect(fetched[0].appearance).toEqual(appearance);
+    expect(useUserProfileStore.getState().byId['1']).not.toHaveProperty('appearance');
+  });
   beforeEach(() => {
     vi.useRealTimers();
     getUserProfiles.mockReset();

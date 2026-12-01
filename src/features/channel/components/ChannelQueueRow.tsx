@@ -1,5 +1,6 @@
 import type { AvatarFrame } from "@/types/avatar";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { Image } from "expo-image";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -48,8 +49,9 @@ export function ChannelQueueRow({ rank, nickname, userId, avatar, avatarFrame, s
   return (
     <View style={[styles.row, highlighted ? styles.highlighted : null]}>
       <View style={styles.rankBox}><Text style={styles.rank}>{rank}</Text></View>
-      <UserAvatar userId={userId} frame={avatarFrame} source={avatar ? { uri: avatar } : defaultAvatar} size={42} imageStyle={styles.avatar} />
+      <UserAvatar userId={userId} frame={profile.data?.appearance?.avatarFrame !== undefined ? profile.data.appearance.avatarFrame : avatarFrame} source={avatar ? { uri: avatar } : defaultAvatar} size={42} imageStyle={styles.avatar} />
       <View style={styles.info}>
+        <SessionUserBadges userId={userId} badges={profile.data?.appearance?.badges} />
         <View style={styles.nameRow}>
           <Text numberOfLines={1} style={[styles.name, roleColor ? styles.nameTagged : null]}>{nickname}</Text>
           {sex === 1 || sex === 2 || age ? (

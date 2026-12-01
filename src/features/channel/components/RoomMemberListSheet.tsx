@@ -48,6 +48,7 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onM
 
   const sexes = new Map((snapshotQuery.data ?? []).map((item) => [String(item.userId), item.sex]));
   const births = new Map((snapshotQuery.data ?? []).map((item) => [String(item.userId), item.birth]));
+  const badgeMap = new Map((snapshotQuery.data ?? []).map((item) => [String(item.userId), item.appearance?.badges]));
   // 排序：自己置顶，其余按岗位权重降序（无岗位在后），与 PC 端一致
   const rows = [...members].sort((a, b) => {
     const selfFirst = (String(a.userId) === String(viewerId) ? 1 : 0) - (String(b.userId) === String(viewerId) ? 1 : 0);
@@ -97,7 +98,7 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onM
                       </View>
                     ) : null}
                   </View>
-                  <SessionUserBadges userId={item.userId} />
+                  <SessionUserBadges userId={item.userId} badges={badgeMap.get(userId)} />
                   {roleColor && item.roleName ? (
                     <View style={[styles.roleTag, { backgroundColor: roleColor.bg }]}>
                       <Text style={[styles.roleText, { color: roleColor.text }]}>{item.roleName}</Text>

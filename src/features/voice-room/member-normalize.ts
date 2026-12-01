@@ -117,6 +117,7 @@ export function reconcileMembers(
       ...member,
       ...(snapshotNickname ? { nickname: snapshotNickname } : local.nickname ? { nickname: local.nickname } : {}),
       ...(member.avatar ? {} : local.avatar ? { avatar: local.avatar } : {}),
+      ...(member.appearance === undefined && local.appearance !== undefined ? { appearance: local.appearance } : {}),
       ...(local.micOpen != null ? { micOpen: local.micOpen } : {}),
       ...(local.speaking != null ? { speaking: local.speaking } : {}),
     };

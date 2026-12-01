@@ -59,3 +59,15 @@ it("本人徽章只显示在匹配用户的位置，切换和退出后立即清�
   await act(async () => { useAuthStore.getState().clearSession(); });
   expect(renderer!.toJSON()).toBeNull();
 });
+
+it("其他用户使用接口返回的徽章，更新和清除立即反映", async () => {
+  useAuthStore.getState().setSession({ accessToken: "a", user: { id: "1", badges: [{ coverUrl: "mine" }] } });
+  await act(async () => { renderer = create(<SessionUserBadges userId="2" badges={[{ coverUrl: "other" }]} />); });
+  expect(renderer!.root.find((node) => String(node.type) === "Image").props.source.uri).toBe("other");
+  await act(async () => { renderer!.update(<SessionUserBadges userId="2" badges={[{ coverUrl: "updated" }]} />); });
+  expect(renderer!.root.find((node) => String(node.type) === "Image").props.source.uri).toBe("updated");
+  await act(async () => { renderer!.update(<SessionUserBadges userId="2" badges={[]} />); });
+  expect(renderer!.toJSON()).toBeNull();
+  await act(async () => { renderer!.update(<SessionUserBadges userId="1" badges={[{ coverUrl: "stale" }]} />); });
+  expect(renderer!.root.find((node) => String(node.type) === "Image").props.source.uri).toBe("mine");
+});

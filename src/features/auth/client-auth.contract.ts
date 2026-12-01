@@ -1,5 +1,6 @@
 import type { AvatarFrame } from '@esports/auth';
 import type { UserBadge } from '@/types/user-badge';
+import type { UserAppearance } from '@/types/user-appearance';
 
 export type ClientApiResponse<T> = {
   success: boolean;
@@ -56,6 +57,7 @@ export type ClientUserProfile = {
   id: string;
   nickname: string;
   headImage: string;
+  appearance?: UserAppearance | null;
   /** 官方客服标识："1" 是客服；旧后端可能不下发该字段，缺省视为非客服 */
   customerService?: string;
 };

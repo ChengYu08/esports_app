@@ -1,4 +1,5 @@
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
 import { fetchActiveQuickMatch } from "@/features/match/api/match.api";
 import {
@@ -150,7 +151,7 @@ const MemberSlot = memo(function MemberSlot({
             />
           </View>
         ) : (
-          <UserAvatar userId={member.userId} source={avatarSource(member)} size={48} imageStyle={styles.avatar} />
+          <UserAvatar userId={member.userId} frame={member.appearance?.avatarFrame} source={avatarSource(member)} size={48} imageStyle={styles.avatar} />
         )}
         {!invite ? <VoiceRoomSpeakingWaves active={speaking} /> : null}
         {isService ? (
@@ -165,6 +166,7 @@ const MemberSlot = memo(function MemberSlot({
       >
         {invite ? inviteLabel : member.nickname}
       </Text>
+      {!invite ? <SessionUserBadges userId={member.userId} badges={member.appearance?.badges} height={8} style={styles.memberBadges} /> : null}
     </Pressable>
   );
 });
@@ -1427,6 +1429,7 @@ const styles = StyleSheet.create({
     minHeight: MEMBER_SLOT_HEIGHT,
     overflow: "visible",
   },
+  memberBadges: { maxWidth: "100%" },
   avatarWrap: {
     width: 58,
     height: 58,

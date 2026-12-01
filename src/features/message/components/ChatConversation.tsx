@@ -1,5 +1,6 @@
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
+import type { UserAppearance } from "@/types/user-appearance";
 import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
 import { useChannelWindow } from "@/features/channel/channel-window";
 import { useAuthStore } from "@esports/auth";
@@ -606,6 +607,7 @@ export function ChatConversation({
           item={item.message}
           isPlatformNotification={isPlatformNotification}
           peerAvatar={conversationAvatar}
+          peerAppearance={conversation?.appearance}
           myAvatar={myAvatar}
           myUserId={userId}
           peerUserId={conversationId}
@@ -630,6 +632,7 @@ export function ChatConversation({
     [
       canViewProfile,
       conversation?.title,
+      conversation?.appearance,
       conversationAvatar,
       conversationId,
       userId,
@@ -839,12 +842,12 @@ export function ChatConversation({
             hitSlop={8}
             onPress={openProfile}
           >
-            <UserAvatar userId={conversationId} source={conversationAvatar} size={32} imageStyle={styles.headerAvatar} />
+            <UserAvatar userId={conversationId} frame={conversation?.appearance?.avatarFrame} source={conversationAvatar} size={32} imageStyle={styles.headerAvatar} />
           </Pressable>
           <Text numberOfLines={1} style={styles.name}>
             {conversationTitle}
           </Text>
-          {canViewProfile ? <SessionUserBadges userId={conversationId} height={10} /> : null}
+          {canViewProfile ? <SessionUserBadges userId={conversationId} badges={conversation?.appearance?.badges} height={10} /> : null}
           {!isSystemConversationId(conversationId) ? (
             <View style={styles.onlineStatus}>
               <Image
@@ -1532,6 +1535,7 @@ const ChatBubble = memo(function ChatBubble({
   item,
   isPlatformNotification,
   peerAvatar,
+  peerAppearance,
   myAvatar,
   myUserId,
   peerUserId,
@@ -1555,6 +1559,7 @@ const ChatBubble = memo(function ChatBubble({
   item: ManagedMessage;
   isPlatformNotification: boolean;
   peerAvatar: string | number;
+  peerAppearance?: UserAppearance | null;
   myAvatar: { uri: string } | number;
   myUserId?: string;
   peerUserId?: string;
@@ -1638,7 +1643,7 @@ const ChatBubble = memo(function ChatBubble({
           hitSlop={6}
           onPress={onOpenProfile}
         >
-          <UserAvatar userId={peerUserId} source={peerAvatar} size={36} imageStyle={styles.messageAvatar} />
+          <UserAvatar userId={peerUserId} frame={peerAppearance?.avatarFrame} source={peerAvatar} size={36} imageStyle={styles.messageAvatar} />
         </Pressable>
       )}
       <View
@@ -1657,7 +1662,7 @@ const ChatBubble = memo(function ChatBubble({
           isPlatformNotification && item.kind !== "image" && styles.platformNotificationBubble,
         ]}
       >
-        {!isPlatformNotification ? <SessionUserBadges userId={item.isMine ? myUserId : peerUserId} height={10} style={styles.messageBadges} /> : null}
+        {!isPlatformNotification ? <SessionUserBadges userId={item.isMine ? myUserId : peerUserId} badges={item.isMine ? undefined : peerAppearance?.badges} height={10} style={styles.messageBadges} /> : null}
         {item.kind === "image" ? (
           <Pressable
             accessibilityLabel="预览聊天图片"
@@ -1709,7 +1714,7 @@ const ChatBubble = memo(function ChatBubble({
                 语聊房邀请
               </Text>
               <View style={styles.roomInviteSender}>
-                <UserAvatar userId={item.isMine ? myUserId : peerUserId} source={item.isMine ? myAvatar : peerAvatar} size={14} imageStyle={styles.roomInviteAvatar} />
+                <UserAvatar userId={item.isMine ? myUserId : peerUserId} frame={item.isMine ? undefined : peerAppearance?.avatarFrame} source={item.isMine ? myAvatar : peerAvatar} size={14} imageStyle={styles.roomInviteAvatar} />
                 <Text numberOfLines={1} style={styles.roomInviteName}>
                   {item.isMine ? myName : peerName}
                 </Text>
@@ -1735,7 +1740,7 @@ const ChatBubble = memo(function ChatBubble({
                 频道大厅邀请
               </Text>
               <View style={styles.roomInviteSender}>
-                <UserAvatar userId={item.isMine ? myUserId : peerUserId} source={item.isMine ? myAvatar : peerAvatar} size={14} imageStyle={styles.roomInviteAvatar} />
+                <UserAvatar userId={item.isMine ? myUserId : peerUserId} frame={item.isMine ? undefined : peerAppearance?.avatarFrame} source={item.isMine ? myAvatar : peerAvatar} size={14} imageStyle={styles.roomInviteAvatar} />
                 <Text numberOfLines={1} style={styles.roomInviteName}>
                   {item.isMine ? myName : peerName}
                 </Text>

@@ -1,5 +1,6 @@
 import type { QuickMatchRoomShareCardData } from '@/features/message/quick-match-room-share-message';
 import type { AvatarFrame } from '@/types/avatar';
+import type { UserAppearance } from '@/types/user-appearance';
 
 export type VoiceRoomMemberRole = 'owner' | 'service' | 'player' | 'guest';
 
@@ -7,6 +8,7 @@ export type VoiceRoomMember = {
   userId: string;
   nickname: string;
   avatar?: string;
+  appearance?: UserAppearance | null;
   role?: VoiceRoomMemberRole;
   micOpen?: boolean;
   speaking?: boolean;

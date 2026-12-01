@@ -1,6 +1,7 @@
 // 盼友圈短视频流类型与 mock 数据。接口就绪后由 circle.api.ts 替换数据来源。
 
 import type { CircleContentRef } from "@/features/circle/circle-publish.api";
+import type { UserAppearance } from "@/types/user-appearance";
 
 export type CircleFeedKind = "latest" | "hot" | "follow";
 
@@ -9,6 +10,7 @@ export type CircleVideoPost = {
   videoUrl?: string;
   videoSourceType?: "m3u8" | "mp4";
   authorId?: string;
+  appearance?: UserAppearance | null;
   /** 视频封面，接口接入后为远端 URL。 */
   cover: number | { uri: string };
   /** 视频时长（秒），搜索结果卡片展示角标。 */
