@@ -3,106 +3,162 @@ import type { RCIMIWConversation, RCIMIWConversationType, RCIMIWEngine } from '@
 import { logger } from '@/core/logging/logger';
 
 type ConversationEngine = Pick<RCIMIWEngine,
-  'getConversations' | 'getRemoteConversationList' | 'setOnRemoteConversationListSyncedListener'
+  'getConversationsWithPriority' | 'getRemoteConversationList' | 'setOnRemoteConversationListSyncedListener'
 >;
 
-/** 不允许主动拉取远端会话（官方 33301）。 */
-const REMOTE_PULL_NOT_ALLOWED_CODE = 33301;
-/** AppKey 开启会话自动拉取时，手动 getRemoteConversationList 常见返回码。 */
 const AUTO_PULL_CONVERSATION_CODE = 33302;
+const SYNC_TIMEOUT_MS = 15_000;
+const PAGE_SIZE = 50;
 
-const REMOTE_SYNC_SOFT_SUCCESS_CODES = new Set([
-  REMOTE_PULL_NOT_ALLOWED_CODE,
-  AUTO_PULL_CONVERSATION_CODE,
-]);
+type SyncState = {
+  synced: boolean;
+  error: Error | null;
+  onSynced?: () => void;
+  pending?: { promise: Promise<void>; finish: (error?: Error) => void };
+};
 
-const pendingSyncs = new WeakMap<ConversationEngine, Promise<void>>();
-/** 已成功同步过服务端目录的引擎：同一连接内不重复触发，换账号/清库后本地为空会重新同步。 */
-const syncedEngines = new WeakSet<ConversationEngine>();
+const syncStates = new WeakMap<ConversationEngine, SyncState>();
 
 function syncError(code: number) {
-  return new Error(`消息同步失败（${code}）`);
+  return new Error(`历史会话恢复失败，请重试（${code}）`);
 }
 
-function settleRemoteSync(
-  code: number,
-  resolve: () => void,
-  reject: (error: Error) => void,
-) {
-  if (code === 0) {
-    resolve();
-    return;
+function getSyncState(engine: ConversationEngine): SyncState {
+  const existing = syncStates.get(engine);
+  if (existing) {
+    return existing;
   }
-  const softSuccess = REMOTE_SYNC_SOFT_SUCCESS_CODES.has(code);
-  logger.warn('RongCloud remote conversation sync failed', {
-    code,
-    softSuccess,
+  const state: SyncState = { synced: false, error: null };
+  syncStates.set(engine, state);
+  // 引擎只有一个此类监听：连接前安装并持续保留，避免漏掉自动同步和超时后迟到的完成通知。
+  engine.setOnRemoteConversationListSyncedListener((code) => {
+    if (syncStates.get(engine) !== state) {
+      return;
+    }
+    const error = code === 0 ? undefined : syncError(code);
+    state.synced = !error;
+    state.error = error ?? null;
+    const pending = state.pending;
+    pending?.finish(error);
+    // 主动请求由等待者重读；自动同步或超时后才完成时，通知列表重新读取。
+    if (!pending && !error) {
+      state.onSynced?.();
+    }
   });
-  if (softSuccess) {
-    resolve();
-    return;
+  return state;
+}
+
+export function observeRemoteConversationSync(engine: ConversationEngine, onSynced: () => void) {
+  getSyncState(engine).onSynced = onSynced;
+}
+
+export function getConversationSyncError(engine: ConversationEngine): string | null {
+  return syncStates.get(engine)?.error?.message ?? null;
+}
+
+export function resetConversationSync(engine: ConversationEngine) {
+  const state = syncStates.get(engine);
+  syncStates.delete(engine);
+  state?.pending?.finish(new Error('会话同步已取消'));
+  engine.setOnRemoteConversationListSyncedListener();
+}
+
+function synchronizeRemoteConversations(engine: ConversationEngine, state: SyncState): Promise<void> {
+  if (state.pending) {
+    return state.pending.promise;
   }
-  reject(syncError(code));
-}
-
-function synchronizeRemoteConversations(engine: ConversationEngine): Promise<void> {
-  const pending = pendingSyncs.get(engine);
-  if (pending) return pending;
-
-  // This SDK has one remote-sync listener per engine. Concurrent reads must
-  // share the request so they cannot replace each other's completion listener.
-  let timeout: ReturnType<typeof setTimeout>;
-  const synchronization = new Promise<void>((resolve, reject) => {
-    timeout = setTimeout(() => reject(new Error('消息同步超时，请重试')), 15_000);
-    engine.setOnRemoteConversationListSyncedListener((code) => {
-      settleRemoteSync(code, resolve, reject);
-    });
-    // onSuccess only acknowledges the request; the listener confirms the DB
-    // has been updated and it is safe to read the local conversation snapshot.
-    // 33301/33302 mean active remote pull is not allowed (e.g. auto-pull on) —
-    // treat as soft success and read local later.
-    void engine.getRemoteConversationList({
-      onError: (code) => settleRemoteSync(code, resolve, reject),
-    }).then((code) => {
-      if (code !== 0) settleRemoteSync(code, resolve, reject);
-    }).catch(reject);
-  }).finally(() => {
-    clearTimeout(timeout);
-    engine.setOnRemoteConversationListSyncedListener();
-    pendingSyncs.delete(engine);
+  let finish!: (error?: Error) => void;
+  const promise = new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => finish(new Error('历史会话恢复超时，请重试')), SYNC_TIMEOUT_MS);
+    finish = (error) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      state.pending = undefined;
+      state.error = error ?? null;
+      if (error) {
+        logger.warn('RongCloud remote conversation sync failed', { reason: error.message });
+        reject(error);
+      } else {
+        resolve();
+      }
+    };
   });
-  pendingSyncs.set(engine, synchronization);
-  return synchronization;
+  state.pending = { promise, finish };
+  // 请求成功仅表示已受理；33302 表示 SDK 自动拉取中，两者都必须等真正的同步完成通知。
+  const onRequestError = (code: number) => {
+    if (code !== 0 && code !== AUTO_PULL_CONVERSATION_CODE) {
+      finish(syncError(code));
+    }
+  };
+  Promise.resolve().then(() => {
+    if (syncStates.get(engine) !== state || state.pending?.promise !== promise) {
+      return 0;
+    }
+    return engine.getRemoteConversationList({ onError: onRequestError });
+  })
+    .then(onRequestError)
+    .catch((error: unknown) => finish(error instanceof Error ? error : new Error('历史会话恢复失败，请重试')));
+  return promise;
 }
 
-function readLocalConversations(engine: ConversationEngine, conversationType: RCIMIWConversationType) {
+function readLocalPage(engine: ConversationEngine, conversationType: RCIMIWConversationType, startTime: number) {
   return new Promise<RCIMIWConversation[]>((resolve, reject) => {
-    void engine.getConversations([conversationType], '', 0, 50, {
+    // 只按时间分页，避免较早的置顶会话挤到首页后使后续游标跳过普通会话。
+    Promise.resolve().then(() => engine.getConversationsWithPriority([conversationType], '', startTime, PAGE_SIZE, false, {
       onSuccess: (conversations) => resolve(conversations || []),
       onError: (code) => reject(new Error(`消息列表加载失败（${code}）`)),
-    }).then((code) => {
-      if (code !== 0) reject(new Error(`消息列表加载失败（${code}）`));
+    })).then((code) => {
+      if (code !== 0) {
+        reject(new Error(`消息列表加载失败（${code}）`));
+      }
     }).catch(reject);
   });
+}
+
+async function readLocalConversations(engine: ConversationEngine, conversationType: RCIMIWConversationType) {
+  const conversations = new Map<string, RCIMIWConversation>();
+  let startTime = 0;
+  while (true) {
+    const page = await readLocalPage(engine, conversationType, startTime);
+    for (const conversation of page) {
+      conversations.set(`${conversation.conversationType}:${conversation.targetId}:${conversation.channelId ?? ''}`, conversation);
+    }
+    if (page.length < PAGE_SIZE) {
+      return [...conversations.values()];
+    }
+    // 当前原生 SDK 分页以 operationTime 为准，不能用最后消息的发送时间代替。
+    const times = page.map((conversation) => Number(conversation.operationTime));
+    const nextTime = Math.min(...times);
+    if (!Number.isFinite(nextTime) || nextTime <= 0 || (startTime > 0 && nextTime >= startTime)) {
+      throw new Error('历史会话列表加载未完成，请重试');
+    }
+    startTime = nextTime;
+  }
 }
 
 export async function loadConversationSnapshot(
   engine: ConversationEngine,
   conversationType: RCIMIWConversationType,
 ): Promise<RCIMIWConversation[]> {
+  const state = getSyncState(engine);
   const conversations = await readLocalConversations(engine, conversationType);
-  // 离线补偿只覆盖窗口内（默认 1 天）的会话，重装后"前几天发过消息的人"只存在于
-  // 服务端目录里——本地非空也必须同步一次目录，否则列表只剩最近联系人。
-  if (conversations.length === 0 || !syncedEngines.has(engine)) {
+  if (syncStates.get(engine) !== state) {
+    throw new Error('会话同步已取消');
+  }
+  // 重装后的一个近期会话不代表目录完整；只有收到成功的同步完成通知才允许复用本地目录。
+  if (!state.synced) {
     try {
-      await synchronizeRemoteConversations(engine);
-      syncedEngines.add(engine);
+      await synchronizeRemoteConversations(engine, state);
     } catch (error) {
-      // 目录同步失败但本地有数据时降级为本地列表，不能让列表整体挂掉
+      if (syncStates.get(engine) !== state) {
+        throw error;
+      }
       if (conversations.length > 0) {
-        logger.warn('RongCloud remote conversation sync failed, falling back to local conversations', {
-          reason: error instanceof Error ? error.message : String(error),
-        });
+        // 保留可用会话，错误状态另行交给列表展示；后续刷新仍会重试远端同步。
         return conversations;
       }
       throw error;

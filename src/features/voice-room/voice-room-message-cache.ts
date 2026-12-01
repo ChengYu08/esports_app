@@ -1,4 +1,5 @@
 import { mergeOrderInvites } from '@/shared/messages/merge-order-invites';
+import { dedupeQuickMatchRoomShares } from '@/features/message/quick-match-room-share-message';
 
 import type { VoiceRoomMessage } from './voice-room.types';
 
@@ -33,13 +34,18 @@ export function getCachedVoiceChatMessages(chatroomId: string): VoiceRoomMessage
 }
 
 export function setCachedVoiceChatMessages(chatroomId: string, messages: VoiceRoomMessage[]) {
-  chatroomMessages.set(chatroomId, mergeOrderInvites(messages, (message) => message.orderInviteId).slice(-MAX_CACHED_MESSAGES));
+  const unique = dedupeQuickMatchRoomShares(messages);
+  chatroomMessages.set(chatroomId, mergeOrderInvites(unique, (message) => message.orderInviteId).slice(-MAX_CACHED_MESSAGES));
 }
 
 /** 屏幕卸载期间由融云分发层调用；按消息 id 去重，防止重复投递 */
 export function appendCachedVoiceChatMessage(chatroomId: string, message: VoiceRoomMessage) {
   const current = chatroomMessages.get(chatroomId) ?? [];
-  if (current.some((item) => item.id === message.id)) return;
+  const eventId = message.quickMatchShare?.eventId;
+  const existing = current.find(item => item.id === message.id || (eventId && item.quickMatchShare?.eventId === eventId));
+  if (existing && !(eventId && existing.id === eventId && message.id !== eventId)) {
+    return;
+  }
   setCachedVoiceChatMessages(chatroomId, [...current, message]);
   appendListeners.get(chatroomId)?.forEach((listener) => listener(message));
 }

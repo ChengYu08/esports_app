@@ -19,6 +19,7 @@ vi.mock('./rongcloud-im', () => ({
   initializeRongCloud: vi.fn(),
   isRongCloudConnected: vi.fn(() => true),
   getRongConversations: vi.fn(),
+  getRongConversationSyncError: vi.fn(() => null),
   getRongMessages: vi.fn(),
   sendRongText: vi.fn(),
   sendRongImage: vi.fn(),
@@ -56,6 +57,27 @@ function makeAdapter(overrides: Partial<MessageAdapter> = {}) {
 }
 
 describe('message store', () => {
+  it('已有一个会话但目录未恢复时保留错误，自动同步完成后补齐旧会话并清除错误', async () => {
+    let synchronized: (() => void) | undefined;
+    let syncError: string | null = '历史会话恢复超时，请重试';
+    const oldConversation = { ...conversation, id: 'old-peer', updatedAt: 1 };
+    const adapter = makeAdapter({
+      getConversations: vi.fn().mockResolvedValueOnce([conversation]).mockResolvedValue([conversation, oldConversation]),
+      getConversationSyncError: () => syncError,
+      subscribeConversationSync: (listener) => { synchronized = listener; return () => undefined; },
+    });
+    const store = createMessageStore(adapter);
+    await store.getState().initialize('token');
+    expect(store.getState().connectionState).toBe('ready');
+    expect(store.getState().conversations).toHaveLength(1);
+    expect(store.getState().conversationError).toContain('超时');
+    syncError = null;
+    synchronized?.();
+    await vi.waitFor(() => expect(store.getState().conversations).toHaveLength(2));
+    expect(store.getState().conversationError).toBeNull();
+    await store.getState().reset();
+  });
+
   it('IM 断开请求失败后仍清空本地会话，不把退出流程卡在 SDK 上', async () => {
     const store = createMessageStore(makeAdapter({ disconnect: vi.fn().mockRejectedValue(new Error('网络异常')) }));
     store.setState({ conversations: [conversation], messagesByPeerId: { '42': [sentMessage] } });
