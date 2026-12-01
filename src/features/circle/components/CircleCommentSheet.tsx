@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import {
   ChevronDown16Regular,
   Dismiss24Regular,
@@ -457,7 +458,7 @@ export function CircleCommentSheet({
     >
       <View style={styles.header}>
         <View style={styles.headerRow}>
-          <Image source={post.avatar} style={styles.headerAvatar} contentFit="cover" />
+          <UserAvatar userId={post.authorId} source={post.avatar} size={20} imageStyle={styles.headerAvatar} />
           <Text style={styles.headerNickname} numberOfLines={1}>
             {nickname}
           </Text>
@@ -876,7 +877,7 @@ function MentionUserList({
             >
               <View style={styles.mentionAvatar}>
                 {user.avatar ? (
-                  <Image source={{ uri: user.avatar }} style={styles.mentionAvatarImage} contentFit="cover" />
+                  <UserAvatar userId={user.id} source={{ uri: user.avatar }} size={32} frameScale={1} imageStyle={styles.mentionAvatarImage} />
                 ) : (
                   <Text style={styles.mentionAvatarFallback}>{user.nickname.slice(0, 1)}</Text>
                 )}
@@ -955,7 +956,7 @@ function CommentRow({
             onOpenProfile(comment);
           }}
         >
-          <Image source={comment.avatar} style={styles.commentAvatar} contentFit="cover" />
+          <UserAvatar userId={comment.userId} source={comment.avatar} size={32} imageStyle={styles.commentAvatar} />
         </Pressable>
         <View style={styles.commentBody}>
           <View style={styles.commentNameRow}>
@@ -1094,7 +1095,7 @@ function ReplyRow({
           onOpenProfile(reply);
         }}
       >
-        <Image source={reply.avatar} style={styles.replyAvatar} contentFit="cover" />
+        <UserAvatar userId={reply.userId} source={reply.avatar} size={24} imageStyle={styles.replyAvatar} />
       </Pressable>
       <View style={styles.commentBody}>
         <View style={styles.commentNameRow}>

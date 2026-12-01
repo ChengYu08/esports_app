@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
 import { useChannelWindow } from "@/features/channel/channel-window";
 import { useAuthStore } from "@esports/auth";
@@ -605,6 +606,8 @@ export function ChatConversation({
           isPlatformNotification={isPlatformNotification}
           peerAvatar={conversationAvatar}
           myAvatar={myAvatar}
+          myUserId={userId}
+          peerUserId={conversationId}
           peerName={conversation?.title || title || "用户"}
           myName={myNickname || "我"}
           windowWidth={windowWidth}
@@ -627,6 +630,8 @@ export function ChatConversation({
       canViewProfile,
       conversation?.title,
       conversationAvatar,
+      conversationId,
+      userId,
       handleEnterRoomInvite,
       handleEnterChannelInvite,
       handleRetryMessage,
@@ -833,11 +838,7 @@ export function ChatConversation({
             hitSlop={8}
             onPress={openProfile}
           >
-            <CachedImage
-              contentFit="cover"
-              source={conversationAvatar}
-              style={styles.headerAvatar}
-            />
+            <UserAvatar userId={conversationId} source={conversationAvatar} size={32} imageStyle={styles.headerAvatar} />
           </Pressable>
           <Text numberOfLines={1} style={styles.name}>
             {conversationTitle}
@@ -1530,6 +1531,8 @@ const ChatBubble = memo(function ChatBubble({
   isPlatformNotification,
   peerAvatar,
   myAvatar,
+  myUserId,
+  peerUserId,
   peerName,
   myName,
   windowWidth,
@@ -1551,6 +1554,8 @@ const ChatBubble = memo(function ChatBubble({
   isPlatformNotification: boolean;
   peerAvatar: string | number;
   myAvatar: { uri: string } | number;
+  myUserId?: string;
+  peerUserId?: string;
   peerName: string;
   myName: string;
   /** 窗口宽度：气泡/图片尺寸与复制菜单定位用，由父层订阅下传 */
@@ -1631,11 +1636,7 @@ const ChatBubble = memo(function ChatBubble({
           hitSlop={6}
           onPress={onOpenProfile}
         >
-          <CachedImage
-            contentFit="cover"
-            source={peerAvatar}
-            style={styles.messageAvatar}
-          />
+          <UserAvatar userId={peerUserId} source={peerAvatar} size={36} imageStyle={styles.messageAvatar} />
         </Pressable>
       )}
       <View
@@ -1705,11 +1706,7 @@ const ChatBubble = memo(function ChatBubble({
                 语聊房邀请
               </Text>
               <View style={styles.roomInviteSender}>
-                <CachedImage
-                  contentFit="cover"
-                  source={item.isMine ? myAvatar : peerAvatar}
-                  style={styles.roomInviteAvatar}
-                />
+                <UserAvatar userId={item.isMine ? myUserId : peerUserId} source={item.isMine ? myAvatar : peerAvatar} size={14} imageStyle={styles.roomInviteAvatar} />
                 <Text numberOfLines={1} style={styles.roomInviteName}>
                   {item.isMine ? myName : peerName}
                 </Text>
@@ -1735,11 +1732,7 @@ const ChatBubble = memo(function ChatBubble({
                 频道大厅邀请
               </Text>
               <View style={styles.roomInviteSender}>
-                <CachedImage
-                  contentFit="cover"
-                  source={item.isMine ? myAvatar : peerAvatar}
-                  style={styles.roomInviteAvatar}
-                />
+                <UserAvatar userId={item.isMine ? myUserId : peerUserId} source={item.isMine ? myAvatar : peerAvatar} size={14} imageStyle={styles.roomInviteAvatar} />
                 <Text numberOfLines={1} style={styles.roomInviteName}>
                   {item.isMine ? myName : peerName}
                 </Text>
@@ -1785,11 +1778,7 @@ const ChatBubble = memo(function ChatBubble({
           hitSlop={6}
           onPress={onOpenMyProfile}
         >
-          <CachedImage
-            contentFit="cover"
-            source={myAvatar}
-            style={styles.messageAvatar}
-          />
+          <UserAvatar userId={myUserId} source={myAvatar} size={36} imageStyle={styles.messageAvatar} />
         </Pressable>
       )}
       {item.status === "failed" ? (

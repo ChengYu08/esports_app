@@ -1,12 +1,8 @@
 import { create } from "zustand";
 import type { CompanionProfile } from "../../../src/types/companion";
+import type { AvatarFrame } from "../../../src/types/avatar";
 
-export type AvatarFrame = {
-  propId?: string;
-  coverUrl?: string | null;
-  animationUrl?: string | null;
-  animationType?: string | null;
-};
+export type { AvatarFrame } from "../../../src/types/avatar";
 
 export type AuthUser = {
   id: string;

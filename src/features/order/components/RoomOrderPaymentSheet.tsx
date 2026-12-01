@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useAuthStore } from "@esports/auth";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -15,7 +16,6 @@ import { roomOrderPresentation } from "@/features/channel/room-order-status";
 import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
 import { fetchRechargeConfig } from "@/features/mine/api/recharge.api";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
-import { CachedImage } from "@/shared/ui/CachedImage";
 
 type PaymentCommand = { requestId: string; expectedVersion: number };
 type Saved = { payment?: PaymentCommand; recharge?: RoomOrderRechargeCommand & { intentId?: string } };
@@ -165,7 +165,7 @@ export function RoomOrderPaymentSheet({ inviteId, onClose }: { inviteId: string 
             <View style={styles.companionColumn}>
               <Text style={styles.itemLabel}>陪玩</Text>
               <View style={styles.person}>
-                <CachedImage source={item.companionAvatar ? { uri: item.companionAvatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.avatar} />
+                <UserAvatar userId={item.companionUserId} source={item.companionAvatar ? { uri: item.companionAvatar } : require("../../../../assets/images/avatar_default.webp")} size={16} imageStyle={styles.avatar} />
                 <Text numberOfLines={1} style={styles.itemValue}>{item.companionNickname || "陪玩"}</Text>
               </View>
             </View>

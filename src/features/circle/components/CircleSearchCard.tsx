@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { Image } from "expo-image";
 import { memo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -73,7 +74,7 @@ export const CircleSearchCard = memo(function CircleSearchCard({
           {title}
         </Text>
         <View style={styles.metaRow}>
-          <Image source={post.avatar} style={styles.avatar} contentFit="cover" />
+          <UserAvatar userId={post.authorId} source={post.avatar} size={24} imageStyle={styles.avatar} />
           <View style={styles.authorColumn}>
             <Text style={styles.nickname} numberOfLines={1}>
               {nickname}

@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { requireLogin } from "@/shared/navigation/require-login";
 import { useAuthStore } from "@esports/auth";
 import { Add16Filled } from "@fluentui/react-native-icons";
@@ -473,11 +474,7 @@ export const CircleVideoCard = memo(function CircleVideoCard({
                 });
               }}
             >
-              <Image
-                source={post.avatar}
-                style={styles.avatar}
-                contentFit="cover"
-              />
+              <UserAvatar userId={post.authorId} source={post.avatar} size={48} imageStyle={styles.avatar} />
             </Pressable>
             {!followed && !isOwnPost ? (
               <Pressable

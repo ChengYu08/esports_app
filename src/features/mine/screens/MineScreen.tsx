@@ -1,5 +1,5 @@
 import { ensureVoiceDevice } from '@/features/voice-room/voice-room-device';
-import { UserAvatar } from "@/shared/ui/UserAvatar";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useAuthStore } from "@esports/auth";
 import {
   ChevronRight16Regular,

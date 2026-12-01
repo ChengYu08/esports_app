@@ -91,6 +91,7 @@ function mapDispatchRequest(request: DispatchRequest, userGender: number, histor
     id: historyId ?? `dispatch-${requestNo}`,
     orderNo: requestNo,
     requestNo,
+    buyerUserId: request.buyerUserId == null ? undefined : String(request.buyerUserId),
     status: requestStatus === "ORDERED" ? "paid" : "waitingService",
     statusLabel: historyStatus === "SUCCESS" ? "抢单成功"
       : historyStatus === "FAILED" ? "抢单失败"

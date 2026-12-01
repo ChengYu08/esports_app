@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { memo } from "react";
@@ -5,7 +6,6 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { calculateAge } from "@/features/mine/profile-utils";
 import { colors, spacing } from "@/shared/theme/tokens";
-import { CachedImage } from "@/shared/ui/CachedImage";
 import type { SearchUser } from "../api/search.api";
 import { useSearchUserProfile } from "../hooks/use-user-search";
 import { getSearchUserStatus } from "../search-user-status";
@@ -64,11 +64,7 @@ export const UserSearchCard = memo(function UserSearchCard({
     >
       <View style={styles.avatar}>
         {user.headImage ? (
-          <CachedImage
-            contentFit="cover"
-            source={{ uri: user.headImage }}
-            style={styles.avatarImage}
-          />
+          <UserAvatar userId={user.userId} source={{ uri: user.headImage }} size={44} frameScale={1} imageStyle={styles.avatarImage} />
         ) : (
           <Text style={styles.avatarText}>{user.nickname.slice(0, 1)}</Text>
         )}

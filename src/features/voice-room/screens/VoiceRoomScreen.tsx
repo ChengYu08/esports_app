@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
 import { fetchActiveQuickMatch } from "@/features/match/api/match.api";
 import {
@@ -149,7 +150,7 @@ const MemberSlot = memo(function MemberSlot({
             />
           </View>
         ) : (
-          <Image source={avatarSource(member)} style={styles.avatar} />
+          <UserAvatar userId={member.userId} source={avatarSource(member)} size={48} imageStyle={styles.avatar} />
         )}
         {!invite ? <VoiceRoomSpeakingWaves active={speaking} /> : null}
         {isService ? (

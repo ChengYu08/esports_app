@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { Dismiss24Regular, ChevronRight16Regular } from "@fluentui/react-native-icons";
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
@@ -83,7 +84,7 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onM
                 }}
                 style={styles.row}
               >
-                <Image source={item.headImage ? { uri: item.headImage } : defaultAvatar} style={styles.avatar} contentFit="cover" />
+                <UserAvatar userId={item.userId} source={item.headImage ? { uri: item.headImage } : defaultAvatar} size={42} imageStyle={styles.avatar} />
                 <View style={styles.info}>
                   <View style={styles.nameRow}>
                     <Text numberOfLines={1} style={styles.nickname}>{item.nickname || `用户${item.userId}`}</Text>

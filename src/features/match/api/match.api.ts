@@ -106,7 +106,7 @@ type ApiRequestDetail = {
 
 type ApiPayable = {
   requestNo?: string;
-  orders?: { orderId: string | number; companionNickname?: string; companionAvatar?: string; gameName?: string; gameModeName?: string; gameLevelName?: string; serviceName?: string; quantity?: number; billingUnitName?: string; totalPrice?: number | string; realPayAmount?: number | string }[];
+  orders?: { orderId: string | number; companionUserId?: string | number; companionNickname?: string; companionAvatar?: string; gameName?: string; gameModeName?: string; gameLevelName?: string; serviceName?: string; quantity?: number; billingUnitName?: string; totalPrice?: number | string; realPayAmount?: number | string }[];
   orderCount?: number;
   totalPrice?: number | string;
   discountAmount?: number | string;

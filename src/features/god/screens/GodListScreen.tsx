@@ -178,6 +178,7 @@ const GodCard = memo(function GodCard({
 }) {
   return (
     <CompanionCard
+      userId={item.userId}
       nickname={item.nickname}
       avatar={item.avatar}
       sex={item.sex}

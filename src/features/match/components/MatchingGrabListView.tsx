@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { Image } from "expo-image";
 import { useEffect } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -145,11 +146,7 @@ function AnimatedGrabCard({
         pressRetentionOffset={8}
         style={[styles.card, selected && styles.cardSelected]}
       >
-        <Image
-          source={item.headImage ? { uri: item.headImage } : defaultAvatar}
-          style={styles.avatar}
-          contentFit="cover"
-        />
+        <UserAvatar userId={item.companionUserId} source={item.headImage ? { uri: item.headImage } : defaultAvatar} size={36} imageStyle={styles.avatar} />
         <View style={styles.meta}>
           <View style={styles.nameRow}>
             <Text style={styles.name} numberOfLines={1}>

@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import {
   ChevronDown16Regular,
   Dismiss24Regular,
@@ -218,7 +219,7 @@ export function MemberMoveSheet({ visible, clubId, room, member, onClose }: Prop
         </View>
         {/* 被移动成员信息行：头像 42 + 昵称/ID */}
         <View style={styles.memberRow}>
-          <Image source={target?.avatar ? { uri: target.avatar } : defaultAvatar} style={styles.avatar} contentFit="cover" />
+          <UserAvatar userId={target?.userId} source={target?.avatar ? { uri: target.avatar } : defaultAvatar} size={42} imageStyle={styles.avatar} />
           <View style={styles.memberInfo}>
             <Text numberOfLines={1} style={styles.memberName}>{target?.nickname || `用户${target?.userId ?? ""}`}</Text>
             <View style={styles.memberIdRow}>

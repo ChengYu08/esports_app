@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { Image } from "expo-image";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -45,7 +46,7 @@ export function ChannelQueueRow({ rank, nickname, userId, avatar, sex, birth, ro
   return (
     <View style={[styles.row, highlighted ? styles.highlighted : null]}>
       <View style={styles.rankBox}><Text style={styles.rank}>{rank}</Text></View>
-      <Image source={avatar ? { uri: avatar } : defaultAvatar} style={styles.avatar} contentFit="cover" />
+      <UserAvatar userId={userId} source={avatar ? { uri: avatar } : defaultAvatar} size={42} imageStyle={styles.avatar} />
       <View style={styles.info}>
         <View style={styles.nameRow}>
           <Text numberOfLines={1} style={[styles.name, roleColor ? styles.nameTagged : null]}>{nickname}</Text>

@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { VoicePlayButton } from "@/shared/audio/VoicePlayButton";
 import { getDDinProStyle } from "@/shared/theme/typography";
 import { CachedImage } from "@/shared/ui/CachedImage";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { FadeInImage } from "@/shared/ui/FadeInImage";
 
 const blurAvailable = requireOptionalNativeModule("ExpoBlur") != null;
@@ -19,6 +20,7 @@ const statusIdleIcon = require("../../../assets/svgs/club-status-idle.svg");
 export type CompanionCardProps = {
   nickname: string;
   avatar: string;
+  userId?: string | number;
   sex: number;
   age: number | null;
   /** 第三行标签文案：空则不渲染标签，取值由业务侧决定 */
@@ -46,6 +48,7 @@ export type CompanionCardProps = {
 export const CompanionCard = memo(function CompanionCard({
   nickname,
   avatar,
+  userId,
   sex,
   age,
   introTagText,
@@ -85,11 +88,7 @@ export const CompanionCard = memo(function CompanionCard({
       <View style={styles.cardLeft}>
         <AvatarTarget ref={blurTargetRef} style={styles.avatar}>
           {/* 头像走原生渐入：网络图加载完成后在 UI 线程渐入，避免长列表滑动时大量头像突兀弹出 */}
-          <FadeInImage
-            source={avatar ? { uri: avatar } : emptyAvatar}
-            style={styles.avatar}
-            contentFit="cover"
-          />
+          <UserAvatar userId={userId} source={avatar ? { uri: avatar } : emptyAvatar} size={100} imageStyle={styles.avatar} fadeIn />
         </AvatarTarget>
         {voiceUrl && (blurAvailable ? (
           <BlurView

@@ -1,4 +1,4 @@
-import { Image } from "expo-image";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useNotificationNavigation } from "@/shared/navigation/notification-navigation";
 import { memo, useEffect, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
@@ -71,18 +71,7 @@ function InAppNotificationBannerImpl({ visible = true }: { visible?: boolean }) 
         accessibilityRole="alert"
         accessibilityLabel={`${notification.title}：${notification.preview}`}
       >
-        <Image
-          source={
-            avatarUri
-              ? avatarError
-                ? fallback
-                : { uri: avatarUri }
-              : resolvedAvatar
-          }
-          style={styles.avatar}
-          onError={() => setFailedAvatarKey(notification.key)}
-          recyclingKey={notification.key}
-        />
+        <UserAvatar userId={notification.isSystem ? undefined : notification.peerId} source={avatarUri ? (avatarError ? fallback : { uri: avatarUri }) : resolvedAvatar} size={40} imageStyle={styles.avatar} imageProps={{ onError: () => setFailedAvatarKey(notification.key), recyclingKey: notification.key }} />
         <View style={styles.textContainer}>
           <Text style={styles.title} numberOfLines={1}>
             {notification.propGrant?.title ?? notification.title}

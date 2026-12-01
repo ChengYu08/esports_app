@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import Svg, { Circle, Path } from "react-native-svg";
 import { Image } from "expo-image";
 import { router } from "expo-router";
@@ -377,7 +378,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                     </>
                   ) : null}
                 </View>
-                {avatar ? <Image source={{ uri: avatar }} style={styles.avatar} contentFit="cover" /> : <View style={[styles.avatar, styles.avatarFallback]}><Text style={styles.avatarFallbackText}>{nickname.slice(0, 1)}</Text></View>}
+                {avatar ? <UserAvatar userId={targetUserId} source={{ uri: avatar }} size={72} imageStyle={styles.avatar} /> : <View style={[styles.avatar, styles.avatarFallback]}><Text style={styles.avatarFallbackText}>{nickname.slice(0, 1)}</Text></View>}
                 <Text numberOfLines={1} style={styles.nickname}>{nickname}</Text>
                 <View style={styles.metaRow}>
                   {detail?.sex ? <GenderIcon sex={detail.sex} /> : null}

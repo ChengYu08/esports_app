@@ -1,4 +1,4 @@
-import { Image } from "expo-image";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useState } from "react";
 
 const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
@@ -6,25 +6,20 @@ const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
 export function RankingAvatar({
   uri,
   size = 42,
+  userId,
 }: {
   uri?: string;
   size?: number;
+  userId?: string | number;
 }) {
   const [failedUri, setFailedUri] = useState<string>();
   return (
-    <Image
+    <UserAvatar
+      userId={userId}
       source={uri && uri !== failedUri ? { uri } : defaultAvatar}
-      placeholder={defaultAvatar}
-      contentFit="cover"
-      placeholderContentFit="cover"
-      recyclingKey={uri || "default"}
-      onError={() => setFailedUri(uri)}
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size / 2,
-        backgroundColor: "#F3F3F5",
-      }}
+      size={size}
+      imageProps={{ placeholder: defaultAvatar, placeholderContentFit: "cover", recyclingKey: uri || "default", onError: () => setFailedUri(uri) }}
+      imageStyle={{ backgroundColor: "#F3F3F5" }}
     />
   );
 }

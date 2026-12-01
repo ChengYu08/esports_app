@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useAuthStore } from "@esports/auth";
 import { Person24Regular } from "@fluentui/react-native-icons";
 import { useLocalSearchParams, router, useIsFocused } from "expo-router";
@@ -22,7 +23,6 @@ import {
   useUserFollowPage,
 } from "@/features/mine/hooks/use-user-follow";
 import { requireLogin } from "@/shared/navigation/require-login";
-import { CachedImage } from "@/shared/ui/CachedImage";
 import { EmptyState, ErrorState } from "@/shared/ui/AsyncStates";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
@@ -74,11 +74,7 @@ const RelationRow = memo(function RelationRow({
               <Person24Regular color="#D9D9D9" height={24} width={24} />
             </View>
           ) : (
-            <CachedImage
-              source={item.avatar ? { uri: item.avatar } : fallbackAvatar}
-              contentFit="cover"
-              style={styles.avatar}
-            />
+            <UserAvatar userId={item.userId} source={item.avatar ? { uri: item.avatar } : fallbackAvatar} size={44} frameScale={1} imageStyle={styles.avatar} />
           )}
         </View>
         <View style={styles.userCopy}>

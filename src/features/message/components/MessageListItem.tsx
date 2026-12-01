@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { CachedImage } from "@/shared/ui/CachedImage";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import type { MessageListItemModel } from "../message.types";
 import { formatUnreadCount } from "../message-unread";
 
@@ -32,7 +32,7 @@ export const MessageListItem = memo(function MessageListItem({
       ]}
     >
       <View style={styles.avatarWrap}>
-        <CachedImage source={item.avatar} style={styles.avatar} contentFit="cover" />
+        <UserAvatar userId={item.id} source={item.avatar} size={40} imageStyle={styles.avatar} />
         {item.isOnline ? (
           <View style={styles.onlineDot}>
             <View style={styles.onlineDotCore} />

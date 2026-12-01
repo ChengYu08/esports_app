@@ -46,7 +46,7 @@ export const RankingCard = memo(function RankingCard({
         </Text>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={`查看${item.nickname}的主页`} disabled={!canViewProfile} onPress={openProfile}>
-        <RankingAvatar uri={item.avatar} size={32} />
+        <RankingAvatar userId={item.userId} uri={item.avatar} size={32} />
       </Pressable>
       <View style={styles.identity}>
         <Text numberOfLines={1} style={styles.name}>

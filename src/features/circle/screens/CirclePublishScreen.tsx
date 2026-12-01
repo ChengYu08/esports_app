@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useAuthStore } from "@esports/auth";
 import {
   Checkmark16Regular,
@@ -856,11 +857,7 @@ function MentionPanel({
               }}
               style={styles.mentionRow}
             >
-              <Image
-                source={user.avatar ? { uri: user.avatar } : FALLBACK_AVATAR}
-                style={styles.mentionAvatar}
-                contentFit="cover"
-              />
+              <UserAvatar userId={user.id} source={user.avatar ? { uri: user.avatar } : FALLBACK_AVATAR} size={28} imageStyle={styles.mentionAvatar} />
               <Text style={styles.mentionName} numberOfLines={1}>
                 {user.nickname}
               </Text>

@@ -1,3 +1,4 @@
+import { useAuthStore } from "@esports/auth";
 import { getDDinProStyle, SYSTEM_FONT } from "@/shared/theme/typography";
 import { StyleSheet, Text, View } from "react-native";
 import type { MyRanking, RankingBoard } from "../api/ranking.types";
@@ -15,6 +16,7 @@ export function MyRankingCard({
   avatar?: string;
   nickname?: string;
 }) {
+  const userId = useAuthStore((state) => state.user?.id);
   return (
     <View style={styles.card}>
       <View style={styles.rankColumn}>
@@ -26,7 +28,7 @@ export function MyRankingCard({
         <Text style={styles.rankLabel}>我的排名</Text>
       </View>
       <View style={styles.identity}>
-        <RankingAvatar uri={avatar} size={32} />
+        <RankingAvatar userId={userId} uri={avatar} size={32} />
         <Text numberOfLines={1} style={styles.nickname}>
           {nickname || "我"}
         </Text>

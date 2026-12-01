@@ -14,8 +14,8 @@ describe("首页热门内容接口", () => {
       null, { userId: 10, nickname: "", metricValue: 1888.4 },
     ] } });
     expect(await fetchHomeBroadcasts(controller.signal)).toEqual([
-      { id: "0-8", nickname: "林晨", amount: 9999, avatar: "a.png" },
-      { id: "4-10", nickname: "用户", amount: 1888, avatar: "" },
+      { id: "0-8", userId: "8", nickname: "林晨", amount: 9999, avatar: "a.png" },
+      { id: "4-10", userId: "10", nickname: "用户", amount: 1888, avatar: "" },
     ]);
     expect(apiClient).toHaveBeenCalledWith("/client/v1/rank/rechargeTop", { signal: controller.signal });
   });

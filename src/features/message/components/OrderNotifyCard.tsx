@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { Fragment, memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -42,8 +43,7 @@ export const OrderNotifyCard = memo(function OrderNotifyCard({
       <View style={styles.card}>
         <Text style={styles.title}>{item.title}</Text>
         {isSupport ? <View style={styles.buyerRow}>
-          <CachedImage source={item.buyerHeadImage ? { uri: item.buyerHeadImage } : require("../../../../assets/images/avatar_default.webp")}
-            placeholder={require("../../../../assets/images/avatar_default.webp")} contentFit="cover" style={styles.buyerAvatar} />
+          <UserAvatar userId={item.buyerUserId} source={item.buyerHeadImage ? { uri: item.buyerHeadImage } : require("../../../../assets/images/avatar_default.webp")} size={28} imageStyle={styles.buyerAvatar} />
           <Text numberOfLines={1} style={styles.buyerName}>{item.buyerNickname || "老板"}</Text>
           {item.transferStatusLabel ? <Text style={styles.transferStatus}>{item.transferStatusLabel}</Text> : null}
         </View> : null}

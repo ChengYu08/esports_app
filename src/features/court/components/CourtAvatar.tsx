@@ -1,24 +1,16 @@
-import { CachedImage } from "@/shared/ui/CachedImage";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useState } from "react";
 import { StyleSheet } from "react-native";
 
 const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
 
-export function CourtAvatar({ uri, size = 30 }: { uri?: string; size?: number }) {
+export function CourtAvatar({ uri, size = 30, userId }: { uri?: string; size?: number; userId?: string | number }) {
   const [failedUri, setFailedUri] = useState<string>();
   const trimmedUri = uri?.trim();
   const avatarUri = trimmedUri?.startsWith("//") ? `https:${trimmedUri}` : trimmedUri;
 
   return (
-    <CachedImage
-      source={avatarUri && avatarUri !== failedUri ? { uri: avatarUri } : defaultAvatar}
-      placeholder={defaultAvatar}
-      contentFit="cover"
-      placeholderContentFit="cover"
-      recyclingKey={avatarUri || "default"}
-      onError={() => setFailedUri(avatarUri)}
-      style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }]}
-    />
+    <UserAvatar userId={userId} source={avatarUri && avatarUri !== failedUri ? { uri: avatarUri } : defaultAvatar} size={size} imageStyle={styles.avatar} imageProps={{ placeholder: defaultAvatar, placeholderContentFit: "cover", recyclingKey: avatarUri || "default", onError: () => setFailedUri(avatarUri) }} />
   );
 }
 

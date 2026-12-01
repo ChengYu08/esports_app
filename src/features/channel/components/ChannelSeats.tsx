@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { Image } from "expo-image";
 import { memo } from "react";
 import Animated, { FadeIn } from "react-native-reanimated";
@@ -54,7 +55,7 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
                       <View pointerEvents="none" style={styles.speakingInner} />
                     </>
                   ) : null}
-                  <Image source={member?.headImage ? { uri: member.headImage } : require("../../../../assets/images/avatar_default.webp")} style={styles.avatar} contentFit="cover" />
+                  <UserAvatar userId={seat.userId} source={member?.headImage ? { uri: member.headImage } : require("../../../../assets/images/avatar_default.webp")} size={36} imageStyle={styles.avatar} />
                   {/* 闭麦角标 14×14 叠在头像圆右下角（左缘贴圆右缘、底对齐圆底，Figma 3393-124935）；开麦不展示任何角标 */}
                   {seat.muted ? <Image source={SEAT_MUTED} style={styles.muted} /> : null}
                 </Animated.View>

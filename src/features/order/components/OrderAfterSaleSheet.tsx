@@ -1,6 +1,6 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
-import { CachedImage } from "@/shared/ui/CachedImage";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { AfterSaleMember } from "../order.api";
@@ -41,11 +41,7 @@ export function OrderAfterSaleSheet({
       ) : (
         members.map((member) => (
           <View style={styles.row} key={member.userId}>
-            <CachedImage
-              contentFit="cover"
-              source={member.headImage}
-              style={styles.avatar}
-            />
+            <UserAvatar userId={member.userId} source={member.headImage} size={42} imageStyle={styles.avatar} />
             <View style={styles.copy}>
               <Text style={styles.name}>{member.nickname || "售后客服"}</Text>
               <Text style={styles.status}>

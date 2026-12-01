@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import {
   Checkmark16Regular,
   ErrorCircle16Regular,
@@ -19,7 +20,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
-import { CachedImage } from "@/shared/ui/CachedImage";
 import type { MultiCompanionCandidate } from "../order.api";
 
 const CONFIRM_GRADIENT = ["#FF1F2E", "#FF1F69"] as const;
@@ -242,13 +242,7 @@ export function OrderMultiCompanionSheet({
                     />
                   ) : null}
                 </View>
-                <CachedImage
-                  source={
-                    item.headImage ? { uri: item.headImage } : DEFAULT_AVATAR
-                  }
-                  contentFit="cover"
-                  style={styles.avatar}
-                />
+                <UserAvatar userId={item.userId} source={item.headImage ? { uri: item.headImage } : DEFAULT_AVATAR} size={32} imageStyle={styles.avatar} />
                 <Text numberOfLines={1} style={styles.name}>
                   {item.nickname || `陪玩${item.userId}`}
                 </Text>

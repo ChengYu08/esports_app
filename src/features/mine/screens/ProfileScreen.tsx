@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { JoinClubEntry } from "@/features/mine/components/JoinClubEntry";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { createHorizontalSwipeLock } from "@/shared/ui/horizontal-swipe-lock";
@@ -1200,12 +1201,7 @@ export default function ProfileScreen() {
             pointerEvents="none"
             style={[styles.compactIdentity, compactIdentityFadeStyle]}
           >
-            <Image
-              source={
-                profile.headImage ? { uri: profile.headImage } : fallbackAvatar
-              }
-              style={styles.compactAvatar}
-            />
+            <UserAvatar userId={profile.userId} source={profile.headImage ? { uri: profile.headImage } : fallbackAvatar} size={32} imageStyle={styles.compactAvatar} />
             <Text numberOfLines={1} style={styles.compactName}>
               {profile.nickname}
             </Text>
@@ -1597,11 +1593,7 @@ function ProfileIdentity({
     profile.headImage,
   );
   const avatarImage = (
-    <CachedImage
-      source={profile.headImage ? { uri: profile.headImage } : fallbackAvatar}
-      style={styles.avatar}
-      contentFit="cover"
-    />
+    <UserAvatar userId={profile.userId} source={profile.headImage ? { uri: profile.headImage } : fallbackAvatar} size={72} imageStyle={styles.avatar} />
   );
 
   return (
@@ -1916,12 +1908,7 @@ const ReviewCard = memo(function ReviewCard({
 }) {
   return (
     <View style={styles.reviewCard}>
-      <Image
-        source={
-          review.buyerAvatar ? { uri: review.buyerAvatar } : fallbackAvatar
-        }
-        style={styles.reviewAvatar}
-      />
+      <UserAvatar userId={review.buyerUserId} source={review.buyerAvatar ? { uri: review.buyerAvatar } : fallbackAvatar} size={32} imageStyle={styles.reviewAvatar} />
       <View style={styles.reviewBody}>
         <View style={styles.reviewTopLine}>
           <Text numberOfLines={1} style={styles.reviewer}>

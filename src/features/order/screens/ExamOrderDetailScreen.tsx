@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { StarPaymentSheet } from "@/features/mine/components/StarPaymentSheet";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
@@ -6,7 +7,6 @@ import { useAuthStore } from "@esports/auth";
 import { Copy16Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
-import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useState } from "react";
 import {
@@ -278,14 +278,7 @@ export function ExamOrderDetailScreen({
             </View>
             <View style={styles.block}>
               <View style={styles.peer}>
-                <Image
-                  source={
-                    avatar
-                      ? { uri: avatar }
-                      : require("../../../../assets/images/avatar_default.webp")
-                  }
-                  style={styles.avatar}
-                />
+                <UserAvatar userId={role === "EXAMINEE" ? order.receiverUserId : order.buyerUserId} source={avatar ? { uri: avatar } : require("../../../../assets/images/avatar_default.webp")} size={44} imageStyle={styles.avatar} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.peerName}>
                     {peerName || (role === "EXAMINEE" ? "考官" : "考生")}

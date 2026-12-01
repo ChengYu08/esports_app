@@ -186,6 +186,7 @@ const ClubMemberRow = memo(function ClubMemberRow({
 
   return (
     <CompanionCard
+      userId={item.userId}
       nickname={item.nickname}
       avatar={item.headImage ?? ""}
       sex={item.sex ?? 0}

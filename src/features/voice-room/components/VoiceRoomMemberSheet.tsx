@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useAuthStore } from "@esports/auth";
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
 import { useMutation, useQueries } from "@tanstack/react-query";
@@ -347,12 +348,7 @@ export function VoiceRoomMemberSheet({
                 style={StyleSheet.absoluteFill}
               />
               <View style={styles.avatarShadow}>
-                <Image
-                  source={avatarSource}
-                  contentFit="cover"
-                  style={styles.avatar}
-                  accessibilityLabel={`${nickname}的头像`}
-                />
+                <UserAvatar userId={member.userId} source={avatarSource} size={80} imageStyle={styles.avatar} accessibilityLabel={`${nickname}的头像`} />
               </View>
             </View>
 

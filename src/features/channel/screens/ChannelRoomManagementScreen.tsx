@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { ChevronLeft24Regular, ChevronRight16Regular, Dismiss24Regular, Search20Regular } from "@fluentui/react-native-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
@@ -256,7 +257,7 @@ export default function ChannelRoomManagementScreen() {
     if (sheet === "background") { save({ backgroundUrl: selection }); }
   }
   function row(label: string, value: string, onPress: () => void) { return <Pressable style={styles.row} onPress={onPress}><Text style={styles.label}>{label}</Text><Text numberOfLines={1} style={styles.value}>{value || "请选择"}</Text><ChevronRight16Regular color="#aaa" /></Pressable>; }
-  function memberRow(member: RoomMember, action: string, onPress: () => void) { return <View style={styles.member}><Image source={member.headImage ? { uri: member.headImage } : require("../../../../assets/images/avatar_default.webp")} style={styles.avatar} /><View style={styles.grow}><Text style={styles.label}>{member.nickname || member.userId}</Text><Text style={styles.hint}>ID：{member.userId}</Text></View><Pressable style={[styles.memberButton, (action === "添加" || action === "拉入") && styles.memberButtonRed]} onPress={onPress} disabled={busy || action === "已发起"}><Text style={[styles.memberButtonText, (action === "添加" || action === "拉入") && styles.white]}>{action}</Text></Pressable></View>; }
+  function memberRow(member: RoomMember, action: string, onPress: () => void) { return <View style={styles.member}><UserAvatar userId={member.userId} source={member.headImage ? { uri: member.headImage } : require("../../../../assets/images/avatar_default.webp")} size={42} imageStyle={styles.avatar} /><View style={styles.grow}><Text style={styles.label}>{member.nickname || member.userId}</Text><Text style={styles.hint}>ID：{member.userId}</Text></View><Pressable style={[styles.memberButton, (action === "添加" || action === "拉入") && styles.memberButtonRed]} onPress={onPress} disabled={busy || action === "已发起"}><Text style={[styles.memberButtonText, (action === "添加" || action === "拉入") && styles.white]}>{action}</Text></Pressable></View>; }
   // 房间名称不展示字数文案，但代码仍限制 100 字；公告保持 120
   const maxLength = sheet === "name" ? 100 : sheet === "notice" ? 120 : sheet === "access" ? 8 : 12;
   // 房间背景走独立的预览图卡片网格，不进通用单选列表
@@ -280,7 +281,7 @@ export default function ChannelRoomManagementScreen() {
       ListFooterComponent={visibleCount < pullRows.length ? <Text style={styles.hint} onPress={() => setVisibleCount((count) => count + 30)}>上拉加载更多</Text> : null}
       renderItem={({ item }) => (
         <View style={styles.pullRow}>
-          <Image source={item.headImage ? { uri: item.headImage } : defaultAvatar} style={styles.pullAvatar} />
+          <UserAvatar userId={item.userId} source={item.headImage ? { uri: item.headImage } : defaultAvatar} size={42} imageStyle={styles.pullAvatar} />
           <View style={styles.pullInfo}>
             <Text numberOfLines={1} style={styles.pullName}>{item.nickname || `用户${item.userId}`}</Text>
             <View style={styles.pullIdRow}>

@@ -7,6 +7,7 @@ import { requireLogin } from "@/shared/navigation/require-login";
 import { SYSTEM_FONT, getDDinProStyle } from "@/shared/theme/typography";
 import { showToast } from "@/shared/ui/app-toast";
 import { CachedImage } from "@/shared/ui/CachedImage";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { resolveHomeHighlightClub, type HomeBroadcast, type HomeHighlightClub, type HomeHighlightPerson } from "../api/home-highlights.api";
 import type { HomeHighlightsState } from "../hooks/use-home-highlights";
 
@@ -74,7 +75,7 @@ export const HomeHighlights = memo(function HomeHighlights({ state, paused, onOp
       <View style={styles.cardsFloor}>
         <HighlightCard scale={scale} image={images.clubs} label="热门俱乐部" items={state.clubs.data ?? []}
           loading={state.clubs.isPending} error={state.clubs.isError} onRetry={state.clubs.refetch} onSelect={openClub} />
-        <HighlightCard scale={scale} image={images.ranking} label="每周接单推荐榜" items={state.ranking.data ?? []}
+        <HighlightCard scale={scale} image={images.ranking} label="每周接单推荐榜" persons items={state.ranking.data ?? []}
           loading={state.ranking.isPending} error={state.ranking.isError} onRetry={state.ranking.refetch}
           onTitlePress={onOpenRanking} onSelect={openPerson} />
       </View>
@@ -110,7 +111,7 @@ function BroadcastContent({ items, active, loading, error, onRetry, scale }: {
     <View style={[styles.broadcastViewport, { height: 46 * scale }]} collapsable={false}
       accessibilityLabel={`${item.nickname}充值了${item.amount}钻石`}>
       <Animated.View key={item.id} entering={entering} style={[styles.broadcastContent, { gap: 10 * scale }]}>
-        <Avatar uri={item.avatar} name={item.nickname} broadcast scale={scale} />
+        <Avatar uri={item.avatar} name={item.nickname} userId={item.userId} person broadcast scale={scale} />
         <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.broadcastMessage, { fontSize: 12 * scale, lineHeight: 22 * scale }]}>
           {item.nickname.length > 4 ? `${item.nickname.slice(0, 3)}…` : item.nickname}充值了 {""}
           <Text style={[styles.amount, { fontSize: 18 * scale }]}>{item.amount}</Text> 钻石
@@ -120,18 +121,19 @@ function BroadcastContent({ items, active, loading, error, onRetry, scale }: {
   );
 }
 
-function Avatar({ uri, name, broadcast = false, scale = 1 }: { uri: string; name: string; broadcast?: boolean; scale?: number }) {
+function Avatar({ uri, name, userId, person = false, broadcast = false, scale = 1 }: { uri: string; name: string; userId?: string | null; person?: boolean; broadcast?: boolean; scale?: number }) {
   const [failedUri, setFailedUri] = useState<string | null>(null);
-  return <View style={[styles.avatar, broadcast && styles.broadcastAvatar, broadcast && { width: 46 * scale, height: 46 * scale, borderRadius: 23 * scale }]}>
+  const [size, setSize] = useState(0);
+  return <View onLayout={(event) => setSize(event.nativeEvent.layout.width)} style={[styles.avatar, broadcast && styles.broadcastAvatar, broadcast && { width: 46 * scale, height: 46 * scale, borderRadius: 23 * scale }]}>
     <Text style={styles.avatarFallback}>{name.slice(0, 1) || "盼"}</Text>
-    {uri && failedUri !== uri ? <CachedImage source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" onError={() => setFailedUri(uri)} accessible={false} /> : null}
+    {uri && failedUri !== uri ? person && size > 0 ? <UserAvatar userId={userId} source={{ uri }} size={size} frameScale={1} style={StyleSheet.absoluteFill} imageProps={{ onError: () => setFailedUri(uri) }} /> : <CachedImage source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" onError={() => setFailedUri(uri)} accessible={false} /> : null}
   </View>;
 }
 
-function HighlightCard<T extends HomeHighlightClub | HomeHighlightPerson>({ image, label, items, loading, error, onRetry, onSelect, onTitlePress, scale }: {
+function HighlightCard<T extends HomeHighlightClub | HomeHighlightPerson>({ image, label, persons = false, items, loading, error, onRetry, onSelect, onTitlePress, scale }: {
   image: ImageSourcePropType; label: string; items: T[]; loading: boolean; error: boolean;
   onRetry: () => unknown; onSelect: (item: T) => unknown; onTitlePress?: () => void;
-  scale: number;
+  scale: number; persons?: boolean;
 }) {
   return <View style={styles.card}>
     <View style={styles.cardArtwork}>
@@ -145,7 +147,7 @@ function HighlightCard<T extends HomeHighlightClub | HomeHighlightPerson>({ imag
           const displayName = name.length > 3 ? `${name.slice(0, 3).join("")}...` : name.join("");
           return <Pressable key={slot} disabled={!item} onPress={() => item && onSelect(item)} style={[styles.person, { left: `${[7.77, 38.85, 69.52][slot]}%` }]}
             accessibilityRole={item ? "button" : undefined} accessibilityLabel={item ? `查看${item.name}` : "暂无推荐"}>
-            <Avatar uri={item?.avatar ?? ""} name={item?.name ?? ""} />
+            <Avatar uri={item?.avatar ?? ""} name={item?.name ?? ""} person={persons} userId={persons ? item?.id : undefined} />
             <Text numberOfLines={1} style={[styles.personName, { marginTop: 5 * scale, fontSize: 10 * scale, lineHeight: 14 * scale }]}>{displayName}</Text>
           </Pressable>;
         })}

@@ -20,7 +20,7 @@ export function CourtEvidenceSubmission({ submission, party, role }: Props) {
 
   return (
     <View style={styles.row}>
-      <CourtAvatar uri={party?.avatar} size={32} />
+      <CourtAvatar userId={party?.userId} uri={party?.avatar} size={32} />
       <View style={styles.content}>
         <View style={styles.authorAndText}>
           <View style={styles.author}>

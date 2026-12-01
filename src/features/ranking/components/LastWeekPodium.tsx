@@ -147,7 +147,7 @@ export function LastWeekPodium({
           const digits = score.replace(/[,.]/g, "").length;
           const scoreWidth = digits * 0.93 + (score.length - digits) * 0.3;
           const scoreSize = Math.min(rank === 1 ? 16 : 14, (METRIC_WIDTH - 4) / scoreWidth) * scale;
-          const avatar = <RankingAvatar uri={winner.avatar} size={place.diameter * scale} />;
+          const avatar = <RankingAvatar userId={winner.userId} uri={winner.avatar} size={place.diameter * scale} />;
 
           return (
             <View
