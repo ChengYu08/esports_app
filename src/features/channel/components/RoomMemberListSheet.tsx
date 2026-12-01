@@ -1,4 +1,6 @@
+import type { AvatarFrame } from "@/types/avatar";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { Dismiss24Regular, ChevronRight16Regular } from "@fluentui/react-native-icons";
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
@@ -16,7 +18,7 @@ const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
 const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
 const maleIcon = require("../../../../assets/svgs/gender-male.svg");
 
-type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; roleWeight: number };
+type Member = { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null; roleName?: string; roleCode?: string; roleWeight: number };
 
 type Props = {
   visible: boolean;
@@ -25,7 +27,7 @@ type Props = {
   onlineCount: number | null;
   members: Member[];
   /** 行点击：交由父级关闭弹层后弹成员信息卡（iOS 无法叠加两个原生 Modal） */
-  onMemberPress?: (member: { userId: string; nickname?: string; headImage?: string }) => void;
+  onMemberPress?: (member: { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null }) => void;
   /** 弹层退场动画结束后的回调：父级在此时挂下一个弹窗 */
   onExited?: () => void;
   onClose: () => void;
@@ -80,11 +82,11 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onM
                 accessibilityLabel={`查看成员 ${item.nickname || item.userId}`}
                 onPress={() => {
                   // 行点击不再跳主页：交给父级收起弹层后弹成员信息卡
-                  onMemberPress?.({ userId: item.userId, nickname: item.nickname, headImage: item.headImage });
+                  onMemberPress?.({ userId: item.userId, nickname: item.nickname, headImage: item.headImage, avatarFrame: item.avatarFrame });
                 }}
                 style={styles.row}
               >
-                <UserAvatar userId={item.userId} source={item.headImage ? { uri: item.headImage } : defaultAvatar} size={42} imageStyle={styles.avatar} />
+                <UserAvatar userId={item.userId} frame={item.avatarFrame} source={item.headImage ? { uri: item.headImage } : defaultAvatar} size={42} imageStyle={styles.avatar} />
                 <View style={styles.info}>
                   <View style={styles.nameRow}>
                     <Text numberOfLines={1} style={styles.nickname}>{item.nickname || `用户${item.userId}`}</Text>
@@ -95,6 +97,7 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onM
                       </View>
                     ) : null}
                   </View>
+                  <SessionUserBadges userId={item.userId} />
                   {roleColor && item.roleName ? (
                     <View style={[styles.roleTag, { backgroundColor: roleColor.bg }]}>
                       <Text style={[styles.roleText, { color: roleColor.text }]}>{item.roleName}</Text>

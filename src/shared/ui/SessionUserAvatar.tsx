@@ -8,8 +8,9 @@ export type SessionUserAvatarProps = UserAvatarProps & {
   userId?: string | number | null;
 };
 
-/** 有明确头像框时使用传入数据；否则仅对当前登录用户读取实时佩戴状态。 */
+/** 本人使用实时佩戴状态；其他用户使用调用方传入的数据。 */
 export function SessionUserAvatar({ userId, frame, ...props }: SessionUserAvatarProps) {
   const ownFrame = useAuthStore((state) => selectOwnAvatarFrame(state, userId));
-  return <UserAvatar {...props} frame={frame === undefined ? ownFrame : frame} />;
+  const isSelf = useAuthStore((state) => Boolean(state.accessToken && state.user && userId != null && state.user.id === String(userId)));
+  return <UserAvatar {...props} frame={isSelf ? ownFrame : frame} />;
 }

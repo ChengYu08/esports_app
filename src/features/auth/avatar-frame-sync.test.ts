@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "../../../packages/auth/src/auth-store";
-import { refreshCurrentAvatarFrame, setCurrentAvatarFrame } from "./avatar-frame-sync";
+import { invalidateAvatarFrameRefresh, refreshCurrentAvatarFrame, setCurrentAvatarFrame } from "./avatar-frame-sync";
 
 const { fetchCurrentUser } = vi.hoisted(() => ({ fetchCurrentUser: vi.fn() }));
 vi.mock("./client-auth.api", () => ({ clientAuthApi: { fetchCurrentUser } }));
@@ -42,5 +42,28 @@ describe("头像框同步", () => {
     resolve({ id: 1, memberOverview: { memberUserBenefits: { appearance: { avatarFrame: { propId: "old" } } } } });
     await pending;
     expect(useAuthStore.getState().user?.avatarFrame?.propId).toBe("new");
+  });
+
+  it("刷新徽章时保留接口顺序，缺失字段保留，空数组清除", async () => {
+    fetchCurrentUser.mockResolvedValueOnce({ id: 1, memberOverview: { memberUserBenefits: { appearance: { badges: [{ propId: "2" }, { propId: "1" }] } } } });
+    await refreshCurrentAvatarFrame();
+    expect(useAuthStore.getState().user?.badges?.map((badge) => badge.propId)).toEqual(["2", "1"]);
+    fetchCurrentUser.mockResolvedValueOnce({ id: 1 });
+    await refreshCurrentAvatarFrame();
+    expect(useAuthStore.getState().user?.badges).toHaveLength(2);
+    fetchCurrentUser.mockResolvedValueOnce({ id: 1, memberOverview: { memberUserBenefits: { appearance: { badges: [] } } } });
+    await refreshCurrentAvatarFrame();
+    expect(useAuthStore.getState().user?.badges).toEqual([]);
+  });
+
+  it("徽章佩戴操作使之前的资料请求失效", async () => {
+    let resolve!: (value: unknown) => void;
+    fetchCurrentUser.mockReturnValue(new Promise((done) => { resolve = done; }));
+    const pending = refreshCurrentAvatarFrame();
+    invalidateAvatarFrameRefresh();
+    useAuthStore.setState((state) => ({ user: { ...state.user!, badges: [{ propId: "new" }] } }));
+    resolve({ id: 1, memberOverview: { memberUserBenefits: { appearance: { badges: [{ propId: "old" }] } } } });
+    await pending;
+    expect(useAuthStore.getState().user?.badges?.[0]?.propId).toBe("new");
   });
 });

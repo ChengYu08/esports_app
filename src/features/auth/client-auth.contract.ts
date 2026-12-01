@@ -1,4 +1,5 @@
 import type { AvatarFrame } from '@esports/auth';
+import type { UserBadge } from '@/types/user-badge';
 
 export type ClientApiResponse<T> = {
   success: boolean;
@@ -16,7 +17,7 @@ export type ClientUserInfo = {
   id: number;
   nickname: string;
   headImage: string;
-  memberOverview?: { memberUserBenefits?: { appearance?: { avatarFrame?: AvatarFrame | null } | null } | null } | null;
+  memberOverview?: { memberUserBenefits?: { appearance?: { avatarFrame?: AvatarFrame | null; badges?: UserBadge[] | null } | null } | null } | null;
   phone?: string;
   gender?: number;
   birth?: string;

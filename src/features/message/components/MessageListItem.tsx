@@ -2,6 +2,7 @@ import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import type { MessageListItemModel } from "../message.types";
 import { formatUnreadCount } from "../message-unread";
 
@@ -50,6 +51,7 @@ export const MessageListItem = memo(function MessageListItem({
                 <Text style={styles.csTagText}>官方客服</Text>
               </View>
             ) : null}
+            {item.kind === "conversation" ? <SessionUserBadges userId={item.id} height={10} /> : null}
           </View>
           <Text style={styles.time}>{item.time}</Text>
         </View>

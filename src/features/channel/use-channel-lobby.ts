@@ -17,6 +17,7 @@ import { applyVoiceRtcRole, getVoiceRtcSnapshot, isVoiceRtcPublishing, joinVoice
 import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from "@/features/voice-room/voice-room-session";
 import { classifyRtcAccess, rtcAccessTerminalMessage } from "@/features/voice-room/voice-rtc-access";
 import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
+import type { AvatarFrame } from "@/types/avatar";
 import { mergeOrderInvites } from "@/shared/messages/merge-order-invites";
 import { dedupeQuickMatchRoomShares } from "@/features/message/quick-match-room-share-message";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
@@ -31,8 +32,10 @@ import { beginChannelMediaExit, bindChannelMediaScheduler, isChannelMediaExiting
 import { acceptChannelMicState } from "./channel-seat-state";
 import { canViewRoomOrder } from "./room-order-visibility";
 import { leaveActiveRoomForChannelInvite } from "./channel-invite-entry";
+import { mergeChannelMemberFrames } from "./channel-member-avatar";
+import { createChannelEntryEffects, type ChannelEntryEffect } from "./channel-entry-effects";
 
-type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; roleWeight: number };
+type Member = { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null; roleName?: string; roleCode?: string; roleWeight: number };
 
 /** SDK 自动重连的观察窗口：期间不打断 SDK 自愈，超时后才主动重入（对齐 PC 端） */
 const RTC_RECONNECT_GRACE_MS = 60_000;
@@ -181,6 +184,12 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   // 实际逻辑由房间 effect 注入，引用稳定供弹窗 effect 依赖
   const refreshRoomRef = useRef<(() => Promise<boolean>) | null>(null);
   const memberRolesRef = useRef<{ chatroomId: string; roles: Awaited<ReturnType<typeof fetchChannelMemberRoles>> } | null>(null);
+  const [entryEffect, setEntryEffect] = useState<ChannelEntryEffect | null>(null);
+  const entryEffectsRef = useRef<ReturnType<typeof createChannelEntryEffects> | null>(null);
+  const newEntryRoomRef = useRef<string | null>(null);
+  const entryEffectLoaded = useCallback((id: number) => entryEffectsRef.current?.loaded(id), []);
+  const entryEffectFinished = useCallback((id: number) => entryEffectsRef.current?.finished(id), []);
+  const entryEffectFailed = useCallback((id: number) => entryEffectsRef.current?.failed(id), []);
 
   /** 结束等待中的开麦确认；没有等待中的请求时不做任何事 */
   const settleMicPublish = useCallback((published: boolean) => {
@@ -505,6 +514,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         setOnlineCount(null);
         clearSpeaking();
         setPasswordBlockedRoom(null);
+        newEntryRoomRef.current = newlyJoined ? `${roomId}:${String(prepared.roomVersion)}` : null;
         setRoom(prepared);
       } catch (cause) {
         if (session) {
@@ -603,7 +613,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           ? items.find((item) => item.orderInviteId && item.orderInviteId === message.orderInviteId)
           : undefined;
         const merged = previous
-          ? { ...message, nickname: message.nickname || previous.nickname, avatar: message.avatar || previous.avatar, roleName: message.roleName || previous.roleName, roleCode: message.roleCode || previous.roleCode }
+          ? { ...message, nickname: message.nickname || previous.nickname, avatar: message.avatar || previous.avatar, avatarFrame: message.avatarFrame !== undefined ? message.avatarFrame : previous.avatarFrame, roleName: message.roleName || previous.roleName, roleCode: message.roleCode || previous.roleCode }
           : message;
         return [...items.filter(item => item.id !== merged.id
           && !(message.quickMatchShare?.eventId && item.quickMatchShare?.eventId === message.quickMatchShare.eventId)
@@ -616,6 +626,13 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     setMessages(mergeOrderInvites(cachedMessages, (message) => message.orderInviteId));
     const roomVersion = currentRoomVersion;
     const accessToken = token;
+    const effects = createChannelEntryEffects(() => channelRoomApi.members(roomId, accessToken), setEntryEffect);
+    entryEffectsRef.current = effects;
+    if (newEntryRoomRef.current === `${roomId}:${roomVersion}` && user?.id) {
+      newEntryRoomRef.current = null;
+      effects.enqueue([String(user.id)]);
+    }
+    let memberFrames = new Map<string, AvatarFrame | null>();
     let refreshing = false;
     let refreshAgain = false;
     let micRequest: Promise<ChannelMicState> | null = null;
@@ -638,9 +655,10 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       }
       refreshing = true;
       try {
-        const [snapshot, memberSnapshot, roles, stats, roomPermissions] = await Promise.all([
+        const [snapshot, memberSnapshot, appearanceSnapshot, roles, stats, roomPermissions] = await Promise.all([
           loadMic(),
           voiceRoomApi.getRoomMembers(roomId, roomVersion, accessToken).catch(() => null),
+          channelRoomApi.members(roomId, accessToken).catch(() => null),
           fetchChannelMemberRoles(chatroomId).catch(() => null),
           clubId ? channelRoomApi.stats(clubId).catch(() => null) : Promise.resolve(null),
           channelRoomApi.permissions(roomId, accessToken).catch(() => null),
@@ -649,9 +667,12 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         // 过滤空 userId：空麦位若带回 null/undefined 会被 String() 变成幽灵成员行
         const ids = [...new Set([...roomMembers.map((member) => String(member.userId)), ...snapshot.seats.map((seat) => String(seat.userId))])].filter((id) => id && id !== "null" && id !== "undefined");
         await useUserProfileStore.getState().hydrateProfiles(ids, accessToken);
-        if (!active) {
+        const activeRoom = useVoiceRoomSessionStore.getState().activeRoom;
+        if (!active || useAuthStore.getState().accessToken !== accessToken || useAuthStore.getState().user?.id !== user?.id
+          || activeRoom?.roomId !== roomId || String(activeRoom.roomVersion) !== String(roomVersion)) {
           return false;
         }
+        memberFrames = mergeChannelMemberFrames(ids, memberFrames, Array.isArray(appearanceSnapshot) ? appearanceSnapshot : null);
         if (roles) {
           memberRolesRef.current = { chatroomId, roles };
         }
@@ -670,7 +691,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         setMembers(ids.map((id) => {
           const member = roomMembers.find((item) => String(item.userId) === id);
           const role = currentRoles[id];
-          return { userId: id, nickname: profiles[id]?.nickname || member?.nickname, headImage: profiles[id]?.headImage || member?.avatar, roleName: role?.name, roleCode: role?.code, roleWeight: role?.weight ?? 0 };
+          return { userId: id, nickname: profiles[id]?.nickname || member?.nickname, headImage: profiles[id]?.headImage || member?.avatar, avatarFrame: memberFrames.get(id), roleName: role?.name, roleCode: role?.code, roleWeight: role?.weight ?? 0 };
         }));
         return true;
       } catch (cause) {
@@ -714,7 +735,12 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         refreshRoomConfig();
       }
     });
-    const stopMembers = subscribeVoiceChatMembers((id) => { if (id === chatroomId) { refresh(); } });
+    const stopMembers = subscribeVoiceChatMembers((id, actions) => {
+      if (id === chatroomId) {
+        effects.enqueue(actions.filter((action) => action.actionType === 1 && action.userId && String(action.userId) !== String(user?.id) && action.userId !== "invite").map((action) => String(action.userId)));
+        refresh();
+      }
+    });
     // 指定单的私聊卡是持久消息而非命令。仅接收在房期间的新消息，核对付款人和房间后同步到房内。
     const stopPrivateOrderMessages = subscribeRongMessageEvents((peerId, message) => {
       if (message.kind !== "roomOrderInvite" || message.isMine || message.receivedOffline || !user?.id) {
@@ -759,6 +785,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
             kind: "chat" as const,
             nickname: message.nickname || previous?.nickname || member?.nickname,
             avatar: message.avatar || previous?.avatar || member?.headImage,
+            avatarFrame: previous?.avatarFrame !== undefined ? previous.avatarFrame : member?.avatarFrame,
             roleName: previous?.roleName || member?.roleName,
             roleCode: previous?.roleCode || member?.roleCode,
           };
@@ -784,7 +811,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       }
       setMessages((items) => items.some((item) => item.id === notice.id) ? items : [...items, notice].slice(-500));
     });
-    return () => { active = false; messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopCachedAppends(); stopEntries(); stopMembers(); stopPrivateOrderMessages(); stopChannelEvents(); unsubscribe(); };
+    return () => { active = false; effects.dispose(); entryEffectsRef.current = null; setEntryEffect(null); messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopCachedAppends(); stopEntries(); stopMembers(); stopPrivateOrderMessages(); stopChannelEvents(); unsubscribe(); };
   }, [currentRoomId, currentRoomVersion, room?.rongChatroomId, token, clubId, queryClient, user?.id, setMessages, refreshRoomConfig]);
 
   const orderMessageIds = JSON.stringify([...new Set(messages.flatMap((message) => message.orderInviteId ? [message.orderInviteId] : []))].sort());
@@ -1384,7 +1411,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       let changed = false;
       const byId = new Map(members.map((member) => [String(member.userId), member]));
       const next = items.map((item) => {
-        if (!item.userId || (item.nickname && item.avatar && item.roleName && item.roleCode)) {
+        if (!item.userId || (item.nickname && item.avatar && item.roleName && item.roleCode && item.avatarFrame !== undefined)) {
           return item;
         }
         const member = byId.get(String(item.userId));
@@ -1395,10 +1422,11 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           ...item,
           nickname: item.nickname || member.nickname,
           avatar: item.avatar || member.headImage,
+          avatarFrame: item.avatarFrame !== undefined ? item.avatarFrame : member.avatarFrame,
           roleName: item.roleName || member.roleName,
           roleCode: item.roleCode || member.roleCode,
         };
-        if (filled.nickname === item.nickname && filled.avatar === item.avatar && filled.roleName === item.roleName && filled.roleCode === item.roleCode) {
+        if (filled.nickname === item.nickname && filled.avatar === item.avatar && filled.avatarFrame === item.avatarFrame && filled.roleName === item.roleName && filled.roleCode === item.roleCode) {
           return item;
         }
         changed = true;
@@ -1408,7 +1436,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     });
   }, [members, setMessages]);
 
-  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, voiceConnection, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword: (value: string, blockedRoomId?: string) => { if (blockedRoomId) { setTargetRoomId(blockedRoomId); } setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1), targetRoomId, passwordBlockedRoom };
+  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, voiceConnection, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, entryEffect, entryEffectLoaded, entryEffectFinished, entryEffectFailed, submitPassword: (value: string, blockedRoomId?: string) => { if (blockedRoomId) { setTargetRoomId(blockedRoomId); } setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1), targetRoomId, passwordBlockedRoom };
 }
 
 function joinedIdSafe(room: ChannelRoom, activeRoom: ActiveVoiceRoom | null) {

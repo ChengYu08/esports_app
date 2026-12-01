@@ -1,4 +1,5 @@
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { JoinClubEntry } from "@/features/mine/components/JoinClubEntry";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { createHorizontalSwipeLock } from "@/shared/ui/horizontal-swipe-lock";
@@ -1654,6 +1655,7 @@ function ProfileIdentity({
             </View>
           ) : null}
         </View>
+        <SessionUserBadges userId={profile.userId} />
         <View style={styles.idClubRow}>
           {profile.tagName ? (
             <View

@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { logger } from "@/core/logging/logger";
 import { createImagePreviewParams } from "@/features/mine/image-preview.params";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 
 import type { VoiceRoomMemberRole, VoiceRoomMessage } from "./voice-room.types";
 
@@ -28,6 +29,7 @@ function ImageMessage({
     <View style={styles.imageBubble}>
       <View style={styles.imageInline}>
         <MessageRoleTag role={memberRole} />
+        <SessionUserBadges userId={message.userId} height={10} />
         <Text style={styles.chatName}>{`${name}：`}</Text>
         <Pressable
           accessibilityRole="imagebutton"
@@ -121,6 +123,7 @@ export function displayMessage(
     <View style={styles.chatBubble}>
       <View style={styles.chatInline}>
         <MessageRoleTag role={memberRole} />
+        <SessionUserBadges userId={message.userId} height={10} />
         <Text style={styles.chatCombined}>
           <Text style={styles.chatName}>{`${name}：`}</Text>
           <Text style={styles.chatBody}>{message.text}</Text>

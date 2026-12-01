@@ -1,4 +1,6 @@
+import type { AvatarFrame } from "@/types/avatar";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import Svg, { Circle, Path } from "react-native-svg";
 import { Image } from "expo-image";
 import { router } from "expo-router";
@@ -63,6 +65,7 @@ export type MemberProfileCardMember = {
   userId: string;
   nickname?: string;
   avatar?: string;
+  avatarFrame?: AvatarFrame | null;
   micId?: string;
   /** 房内岗位码（COMPANION=陪玩师 等）：下单入口只认陪玩师岗位 */
   roleCode?: string;
@@ -341,7 +344,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
       return;
     }
     // 带上实时资料交给父级：先收本卡，退场结束后拉起移动人员弹层（对齐 Figma 3322-20886 流程）
-    onMove({ userId: target.userId, nickname: detail?.nickname || target.nickname, avatar: detail?.headImage || target.avatar });
+    onMove({ userId: target.userId, nickname: detail?.nickname || target.nickname, avatar: detail?.headImage || target.avatar, avatarFrame: target.avatarFrame });
   }
 
   const visible = Boolean(member) && Boolean(current);
@@ -378,7 +381,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                     </>
                   ) : null}
                 </View>
-                {avatar ? <UserAvatar userId={targetUserId} source={{ uri: avatar }} size={72} imageStyle={styles.avatar} /> : <View style={[styles.avatar, styles.avatarFallback]}><Text style={styles.avatarFallbackText}>{nickname.slice(0, 1)}</Text></View>}
+                {avatar ? <UserAvatar userId={targetUserId} frame={current?.avatarFrame} source={{ uri: avatar }} size={72} imageStyle={styles.avatar} /> : <View style={[styles.avatar, styles.avatarFallback]}><Text style={styles.avatarFallbackText}>{nickname.slice(0, 1)}</Text></View>}
                 <Text numberOfLines={1} style={styles.nickname}>{nickname}</Text>
                 <View style={styles.metaRow}>
                   {detail?.sex ? <GenderIcon sex={detail.sex} /> : null}
@@ -386,6 +389,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                   {detail?.sex && age ? <View style={styles.metaDivider} /> : null}
                   <Text style={styles.idText}>ID {detail?.userId ?? current?.userId}</Text>
                 </View>
+                <SessionUserBadges userId={targetUserId} />
                 {detail?.signature ? (
                   <Text numberOfLines={2} style={styles.signature}>{detail.signature}</Text>
                 ) : null}

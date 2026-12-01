@@ -1,4 +1,19 @@
 import { apiClient } from "@/core/network/api-client";
+import type { AvatarFrame } from "@/types/avatar";
+
+export type ChannelMemberAppearance = {
+  avatarFrame?: AvatarFrame | null;
+  entryEffect?: AvatarFrame | null;
+};
+
+export type ChannelMemberSnapshot = {
+  userId: string;
+  nickname?: string;
+  headImage?: string;
+  sex?: number | null;
+  birth?: string | null;
+  appearance?: ChannelMemberAppearance | null;
+};
 
 /** panzhi /client/v1 包络：code === "SUCCESS" 且 data 可为 null（频道关闭时目录为 null） */
 type ApiEnvelope<T> = { code?: string; info?: string; data?: T | null };
@@ -258,7 +273,7 @@ export const channelRoomApi = {
   },
   members(roomId: string, token: string) {
     // 对齐 PC 端 ChannelMember：sex 用于性别图标，birth（yyyy-MM-dd）由前端按当前日期算年龄展示
-    return channelPost<{ userId: string; nickname?: string; headImage?: string; sex?: number | null; birth?: string | null }[]>("/client/v1/channel/rooms/members", token, { roomId });
+    return channelPost<ChannelMemberSnapshot[]>("/client/v1/channel/rooms/members", token, { roomId });
   },
   /** 当前用户在目标频道房的操作权限（对齐 PC 端 useClubChannel.permissions，实时查岗位表） */
   permissions(roomId: string, token: string) {

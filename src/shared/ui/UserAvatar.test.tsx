@@ -73,3 +73,14 @@ it("适配层优先使用显式传入的其他用户头像框", async () => {
   });
   expect(sources()).toEqual([{ uri: "other-avatar" }, { uri: "other-frame" }]);
 });
+
+it("本人优先显示实时佩戴状态而不是房间成员旧快照", async () => {
+  useAuthStore.getState().setSession({ accessToken: "a", user: { id: "1", avatarFrame: { coverUrl: "own-frame" } } });
+  await act(async () => {
+    renderer = create(<SessionUserAvatar userId="1" source={{ uri: "avatar" }} size={36} frame={{ coverUrl: "old-frame" }} />);
+  });
+  const sources = () => renderer!.root.findAll((node) => String(node.type) === "Image").map((image) => image.props.source);
+  expect(sources()).toEqual([{ uri: "avatar" }, { uri: "own-frame" }]);
+  await act(async () => { useAuthStore.setState((state) => ({ user: { ...state.user!, avatarFrame: null } })); });
+  expect(sources()).toEqual([{ uri: "avatar" }]);
+});

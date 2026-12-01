@@ -1,4 +1,5 @@
 import type { QuickMatchRoomShareCardData } from '@/features/message/quick-match-room-share-message';
+import type { AvatarFrame } from '@/types/avatar';
 
 export type VoiceRoomMemberRole = 'owner' | 'service' | 'player' | 'guest';
 
@@ -16,6 +17,7 @@ export type VoiceRoomMessage = {
   userId?: string;
   nickname?: string;
   avatar?: string;
+  avatarFrame?: AvatarFrame | null;
   /**
    * 发送者角色快照（发出时刻的岗位名称与岗位码，如 接待 / 语聊接待）。
    * 历史气泡按它展示角色标签——是发出那一刻的定格，不随成员进出或之后的岗位调整而变化

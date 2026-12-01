@@ -1,4 +1,6 @@
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import type { AvatarFrame } from "@/types/avatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { Image } from "expo-image";
 import { memo } from "react";
 import Animated, { FadeIn } from "react-native-reanimated";
@@ -7,7 +9,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ChannelMicState } from "../api/channel.api";
 import { ROLE_TAG_COLORS } from "../channel-member-roles";
 
-type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string };
+type Member = { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null; roleName?: string; roleCode?: string };
 
 /** 空闲麦位占位图与闭麦角标（Figma 3308-141750 / 3393-124935 切图） */
 const SEAT_EMPTY = require("../../../../assets/images/channel/seat-empty.svg");
@@ -19,7 +21,7 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
   speaking: string[];
   onSeatPress: (seatNo: number) => void;
   /** 点击已上麦成员：弹成员信息卡（空位仍走 onSeatPress 上麦） */
-  onMemberPress?: (member: { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; micId?: string }) => void;
+  onMemberPress?: (member: { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null; roleName?: string; roleCode?: string; micId?: string }) => void;
 }) {
   return (
     <View style={styles.grid}>
@@ -38,7 +40,7 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
             disabled={!enabled && !seat}
             onPress={() => {
               if (seat) {
-                onMemberPress?.({ userId: String(seat.userId), nickname: member?.nickname, headImage: member?.headImage, roleName: member?.roleName, roleCode: member?.roleCode, micId: seat.micId });
+                onMemberPress?.({ userId: String(seat.userId), nickname: member?.nickname, headImage: member?.headImage, avatarFrame: member?.avatarFrame, roleName: member?.roleName, roleCode: member?.roleCode, micId: seat.micId });
                 return;
               }
               onSeatPress(number);
@@ -55,7 +57,7 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
                       <View pointerEvents="none" style={styles.speakingInner} />
                     </>
                   ) : null}
-                  <UserAvatar userId={seat.userId} source={member?.headImage ? { uri: member.headImage } : require("../../../../assets/images/avatar_default.webp")} size={36} imageStyle={styles.avatar} />
+                  <UserAvatar userId={seat.userId} frame={member?.avatarFrame} source={member?.headImage ? { uri: member.headImage } : require("../../../../assets/images/avatar_default.webp")} size={36} imageStyle={styles.avatar} />
                   {/* 闭麦角标 14×14 叠在头像圆右下角（左缘贴圆右缘、底对齐圆底，Figma 3393-124935）；开麦不展示任何角标 */}
                   {seat.muted ? <Image source={SEAT_MUTED} style={styles.muted} /> : null}
                 </Animated.View>
@@ -69,6 +71,7 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
               <Text numberOfLines={1} style={styles.name}>{seat ? member?.nickname || `用户${seat.userId}` : reserved ? "" : state.micMode === "FREE" ? "点击上麦" : "空闲"}</Text>
               {member?.roleName && roleColor ? <View style={[styles.tag, { backgroundColor: roleColor.bg }]}><Text style={[styles.tagText, { color: roleColor.text }]}>{member.roleName}</Text></View> : null}
             </View>
+            {seat ? <SessionUserBadges userId={seat.userId} height={8} style={styles.badges} /> : null}
           </Pressable>
         );
       })}
@@ -81,7 +84,8 @@ const styles = StyleSheet.create({
   // 间距天然随屏幕宽度伸缩——不能加固定 columnGap，否则 4×25% + 间隙必溢出导致每行只剩 3 个；
   // 坐位数 ≤4 时自然只占一行（Figma 3183-105215），行间距固定 16
   grid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 8, rowGap: 16 },
-  slot: { width: "25%", height: 66, alignItems: "center", gap: 2 },
+  slot: { width: "25%", minHeight: 66, alignItems: "center", gap: 2 },
+  badges: { maxWidth: "100%" },
   avatarWrap: { width: 48, height: 48, justifyContent: "center", alignItems: "center" },
   avatar: { width: 36, height: 36, borderRadius: 18, borderColor: "#fff", borderWidth: 1 },
   speakingOuter: { position: "absolute", left: -3, top: -3, width: 54, height: 54, borderRadius: 27, backgroundColor: "rgba(47,194,115,0.1)", borderWidth: 0.5, borderColor: "rgba(47,194,115,0.1)" },

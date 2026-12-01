@@ -41,14 +41,16 @@ export async function refreshCurrentAvatarFrame() {
   }
   const requestRevision = ++revision;
   const profile = await clientAuthApi.fetchCurrentUser(accessToken);
-  const frame = profile.memberOverview?.memberUserBenefits?.appearance?.avatarFrame;
-  if (requestRevision !== revision || frame === undefined || String(profile.id) !== user.id) {
+  const appearance = profile.memberOverview?.memberUserBenefits?.appearance;
+  const frame = appearance?.avatarFrame;
+  const badges = appearance?.badges;
+  if (requestRevision !== revision || (frame === undefined && badges === undefined) || String(profile.id) !== user.id) {
     return;
   }
   useAuthStore.setState((state) => {
     if (state.accessToken !== accessToken || state.user?.id !== user.id) {
       return state;
     }
-    return { user: { ...state.user, avatarFrame: frame } };
+    return { user: { ...state.user, avatarFrame: frame === undefined ? state.user.avatarFrame : frame, badges: badges === undefined ? state.user.badges : badges } };
   });
 }

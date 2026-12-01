@@ -1,3 +1,4 @@
+import type { AvatarFrame } from "@/types/avatar";
 import { Dismiss24Regular } from "@fluentui/react-native-icons";
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
@@ -13,7 +14,7 @@ import { hasAvailableChannelSeat, isPendingMicApproval, micQueueStatusText } fro
 import { ChannelQueueRow } from "./ChannelQueueRow";
 import { ChannelSheet } from "./ChannelSheet";
 
-type LobbyMember = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; roleWeight: number };
+type LobbyMember = { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null; roleName?: string; roleCode?: string; roleWeight: number };
 
 type MicManagementSheetProps = {
   visible: boolean;
@@ -253,6 +254,7 @@ export function MicManagementSheet({ visible, mic, members, canApprove, operate,
                   rank={index + 1}
                   nickname={member?.nickname || `用户${item.userId}`}
                   avatar={member?.headImage}
+                  avatarFrame={member?.avatarFrame}
                   sex={sexes.get(String(item.userId))}
                   birth={births.get(String(item.userId))}
                   roleName={member?.roleName}

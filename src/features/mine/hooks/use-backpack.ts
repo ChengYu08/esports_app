@@ -81,7 +81,7 @@ export function useBackpackWear() {
     onMutate: async (params) => {
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<BackpackItem[]>(queryKey);
-      if (previous?.find((item) => item.id === params.id)?.propType === "AVATAR_FRAME") {
+      if (["AVATAR_FRAME", "BADGE"].includes(previous?.find((item) => item.id === params.id)?.propType ?? "")) {
         invalidateAvatarFrameRefresh();
       }
       queryClient.setQueryData<BackpackItem[]>(queryKey, (items) => {
@@ -113,7 +113,11 @@ export function useBackpackWear() {
         animationType: item.animationType,
       } : null);
     },
-    onSettled: async () => {
+    onSettled: async (_result, _error, params, context) => {
+      const item = context?.previous?.find((entry) => entry.id === params.id);
+      if ((!item || item.propType === "BADGE") && token && useAuthStore.getState().accessToken === token && useAuthStore.getState().user?.id === userId) {
+        refreshCurrentAvatarFrame().catch(() => undefined);
+      }
       await queryClient.invalidateQueries({ queryKey });
     },
   });
@@ -137,6 +141,7 @@ export function useBadgeWearBatch() {
   const queryKey = backpackListQueryKey(userId);
 
   return useMutation({
+    onMutate: () => { invalidateAvatarFrameRefresh(); },
     mutationFn: async (variables: BadgeWearBatchVariables) => {
       const plan: BadgeWearPlan = buildBadgeWearPlan(variables.currentIds, variables.targetIds);
       for (const id of plan.unwear) {
@@ -161,6 +166,9 @@ export function useBadgeWearBatch() {
       });
     },
     onSettled: async () => {
+      if (token && useAuthStore.getState().accessToken === token && useAuthStore.getState().user?.id === userId) {
+        refreshCurrentAvatarFrame().catch(() => undefined);
+      }
       await queryClient.invalidateQueries({ queryKey });
     },
   });

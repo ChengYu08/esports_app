@@ -1,4 +1,5 @@
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { useAuthStore } from "@esports/auth";
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
 import { useMutation, useQueries } from "@tanstack/react-query";
@@ -384,6 +385,7 @@ export function VoiceRoomMemberSheet({
                   </Text>
                 </View>
               </View>
+              <SessionUserBadges userId={member.userId} />
               <Pressable
                 disabled={!profileQuery.isError}
                 accessibilityRole={profileQuery.isError ? "button" : undefined}

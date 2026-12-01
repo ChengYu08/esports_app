@@ -1,3 +1,4 @@
+import type { AvatarFrame } from "@/types/avatar";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import {
   ChevronDown16Regular,
@@ -27,7 +28,7 @@ const radioOffIcon = require("../../../../assets/svgs/channel/move-radio-off.svg
 const radioOnIcon = require("../../../../assets/svgs/channel/move-radio-on.svg");
 
 /** 被移动成员（成员信息卡「移动」入口带入） */
-export type MemberMoveTarget = { userId: string; nickname?: string; avatar?: string };
+export type MemberMoveTarget = { userId: string; nickname?: string; avatar?: string; avatarFrame?: AvatarFrame | null };
 
 type Props = {
   visible: boolean;
@@ -219,7 +220,7 @@ export function MemberMoveSheet({ visible, clubId, room, member, onClose }: Prop
         </View>
         {/* 被移动成员信息行：头像 42 + 昵称/ID */}
         <View style={styles.memberRow}>
-          <UserAvatar userId={target?.userId} source={target?.avatar ? { uri: target.avatar } : defaultAvatar} size={42} imageStyle={styles.avatar} />
+          <UserAvatar userId={target?.userId} frame={target?.avatarFrame} source={target?.avatar ? { uri: target.avatar } : defaultAvatar} size={42} imageStyle={styles.avatar} />
           <View style={styles.memberInfo}>
             <Text numberOfLines={1} style={styles.memberName}>{target?.nickname || `用户${target?.userId ?? ""}`}</Text>
             <View style={styles.memberIdRow}>

@@ -1,5 +1,6 @@
 import { ensureVoiceDevice } from '@/features/voice-room/voice-room-device';
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { UserBadges } from "@/shared/ui/UserBadges";
 import { useAuthStore } from "@esports/auth";
 import {
   ChevronRight16Regular,
@@ -115,6 +116,9 @@ export default function MineScreen() {
                   ? state.user.avatarFrame
                   : profile.memberOverview?.memberUserBenefits?.appearance?.avatarFrame
                 : state.user.avatarFrame,
+              badges: frameRevision !== getAvatarFrameRevision() || profile.memberOverview?.memberUserBenefits?.appearance?.badges === undefined
+                ? state.user.badges
+                : profile.memberOverview?.memberUserBenefits?.appearance?.badges,
               nickname: profile.nickname ?? state.user.nickname,
               headImage: profile.headImage || state.user.headImage,
               gender: profile.gender ?? state.user.gender,
@@ -440,6 +444,7 @@ export default function MineScreen() {
                     </View>
                   ) : null}
                 </View>
+                <UserBadges badges={user?.badges} />
                 {user?.clubInfo?.clubName ? (
                   <View style={styles.clubLine}>
                     <Image source={clubFlag} style={styles.clubFlag} />

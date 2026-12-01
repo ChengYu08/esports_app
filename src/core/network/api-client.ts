@@ -174,6 +174,10 @@ export async function apiClient<T>(path: string, options: RequestOptions = {}): 
       headers: {
         ...getDeviceHeaders(),
         ...(resolvedToken ? { token: resolvedToken } : {}),
+        // 服务端未下发缓存控制头，iOS 系统缓存（fsCachedData）会启发式缓存 GET
+        // 响应导致昵称等基础资料读到旧快照，这里统一禁用请求级缓存
+        'Cache-Control': 'no-cache',
+        Pragma: 'no-cache',
         ...(options.headers as Record<string, string> | undefined),
       },
       timeout: timeoutMs,

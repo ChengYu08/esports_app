@@ -1,3 +1,4 @@
+import type { AvatarFrame } from "@/types/avatar";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { Image } from "expo-image";
 import { useQuery } from "@tanstack/react-query";
@@ -20,6 +21,7 @@ type ChannelQueueRowProps = {
   nickname: string;
   userId: string;
   avatar?: string;
+  avatarFrame?: AvatarFrame | null;
   /** 成员资料 sex：1 男 / 2 女 */
   sex?: number | null;
   /** 成员生日（yyyy-MM-dd），用于计算展示年龄 */
@@ -33,7 +35,7 @@ type ChannelQueueRowProps = {
 };
 
 /** 频道麦序排队行（设计稿 3231-123713/3036-129499：序号 + 头像 + 昵称性别年龄 + 角色 tag），连麦管理与排队列表共用 */
-export function ChannelQueueRow({ rank, nickname, userId, avatar, sex, birth, roleName, roleCode, highlighted, children }: ChannelQueueRowProps) {
+export function ChannelQueueRow({ rank, nickname, userId, avatar, avatarFrame, sex, birth, roleName, roleCode, highlighted, children }: ChannelQueueRowProps) {
   const profile = useQuery({
     queryKey: ["channel-queue-member-profile", userId],
     queryFn: ({ signal }) => fetchProfileDetail({ userId }, signal),
@@ -46,7 +48,7 @@ export function ChannelQueueRow({ rank, nickname, userId, avatar, sex, birth, ro
   return (
     <View style={[styles.row, highlighted ? styles.highlighted : null]}>
       <View style={styles.rankBox}><Text style={styles.rank}>{rank}</Text></View>
-      <UserAvatar userId={userId} source={avatar ? { uri: avatar } : defaultAvatar} size={42} imageStyle={styles.avatar} />
+      <UserAvatar userId={userId} frame={avatarFrame} source={avatar ? { uri: avatar } : defaultAvatar} size={42} imageStyle={styles.avatar} />
       <View style={styles.info}>
         <View style={styles.nameRow}>
           <Text numberOfLines={1} style={[styles.name, roleColor ? styles.nameTagged : null]}>{nickname}</Text>

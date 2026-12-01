@@ -1,4 +1,6 @@
+import type { AvatarFrame } from "@/types/avatar";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { useAuthStore } from "@esports/auth";
 // 礼物图标：随礼物按钮暂时隐藏，恢复入口时一并取消注释
 // import { ChevronRight16Regular, Dismiss24Regular, Gift20Regular } from "@fluentui/react-native-icons";
@@ -12,6 +14,7 @@ import Animated, { interpolate, useAnimatedStyle, useEvent, useSharedValue } fro
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import PagerView from "react-native-pager-view";
+import { RNSvgaPlayer } from "rn-newarch-svga-player";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fetchClubDetail } from "@/features/home/api/home.api";
@@ -74,11 +77,12 @@ const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
  * 仅当消息没有任何快照（早期缓存，或服务端代发的公屏消息未带资料）时，才回退查当前在房成员——
  * 这类消息的展示会随成员进出变化，属于数据缺失下的兜底，新产生的消息都会带上快照。
  */
-function messageSenderInfo(item: VoiceRoomMessage, memberById: Map<string, { nickname?: string; headImage?: string; roleName?: string; roleCode?: string }>) {
+function messageSenderInfo(item: VoiceRoomMessage, memberById: Map<string, { nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null; roleName?: string; roleCode?: string }>) {
   const member = item.userId ? memberById.get(String(item.userId)) : undefined;
   return {
     nickname: item.nickname || member?.nickname || (item.userId ? `用户${item.userId}` : "房间消息"),
     avatar: item.avatar || member?.headImage,
+    avatarFrame: member?.avatarFrame !== undefined ? member.avatarFrame : item.avatarFrame,
     roleName: item.roleName || member?.roleName,
     roleCode: item.roleCode || member?.roleCode,
   };
@@ -138,7 +142,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
     enabled: Boolean(clubId),
   });
   const roomShareId = windowParams ? undefined : routeParams.roomShareId;
-  const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId);
+  const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, entryEffect, entryEffectLoaded, entryEffectFinished, entryEffectFailed, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId);
   useEffect(() => {
     if (roomShareId && !busy && room && String(room.id) === roomId && displayRoomShareReceipt(roomShareId, room)) {
       router.setParams({ roomShareId: undefined });
@@ -751,7 +755,10 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
         )
       ) : (
         <>
-          <ScrollView style={styles.seatsScroll} contentContainerStyle={styles.seatsContent}>{mic ? <ChannelSeats state={mic} members={members} speaking={speaking} onSeatPress={pressSeat} onMemberPress={setProfileMember} /> : error ? <Pressable onPress={retry}><Text style={styles.retry}>麦位加载失败，点击重试</Text></Pressable> : <ActivityIndicator color="#fff" />}</ScrollView>
+          <View style={styles.seatsContainer}>
+            <ScrollView style={styles.seatsScroll} contentContainerStyle={styles.seatsContent}>{mic ? <ChannelSeats state={mic} members={members} speaking={speaking} onSeatPress={pressSeat} onMemberPress={setProfileMember} /> : error ? <Pressable onPress={retry}><Text style={styles.retry}>麦位加载失败，点击重试</Text></Pressable> : <ActivityIndicator color="#fff" />}</ScrollView>
+            {entryEffect ? <View pointerEvents="none" style={[styles.entryEffect, entryEffect.animationUrl.split("?")[0].endsWith("default_a3fc8abb79e343e2b3b214071a0848c1.svga") && styles.entryEffectOffset]}><RNSvgaPlayer key={entryEffect.id} source={entryEffect.animationUrl} align="center" autoPlay loops={1} onLoaded={() => entryEffectLoaded(entryEffect.id)} onFinished={() => entryEffectFinished(entryEffect.id)} onError={() => entryEffectFailed(entryEffect.id)} style={styles.entryEffectPlayer} /></View> : null}
+          </View>
           <View style={styles.tabs}>
             <Pressable onLayout={(event) => onTabLayout("chat", event)} onPress={() => { setTab("chat"); tabPagerRef.current?.setPage(0); }} style={styles.tab}><Text style={[styles.tabText, tab === "chat" && styles.selected]}>消息</Text></Pressable>
             <Pressable onLayout={(event) => onTabLayout("orders", event)} onPress={() => { setTab("orders"); tabPagerRef.current?.setPage(1); }} style={styles.tab}><Text style={[styles.tabText, tab === "orders" && styles.selected]}>发单通知</Text></Pressable>
@@ -768,11 +775,11 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
         scrollEventThrottle={16}
         maintainVisibleContentPosition={readingHistory ? { minIndexForVisible: 0 } : undefined}
         style={styles.messages} data={chatMessages} keyExtractor={(item) => item.id} ListFooterComponent={<>
-          <View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>官方不会以任何名义引导线下交易、索要账号密码或验证码，请仅在平台内完成支付。</Text></View>{room.notice?.trim() ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => { const sender = messageSenderInfo(item, memberById); return <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: sender.nickname, avatar: sender.avatar, roleCode: sender.roleCode })}><UserAvatar userId={item.userId} source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} size={36} imageStyle={styles.messageAvatar} /></Pressable> : <UserAvatar userId={item.userId} source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} size={36} imageStyle={styles.messageAvatar} />}<View style={styles.messageBody}><View style={styles.messageName}>{(() => { const color = sender.roleCode ? ROLE_TAG_COLORS[sender.roleCode] : undefined; return sender.roleName && color ? <View style={[styles.roleTag, { backgroundColor: color.bg }]}><Text style={[styles.roleTagText, { color: color.text }]}>{sender.roleName}</Text></View> : null; })()}<Text numberOfLines={1} style={styles.messageNameText}>{sender.nickname}</Text></View><View style={item.orderInviteId || item.quickMatchShare ? undefined : [styles.bubble, styles.bubbleHug]}>{item.quickMatchShare ? <QuickMatchRoomShareCard card={item.quickMatchShare} /> : item.orderInviteId && orderById.get(String(item.orderInviteId)) ? <RoomOrderNoticeCard invite={orderById.get(String(item.orderInviteId))!} canCancelOrder={canDispatchOrder} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} canCancelOrder={canDispatchOrder} orderInviteId={item.orderInviteId} token={token} /> : item.imageUrl ? <Pressable accessibilityLabel="查看图片" onPress={() => openMessageImage(String(item.imageUrl))}><Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /></Pressable> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>; } } />
+          <View style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>官方不会以任何名义引导线下交易、索要账号密码或验证码，请仅在平台内完成支付。</Text></View>{room.notice?.trim() ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => { const sender = messageSenderInfo(item, memberById); return <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: sender.nickname, avatar: sender.avatar, avatarFrame: sender.avatarFrame, roleCode: sender.roleCode })}><UserAvatar userId={item.userId} frame={sender.avatarFrame} source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} size={36} imageStyle={styles.messageAvatar} /></Pressable> : <UserAvatar userId={item.userId} frame={sender.avatarFrame} source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} size={36} imageStyle={styles.messageAvatar} />}<View style={styles.messageBody}><View style={styles.messageName}>{(() => { const color = sender.roleCode ? ROLE_TAG_COLORS[sender.roleCode] : undefined; return sender.roleName && color ? <View style={[styles.roleTag, { backgroundColor: color.bg }]}><Text style={[styles.roleTagText, { color: color.text }]}>{sender.roleName}</Text></View> : null; })()}<Text numberOfLines={1} style={styles.messageNameText}>{sender.nickname}</Text><SessionUserBadges userId={item.userId} height={10} /></View><View style={item.orderInviteId || item.quickMatchShare ? undefined : [styles.bubble, styles.bubbleHug]}>{item.quickMatchShare ? <QuickMatchRoomShareCard card={item.quickMatchShare} /> : item.orderInviteId && orderById.get(String(item.orderInviteId)) ? <RoomOrderNoticeCard invite={orderById.get(String(item.orderInviteId))!} canCancelOrder={canDispatchOrder} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} canCancelOrder={canDispatchOrder} orderInviteId={item.orderInviteId} token={token} /> : item.imageUrl ? <Pressable accessibilityLabel="查看图片" onPress={() => openMessageImage(String(item.imageUrl))}><Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /></Pressable> : <Text style={styles.messageText}>{item.text}</Text>}</View></View></View>; } } />
               {hasNewMessages ? <Pressable accessibilityLabel="查看新消息" onPress={showLatestChatMessages} style={styles.newMessages}><Text style={styles.newMessagesText}>查看新消息 ↓</Text></Pressable> : null}
             </View>
             <View style={styles.pagerPage} collapsable={false}>
-              <FlatList style={styles.messages} data={noticeMessages} keyExtractor={(item) => item.id} ListEmptyComponent={<Text style={styles.empty}>暂无发单通知</Text>} renderItem={({ item }) => { const invite = orderById.get(String(item.orderInviteId)); return <View style={styles.noticeStack}><View style={styles.noticeSender}><UserAvatar userId={invite?.creatorUserId ?? item.userId} source={invite?.creatorAvatar || item.avatar ? { uri: invite?.creatorAvatar || item.avatar } : require("../../../../assets/images/avatar_default.webp")} size={20} imageStyle={styles.noticeSenderAvatar} /><Text style={styles.noticeSenderName} numberOfLines={1}>{invite?.creatorNickname || item.nickname || "接待"}</Text></View>{invite ? <RoomOrderNoticeCard invite={invite} canCancelOrder={canDispatchOrder} /> : <RoomOrderPublicNotice summary={item.orderInviteSummary} canCancelOrder={canDispatchOrder} orderInviteId={item.orderInviteId} token={token} />}</View>; }} />
+              <FlatList style={styles.messages} data={noticeMessages} keyExtractor={(item) => item.id} ListEmptyComponent={<Text style={styles.empty}>暂无发单通知</Text>} renderItem={({ item }) => { const invite = orderById.get(String(item.orderInviteId)); const noticeMember = memberById.get(String(invite?.creatorUserId ?? item.userId)); return <View style={styles.noticeStack}><View style={styles.noticeSender}><UserAvatar userId={invite?.creatorUserId ?? item.userId} frame={noticeMember?.avatarFrame !== undefined ? noticeMember.avatarFrame : item.avatarFrame} source={invite?.creatorAvatar || item.avatar ? { uri: invite?.creatorAvatar || item.avatar } : require("../../../../assets/images/avatar_default.webp")} size={20} imageStyle={styles.noticeSenderAvatar} /><Text style={styles.noticeSenderName} numberOfLines={1}>{invite?.creatorNickname || item.nickname || "接待"}</Text></View>{invite ? <RoomOrderNoticeCard invite={invite} canCancelOrder={canDispatchOrder} /> : <RoomOrderPublicNotice summary={item.orderInviteSummary} canCancelOrder={canDispatchOrder} orderInviteId={item.orderInviteId} token={token} />}</View>; }} />
             </View>
           </AnimatedPagerView>
           {error || (tab === "orders" && orderError) ? <Text style={styles.error}>{error || orderError}</Text> : null}
@@ -820,7 +827,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
             members={members}
             onMemberPress={(member) => {
               setMembersSheetVisible(false);
-              setPendingMember({ userId: member.userId, nickname: member.nickname, avatar: member.headImage, roleCode: memberById.get(String(member.userId))?.roleCode });
+              setPendingMember({ userId: member.userId, nickname: member.nickname, avatar: member.headImage, avatarFrame: member.avatarFrame, roleCode: memberById.get(String(member.userId))?.roleCode });
             }}
             onExited={handleMembersSheetExited}
             onClose={() => setMembersSheetVisible(false)}
@@ -829,7 +836,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
         </>
       )}
       <MemberProfileCard
-        member={profileMember}
+        member={profileMember ? { ...profileMember, avatarFrame: memberById.get(String(profileMember.userId))?.avatarFrame !== undefined ? memberById.get(String(profileMember.userId))?.avatarFrame : profileMember.avatarFrame } : null}
         clubId={clubId}
         roomId={room?.id ? String(room.id) : undefined}
         roomVersion={room?.roomVersion}
@@ -916,7 +923,11 @@ const styles = StyleSheet.create({
   title: { color: "#fff", fontSize: 14, lineHeight: 22, fontWeight: "500", flexShrink: 1 }, visibility: { color: "#fff", borderColor: "#fff", borderWidth: 1, borderRadius: 3, paddingHorizontal: 4, fontSize: 10, lineHeight: 14 },
   subtitle: { flexDirection: "row", alignItems: "center", gap: 6 }, subtitleText: { color: "rgba(255,255,255,0.6)", fontSize: 11, lineHeight: 16 }, subtitleDivider: { width: 1, height: 8, backgroundColor: "rgba(255,255,255,0.2)" }, navActions: { flexDirection: "row", alignItems: "center" }, navButton: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 }, centerText: { color: "#fff" }, retry: { color: "#FE1F4C" },
-  seatsScroll: { flexGrow: 0, maxHeight: 260 }, seatsContent: { paddingTop: 16, paddingBottom: 16 },
+  seatsContainer: { maxHeight: 260 }, seatsScroll: { flexGrow: 0, maxHeight: 260 }, seatsContent: { paddingTop: 16, paddingBottom: 16 },
+  // 播放区域中心对齐第一排麦位头像中心：上边距 16 + 头像容器高度 48 / 2。
+  entryEffect: { position: "absolute", top: -40, left: 0, right: 0, height: 160, alignItems: "center", zIndex: 1 }, entryEffectPlayer: { width: "100%", height: "100%" },
+  // 此资源的主体中心在 750 宽画布的 317.5 处，按画布比例右移至屏幕中线。
+  entryEffectOffset: { left: "7.67%", right: "-7.67%" },
   tabs: { flexDirection: "row", paddingHorizontal: 16, gap: 24 }, tab: { height: 32, alignItems: "center" }, tabText: { fontSize: 14, lineHeight: 22, color: "rgba(255,255,255,0.6)" }, selected: { color: "#fff", fontWeight: "500" }, underline: { position: "absolute", left: 0, bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" },
   messages: { flex: 1, marginHorizontal: 16, marginTop: 12 },
   // 发单通知条目容器：无背景（订单卡片自带卡片底，与消息页签的订单消息一致，不套半透明气泡），仅保留条目间距

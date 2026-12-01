@@ -1,0 +1,61 @@
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { afterEach, expect, it, vi } from "vitest";
+
+import { useAuthStore } from "../../../packages/auth/src/auth-store";
+import { UserBadges } from "./UserBadges";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
+
+vi.mock("@esports/auth", async () => import("../../../packages/auth/src/auth-store"));
+vi.mock("react-native", () => ({ View: "View", StyleSheet: { create: (styles: unknown) => styles } }));
+vi.mock("expo-image", () => ({ Image: "Image" }));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+let renderer: ReactTestRenderer | undefined;
+afterEach(() => {
+  if (renderer) {
+    act(() => renderer?.unmount());
+  }
+  renderer = undefined;
+  useAuthStore.getState().clearSession();
+});
+
+it("按接口顺序展示最多四枚，并按原图比例调整宽度", async () => {
+  await act(async () => {
+    renderer = create(<UserBadges badges={["a", "b", "c", "d", "e"].map((id) => ({ propId: id, coverUrl: id }))} />);
+  });
+  const images = renderer!.root.findAll((node) => String(node.type) === "Image");
+  expect(images.map((image) => image.props.source.uri)).toEqual(["a", "b", "c", "d"]);
+  await act(async () => { images[0].props.onLoad({ source: { width: 74, height: 28 } }); });
+  expect(images[0].props.style).toEqual({ width: 37, height: 14 });
+});
+
+it("数据变化后不保留上一枚徽章的尺寸或失败状态", async () => {
+  await act(async () => { renderer = create(<UserBadges badges={[{ propId: "1", coverUrl: "a" }]} />); });
+  await act(async () => { renderer!.root.find((node) => String(node.type) === "Image").props.onError(); });
+  expect(renderer!.root.findAll((node) => String(node.type) === "Image")).toHaveLength(0);
+  await act(async () => { renderer!.update(<UserBadges badges={[{ propId: "1", coverUrl: "b" }]} />); });
+  expect(renderer!.root.find((node) => String(node.type) === "Image").props.source.uri).toBe("b");
+  await act(async () => { renderer!.update(<UserBadges badges={[]} />); });
+  expect(renderer!.toJSON()).toBeNull();
+});
+
+it("同一会话缺失徽章字段时保留，切换账号时不会沿用", () => {
+  const store = useAuthStore.getState();
+  store.setSession({ accessToken: "a", user: { id: "1", badges: [{ coverUrl: "a" }] } });
+  store.setSession({ accessToken: "a", user: { id: "1" } });
+  expect(useAuthStore.getState().user?.badges).toEqual([{ coverUrl: "a" }]);
+  store.setSession({ accessToken: "b", user: { id: "2" } });
+  expect(useAuthStore.getState().user?.badges).toBeUndefined();
+});
+
+it("本人徽章只显示在匹配用户的位置，切换和退出后立即清理", async () => {
+  useAuthStore.getState().setSession({ accessToken: "a", user: { id: "1", badges: [{ coverUrl: "a" }] } });
+  await act(async () => { renderer = create(<SessionUserBadges userId="1" />); });
+  expect(renderer!.root.find((node) => String(node.type) === "Image").props.source.uri).toBe("a");
+  await act(async () => { renderer!.update(<SessionUserBadges userId="2" />); });
+  expect(renderer!.toJSON()).toBeNull();
+  await act(async () => { useAuthStore.getState().setSession({ accessToken: "b", user: { id: "2", badges: [{ coverUrl: "b" }] } }); });
+  expect(renderer!.root.find((node) => String(node.type) === "Image").props.source.uri).toBe("b");
+  await act(async () => { useAuthStore.getState().clearSession(); });
+  expect(renderer!.toJSON()).toBeNull();
+});

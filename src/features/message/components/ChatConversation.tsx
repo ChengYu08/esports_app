@@ -1,4 +1,5 @@
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
 import { useChannelWindow } from "@/features/channel/channel-window";
 import { useAuthStore } from "@esports/auth";
@@ -843,6 +844,7 @@ export function ChatConversation({
           <Text numberOfLines={1} style={styles.name}>
             {conversationTitle}
           </Text>
+          {canViewProfile ? <SessionUserBadges userId={conversationId} height={10} /> : null}
           {!isSystemConversationId(conversationId) ? (
             <View style={styles.onlineStatus}>
               <Image
@@ -1655,6 +1657,7 @@ const ChatBubble = memo(function ChatBubble({
           isPlatformNotification && item.kind !== "image" && styles.platformNotificationBubble,
         ]}
       >
+        {!isPlatformNotification ? <SessionUserBadges userId={item.isMine ? myUserId : peerUserId} height={10} style={styles.messageBadges} /> : null}
         {item.kind === "image" ? (
           <Pressable
             accessibilityLabel="预览聊天图片"
@@ -1831,6 +1834,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
+  messageBadges: { marginBottom: 2, maxWidth: "100%" },
   headerAvatar: {
     width: 32,
     height: 32,

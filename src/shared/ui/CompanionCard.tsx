@@ -1,6 +1,6 @@
 import { requireOptionalNativeModule } from "expo";
 import { BlurTargetView, BlurView } from "expo-blur";
-import { memo, useRef } from "react";
+import { memo, useRef, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { VoicePlayButton } from "@/shared/audio/VoicePlayButton";
@@ -21,6 +21,7 @@ export type CompanionCardProps = {
   nickname: string;
   avatar: string;
   userId?: string | number;
+  badgeContent?: ReactNode;
   sex: number;
   age: number | null;
   /** 第三行标签文案：空则不渲染标签，取值由业务侧决定 */
@@ -49,6 +50,7 @@ export const CompanionCard = memo(function CompanionCard({
   nickname,
   avatar,
   userId,
+  badgeContent,
   sex,
   age,
   introTagText,
@@ -157,6 +159,7 @@ export const CompanionCard = memo(function CompanionCard({
               </View>
             ) : null}
           </View>
+          {badgeContent}
           {gameName ? (
             <View style={styles.gameTag}>
               {gameIconUrl ? (
