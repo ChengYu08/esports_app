@@ -179,3 +179,25 @@ describe("钱包明细与 PC 的可用竹子口径一致", () => {
     });
   });
 });
+
+it("房间全失败保留离房错误码对应的用户，私聊不套用离房限制", async () => {
+  const response = { code: "SUCCESS", data: { successCount: 0, results: [
+    { receiverId: "71", status: "FAILED", reasonCode: "RECEIVER_LEFT_ROOM", reason: "收礼人已离开房间" },
+    { receiverId: "unrequested", status: "FAILED", reasonCode: "RECEIVER_LEFT_ROOM" },
+  ] } };
+  request.mockResolvedValue(response);
+  const body = { ...action, shopType: "ROOM" as const, source: "ROOM_BAR" as const, roomId: "88", receiverIds: ["71"] };
+  await expect(sendGift("token", body)).rejects.toMatchObject({ leftRecipientIds: ["71"] });
+  await expect(sendGift("token", { ...body, shopType: "IM", source: "IM_SESSION" })).rejects.toMatchObject({ leftRecipientIds: [] });
+});
+
+it("部分离房保留成功订单和失败对象，不把其他失败或成功订单当成离房", async () => {
+  request.mockResolvedValue({ code: "SUCCESS", data: { successCount: 1, results: [
+    { receiverId: "71", status: "SETTLED", orderId: "order-71", reasonCode: "RECEIVER_LEFT_ROOM" },
+    { receiverId: "72", status: "FAILED", reasonCode: "RECEIVER_LEFT_ROOM", reason: "收礼人已离开房间" },
+    { receiverId: "73", status: "FAILED", reasonCode: "GIFT_REJECTED", reason: "余额不足" },
+  ] } });
+  const result = await sendGift("token", { ...action, shopType: "ROOM", source: "ROOM_BAR", roomId: "88", receiverIds: ["71", "72", "73"] });
+  expect([...result]).toEqual([["71", "order-71"]]);
+  expect(result.leftRecipientIds).toEqual(["72"]);
+});

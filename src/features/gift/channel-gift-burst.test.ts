@@ -164,3 +164,20 @@ it("部分失败按实际成功人数扣预算，明确拒绝可释放预留余�
   await vi.advanceTimersByTimeAsync(300);
   expect(execute).toHaveBeenCalledTimes(3);
 });
+
+it("部分成功但有人离房时保留成功金额并取消后续待发批次", async () => {
+  const { sender, execute, pending } = harness();
+  let finish!: (result: ChannelGiftBatchResult) => void;
+  execute.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  sender.enqueue(click);
+  await vi.advanceTimersByTimeAsync(300);
+  sender.enqueue(click);
+  await vi.advanceTimersByTimeAsync(300);
+  finish({ status: "success", charged: 50, stop: true });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(execute).toHaveBeenCalledOnce();
+  expect(pending).toHaveBeenLastCalledWith([]);
+  sender.enqueue({ ...click, recipients: [click.recipients[0]] });
+  await vi.advanceTimersByTimeAsync(300);
+  expect(execute).toHaveBeenCalledTimes(2);
+});

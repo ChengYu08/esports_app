@@ -45,7 +45,9 @@ export function ChannelGiftPanel({
   }
   const presetId = initialRecipient?.userId;
   const previousPresetId = useRef(presetId);
-  const roomPeople = channelGiftRecipients(members, micRecipients, sender.userId);
+  // 麦位快照可能晚于退房事件，不能把已不在成员名单的人重新加入可送礼列表。
+  const memberIds = new Set(members.map(({ userId }) => userId));
+  const roomPeople = channelGiftRecipients(members, micRecipients.filter(({ userId }) => memberIds.has(userId)), sender.userId);
   const micIdSet = new Set(micRecipients.map(({ userId }) => userId));
   const onMic = roomPeople.filter(({ userId }) => micIdSet.has(userId));
   const micIds = onMic.map(({ userId }) => userId);
@@ -98,6 +100,13 @@ export function ChannelGiftPanel({
     setSelectedIds((current) => current.includes(id)
       ? current.filter((userId) => userId !== id)
       : [...current, id]);
+  }
+
+  function handleRecipientsLeft(ids: string[]) {
+    setSelectedIds((current) => current.filter((id) => !ids.includes(id)));
+    if (visible && active) {
+      setMemberLeft(true);
+    }
   }
 
   function toggleFullMic() {
@@ -157,7 +166,7 @@ export function ChannelGiftPanel({
         senderName={sender.nickname}
         onClose={onClose}
         onRecharge={onRecharge}
-        room={{ roomId, roomVersion, source: initialRecipient ? "ROOM_MEMBER_CARD" : "ROOM_BAR", channel: true, senderAvatar: sender.avatar, recipients, recipientBar, bottomInset: 0, giftOriginRef, onSendStart, onSent, onPrepare, onPendingOrders }}
+        room={{ roomId, roomVersion, source: initialRecipient ? "ROOM_MEMBER_CARD" : "ROOM_BAR", channel: true, senderAvatar: sender.avatar, recipients, recipientBar, bottomInset: 0, giftOriginRef, onSendStart, onSent, onPrepare, onPendingOrders, onRecipientsLeft: handleRecipientsLeft }}
       />
       <GiftRecipientLeftPrompt visible={active && memberLeft} onDismiss={() => setMemberLeft(false)} />
     </KeyboardAvoidingView>

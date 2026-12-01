@@ -1,7 +1,7 @@
 import { Checkmark16Regular, ChevronDown16Regular, ChevronRight16Regular, GiftRegular } from "@fluentui/react-native-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { ActivityIndicator, AppState, BackHandler, FlatList, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 
 import type { ManagedGiftMessage } from "@/features/message/message-state";
@@ -35,6 +35,7 @@ type RoomGiftPanelOptions = {
   onSendStart?: (order: RoomGiftOrder) => (() => void) | undefined;
   onSent: (order: RoomGiftOrder) => void;
   onPendingOrders?: (orders: RoomGiftOrder[]) => void;
+  onRecipientsLeft?: (userIds: string[]) => void;
 };
 
 type PrivateGiftSheetProps = {
@@ -113,6 +114,14 @@ function PrivateGiftPanel({
   const roomGiftPress = useRef<"tap" | "holding" | "held">("tap");
   const tileHold = useRef<{ id: string; giftId: string; recipientKey: string; remainingBalance: number } | null>(null);
 
+  // 房间/账号切换或面板卸载后，迟到的离房回执不能打开新会话的弹窗。
+  const roomScope = JSON.stringify([token, senderId, room?.roomId, room?.roomVersion]);
+  const currentRoomScope = useRef({ active });
+  useLayoutEffect(() => {
+    currentRoomScope.current = { active };
+    return () => { currentRoomScope.current = { active: false }; };
+  }, [roomScope, active]);
+
   const shopType = room ? "ROOM" : "IM";
   const shop = useQuery({
     queryKey: ["gift", "shop", shopType, token],
@@ -179,6 +188,14 @@ function PrivateGiftPanel({
     onStart: room?.onSendStart,
     onSent: room?.onSent,
     onPendingOrders: room?.onPendingOrders,
+    onRecipientsLeft: (ids) => {
+      stopRepeating();
+      if (room?.onRecipientsLeft) {
+        room.onRecipientsLeft(ids);
+      } else {
+        setPrompt({ message: "收礼人已离开房间，请重新选择赠送对象" });
+      }
+    },
     notify: (message, recharge) => {
       stopRepeating();
       setPrompt({ message, recharge });
@@ -320,6 +337,8 @@ function PrivateGiftPanel({
         gift: sendingGift, recipients: room.recipients, quantity }, fromHold ? "immediate" : "batch");
       return;
     }
+    const sendingScope = currentRoomScope.current;
+    const canShowRoomResult = () => !room || (currentRoomScope.current === sendingScope && sendingScope.active);
     const sendingKey = getRequestKey(sendingGift.giftId, quantity);
     const existingRequest = requests.current.get(sendingKey);
     const hold = fromHold ? tileHold.current : null;
@@ -373,7 +392,10 @@ function PrivateGiftPanel({
           id: roomGiftMessageId(requestNo), sender: { userId: senderId, nickname: senderName, avatar: room.senderAvatar },
           recipients: recipients.filter(({ userId }) => sent.has(userId)), gift: sendingGift, quantity, sentAt: completedAt.getTime(),
         };
-        if (sent.size < recipients.length) {
+        if (canShowRoomResult() && sent.leftRecipientIds?.length && room.onRecipientsLeft) {
+          stopRepeating();
+          room.onRecipientsLeft?.(sent.leftRecipientIds);
+        } else if (canShowRoomResult() && sent.size < recipients.length) {
           stopRepeating();
           setPrompt({ message: `已成功赠送给${sent.size}人，${recipients.length - sent.size}人赠送失败` });
         }
@@ -401,7 +423,10 @@ function PrivateGiftPanel({
       }
       if (error instanceof GiftSendRejectedError) {
         requests.current.delete(sendingKey);
-        if (!fromHold || hold || !error.insufficientBalance) {
+        if (canShowRoomResult() && room?.onRecipientsLeft && error.leftRecipientIds.length) {
+          stopRepeating();
+          room.onRecipientsLeft?.(error.leftRecipientIds);
+        } else if (canShowRoomResult() && (!fromHold || hold || !error.insufficientBalance)) {
           setPrompt({ message: error.message, recharge: error.insufficientBalance });
         }
         if (error.giftUnavailable) {
@@ -411,7 +436,7 @@ function PrivateGiftPanel({
         if (error.insufficientBalance) {
           refreshBalance();
         }
-      } else {
+      } else if (canShowRoomResult()) {
         setPrompt({ message: "暂未确认送礼结果，再次赠送相同礼物和数量会自动核对这笔请求" });
       }
       setPendingRequests(new Set(requests.current.keys()));

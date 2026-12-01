@@ -11,6 +11,7 @@ type Options = {
   onStart?: (order: RoomGiftOrder) => (() => void) | undefined;
   onSent?: (order: RoomGiftOrder) => void;
   onPendingOrders?: (orders: RoomGiftOrder[]) => void;
+  onRecipientsLeft?: (userIds: string[]) => void;
   notify: (message: string, recharge?: boolean) => void;
   refresh: () => Promise<number | undefined>;
   unavailable: (giftId: string) => void;
@@ -49,19 +50,26 @@ export function useChannelGiftBurst(options: Options) {
             return { status: "success" };
           }
           const recipients = batch.recipients.filter(({ userId }) => sent.has(userId));
+          const leftRecipientIds = sent.leftRecipientIds ?? [];
           callbacks.onSent?.({ ...preview, recipients, sentAt: batch.sentAt });
-          if (recipients.length < batch.recipients.length) {
+          if (leftRecipientIds.length && latest.current.onRecipientsLeft) {
+            latest.current.onRecipientsLeft?.(leftRecipientIds);
+          } else if (recipients.length < batch.recipients.length) {
             latest.current.notify(`已成功赠送给${recipients.length}人，${batch.recipients.length - recipients.length}人赠送失败`);
           }
           const balance = await callbacks.refresh().catch(() => undefined);
-          return { status: "success", charged: batch.gift.price * batch.quantity * recipients.length, balance };
+          return { status: "success", charged: batch.gift.price * batch.quantity * recipients.length, balance, stop: leftRecipientIds.length > 0 };
         } catch (error) {
           cancelPreview?.();
           if (!mounted || channelGiftContext(latest.current.context) !== channelGiftContext(batch)) {
             return { status: "rejected" };
           }
           if (error instanceof GiftSendRejectedError) {
-            latest.current.notify(error.message, error.insufficientBalance);
+            if (error.leftRecipientIds.length && latest.current.onRecipientsLeft) {
+              latest.current.onRecipientsLeft?.(error.leftRecipientIds);
+            } else {
+              latest.current.notify(error.message, error.insufficientBalance);
+            }
             if (error.giftUnavailable) {
               latest.current.unavailable(batch.gift.giftId);
             }

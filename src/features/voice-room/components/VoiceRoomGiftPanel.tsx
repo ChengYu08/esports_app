@@ -14,6 +14,7 @@ type VoiceRoomGiftPanelProps = Pick<ComponentProps<typeof PrivateGiftSheet>, "ac
   ref?: Ref<PrivateGiftSheetHandle>;
   giftOriginRef?: Ref<View>;
   roomId: string;
+  roomVersion?: string;
   sender: RoomGiftRecipient;
   members: RoomGiftRecipient[];
   initialRecipientId?: string;
@@ -24,7 +25,7 @@ type VoiceRoomGiftPanelProps = Pick<ComponentProps<typeof PrivateGiftSheet>, "ac
 };
 
 export function VoiceRoomGiftPanel({
-  ref, giftOriginRef, roomId, sender, members, initialRecipientId, bottomInset, active, token, onClose, onRecharge, onSendStart, onSent, onPrepare,
+  ref, giftOriginRef, roomId, roomVersion, sender, members, initialRecipientId, bottomInset, active, token, onClose, onRecharge, onSendStart, onSent, onPrepare,
 }: VoiceRoomGiftPanelProps) {
   const recipients = useMemo(() => {
     const unique = new Map<string, RoomGiftRecipient>();
@@ -69,6 +70,13 @@ export function VoiceRoomGiftPanel({
     });
   }
 
+  function handleRecipientsLeft(ids: string[]) {
+    setSelection((previous) => (previous ?? recipients).filter(({ userId }) => !ids.includes(userId)));
+    if (active) {
+      setMemberLeft(true);
+    }
+  }
+
   const recipientBar = (
     <View style={styles.recipientBar}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.recipientList}>
@@ -106,7 +114,7 @@ export function VoiceRoomGiftPanel({
         senderName={sender.nickname}
         onClose={onClose}
         onRecharge={onRecharge}
-        room={{ roomId, source: initialRecipientId ? "ROOM_MEMBER_CARD" : "ROOM_BAR", senderAvatar: sender.avatar, recipients: selected, recipientBar, bottomInset, giftOriginRef, onSendStart, onSent, onPrepare }}
+        room={{ roomId, roomVersion, source: initialRecipientId ? "ROOM_MEMBER_CARD" : "ROOM_BAR", senderAvatar: sender.avatar, recipients: selected, recipientBar, bottomInset, giftOriginRef, onSendStart, onSent, onPrepare, onRecipientsLeft: handleRecipientsLeft }}
       />
       <GiftRecipientLeftPrompt visible={active && memberLeft} onDismiss={() => setMemberLeft(false)} />
     </KeyboardAvoidingView>

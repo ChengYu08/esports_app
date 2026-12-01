@@ -1360,6 +1360,7 @@ export default function VoiceRoomScreen() {
             ref={giftPanelRef}
             giftOriginRef={giftOriginRef}
             roomId={String(room.id)}
+            roomVersion={String(room.roomVersion ?? "")}
             sender={{ userId: String(currentUser.id), nickname: currentUser.nickname || "我", avatar: currentUser.headImage }}
             members={members}
             initialRecipientId={openedRoomGift?.recipientId}

@@ -1414,3 +1414,53 @@ it("其他人送给麦下成员的无动画礼物立即完成，不挂图标或�
   expect(onFinished).toHaveBeenCalledExactlyOnceWith("remote-static");
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it.each([false, true])("服务端拒绝已离房收礼人时，房间面板弹出专用提示（频道=%s）", async (channel) => {
+  vi.useFakeTimers();
+  useRoomCatalog();
+  const { GiftSendRejectedError } = await import("../gift.api");
+  const { VoiceRoomGiftPanel } = await import("@/features/voice-room/components/VoiceRoomGiftPanel");
+  const { ChannelGiftPanel } = await import("@/features/channel/components/ChannelGiftPanel");
+  const sender = { userId: props.senderId, nickname: props.senderName };
+  sendRoom.mockRejectedValueOnce(new GiftSendRejectedError("收礼人已离开房间", false, ["71"]));
+  await act(async () => {
+    renderer = create(channel
+      ? <ChannelGiftPanel {...props} ref={createRef<PrivateGiftSheetHandle>()} giftOriginRef={() => undefined}
+        sender={sender} members={[sender, ...roomRecipients]} micRecipients={roomRecipients} initialRecipient={roomRecipients[0]}
+        initialRecipientOnMic visible roomId="88" roomVersion="1" />
+      : <VoiceRoomGiftPanel {...props} sender={sender} members={[sender, ...roomRecipients]} initialRecipientId="71" roomId="88" bottomInset={16} />);
+  });
+  await tapRoomGift();
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect(sendRoom).toHaveBeenCalledOnce();
+  expect(renderer!.root.findByType(GiftRecipientLeftPrompt).props.visible).toBe(true);
+  expect(props.onSent).not.toHaveBeenCalled();
+  expect(button("小菲").props.accessibilityState.checked).toBe(false);
+});
+
+it("语聊房部分成功仍回显成功对象，并为离房对象弹出拦截提示", async () => {
+  useRoomCatalog();
+  const { VoiceRoomGiftPanel } = await import("@/features/voice-room/components/VoiceRoomGiftPanel");
+  sendRoom.mockResolvedValueOnce(Object.assign(new Map([["82", "order-82"]]), { leftRecipientIds: ["71"] }));
+  await act(async () => { renderer = create(<VoiceRoomGiftPanel {...props}
+    sender={{ userId: props.senderId, nickname: props.senderName }} members={roomRecipients} roomId="88" bottomInset={16} />); });
+  await tapRoomGift();
+  expect(props.onSent).toHaveBeenCalledWith(expect.objectContaining({ recipients: [roomRecipients[1]] }));
+  expect(renderer!.root.findByType(GiftRecipientLeftPrompt).props.visible).toBe(true);
+});
+
+it("切房后迟到的离房拒绝不能弹到新房间", async () => {
+  useRoomCatalog();
+  const { GiftSendRejectedError } = await import("../gift.api");
+  let reject!: (error: Error) => void;
+  sendRoom.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  const onRecipientsLeft = vi.fn();
+  const panel = (roomId: string) => <PrivateGiftSheet active token="token" senderId="52" senderName="我" onClose={props.onClose} onRecharge={props.onRecharge}
+    room={{ roomId, source: "ROOM_BAR", recipients: roomRecipients, recipientBar: null, bottomInset: 0, onSent: props.onSent, onRecipientsLeft }} />;
+  await act(async () => { renderer = create(panel("88")); });
+  let pending!: Promise<unknown>;
+  await act(async () => { pending = button("赠送礼物").props.onPress(); });
+  await act(async () => { renderer!.update(panel("99")); });
+  await act(async () => { reject(new GiftSendRejectedError("收礼人已离开房间", false, ["71"])); await pending; });
+  expect(onRecipientsLeft).not.toHaveBeenCalled();
+});

@@ -42,6 +42,7 @@ type GiftSendResponse = {
     receiverId?: string | number;
     orderId?: string;
     status?: string;
+    reasonCode?: string;
     reason?: string;
   }[];
 };
@@ -77,11 +78,14 @@ function requireData<T>(response: ApiEnvelope<T>, fallback: string): T {
 export class GiftSendRejectedError extends Error {
   readonly insufficientBalance: boolean;
 
-  constructor(message: string, readonly giftUnavailable = false) {
+  constructor(message: string, readonly giftUnavailable = false, readonly leftRecipientIds: string[] = []) {
     super(message);
     this.insufficientBalance = message.includes("余额不足");
   }
 }
+
+/** 保留原有 Map 读取方式，同时携带多人部分失败中的明确离房人员。 */
+export type GiftSendResult = Map<string, string | undefined> & { leftRecipientIds?: string[] };
 
 export async function fetchGiftShop(token: string, shopType: GiftShopType, signal?: AbortSignal): Promise<PrivateGiftShop> {
   const response = await apiClient<ApiEnvelope<GiftShopResponse>>(
@@ -172,11 +176,17 @@ export async function sendGift(token: string, action: SendGiftAction) {
     throw new GiftSendRejectedError(response.info, /已下架|不可售|不可用/.test(response.info));
   }
   const result = requireData(response, "暂未确认送礼结果");
+  const leftRecipientIds = action.shopType === "ROOM" ? [...new Set((result.results ?? []).flatMap((item) => {
+    const id = String(item.receiverId ?? "");
+    const left = item.reasonCode === "RECEIVER_LEFT_ROOM"
+      || (!item.reasonCode && /(?:收礼人|用户|赠送对象)已离开房间/.test(item.reason ?? ""));
+    return action.receiverIds.includes(id) && left && !item.orderId && item.status?.toUpperCase() === "FAILED" ? [id] : [];
+  }))] : [];
   if (result.successCount === 0 && result.results?.length) {
     const reason = result.results.find((item) => item.reason)?.reason || "赠送失败，请重试";
-    throw new GiftSendRejectedError(reason, /已下架|不可售|不可用/.test(reason));
+    throw new GiftSendRejectedError(reason, /已下架|不可售|不可用/.test(reason), leftRecipientIds);
   }
-  const sent = new Map((result.results ?? []).flatMap((item) => {
+  const sent: GiftSendResult = new Map((result.results ?? []).flatMap((item) => {
     const status = item.status?.toUpperCase();
     const receiverId = item.receiverId == null && action.receiverIds.length === 1 ? action.receiverIds[0] : String(item.receiverId);
     return action.receiverIds.includes(receiverId) && status !== "FAILED" && status !== "REFUNDED"
@@ -184,6 +194,9 @@ export async function sendGift(token: string, action: SendGiftAction) {
   }));
   if (!sent.size || sent.size !== result.successCount) {
     throw new Error("暂未确认送礼结果");
+  }
+  if (leftRecipientIds.length) {
+    sent.leftRecipientIds = leftRecipientIds;
   }
   return sent;
 }

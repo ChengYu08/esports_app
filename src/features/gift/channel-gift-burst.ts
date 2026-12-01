@@ -21,6 +21,7 @@ export type ChannelGiftBatchResult = {
   status: "success" | "rejected" | "unknown";
   charged?: number;
   balance?: number;
+  stop?: boolean;
 };
 
 export function channelGiftContext(click: Pick<ChannelGiftClick, "token" | "sender" | "roomId" | "roomVersion">) {
@@ -119,7 +120,7 @@ export function createChannelGiftBurst(options: {
       } else if (available !== undefined) {
         available += cost(batch) - (result.status === "success" ? result.charged ?? cost(batch) : 0);
       }
-      if (result.status === "rejected") {
+      if (result.status === "rejected" || result.stop) {
         cancelUnsent();
       }
     }
