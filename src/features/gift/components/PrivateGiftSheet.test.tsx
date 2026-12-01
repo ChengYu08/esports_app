@@ -560,11 +560,11 @@ it("竹子兑换先校验余额，再调用预览和确认接口并刷新流水"
     renderer = create(<WalletExchangeDialog token="token" balance={300_000} onSuccess={onSuccess} onClose={vi.fn()} />);
   });
   const input = renderer!.root.findByType(TextInputHost);
-  await act(async () => { input.props.onChangeText("300100"); });
+  await act(async () => { input.props.onChangeText("3001"); });
   expect(button("确认兑换").props.disabled).toBe(true);
   expect(exchange).not.toHaveBeenCalled();
 
-  await act(async () => { input.props.onChangeText("100"); });
+  await act(async () => { input.props.onChangeText("1"); });
   await act(async () => {
     await Promise.all([button("确认兑换").props.onPress(), button("确认兑换").props.onPress()]);
   });

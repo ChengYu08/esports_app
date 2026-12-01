@@ -22,7 +22,8 @@ export function WalletExchangeDialog({ balance, token, onClose, onSuccess }: {
   const input = useRef<TextInput>(null);
   const exchanged = useRef(false);
   const receivedDiamonds = useRef<number | null>(null);
-  const bambooAmount = Number(quantity);
+  // 输入以100竹子为一份，余额校验、钻石预览和兑换请求统一使用实际数量。
+  const bambooAmount = Number(quantity) * EXCHANGE_STEP;
   const insufficient = bambooAmount > balance;
   const invalid = !Number.isSafeInteger(bambooAmount) || bambooAmount < EXCHANGE_STEP || bambooAmount % EXCHANGE_STEP !== 0;
   const validationMessage = bambooAmount > 0 && invalid
@@ -124,7 +125,7 @@ export function WalletExchangeDialog({ balance, token, onClose, onSuccess }: {
                 </View>
               ) : null}
             </View>
-            <Text style={styles.text}>竹子</Text>
+            <Text style={styles.text}>{`x${EXCHANGE_STEP}`}</Text>
           </View>
           <View style={styles.row}>
             <Text style={styles.text}>兑换钻石数量</Text>
