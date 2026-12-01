@@ -11,6 +11,7 @@ export type ChannelGiftClick = {
   quantity: number;
 };
 export type ChannelGiftBatch = ChannelGiftClick & {
+  mode: "batch" | "immediate";
   requestNo: string;
   identity: string;
   quantityPerClick: number;
@@ -203,7 +204,7 @@ export function createChannelGiftBurst(options: {
           collecting.quantity += click.quantity;
           collecting.sentAt = Date.now();
         } else {
-          collecting = { ...click, gift: { ...click.gift }, sender: { ...click.sender },
+          collecting = { ...click, mode, gift: { ...click.gift }, sender: { ...click.sender },
             recipients: click.recipients.map((person) => ({ ...person })),
             requestNo: options.requestNo(), identity: key, quantityPerClick: click.quantity, sentAt: Date.now() };
         }
@@ -219,6 +220,9 @@ export function createChannelGiftBurst(options: {
     },
     isCurrent(batch: ChannelGiftBatch) {
       return channelGiftContext(batch) === context;
+    },
+    hasUnsent() {
+      return Boolean(collecting || queue.length);
     },
     dispose() {
       epoch += 1;

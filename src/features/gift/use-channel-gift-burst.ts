@@ -10,6 +10,7 @@ type Options = {
   balance?: number;
   onStart?: (order: RoomGiftOrder) => (() => void) | undefined;
   onSent?: (order: RoomGiftOrder) => void;
+  onSingleSent?: () => void;
   onPendingOrders?: (orders: RoomGiftOrder[]) => void;
   onRecipientsLeft?: (userIds: string[]) => void;
   notify: (message: string, recharge?: boolean, giftUnavailable?: boolean) => void;
@@ -56,6 +57,10 @@ export function useChannelGiftBurst(options: Options) {
             latest.current.onRecipientsLeft?.(leftRecipientIds);
           } else if (recipients.length < batch.recipients.length) {
             latest.current.notify(`已成功赠送给${recipients.length}人，${batch.recipients.length - recipients.length}人赠送失败`);
+          } else if (batch.mode === "batch" && latest.current.active && !burst.current?.hasUnsent()) {
+            // 请求保留原始手势类型，长按松手后的迟到回执也不会收起面板。
+            // 已经点击的后续批次先发完，避免收起面板时取消用户已确认的赠送。
+            callbacks.onSingleSent?.();
           }
           const balance = await callbacks.refresh().catch(() => undefined);
           return { status: "success", charged: batch.gift.price * batch.quantity * recipients.length, balance, stop: leftRecipientIds.length > 0 };

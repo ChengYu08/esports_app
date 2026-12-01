@@ -3,6 +3,7 @@ import { useRoomGifts } from "@/features/gift/use-room-gifts";
 import { useRoomGiftPreview } from "@/features/gift/use-room-gift-preview";
 import { useGiftPreload } from "@/features/gift/use-gift-preload";
 import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
+import { GiftBlurTarget } from "@/features/gift/components/GiftPanelBackdrop";
 import type { PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
 import { RoomGiftPlayback, measureGiftPoint, type RoomGiftPlaybackEntry } from "@/features/gift/components/RoomGiftPlayback";
 import { fetchActiveQuickMatch } from "@/features/match/api/match.api";
@@ -215,6 +216,7 @@ export default function VoiceRoomScreen() {
   const [room, setRoom] = useState<VoiceRoomDetail | null>(null);
   const [openedRoomGift, setOpenedRoomGift] = useState<{ roomKey: string; recipientId?: string } | null>(null);
   const giftPanelRef = useRef<PrivateGiftSheetHandle>(null);
+  const giftBlurTarget = useRef<View>(null);
   const giftOriginRef = useRef<View>(null);
   const giftButtonRef = useRef<View>(null);
   const giftSeats = useRef(new Map<string, View>());
@@ -1248,6 +1250,7 @@ export default function VoiceRoomScreen() {
 
   return (
     <View style={styles.screen}>
+      <GiftBlurTarget ref={giftBlurTarget} style={styles.screen}>
       <StatusBar style="light" />
       <VoiceRoomBackground />
       <View style={[styles.safe, { paddingTop: insets.top }]}>
@@ -1323,14 +1326,6 @@ export default function VoiceRoomScreen() {
               onLayout={handleMessageContentSizeChange}
             />
           </View>
-          {roomGiftVisible ? (
-            <Pressable
-              accessibilityLabel="收起语聊房礼物选项"
-              accessibilityRole="button"
-              style={StyleSheet.absoluteFill}
-              onPress={dismissRoomGift}
-            />
-          ) : null}
         </View>
 
         {/* 评论面板展开时覆盖面板以外区域的点击捕获层：点外部收起键盘并整体关闭面板 */}
@@ -1353,25 +1348,6 @@ export default function VoiceRoomScreen() {
             onSendText={(text) => sendMessage(text)}
             onSendImage={(imageUri) => sendImage(imageUri)}
             onClose={closeCommentPanel}
-          />
-        ) : roomGiftVisible && room && currentUser && accessToken ? (
-          <VoiceRoomGiftPanel
-            key={`gift-panel:${roomGiftKey}`}
-            ref={giftPanelRef}
-            giftOriginRef={giftOriginRef}
-            roomId={String(room.id)}
-            roomVersion={String(room.roomVersion ?? "")}
-            sender={{ userId: String(currentUser.id), nickname: currentUser.nickname || "我", avatar: currentUser.headImage }}
-            members={members}
-            initialRecipientId={openedRoomGift?.recipientId}
-            bottomInset={insets.bottom}
-            active={giftForeground && !leaving && !exitDialogVisible && !memberSheetVisible}
-            token={accessToken}
-            onClose={closeRoomGift}
-            onRecharge={openRoomGiftRecharge}
-            onSent={roomGifts.acceptGift}
-            onSendStart={giftPreview.start}
-            onPrepare={giftPreview.prepare}
           />
         ) : (
           <VoiceRoomToolbar
@@ -1429,6 +1405,31 @@ export default function VoiceRoomScreen() {
           />
         ) : null}
       </View>
+      </GiftBlurTarget>
+      {roomGiftVisible && room && currentUser && accessToken ? (
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.giftLayer]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="收起语聊房礼物选项" style={StyleSheet.absoluteFill} onPress={dismissRoomGift} />
+          <VoiceRoomGiftPanel
+            key={`gift-panel:${roomGiftKey}`}
+            ref={giftPanelRef}
+            giftOriginRef={giftOriginRef}
+            roomId={String(room.id)}
+            roomVersion={String(room.roomVersion ?? "")}
+            sender={{ userId: String(currentUser.id), nickname: currentUser.nickname || "我", avatar: currentUser.headImage }}
+            members={members}
+            initialRecipientId={openedRoomGift?.recipientId}
+            bottomInset={insets.bottom}
+            blurTarget={giftBlurTarget}
+            active={giftForeground && !leaving && !exitDialogVisible && !memberSheetVisible}
+            token={accessToken}
+            onClose={closeRoomGift}
+            onRecharge={openRoomGiftRecharge}
+            onSent={roomGifts.acceptGift}
+            onSendStart={giftPreview.start}
+            onPrepare={giftPreview.prepare}
+          />
+        </View>
+      ) : null}
       <VoiceRoomExitDialog
         visible={exitDialogVisible}
         isOwner={isOwner}
@@ -1508,6 +1509,7 @@ export default function VoiceRoomScreen() {
 }
 
 const styles = StyleSheet.create({
+  giftLayer: { zIndex: 20 },
   screen: { flex: 1, backgroundColor: VOICE_ROOM_BG_BASE },
   safe: { flex: 1 },
   header: {

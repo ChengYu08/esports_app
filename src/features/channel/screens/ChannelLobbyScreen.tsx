@@ -3,7 +3,7 @@ import { useRoomGifts } from "@/features/gift/use-room-gifts";
 import { useRoomGiftPreview } from "@/features/gift/use-room-gift-preview";
 import { useGiftPreload } from "@/features/gift/use-gift-preload";
 import { useAuthStore } from "@esports/auth";
-import { ChevronRight16Regular, Dismiss24Regular, Gift20Regular } from "@fluentui/react-native-icons";
+import { ChevronRight16Regular, Dismiss24Regular } from "@fluentui/react-native-icons";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
@@ -15,6 +15,7 @@ import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Pressable, S
 import PagerView from "react-native-pager-view";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { GiftBlurTarget } from "@/features/gift/components/GiftPanelBackdrop";
 import type { PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
 import { RoomGiftPlayback, measureGiftPoint, type RoomGiftPlaybackEntry } from "@/features/gift/components/RoomGiftPlayback";
 import { fetchClubDetail } from "@/features/home/api/home.api";
@@ -299,6 +300,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
   const [pendingGiftOrders, setPendingGiftOrders] = useState<RoomGiftOrder[]>([]);
   const [giftPlayback, setGiftPlayback] = useState<RoomGiftPlaybackEntry[]>([]);
   const giftPanelRef = useRef<PrivateGiftSheetHandle>(null);
+  const giftBlurTarget = useRef<View>(null);
   const giftOriginRef = useRef<View>(null);
   const { foreground: giftForeground, warmGift: idleGift } = useGiftPreload({ active: isGiftVisible, token: token ?? "", shopType: "ROOM", scopeKey: giftRoomKey });
   const { bubbles: giftBubbles, receive: receiveGiftBubble, finish: finishGiftBubble } = useChannelGiftBubbles(giftRoomKey, isGiftVisible && giftForeground);
@@ -827,6 +829,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
 
   return (
     <View style={styles.screen}>
+      <GiftBlurTarget ref={giftBlurTarget} style={styles.screen}>
       <Image source={room?.backgroundUrl && !room.backgroundUrl.startsWith("theme:") ? { uri: room.backgroundUrl } : require("../../../../assets/images/channel/lobby-background.png")} style={StyleSheet.absoluteFill} contentFit="fill" />
       <View style={[styles.header, { paddingTop: insets.top }]}>
         <View style={styles.roomTitle}>
@@ -924,32 +927,6 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
           </View>
           {/* 聊天面板展开时覆盖其余区域的点击捕获层：点外部收起键盘并关闭面板（与语聊房一致） */}
           {commentOpen ? <Pressable accessibilityLabel="关闭聊天面板" style={styles.commentBackdrop} onPress={dismissCommentFromOutside} /> : null}
-          {giftRoomKey && giftPanel && token && user ? (
-            <>
-              {giftPanelVisible ? <Pressable accessibilityLabel="收起频道礼物面板" style={styles.commentBackdrop} onPress={dismissGiftOptions} /> : null}
-              <ChannelGiftPanel
-                key={`${giftRoomKey}:${user.id}`}
-                ref={giftPanelRef}
-                giftOriginRef={giftOriginRef}
-                roomId={String(room.id)}
-                roomVersion={String(room.roomVersion)}
-                sender={{ userId: String(user.id), nickname: user.nickname || "我", avatar: user.headImage }}
-                micRecipients={micGiftRecipients}
-                members={giftMembers}
-                initialRecipient={giftPanel.recipient}
-                initialRecipientOnMic={giftPanel.onMic}
-                visible={giftPanelVisible}
-                active={giftPanelVisible && giftForeground && !voiceSettingsVisible && !micOfferVisible}
-                token={token}
-                onClose={closeGiftPanel}
-                onRecharge={openGiftRecharge}
-                onSent={roomGifts.acceptGift}
-                onPendingOrders={setPendingGiftOrders}
-                onSendStart={giftPreview.start}
-                onPrepare={giftPreview.prepare}
-              />
-            </>
-          ) : null}
           {commentOpen ? (
             <RoomCommentPanel
               bottomInset={insets.bottom}
@@ -973,9 +950,9 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
                 accessibilityState={{ expanded: giftPanelVisible, disabled: !giftRoomKey }}
                 disabled={!giftRoomKey}
                 onPress={giftPanelVisible ? dismissGiftOptions : () => openGiftPanel()}
-                style={[styles.tool, giftPanelVisible && styles.activeGiftTool]}
+                style={styles.tool}
               >
-                <Gift20Regular color={giftRoomKey ? "#FE1F4C" : "#fff"} />
+                <Image source={require("../../../../assets/gift/toolbar-gift.svg")} style={styles.giftToolIcon} />
               </Pressable>
               {/* 麦克风开关：开麦白显（产品要求开麦不变红），闭麦为带斜杠灰白图标 */}
             <Pressable accessibilityLabel={micOpen ? "关闭麦克风" : "打开麦克风"} accessibilityState={{ busy: micPending }} disabled={micPending} style={({ pressed }) => [styles.tool, { opacity: pressed || micPending ? 0.55 : 1 }]} onPress={handleToggleMic}>{micOpen ? <MicOnIcon size={20} color="#fff" /> : <MicToggleIcon size={20} color="#fff" />}</Pressable><Pressable accessibilityLabel="更多设置" style={styles.tool} onPress={() => setVoiceSettingsVisible(true)}><MoreMenuIcon size={20} color="#fff" /></Pressable>
@@ -1035,6 +1012,35 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
           ) : null}
         </>
       )}
+      </GiftBlurTarget>
+      {giftRoomKey && giftPanel && token && user && room ? (
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.giftLayer]}>
+          {giftPanelVisible ? <Pressable accessibilityLabel="收起频道礼物面板" style={styles.commentBackdrop} onPress={dismissGiftOptions} /> : null}
+          <ChannelGiftPanel
+            key={`${giftRoomKey}:${user.id}`}
+            ref={giftPanelRef}
+            giftOriginRef={giftOriginRef}
+            roomId={String(room.id)}
+            roomVersion={String(room.roomVersion)}
+            sender={{ userId: String(user.id), nickname: user.nickname || "我", avatar: user.headImage }}
+            micRecipients={micGiftRecipients}
+            members={giftMembers}
+            initialRecipient={giftPanel.recipient}
+            initialRecipientOnMic={giftPanel.onMic}
+            visible={giftPanelVisible}
+            active={giftPanelVisible && giftForeground && !voiceSettingsVisible && !micOfferVisible}
+            token={token}
+            bottomInset={insets.bottom}
+            blurTarget={giftBlurTarget}
+            onClose={closeGiftPanel}
+            onRecharge={openGiftRecharge}
+            onSent={roomGifts.acceptGift}
+            onPendingOrders={setPendingGiftOrders}
+            onSendStart={giftPreview.start}
+            onPrepare={giftPreview.prepare}
+          />
+        </View>
+      ) : null}
       <MemberProfileCard
         member={profileMember}
         clubId={clubId}
@@ -1130,7 +1136,8 @@ const styles = StyleSheet.create({
   seatsScroll: { flexGrow: 0, maxHeight: 260 }, seatsContent: { paddingTop: 16, paddingBottom: 16 },
   feed: { flex: 1 },
   giftFeedRow: { paddingVertical: 3, gap: 3 },
-  activeGiftTool: { backgroundColor: "#FE1F4C24" },
+  giftLayer: { zIndex: 20 },
+  giftToolIcon: { width: 20, height: 20 },
   tabs: { flexDirection: "row", paddingHorizontal: 16, gap: 24 }, tab: { height: 32, alignItems: "center" }, tabText: { fontSize: 14, lineHeight: 22, color: "rgba(255,255,255,0.6)" }, selected: { color: "#fff", fontWeight: "500" }, underline: { position: "absolute", left: 0, bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" },
   messages: { flex: 1, marginHorizontal: 16, marginTop: 12 },
   // 发单通知条目容器：无背景（订单卡片自带卡片底，与消息页签的订单消息一致，不套半透明气泡），仅保留条目间距

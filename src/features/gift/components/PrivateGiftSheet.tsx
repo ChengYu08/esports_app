@@ -3,9 +3,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { ActivityIndicator, AppState, BackHandler, FlatList, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { AndroidSoftInputModes, KeyboardController } from "react-native-keyboard-controller";
 
 import type { ManagedGiftMessage } from "@/features/message/message-state";
 import { colors } from "@/shared/theme/tokens";
+import { getDDinProStyle } from "@/shared/theme/typography";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { showToast } from "@/shared/ui/app-toast";
@@ -13,8 +15,9 @@ import { fetchGiftShop, fetchGiftWallet, GIFT_WALLET_QUERY, GiftSendRejectedErro
 import { preloadSvgaGift } from "../svga-gift-cache";
 import { useChannelGiftBurst } from "../use-channel-gift-burst";
 import { GiftTagImage } from "./GiftTagImage";
+import { GiftPanelBackdrop } from "./GiftPanelBackdrop";
 
-const diamondIcon = require("../../../../assets/mine/star-recharge-diamond.png");
+const diamondIcon = require("../../../../assets/gift/gift-diamond.png");
 const ROOM_GIFT_LONG_PRESS_MS = 450;
 const ROOM_GIFT_REPEAT_MS = 500;
 const GIFT_TILE_REPEAT_MS = 1000;
@@ -49,6 +52,8 @@ type PrivateGiftSheetProps = {
   onClose: () => void;
   onRecharge: () => void;
   onPrepare?: (gift?: ShopGift) => void;
+  bottomInset?: number;
+  blurTarget?: RefObject<View | null>;
 } & (
   | { room?: undefined; receiverId: string; receiverName: string; source?: "IM_SESSION" | "PERSONAL_HOME"; onSent: (message?: ManagedGiftMessage) => void; onHoldOrderStart?: () => (confirmedMessageId?: string) => void }
   | { room: RoomGiftPanelOptions; source?: undefined; receiverId?: undefined; receiverName?: undefined; onSent?: undefined; onHoldOrderStart?: undefined }
@@ -90,6 +95,8 @@ function PrivateGiftPanel({
   onSent,
   onHoldOrderStart,
   onPrepare,
+  bottomInset = 0,
+  blurTarget,
   requests,
   pendingRequests,
   setPendingRequests,
@@ -168,7 +175,7 @@ function PrivateGiftPanel({
   const quantities = catalog?.quantities ?? [];
   const recipientCount = room?.recipients.length ?? 1;
   const total = gift ? gift.price * selectedQuantity * recipientCount : 0;
-  const gridHeight = room?.channel ? Math.min(224, height * 0.28) : Math.min(room ? 224 : 200, height * 0.30);
+  const gridHeight = Math.min(216, height * 0.30);
   const recipientKey = room ? [room.roomId, room.roomVersion, room.source, ...room.recipients.map(({ userId }) => userId).sort()].join(":") : `${source ?? "IM_SESSION"}:${receiverId}`;
   function getRequestKey(giftId: string, quantity: number) {
     return `${giftId}:${quantity}:${recipientKey}`;
@@ -189,6 +196,7 @@ function PrivateGiftPanel({
     balance,
     onStart: room?.onSendStart,
     onSent: room?.onSent,
+    onSingleSent: onClose,
     onPendingOrders: room?.onPendingOrders,
     onRecipientsLeft: (ids) => {
       stopRepeating();
@@ -215,12 +223,21 @@ function PrivateGiftPanel({
     },
   });
 
+  useLayoutEffect(() => {
+    if (!active || Platform.OS !== "android") {
+      return;
+    }
+    // 自定义数量只移动输入条，不让系统 resize 连带抬高整块礼物面板。
+    KeyboardController.setInputMode(AndroidSoftInputModes.SOFT_INPUT_ADJUST_NOTHING);
+    return () => KeyboardController.setDefaultMode();
+  }, [active]);
+
   const alignQuantityInput = useCallback(() => {
     const keyboardTop = keyboardTopRef.current;
     if (keyboardTop === null) {
       return;
     }
-    // 宿主可能已随键盘调整布局，只补面板实际被覆盖的距离。
+    // 输入条绝对定位在键盘上沿，面板及底部按钮保持原位。
     panelRef.current?.measureInWindow((_x, y, _width, panelHeight) => {
       if (panelHeight > 0 && keyboardTopRef.current === keyboardTop) {
         setQuantityKeyboardInset(Math.max(0, Math.ceil(y + panelHeight - keyboardTop)));
@@ -458,6 +475,9 @@ function PrivateGiftPanel({
     }
     if (room && roomOrder) {
       room.onSent(roomOrder);
+      if (!fromHold && canShowRoomResult() && roomOrder.recipients.length === room.recipients.length) {
+        onClose();
+      }
       return;
     }
     onSent?.(message);
@@ -476,6 +496,10 @@ function PrivateGiftPanel({
 
   function sendOnce() {
     if (roomGiftPress.current === "tap" && !tileHold.current) {
+      if (!recipientCount) {
+        showToast("请先选择收礼人");
+        return;
+      }
       if (needsRecharge) {
         return recharge();
       }
@@ -545,21 +569,20 @@ function PrivateGiftPanel({
     };
   }, [repeatMs, repeating, stopRepeating]);
 
-  const sendDisabled = tileRepeating || (sending && !repeating) || !gift || !recipientCount || !Number.isSafeInteger(total);
-  const sendLabel = !recipientCount ? "请选择收礼人" : needsRecharge && !tileRepeating ? "充值后赠送" : repeating ? "连送中" : sending ? "赠送中" : "赠送";
-  const quantityOptionStyle = room?.channel ? [styles.quantityOption, styles.channelQuantityOption] : styles.quantityOption;
+  const sendDisabled = tileRepeating || (sending && !repeating) || !gift || !Number.isSafeInteger(total);
+  const sendLabel = needsRecharge && !tileRepeating ? "充值后赠送" : repeating ? "连送中" : sending ? "赠送中" : "赠送";
   const emptyText = catalog && !catalog.enabled ? "礼物商店暂未开放" : "暂无可赠送的礼物";
 
-  const panelBottomPadding = room ? Math.max(room.channel ? 6 : 12, room.bottomInset) : 12;
+  const panelBottomPadding = Math.max(24, room?.bottomInset ?? bottomInset);
 
   return (
     <View
       ref={panelRef}
       collapsable={false}
       onLayout={editingQuantity ? alignQuantityInput : undefined}
-      style={[styles.sheet, room && styles.roomSheet, room?.channel && styles.channelSheet,
-        { paddingBottom: panelBottomPadding + (editingQuantity ? quantityKeyboardInset : 0) }]}
+      style={[styles.sheet, room && styles.roomSheet, { paddingBottom: panelBottomPadding }]}
     >
+      {room ? <GiftPanelBackdrop target={blurTarget} /> : null}
       {room?.recipientBar}
       <View style={styles.header}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabsScroll} contentContainerStyle={styles.tabs}>
@@ -666,10 +689,12 @@ function PrivateGiftPanel({
                       <GiftTagImage uri={item.tagImageUrl} />
                     ) : null}
                     {item.memberExclusiveLabel ? <Text style={styles.exclusiveTag}>{item.memberExclusiveLabel}</Text> : null}
-                    <Text numberOfLines={1} style={[styles.giftName, room && styles.roomText]}>{item.name}</Text>
-                    <View style={styles.price}>
-                      <Text numberOfLines={1} style={[styles.priceText, room && styles.roomMuted]}>{formatDiamonds(item.price)}</Text>
-                      <CachedImage source={diamondIcon} style={styles.priceDiamond} />
+                    <View style={styles.giftCaption}>
+                      <Text numberOfLines={1} style={[styles.giftName, room && styles.roomText]}>{item.name}</Text>
+                      <View style={styles.price}>
+                        <Text numberOfLines={1} style={[styles.priceText, room && styles.roomMuted]}>{formatDiamonds(item.price)}</Text>
+                        <CachedImage source={diamondIcon} style={styles.priceDiamond} />
+                      </View>
                     </View>
                   </Pressable>
                 </View>
@@ -687,7 +712,7 @@ function PrivateGiftPanel({
           style={StyleSheet.absoluteFill}
         />
       ) : null}
-      {!editingQuantity ? <View pointerEvents="box-none" style={[styles.footer, room && styles.roomFooter]}>
+      <View pointerEvents={editingQuantity ? "none" : "box-none"} style={styles.footer}>
         <View pointerEvents="none" style={styles.total}>
           <Text style={[styles.totalLabel, room && styles.roomMuted]}>合计</Text>
           <Text numberOfLines={1} style={styles.totalValue}>{formatDiamonds(total)}</Text>
@@ -702,8 +727,10 @@ function PrivateGiftPanel({
             onPress={quantityOpen ? closeQuantities : () => setQuantityOpen(true)}
             style={styles.quantity}
           >
-            <Text style={[styles.quantityText, room && styles.roomText]}>{selectedQuantity}</Text>
-            <ChevronDown16Regular color={colors.textMuted} width={12} height={12} />
+            <Text style={[styles.quantityValue, room && styles.roomText]}>{selectedQuantity}</Text>
+            <View style={quantityOpen ? styles.quantityArrowOpen : undefined}>
+              <ChevronDown16Regular color={room ? "#FFFFFF99" : colors.textMuted} width={16} height={16} />
+            </View>
           </Pressable>
           <Pressable
             accessibilityLabel={sendLabel === "赠送" ? "赠送礼物" : sendLabel}
@@ -715,18 +742,19 @@ function PrivateGiftPanel({
             onLongPress={room ? startRepeating : undefined}
             onPressOut={room ? stopRepeating : undefined}
             delayLongPress={room ? ROOM_GIFT_LONG_PRESS_MS : undefined}
-            style={[styles.send, sendDisabled && styles.sendDisabled]}
+            style={[styles.send, (sendDisabled || !recipientCount) && styles.sendDisabled]}
           >
             <Text style={styles.sendText}>{sendLabel}</Text>
           </Pressable>
         </View>
-      </View> : null}
+      </View>
       {quantityOpen && !editingQuantity ? (
         <View style={[
           styles.quantityMenu,
-          room && [styles.roomQuantityMenu, { bottom: panelBottomPadding + 45 }],
-          room?.channel && styles.channelQuantityMenu,
+          { bottom: panelBottomPadding + 44 },
+          room && styles.roomQuantityMenu,
         ]}>
+          {room ? <GiftPanelBackdrop target={blurTarget} menu /> : null}
           <ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
             {quantities.map((value) => (
               <Pressable
@@ -737,20 +765,20 @@ function PrivateGiftPanel({
                   setSelectedQuantity(value);
                   closeQuantities();
                 }}
-                style={quantityOptionStyle}
+                style={styles.quantityOption}
               >
-                <Text style={[styles.quantityText, room && styles.roomText, !room?.channel && value === selectedQuantity && styles.retry]}>{value}</Text>
-                {room?.channel && value === selectedQuantity ? <Checkmark16Regular color={colors.brand} /> : null}
+                <Text style={[styles.quantityText, room && styles.roomText]}>{value}</Text>
+                {value === selectedQuantity ? <Checkmark16Regular color={colors.brand} width={18} height={18} /> : null}
               </Pressable>
             ))}
-            <Pressable accessibilityRole="button" onPress={() => setCustomQuantity(String(selectedQuantity))} style={quantityOptionStyle}>
+            <Pressable accessibilityRole="button" onPress={() => setCustomQuantity(String(selectedQuantity))} style={styles.quantityOption}>
               <Text style={[styles.quantityText, room && styles.roomText]}>自定义</Text>
             </Pressable>
           </ScrollView>
         </View>
       ) : null}
       {editingQuantity ? (
-        <View style={[styles.customMenu, room && styles.roomQuantityMenu, room?.channel && styles.channelCustomMenu]}>
+        <View style={[styles.customMenu, { bottom: quantityKeyboardInset }]}>
           <View style={styles.customRow}>
             <TextInput
               autoFocus
@@ -758,20 +786,22 @@ function PrivateGiftPanel({
               accessibilityLabel="自定义赠送数量"
               keyboardType="number-pad"
               placeholder="1–9999"
-              placeholderTextColor={room ? "#A6A6AD" : undefined}
+              placeholderTextColor="#CCCCCC"
+              selectionColor={colors.brand}
+              cursorColor={colors.brand}
               value={customQuantity}
               onChangeText={setCustomQuantity}
               onSubmitEditing={confirmCustomQuantity}
-              style={[styles.customInput, room && !room.channel && styles.roomText]}
+              style={styles.customInput}
             />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="确认数量"
               disabled={!customValid}
               onPress={confirmCustomQuantity}
-              style={[styles.confirmQuantity, room?.channel && styles.channelConfirmQuantity, !customValid && styles.sendDisabled]}
+              style={[styles.confirmQuantity, !customValid && styles.sendDisabled]}
             >
-              <Text style={room?.channel ? styles.channelConfirmText : styles.retry}>确定</Text>
+              <Text style={styles.confirmQuantityText}>确认</Text>
             </Pressable>
           </View>
         </View>
@@ -790,17 +820,12 @@ function PrivateGiftPanel({
 }
 
 const styles = StyleSheet.create({
-  sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, backgroundColor: colors.surface, flexShrink: 1 },
-  roomSheet: {
-    borderTopLeftRadius: 32, borderTopRightRadius: 32, backgroundColor: "rgba(37,37,42,0.89)",
-    borderTopWidth: 1, borderTopColor: "#FFFFFF33",
-  },
-  channelSheet: { backgroundColor: "#20212AFA" },
+  sheet: { borderTopLeftRadius: 32, borderTopRightRadius: 32, backgroundColor: colors.surface, flexShrink: 1 },
+  roomSheet: { backgroundColor: "transparent" },
   roomText: { color: "#FFFFFF" },
-  roomMuted: { color: "#A6A6AD" },
+  roomMuted: { color: "#FFFFFF99" },
   roomActiveTab: { color: "#FFFFFF", fontWeight: "500" },
-  roomFooter: { backgroundColor: "#25252AE6" },
-  roomQuantityMenu: { backgroundColor: "#34343C", borderColor: "#FFFFFF26" },
+  roomQuantityMenu: { backgroundColor: "transparent" },
   header: { paddingTop: 12, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   tabsScroll: { flex: 1 },
   tabs: { flexDirection: "row", gap: 20 },
@@ -809,45 +834,44 @@ const styles = StyleSheet.create({
   activeTab: { color: colors.text, fontWeight: "500" },
   tabUnderline: { position: "absolute", bottom: 3, height: 3, width: 12, borderRadius: 2, backgroundColor: colors.brand },
   wallet: { flexShrink: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4 },
-  balance: { color: colors.text, fontSize: 16, lineHeight: 22, fontVariant: ["tabular-nums"] },
+  balance: { color: colors.text, fontSize: 16, lineHeight: 24, fontVariant: ["tabular-nums"] },
   balanceDiamond: { width: 12, height: 12 },
   recharge: { paddingVertical: 8, paddingLeft: 4, flexDirection: "row", alignItems: "center", gap: 2 },
   rechargeText: { fontSize: 14, lineHeight: 22, fontWeight: "500", color: colors.brand },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10 },
   emptyText: { fontSize: 14, color: colors.textSecondary },
   retry: { fontSize: 14, color: colors.brand },
-  grid: { paddingHorizontal: 14 },
-  cell: { width: "25%", paddingHorizontal: 2, paddingBottom: 4 },
-  gift: { height: 94, borderRadius: 10, borderWidth: 1, borderColor: "transparent", alignItems: "center", justifyContent: "center", paddingHorizontal: 4, gap: 2 },
-  selectedGift: { borderColor: colors.brand },
+  grid: { paddingHorizontal: 15.5, paddingTop: 8, paddingBottom: 16 },
+  cell: { width: "25%", paddingHorizontal: 0.5 },
+  gift: { height: 96, borderRadius: 9, borderWidth: 1.4, borderColor: "transparent", alignItems: "center", justifyContent: "center", paddingHorizontal: 4, gap: 4 },
+  selectedGift: { borderColor: "#FF1F69" },
   lockedGift: { opacity: 0.5 },
   exclusiveTag: { position: "absolute", right: 2, top: 3, color: "#F7DFAB", fontSize: 9, lineHeight: 13 },
   giftImage: { width: 46, height: 46 },
+  giftCaption: { alignItems: "center", width: "100%" },
   missingImage: { height: 46, alignItems: "center", justifyContent: "center" },
   giftName: { maxWidth: "100%", fontSize: 12, lineHeight: 18, fontWeight: "400", color: colors.text },
   price: { flexDirection: "row", alignItems: "center", gap: 2 },
   priceText: { flexShrink: 1, fontSize: 10, lineHeight: 14, fontWeight: "500", color: colors.textSecondary },
   priceDiamond: { width: 8, height: 8 },
-  footer: { minHeight: 48, paddingTop: 8, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  footer: { minHeight: 44, paddingTop: 8, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
   total: { flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 5 },
-  totalLabel: { color: colors.textSecondary, fontSize: 14 },
-  totalValue: { flexShrink: 1, color: colors.brand, fontSize: 19, lineHeight: 26, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  totalLabel: { color: colors.textSecondary, fontSize: 14, lineHeight: 22 },
+  totalValue: { flexShrink: 1, color: colors.brand, fontSize: 20, lineHeight: 24, ...getDDinProStyle(600), fontVariant: ["tabular-nums"] },
   totalDiamond: { width: 14, height: 14 },
   controls: { height: 36, flexDirection: "row", borderRadius: 18, borderWidth: 1, borderColor: colors.brand, overflow: "hidden" },
-  quantity: { minWidth: 80, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 14, paddingHorizontal: 12 },
-  quantityText: { fontSize: 14, lineHeight: 22, fontWeight: "500", color: colors.text },
+  quantity: { width: 81, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingLeft: 15, paddingRight: 12 },
+  quantityValue: { flex: 1, textAlign: "center", fontSize: 16, lineHeight: 24, fontWeight: "500", color: colors.text },
+  quantityArrowOpen: { transform: [{ rotate: "180deg" }] },
+  quantityText: { fontSize: 14, lineHeight: 22, fontWeight: "400", color: colors.text },
   send: { minWidth: 76, alignItems: "center", justifyContent: "center", paddingHorizontal: 12, backgroundColor: colors.brand },
   sendDisabled: { opacity: 0.5 },
   sendText: { color: colors.surface, fontSize: 14, lineHeight: 22, fontWeight: "500" },
-  quantityMenu: { position: "absolute", right: 16, bottom: 57, width: 126, maxHeight: 238, borderRadius: 12, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, backgroundColor: colors.surface, boxShadow: "0 4px 16px #0000001a", overflow: "hidden" },
-  quantityOption: { minHeight: 38, alignItems: "center", justifyContent: "center" },
-  channelQuantityMenu: { width: 148 },
-  channelQuantityOption: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 16 },
-  customMenu: { alignSelf: "flex-end", width: 188, marginRight: 16, borderRadius: 12, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, backgroundColor: colors.surface },
-  channelCustomMenu: { alignSelf: "stretch", width: "auto", marginRight: 0, borderRadius: 0, backgroundColor: "#FFF" },
-  customRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12 },
-  customInput: { flex: 1, height: 44, color: colors.text, fontSize: 16 },
-  confirmQuantity: { minHeight: 44, justifyContent: "center", paddingLeft: 12 },
-  channelConfirmQuantity: { minHeight: 26, paddingHorizontal: 12, borderRadius: 13, backgroundColor: colors.brand },
-  channelConfirmText: { color: "#FFF", fontSize: 12, fontWeight: "500" },
+  quantityMenu: { position: "absolute", right: 16, width: 148, maxHeight: 244, paddingVertical: 8, borderRadius: 16, backgroundColor: colors.surface, boxShadow: "0px 4px 30px rgba(0,0,0,0.15)", overflow: "hidden" },
+  quantityOption: { minHeight: 38, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 8 },
+  customMenu: { position: "absolute", left: 0, right: 0, backgroundColor: "#FFFFFF", borderTopWidth: 0.5, borderTopColor: "#EBEBEB" },
+  customRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 8, gap: 12 },
+  customInput: { flex: 1, height: 40, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: "#F7F7F7", color: colors.text, fontSize: 14, lineHeight: 22 },
+  confirmQuantity: { minHeight: 24, minWidth: 48, alignItems: "center", justifyContent: "center", paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.brand },
+  confirmQuantityText: { color: "#FFFFFF", fontSize: 12, lineHeight: 18 },
 });

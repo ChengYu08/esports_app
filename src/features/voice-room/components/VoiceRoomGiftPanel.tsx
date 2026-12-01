@@ -1,7 +1,7 @@
 import { Couch24Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
 import { useEffect, useMemo, useState, type ComponentProps, type Ref, type ReactNode } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { GiftRecipientLeftPrompt } from "@/features/gift/components/GiftRecipientLeftPrompt";
 import { PrivateGiftSheet, type PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
@@ -10,7 +10,7 @@ import { colors } from "@/shared/theme/tokens";
 
 const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
 
-type VoiceRoomGiftPanelProps = Pick<ComponentProps<typeof PrivateGiftSheet>, "active" | "token" | "onClose" | "onRecharge"> & {
+type VoiceRoomGiftPanelProps = Pick<ComponentProps<typeof PrivateGiftSheet>, "active" | "token" | "onClose" | "onRecharge" | "blurTarget"> & {
   ref?: Ref<PrivateGiftSheetHandle>;
   giftOriginRef?: Ref<View>;
   roomId: string;
@@ -25,7 +25,7 @@ type VoiceRoomGiftPanelProps = Pick<ComponentProps<typeof PrivateGiftSheet>, "ac
 };
 
 export function VoiceRoomGiftPanel({
-  ref, giftOriginRef, roomId, roomVersion, sender, members, initialRecipientId, bottomInset, active, token, onClose, onRecharge, onSendStart, onSent, onPrepare,
+  ref, giftOriginRef, roomId, roomVersion, sender, members, initialRecipientId, bottomInset, blurTarget, active, token, onClose, onRecharge, onSendStart, onSent, onPrepare,
 }: VoiceRoomGiftPanelProps) {
   const recipients = useMemo(() => {
     const unique = new Map<string, RoomGiftRecipient>();
@@ -105,7 +105,7 @@ export function VoiceRoomGiftPanel({
   );
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.keyboardAvoider}>
+    <View style={styles.panel}>
       <PrivateGiftSheet
         ref={ref}
         active={active && !memberLeft && !hasDepartedRecipient}
@@ -114,10 +114,11 @@ export function VoiceRoomGiftPanel({
         senderName={sender.nickname}
         onClose={onClose}
         onRecharge={onRecharge}
+        blurTarget={blurTarget}
         room={{ roomId, roomVersion, source: initialRecipientId ? "ROOM_MEMBER_CARD" : "ROOM_BAR", senderAvatar: sender.avatar, recipients: selected, recipientBar, bottomInset, giftOriginRef, onSendStart, onSent, onPrepare, onRecipientsLeft: handleRecipientsLeft }}
       />
       <GiftRecipientLeftPrompt visible={active && memberLeft} onDismiss={() => setMemberLeft(false)} />
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -135,7 +136,7 @@ function RecipientOption({
 }
 
 const styles = StyleSheet.create({
-  keyboardAvoider: { flexShrink: 1 },
+  panel: { position: "absolute", left: 0, right: 0, bottom: 0 },
   recipientBar: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#FFFFFF26" },
   recipientList: { paddingHorizontal: 16, paddingVertical: 12, alignItems: "center", gap: 7 },
   option: { width: 50, alignItems: "center", height: 42 },

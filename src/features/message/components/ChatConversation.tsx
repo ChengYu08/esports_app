@@ -1099,23 +1099,26 @@ export function ChatConversation({
       ) : null}
 
       {canSendGift && accessToken && userId ? (
-        <PrivateGiftSheet
-          key={`${userId}:${conversationId}`}
-          ref={giftSheetRef}
-          visible={giftPanelVisible}
-          active={giftForeground}
-          token={accessToken}
-          senderId={userId}
-          senderName={myNickname || "我"}
-          receiverId={conversationId}
-          receiverName={conversationBaseTitle}
-          source={giftSource}
-          onClose={closeGift}
-          onRecharge={openGiftRecharge}
-          onSent={handleGiftSent}
-          onHoldOrderStart={deferGiftEchoes}
-          onPrepare={prepareGift}
-        />
+        <View pointerEvents="box-none" style={styles.giftPanel}>
+          <PrivateGiftSheet
+            key={`${userId}:${conversationId}`}
+            ref={giftSheetRef}
+            visible={giftPanelVisible}
+            active={giftForeground}
+            token={accessToken}
+            senderId={userId}
+            senderName={myNickname || "我"}
+            receiverId={conversationId}
+            receiverName={conversationBaseTitle}
+            source={giftSource}
+            bottomInset={bottomInset}
+            onClose={closeGift}
+            onRecharge={openGiftRecharge}
+            onSent={handleGiftSent}
+            onHoldOrderStart={deferGiftEchoes}
+            onPrepare={prepareGift}
+          />
+        </View>
       ) : null}
       {!isSystemConversation ? (
         <ChatComposer
@@ -1314,6 +1317,7 @@ export function ChatConversation({
 
   return (
     <KeyboardAvoidingView
+      enabled={!giftPanelVisible}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       keyboardVerticalOffset={0}
       style={styles.screen}
@@ -1918,6 +1922,7 @@ const ChatBubble = memo(function ChatBubble({
 });
 
 const styles = StyleSheet.create({
+  giftPanel: { position: "absolute", bottom: 0, left: 0, right: 0, zIndex: 20 },
   screen: { flex: 1, backgroundColor: "#F7F7F7" },
   // 弹窗模式底色按设计稿 Gray-03 #F5F6F7
   screenSheet: { backgroundColor: "#F5F6F7" },
