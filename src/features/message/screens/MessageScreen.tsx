@@ -256,7 +256,8 @@ export default function MessageScreen() {
         <FlatList
           contentContainerStyle={listContentStyle}
           data={items}
-          ListHeaderComponent={conversationError ? (
+          // 33301 需要服务端开通权限，用户在 App 内重试无法解决，因此不展示顶部重试提示。
+          ListHeaderComponent={conversationError && !conversationError.endsWith("（33301）") ? (
             <Pressable accessibilityRole="button" onPress={handleRetry} style={styles.syncRetry}>
               <Text style={styles.syncRetryText}>历史会话恢复未完成，点击重试</Text>
             </Pressable>
