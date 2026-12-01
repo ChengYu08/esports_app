@@ -517,11 +517,46 @@ it("按接口分类顺序展示，已打开面板中的下架礼物会被拦截�
   expect(ids()).toEqual(["9"]);
   await press("礼物");
   await press("赠送礼物");
-  expect(renderer!.root.findByType(AppPrompt).props.message).toContain("已下架");
+  expect(renderer!.root.findByType(AppPrompt).props).toMatchObject({
+    visible: true, title: "送礼失败", message: "当前礼物不支持购买", confirmText: "知道了",
+  });
   expect(refetchShop).toHaveBeenCalledOnce();
   expect(ids()).toEqual(["15"]);
   expect(button("赠送礼物").props.disabled).toBe(true);
   expect(props.onSent).not.toHaveBeenCalled();
+  await act(async () => { renderer!.root.findByType(AppPrompt).props.onConfirm(); });
+  expect(renderer!.root.findByType(AppPrompt).props.visible).toBe(false);
+  expect(refetchShop).toHaveBeenCalledOnce();
+});
+
+it.each([["语聊房", false], ["频道房", true]] as const)("%s连送礼物不可购买时提示送礼失败、停止连送且只刷新一次", async (_label, channel) => {
+  vi.useFakeTimers();
+  useRoomCatalog();
+  const { GiftSendRejectedError } = await import("../gift.api");
+  sendRoom.mockRejectedValueOnce(new GiftSendRejectedError("该礼物当前未在此商店展示", true));
+  refetchShop.mockImplementation(() => {
+    catalog.data = { ...catalog.data, categories: catalog.data.categories.map((category) => ({
+      ...category, gifts: category.gifts.filter(({ giftId }) => giftId !== "102"),
+    })) };
+  });
+  const cancelPreview = vi.fn();
+  await act(async () => { renderer = create(roomSheet(true, roomRecipients, () => cancelPreview, channel)); });
+  await act(async () => { await giftTile("102").onLongPress(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(renderer!.root.findByType(AppPrompt).props).toMatchObject({
+    visible: true, title: "送礼失败", message: "当前礼物不支持购买", confirmText: "知道了",
+  });
+  expect(refetchShop).toHaveBeenCalledOnce();
+  expect(sendRoom).toHaveBeenCalledOnce();
+  expect(cancelPreview).toHaveBeenCalledOnce();
+  expect(props.onSent).not.toHaveBeenCalled();
+  expect(renderer!.root.findByType(ListHost).props.data.map(({ giftId }: { giftId: string }) => giftId)).toEqual(["101"]);
+  expect(button("赠送礼物").props.disabled).toBe(true);
+  await act(async () => { renderer!.root.findByType(AppPrompt).props.onConfirm(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(renderer!.root.findByType(AppPrompt).props.visible).toBe(false);
+  expect(refetchShop).toHaveBeenCalledOnce();
+  expect(sendRoom).toHaveBeenCalledOnce();
 });
 
 it("充值返回后保留所选分类、礼物和数量，并且只在手动点击时送出", async () => {

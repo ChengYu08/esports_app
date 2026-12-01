@@ -12,11 +12,13 @@ import { showToast } from "@/shared/ui/app-toast";
 import { fetchGiftShop, fetchGiftWallet, GIFT_WALLET_QUERY, GiftSendRejectedError, MAX_GIFT_QUANTITY, roomGiftMessageId, sendGift, sendPrivateGift, type RoomGiftOrder, type RoomGiftRecipient, type ShopGift } from "../gift.api";
 import { preloadSvgaGift } from "../svga-gift-cache";
 import { useChannelGiftBurst } from "../use-channel-gift-burst";
+import { GiftTagImage } from "./GiftTagImage";
 
 const diamondIcon = require("../../../../assets/mine/star-recharge-diamond.png");
 const ROOM_GIFT_LONG_PRESS_MS = 450;
 const ROOM_GIFT_REPEAT_MS = 500;
 const GIFT_TILE_REPEAT_MS = 1000;
+const GIFT_UNAVAILABLE_PROMPT = { title: "送礼失败", message: "当前礼物不支持购买" };
 
 export type PrivateGiftSheetHandle = { dismiss: () => void };
 type PendingGiftRequest = { requestNo: string; holdId?: string };
@@ -109,7 +111,7 @@ function PrivateGiftPanel({
   const [quantityKeyboardInset, setQuantityKeyboardInset] = useState(0);
   const panelRef = useRef<View>(null);
   const keyboardTopRef = useRef<number | null>(null);
-  const [prompt, setPrompt] = useState<{ message: string; recharge?: boolean } | null>(null);
+  const [prompt, setPrompt] = useState<{ title?: string; message: string; recharge?: boolean } | null>(null);
   const sendingRef = useRef(false);
   const roomGiftPress = useRef<"tap" | "holding" | "held">("tap");
   const tileHold = useRef<{ id: string; giftId: string; recipientKey: string; remainingBalance: number } | null>(null);
@@ -196,9 +198,9 @@ function PrivateGiftPanel({
         setPrompt({ message: "收礼人已离开房间，请重新选择赠送对象" });
       }
     },
-    notify: (message, recharge) => {
+    notify: (message, recharge, giftUnavailable) => {
       stopRepeating();
-      setPrompt({ message, recharge });
+      setPrompt(giftUnavailable ? GIFT_UNAVAILABLE_PROMPT : { message, recharge });
     },
     unavailable: (id) => {
       setGiftId(id);
@@ -427,7 +429,7 @@ function PrivateGiftPanel({
           stopRepeating();
           room.onRecipientsLeft?.(error.leftRecipientIds);
         } else if (canShowRoomResult() && (!fromHold || hold || !error.insufficientBalance)) {
-          setPrompt({ message: error.message, recharge: error.insufficientBalance });
+          setPrompt(error.giftUnavailable ? GIFT_UNAVAILABLE_PROMPT : { message: error.message, recharge: error.insufficientBalance });
         }
         if (error.giftUnavailable) {
           setGiftId(sendingGift.giftId);
@@ -661,7 +663,7 @@ function PrivateGiftPanel({
                       )}
                     </View>
                     {item.tagImageUrl ? (
-                      <CachedImage contentFit="contain" source={{ uri: item.tagImageUrl }} style={styles.tag} />
+                      <GiftTagImage uri={item.tagImageUrl} />
                     ) : null}
                     {item.memberExclusiveLabel ? <Text style={styles.exclusiveTag}>{item.memberExclusiveLabel}</Text> : null}
                     <Text numberOfLines={1} style={[styles.giftName, room && styles.roomText]}>{item.name}</Text>
@@ -776,7 +778,7 @@ function PrivateGiftPanel({
       ) : null}
       <AppPrompt
         visible={Boolean(prompt)}
-        title={prompt?.recharge ? "余额不足" : "提示"}
+        title={prompt?.title ?? (prompt?.recharge ? "余额不足" : "提示")}
         message={prompt?.message ?? ""}
         confirmText={prompt?.recharge ? "去充值" : "知道了"}
         cancelText={prompt?.recharge ? "取消" : undefined}
@@ -822,7 +824,6 @@ const styles = StyleSheet.create({
   exclusiveTag: { position: "absolute", right: 2, top: 3, color: "#F7DFAB", fontSize: 9, lineHeight: 13 },
   giftImage: { width: 46, height: 46 },
   missingImage: { height: 46, alignItems: "center", justifyContent: "center" },
-  tag: { position: "absolute", right: 3, top: 3, width: 28, height: 13 },
   giftName: { maxWidth: "100%", fontSize: 12, lineHeight: 18, fontWeight: "400", color: colors.text },
   price: { flexDirection: "row", alignItems: "center", gap: 2 },
   priceText: { flexShrink: 1, fontSize: 10, lineHeight: 14, fontWeight: "500", color: colors.textSecondary },

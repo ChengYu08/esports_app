@@ -12,7 +12,7 @@ type Options = {
   onSent?: (order: RoomGiftOrder) => void;
   onPendingOrders?: (orders: RoomGiftOrder[]) => void;
   onRecipientsLeft?: (userIds: string[]) => void;
-  notify: (message: string, recharge?: boolean) => void;
+  notify: (message: string, recharge?: boolean, giftUnavailable?: boolean) => void;
   refresh: () => Promise<number | undefined>;
   unavailable: (giftId: string) => void;
 };
@@ -68,7 +68,7 @@ export function useChannelGiftBurst(options: Options) {
             if (error.leftRecipientIds.length && latest.current.onRecipientsLeft) {
               latest.current.onRecipientsLeft?.(error.leftRecipientIds);
             } else {
-              latest.current.notify(error.message, error.insufficientBalance);
+              latest.current.notify(error.message, error.insufficientBalance, error.giftUnavailable);
             }
             if (error.giftUnavailable) {
               latest.current.unavailable(batch.gift.giftId);
