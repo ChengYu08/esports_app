@@ -36,7 +36,7 @@ export function GiftAnimation({ gift, playbackId, active = true, onStarted, onFi
       playbackId={playbackId}
       active={active}
       viewport={viewports[gift.animationSize ?? "SMALL"] ?? viewports.SMALL}
-      fillViewport={scene === "private-chat" && gift.animationSize === "LARGE"}
+      fillViewport={scene === "private-chat" && (gift.animationSize === "MEDIUM" || gift.animationSize === "LARGE")}
       onStarted={onStarted}
       onFinished={onFinished}
     />

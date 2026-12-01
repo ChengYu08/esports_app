@@ -3,17 +3,9 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RoomGiftOrder } from "./gift.api";
+import { cacheReceivedRoomGift, clearRoomGiftCache } from "./room-gift-cache";
+import { parseRoomGiftMessage } from "./room-gift-message";
 import { useRoomGifts } from "./use-room-gifts";
-
-const { listeners } = vi.hoisted(() => ({
-  listeners: new Set<(target: string, message: unknown) => void>(),
-}));
-vi.mock("@/features/message/rongcloud-im", () => ({
-  subscribeRongChatRoomMessages: (listener: (target: string, message: unknown) => void) => {
-    listeners.add(listener);
-    return () => { listeners.delete(listener); };
-  },
-}));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let renderer: ReactTestRenderer | undefined;
@@ -42,7 +34,10 @@ function receive(gift: RoomGiftOrder, roomId = "room-a") {
       quantity: gift.quantity, mergedQuantity: gift.quantity, sentAt: new Date(gift.sentAt).toISOString(),
     },
   };
-  listeners.forEach((listener) => listener(roomId, message));
+  const parsed = parseRoomGiftMessage(message, roomId);
+  if (parsed) {
+    cacheReceivedRoomGift(roomId, parsed);
+  }
 }
 
 beforeEach(async () => {
@@ -55,11 +50,72 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => { renderer?.unmount(); });
   renderer = undefined;
-  listeners.clear();
+  clearRoomGiftCache("room-a");
+  clearRoomGiftCache("room-b");
   vi.useRealTimers();
 });
 
 describe("房间礼物订单和公屏提示", () => {
+  it("最小化后从浮窗返回保留送礼记录，不重播历史礼物或重复累计回声", async () => {
+    const first = order("before-minimize");
+    act(() => { api.acceptGift(first); });
+    await act(async () => { renderer?.unmount(); });
+    await act(async () => { renderer = create(<Harness />); });
+
+    expect(api.orders).toEqual([first]);
+    expect(api.notices).toMatchObject([{ id: first.id, quantity: 1 }]);
+    expect(onGift).toHaveBeenCalledTimes(1);
+    act(() => { receive(first); });
+    expect(api.orders).toEqual([first]);
+    expect(onGift).toHaveBeenCalledTimes(1);
+  });
+
+  it("最小化期间收到的礼物保留记录，返回后仅新礼物触发动画", async () => {
+    act(() => { receive(order("before")); });
+    await act(async () => { renderer?.unmount(); });
+    vi.advanceTimersByTime(1000);
+    receive(order("while-minimized"));
+    expect(onGift).toHaveBeenCalledTimes(1);
+    await act(async () => { renderer = create(<Harness />); });
+
+    expect(api.orders.map(({ id }) => id)).toEqual(["before", "while-minimized"]);
+    expect(api.notices).toMatchObject([{ id: "before", quantity: 2 }]);
+    expect(onGift).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(4000);
+    act(() => { receive(order("after-return")); });
+    expect(api.notices).toMatchObject([{ id: "before", quantity: 2 }, { id: "after-return", quantity: 1 }]);
+    expect(onGift).toHaveBeenCalledTimes(2);
+  });
+
+  it("页面卸载后的送礼回执仍保存，但真正退房后旧回执不能污染新会话", async () => {
+    const accept = api.acceptGift;
+    await act(async () => { renderer?.unmount(); });
+    accept(order("late-confirmed"));
+    await act(async () => { renderer = create(<Harness />); });
+    expect(api.orders.map(({ id }) => id)).toEqual(["late-confirmed"]);
+    expect(onGift).not.toHaveBeenCalled();
+
+    await act(async () => { renderer?.unmount(); });
+    clearRoomGiftCache("room-a");
+    await act(async () => { renderer = create(<Harness />); });
+    act(() => { accept(order("stale-confirmed")); });
+    expect(api.orders).toEqual([]);
+    act(() => { api.acceptGift(order("new-session")); });
+    expect(api.orders.map(({ id }) => id)).toEqual(["new-session"]);
+    expect(onGift).toHaveBeenCalledTimes(1);
+  });
+
+  it("入房初期先到达的礼物能恢复，频道房使用独立会话并同样支持浮窗返回", async () => {
+    receive(order("early"), "room-b");
+    await act(async () => { renderer?.update(<Harness roomKey="channel:room-b:0" chatroomId="room-b" />); });
+    expect(api.orders.map(({ id }) => id)).toEqual(["early"]);
+    expect(onGift).not.toHaveBeenCalled();
+    await act(async () => { renderer?.unmount(); });
+    await act(async () => { renderer = create(<Harness roomKey="channel:room-b:0" chatroomId="room-b" />); });
+    expect(api.orders.map(({ id }) => id)).toEqual(["early"]);
+    expect(onGift).not.toHaveBeenCalled();
+  });
+
   it.each(["local-first", "im-first"])("%s：接口确认和 IM 回声不重复计数或播放", (delivery) => {
     for (let count = 1; count <= 3; count += 1) {
       vi.advanceTimersByTime(1000);
@@ -86,7 +142,7 @@ describe("房间礼物订单和公屏提示", () => {
     const first = order("a");
     act(() => {
       receive(first, "room-b");
-      listeners.forEach((listener) => listener("room-a", { invalid: true }));
+      expect(parseRoomGiftMessage({ invalid: true }, "room-a")).toBeNull();
       receive(first);
     });
     vi.advanceTimersByTime(1000);
@@ -119,17 +175,24 @@ describe("房间礼物订单和公屏提示", () => {
     await act(async () => { renderer?.update(<Harness roomKey="" />); });
     act(() => { api.acceptGift(order("b")); });
     expect(api.notices).toEqual([]);
-    expect(listeners.size).toBe(0);
+    act(() => { receive(order("after-hidden"), "room-b"); });
+    expect(api.orders).toEqual([]);
     expect(onGift).toHaveBeenCalledTimes(3);
   });
 
-  it("长按超过八十单后计数不会因原始订单裁剪回退，动效仍逐单触发", () => {
+  it("长按超过八十单后计数不会因裁剪或浮窗返回回退，动效仍逐单触发", async () => {
     for (let index = 0; index < 85; index += 1) {
       vi.advanceTimersByTime(1000);
       act(() => { api.acceptGift(order(String(index))); });
     }
     expect(api.orders).toHaveLength(80);
     expect(api.orders[0].id).toBe("5");
+    expect(api.notices).toMatchObject([{ id: "0", quantity: 85 }]);
+    expect(onGift).toHaveBeenCalledTimes(85);
+    await act(async () => { renderer?.unmount(); });
+    await act(async () => { renderer = create(<Harness />); });
+    act(() => { receive(order("0")); });
+    expect(api.orders).toHaveLength(80);
     expect(api.notices).toMatchObject([{ id: "0", quantity: 85 }]);
     expect(onGift).toHaveBeenCalledTimes(85);
   });

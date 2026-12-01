@@ -244,7 +244,7 @@ export function createSvgaGiftDocument(data: string, sourceType: "base64" | "fil
         // 选礼阶段只解析素材；实际赠送通过批次 ID 启动，连送复用同一个播放器。
         window.__giftPlayback = {
           setPresentation(fillViewport) {
-            // 私聊大礼物铺满消息区，保留比例并居中裁切；其余规格仍完整放入。
+            // 私聊中、大规格铺满各自画布，保留比例并居中裁切；其余规格仍完整放入。
             document.getElementById('stage').classList.toggle('gift-fill', Boolean(fillViewport));
             player.setContentMode(fillViewport ? 'AspectFill' : 'AspectFit');
           },

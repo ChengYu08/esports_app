@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
-import { useEffect, useState } from "react";
-import { Animated, Easing, StyleSheet, Text, View, useWindowDimensions, type LayoutRectangle } from "react-native";
+import { useEffect, useEffectEvent, useState } from "react";
+import { Animated, Easing, StyleSheet, Text, View, type LayoutRectangle } from "react-native";
 
 import { GIFT_BUBBLE_MS, GIFT_COMBO_MS, type ChannelGiftCombo, type ChannelGiftNotice } from "../channel-gift-feedback";
 import { ChannelGiftComboBanner } from "./ChannelGiftComboBanner";
@@ -31,7 +31,7 @@ function GiftLine({ notice, variant }: { notice: ChannelGiftNotice; variant: "no
 }
 
 export function ChannelGiftFeedEffects({
-  bubbles, combos, latestGiftAt, comboTop = 4, feedLayout, panelVisible = false,
+  bubbles, combos, latestGiftAt, comboTop = 4, feedLayout, panelVisible = false, onBubbleFinished,
 }: {
   bubbles: ChannelGiftNotice[];
   combos: ChannelGiftCombo[];
@@ -39,13 +39,15 @@ export function ChannelGiftFeedEffects({
   comboTop?: number;
   feedLayout: Pick<LayoutRectangle, "y" | "height">;
   panelVisible?: boolean;
+  onBubbleFinished: (id: string) => void;
 }) {
+  const [viewportWidth, setViewportWidth] = useState(0);
   const [tick, setTick] = useState(() => Date.now());
   const now = Math.max(tick, latestGiftAt);
-  const visibleBubbles = bubbles.filter(({ sentAt }) => now < sentAt + GIFT_BUBBLE_MS).slice(-3);
+  // 气泡由实际动画结束回调移除，新消息排在后面，不能挤掉正在播放的气泡。
+  const visibleBubbles = bubbles.slice(0, 3);
   const visibleCombos = combos.filter(({ updatedAt }) => now < updatedAt + GIFT_COMBO_MS).slice(0, 3);
   const deadline = Math.min(
-    ...visibleBubbles.map(({ sentAt }) => sentAt + GIFT_BUBBLE_MS),
     ...visibleCombos.map(({ updatedAt }) => updatedAt + GIFT_COMBO_MS),
   );
   useEffect(() => {
@@ -69,11 +71,12 @@ export function ChannelGiftFeedEffects({
       accessible={false}
       importantForAccessibility="no-hide-descendants"
       style={[styles.effects, bounds]}
+      onLayout={({ nativeEvent }) => setViewportWidth(nativeEvent.layout.width)}
     >
       <View testID="channel-gift-effects-stack" style={[styles.stack, panelVisible ? styles.stackBottom : styles.stackTop]}>
         {bubbleHeight > 0 ? (
           <View style={{ height: bubbleHeight }}>
-            {visibleBubbles.map((notice, index) => <ScrollingGiftBubble key={notice.id} notice={notice} row={index} />)}
+            {viewportWidth > 0 ? visibleBubbles.map((notice, index) => <ScrollingGiftBubble key={notice.id} notice={notice} row={index} viewportWidth={viewportWidth} onFinished={onBubbleFinished} />) : null}
           </View>
         ) : null}
         {visibleCombos.length > 0 ? (
@@ -86,24 +89,36 @@ export function ChannelGiftFeedEffects({
   );
 }
 
-function ScrollingGiftBubble({ notice, row }: { notice: ChannelGiftNotice; row: number }) {
-  const { width } = useWindowDimensions();
+function ScrollingGiftBubble({ notice, row, viewportWidth, onFinished }: {
+  notice: ChannelGiftNotice; row: number; viewportWidth: number; onFinished: (id: string) => void;
+}) {
+  const [bubbleWidth, setBubbleWidth] = useState(0);
   const [progress] = useState(() => new Animated.Value(0));
+  const ready = viewportWidth > 0 && bubbleWidth > 0;
+  const finish = useEffectEvent(() => onFinished(notice.id));
   useEffect(() => {
-    const elapsed = Math.max(0, Date.now() - notice.sentAt);
-    progress.setValue(Math.min(1, elapsed / GIFT_BUBBLE_MS));
+    if (!ready) {
+      return;
+    }
+    // 从首次可播放时开始计满三秒，不扣除接口延迟、时钟偏差或布局等待。
+    progress.setValue(0);
     const animation = Animated.timing(progress, {
-      toValue: 1, duration: Math.max(0, GIFT_BUBBLE_MS - elapsed), easing: Easing.linear, useNativeDriver: true, isInteraction: false,
+      toValue: 1, duration: GIFT_BUBBLE_MS, easing: Easing.linear, useNativeDriver: true, isInteraction: false,
     });
-    animation.start();
+    animation.start(({ finished }) => {
+      if (finished) {
+        finish();
+      }
+    });
     return () => animation.stop();
-  }, [notice.sentAt, progress]);
+  }, [progress, ready]);
   return (
-    <Animated.View testID="channel-gift-bubble" style={[styles.scrolling, {
+    <Animated.View testID="channel-gift-bubble" onLayout={({ nativeEvent }) => setBubbleWidth(nativeEvent.layout.width)} style={[styles.scrolling, {
       top: BUBBLE_TOP + row * BUBBLE_ROW_OFFSET,
-      maxWidth: width - 32,
-      opacity: progress.interpolate({ inputRange: [0, 0.14, 0.9, 1], outputRange: [0, 1, 1, 0] }),
-      transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [-width, width] }) }],
+      maxWidth: Math.max(0, viewportWidth - 32),
+      opacity: ready ? 1 : 0,
+      // 气泡右缘贴着跑道左缘入场，左缘越过跑道右缘后离场，不增加屏外空跑。
+      transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [-bubbleWidth, viewportWidth] }) }],
     }]}>
       <GiftLine notice={notice} variant="bubble" />
     </Animated.View>
@@ -124,6 +139,6 @@ const styles = StyleSheet.create({
   stack: { position: "absolute", left: 0, right: 0 },
   stackTop: { top: 0 },
   stackBottom: { bottom: 4 },
-  scrolling: { position: "absolute", left: 16, minHeight: BUBBLE_HEIGHT, justifyContent: "center", backgroundColor: "#38343BF5", borderRadius: 8, paddingHorizontal: 8 },
+  scrolling: { position: "absolute", left: 0, minHeight: BUBBLE_HEIGHT, justifyContent: "center", backgroundColor: "#38343BF5", borderRadius: 8, paddingHorizontal: 8 },
   combos: { marginHorizontal: 16, gap: 5 },
 });

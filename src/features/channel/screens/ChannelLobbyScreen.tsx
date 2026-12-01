@@ -29,6 +29,7 @@ import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showSuccessToast, showToast } from "@/shared/ui/app-toast";
 import { channelRoomApi, type ChannelRoom } from "../api/channel.api";
 import { getChannelGiftCombos, getChannelGiftFeedback, type ChannelGiftNotice } from "../channel-gift-feedback";
+import { useChannelGiftBubbles } from "../use-channel-gift-bubbles";
 import { mergeChannelGiftRecords } from "../channel-gift-records";
 import { useChannelWindow, type ChannelWindowParams } from "../channel-window";
 import { buildChannelRoomInviteLink } from "../channel-invite";
@@ -300,6 +301,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
   const giftPanelRef = useRef<PrivateGiftSheetHandle>(null);
   const giftOriginRef = useRef<View>(null);
   const { foreground: giftForeground, warmGift: idleGift } = useGiftPreload({ active: isGiftVisible, token: token ?? "", shopType: "ROOM", scopeKey: giftRoomKey });
+  const { bubbles: giftBubbles, receive: receiveGiftBubble, finish: finishGiftBubble } = useChannelGiftBubbles(giftRoomKey, isGiftVisible && giftForeground);
   const giftPreview = useRoomGiftPreview(isGiftVisible && giftRoomKey ? `${giftRoomKey}:${selfUserId}` : "", giftOriginRef);
   const giftButtonRef = useRef<View>(null);
   const giftSeats = useRef(new Map<string, View>());
@@ -338,9 +340,10 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
     setGiftPlayback((queue) => queue.filter(({ order }) => order.id !== id));
   }, []);
   const handleGiftSent = useCallback((order: RoomGiftOrder) => {
+    receiveGiftBubble(order);
     const origin = measureGiftPoint(giftOriginRef.current);
     setGiftPlayback((queue) => queue.some((entry) => entry.order.id === order.id) ? queue : [...queue, { order, origin }]);
-  }, []);
+  }, [receiveGiftBubble]);
   const roomGifts = useRoomGifts(giftRoomKey, room?.rongChatroomId, handleGiftSent);
   const roomGiftOrders = roomGifts.orders;
   const giftFeedback = useMemo(() => getChannelGiftFeedback(roomGiftOrders), [roomGiftOrders]);
@@ -1001,7 +1004,8 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
           {giftRoomKey && isGiftVisible && giftFeedLayout ? (
             <ChannelGiftFeedEffects
               key={`gift-effects:${giftRoomKey}`}
-              bubbles={giftFeedback.bubbles}
+              bubbles={giftBubbles}
+              onBubbleFinished={finishGiftBubble}
               combos={giftCombos}
               comboTop={giftComboTop}
               feedLayout={giftFeedLayout}

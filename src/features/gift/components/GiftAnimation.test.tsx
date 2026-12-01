@@ -23,13 +23,23 @@ const gift = { id: "first", mobileAnimationUrl: "https://example.test/gift.svga"
 
 it.each([
   { scene: "private-chat", size: "LARGE", fill: true },
-  { scene: "private-chat", size: "MEDIUM", fill: false },
+  { scene: "private-chat", size: "MEDIUM", fill: true },
   { scene: "private-chat", size: "SMALL", fill: false },
   { scene: "voice-room", size: "LARGE", fill: false },
+  { scene: "voice-room", size: "MEDIUM", fill: false },
   { scene: "channel-room", size: "LARGE", fill: false },
+  { scene: "channel-room", size: "MEDIUM", fill: false },
 ] as const)("$scene 的 $size 使用铺满策略 $fill，不影响其他场景规格", async ({ scene, size, fill }) => {
   await act(async () => { renderer = create(<GiftAnimation scene={scene} gift={{ ...gift, animationSize: size }} onFinished={vi.fn()} />); });
   expect(renderer.root.findByType(Svga).props.fillViewport).toBe(fill);
+});
+
+it("私聊中尺寸保留设计稿约 76% 的居中画布，素材铺满该画布", async () => {
+  await act(async () => { renderer = create(<GiftAnimation gift={{ ...gift, animationSize: "MEDIUM" }} onFinished={vi.fn()} />); });
+  const views = renderer.root.findAllByType("View" as ElementType);
+  expect(views[0].props.style).toContainEqual(expect.objectContaining({ alignItems: "center", justifyContent: "center", overflow: "hidden" }));
+  expect(views[1].props.style).toContainEqual({ width: "76%", height: "76%" });
+  expect(renderer.root.findByType(Svga).props.fillViewport).toBe(true);
 });
 
 it("同地址的私聊新订单复用播放器，避免每次重新解析大素材", async () => {
