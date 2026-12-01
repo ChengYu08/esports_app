@@ -6,9 +6,10 @@ import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { CouponsListPanel } from "@/features/coupon/components/CouponsListPanel";
 import { requireLogin } from "@/shared/navigation/require-login";
 import { colors } from "@/shared/theme/tokens";
-import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/AsyncStates";
+import { EmptyState, ErrorState, ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { CardPage } from "./CardPage";
@@ -23,52 +24,73 @@ const CLUB_TABS = [
   { id: "owned", label: "已购买" },
 ] as const;
 
+const MINE_L1_TABS = [
+  { id: "coupon", label: "优惠券" },
+  { id: "panxiang", label: "盼享卡" },
+] as const;
+
+type MineL1TabId = (typeof MINE_L1_TABS)[number]["id"];
+
 const CARD_FONTS = {
   [PANXIANG_TITLE_FONT]: require("../../../assets/fonts/AlimamaShuHeiTi-Bold.otf"),
 };
 const CARD_LIST_PADDING = 16;
 
+function resolveMineL1Tab(tab?: string): MineL1TabId {
+  return tab === "panxiang" ? "panxiang" : "coupon";
+}
+
 export default function PanxiangCardScreen() {
-  const { clubId } = useLocalSearchParams<{ clubId?: string }>();
+  const { clubId, tab: tabParam } = useLocalSearchParams<{
+    clubId?: string | string[];
+    tab?: string | string[];
+  }>();
   const focused = useIsFocused();
   const [titleFontLoaded] = useFonts(CARD_FONTS);
   const { width } = useWindowDimensions();
   const cardWidth = width - CARD_LIST_PADDING * 2;
   const insets = useSafeAreaInsets();
   const token = useAuthStore((state) => state.accessToken);
-  const [tab, setTab] = useState<(typeof CLUB_TABS)[number]["id"]>("sale");
+  const [clubTab, setClubTab] = useState<(typeof CLUB_TABS)[number]["id"]>("sale");
   const [action, setAction] = useState<CardAction | null>(null);
   const [introCard, setIntroCard] = useState<PanxiangCard | null>(null);
+  const tabValue = Array.isArray(tabParam) ? tabParam[0] : tabParam;
+  const clubIdValue = Array.isArray(clubId) ? clubId[0] : clubId;
+  const mineL1Tab = resolveMineL1Tab(tabValue);
+  const showingMineCards = !clubIdValue && mineL1Tab === "panxiang";
+  const showingMineCoupons = !clubIdValue && mineL1Tab === "coupon";
+
   const onSale = useQuery({
-    queryKey: [...CARD_QUERY_KEY, "sale", token, clubId],
-    enabled: Boolean(clubId),
-    queryFn: ({ signal }) => panxiangCardApi.onSale(clubId!, token ?? undefined, signal),
+    queryKey: [...CARD_QUERY_KEY, "sale", token, clubIdValue],
+    enabled: Boolean(clubIdValue),
+    queryFn: ({ signal }) => panxiangCardApi.onSale(clubIdValue!, token ?? undefined, signal),
   });
   const owned = useQuery({
-    queryKey: [...CARD_QUERY_KEY, "owned", token, clubId],
-    enabled: Boolean(token && clubId),
-    queryFn: ({ signal }) => panxiangCardApi.owned(clubId!, token!, signal),
+    queryKey: [...CARD_QUERY_KEY, "owned", token, clubIdValue],
+    enabled: Boolean(token && clubIdValue),
+    queryFn: ({ signal }) => panxiangCardApi.owned(clubIdValue!, token!, signal),
   });
   const mine = useInfiniteQuery({
     queryKey: [...CARD_QUERY_KEY, "mine", token],
-    enabled: Boolean(token && !clubId),
+    enabled: Boolean(token && showingMineCards),
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) => panxiangCardApi.myPage(pageParam, token!, signal),
     getNextPageParam: nextCardPage,
   });
 
-  const showingSale = Boolean(clubId && tab === "sale");
-  const query = clubId ? (showingSale ? onSale : owned) : mine;
+  const showingSale = Boolean(clubIdValue && clubTab === "sale");
+  const query = clubIdValue ? (showingSale ? onSale : owned) : mine;
   const activeCards = (owned.data ?? []).filter((card) => card.status === "ACTIVE");
   const activeIds = new Set(activeCards.map((card) => String(card.cardId)));
   const saleCards = (onSale.data ?? []).filter((card) => !activeIds.has(String(card.cardId)));
-  const cards = clubId
+  const cards = clubIdValue
     ? showingSale ? saleCards : activeCards
     : mine.data?.pages.flatMap((page) => page.records) ?? [];
-  const title = clubId ? "盼享卡" : "我的卡券";
+  const title = clubIdValue ? "盼享卡" : "我的卡券";
+  const showCardList = Boolean(clubIdValue) || showingMineCards;
 
   function loadMore() {
-    if (!clubId && mine.hasNextPage && !mine.isFetching) {
+    if (showingMineCards && mine.hasNextPage && !mine.isFetching) {
       return mine.fetchNextPage();
     }
   }
@@ -89,7 +111,7 @@ export default function PanxiangCardScreen() {
   }
 
   function openClub(card: PanxiangCard) {
-    const id = card.clubId ?? clubId;
+    const id = card.clubId ?? clubIdValue;
     if (id) {
       router.navigate({ pathname: "/club/[id]", params: { id: String(id) } });
     }
@@ -103,19 +125,27 @@ export default function PanxiangCardScreen() {
     router.push({ pathname: "/panxiang-card/protocol", params: { kind: "intro" } });
   }
 
+  function setMineL1Tab(id: MineL1TabId) {
+    router.setParams({ tab: id });
+  }
+
   return (
-    <CardPage title={title}>
-      {clubId ? (
+    <CardPage
+      title={title}
+      backgroundColor={clubIdValue ? undefined : "#F2F2F2"}
+      headerBackgroundColor={clubIdValue ? undefined : "#F2F2F2"}
+    >
+      {clubIdValue ? (
         <View style={styles.toolbar}>
           <View accessibilityRole="tablist" style={styles.tabs}>
             {CLUB_TABS.map(({ id, label }) => {
-              const selected = tab === id;
+              const selected = clubTab === id;
               return (
                 <Pressable
                   key={id}
                   accessibilityRole="tab"
                   accessibilityState={{ selected }}
-                  onPress={() => setTab(id)}
+                  onPress={() => setClubTab(id)}
                   style={[styles.tab, selected && styles.selectedTab]}
                 >
                   <Text style={[styles.tabText, selected && styles.selectedTabText]}>{label}</Text>
@@ -128,53 +158,101 @@ export default function PanxiangCardScreen() {
             <Text style={styles.rulesText}>盼享卡说明</Text>
           </Pressable>
         </View>
+      ) : (
+        <View accessibilityRole="tablist" style={styles.mineL1Tabs}>
+          {MINE_L1_TABS.map(({ id, label }) => {
+            const selected = mineL1Tab === id;
+            return (
+              <Pressable
+                key={id}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                hitSlop={4}
+                onPress={() => setMineL1Tab(id)}
+                style={styles.mineL1Tab}
+              >
+                {/* Semibold 占位，避免 Regular/Semibold 切换导致宽度与基线跳动 */}
+                <Text style={[styles.mineL1TabTextMeasure]}>{label}</Text>
+                <Text
+                  style={[
+                    styles.mineL1TabTextPaint,
+                    selected ? styles.mineL1TabTextSelected : styles.mineL1TabTextIdle,
+                  ]}
+                >
+                  {label}
+                </Text>
+                {selected ? <View style={styles.mineL1Indicator} /> : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      {showingMineCoupons ? (
+        <CouponsListPanel active={focused} includeSafeBottom={false} />
       ) : null}
-      <FlatList
-        data={cards}
-        keyExtractor={(card) => String(showingSale ? card.cardId : card.userCardId ?? card.cardId)}
-        contentContainerStyle={[styles.list, cards.length === 0 && styles.emptyList]}
-        refreshing={query.isRefetching && !mine.isFetchingNextPage}
-        onRefresh={token || showingSale ? () => query.refetch() : undefined}
-        onEndReached={loadMore}
-        onEndReachedThreshold={0.35}
-        renderItem={({ item: card }) => (
-          <PanxiangCardFace
-            card={card}
-            availableWidth={cardWidth}
-            variant={showingSale ? "sale" : "owned"}
-            titleFontLoaded={titleFontLoaded}
-            showClub={!clubId}
-            showUse={clubId ? card.status === "ACTIVE" : Boolean(card.clubId) && card.status !== "INVALID"}
-            purchaseDisabled={Boolean(token && !owned.isSuccess)}
-            onIntro={() => setIntroCard(card)}
-            onPurchase={() => openAction("purchase", card)}
-            onRecords={() => openRecords(card)}
-            onRecharge={() => openAction("recharge", card)}
-            onUse={() => openClub(card)}
-          />
-        )}
-        ListEmptyComponent={
-          !token && !showingSale ? (
-            <EmptyState message={clubId ? "登录后查看已购盼享卡" : "登录后查看卡券"} actionLabel="去登录" onAction={requireLogin} />
-          ) : query.isError ? (
-            <ErrorState onRetry={() => query.refetch()} />
-          ) : query.isLoading ? (
-            <LoadingState />
-          ) : (
-            <EmptyState message={showingSale ? "暂无可购买的盼享卡" : "还没有盼享卡"} />
-          )
-        }
-        ListHeaderComponent={showingSale && owned.isError ? <ErrorState message="持卡状态加载失败" onRetry={() => owned.refetch()} /> : null}
-        ListFooterComponent={!clubId && cards.length > 0 ? (
-          <PaginationFooter
-            loading={mine.isFetchingNextPage}
-            hasMore={mine.hasNextPage}
-            pageCount={mine.data?.pages.length}
-            failed={mine.isFetchNextPageError}
-            onRetry={loadMore}
-          />
-        ) : null}
-      />
+      {showCardList ? (
+        <FlatList
+          data={cards}
+          keyExtractor={(card) => String(showingSale ? card.cardId : card.userCardId ?? card.cardId)}
+          contentContainerStyle={[
+            styles.list,
+            cards.length === 0 && styles.emptyList,
+          ]}
+          style={!clubIdValue ? styles.mineList : undefined}
+          refreshing={query.isRefetching && !mine.isFetchingNextPage}
+          onRefresh={token || showingSale ? () => query.refetch() : undefined}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.35}
+          renderItem={({ item: card }) => (
+            <PanxiangCardFace
+              card={card}
+              availableWidth={cardWidth}
+              variant={showingSale ? "sale" : "owned"}
+              titleFontLoaded={titleFontLoaded}
+              showClub={!clubIdValue}
+              showUse={clubIdValue ? card.status === "ACTIVE" : Boolean(card.clubId) && card.status !== "INVALID"}
+              purchaseDisabled={Boolean(token && !owned.isSuccess)}
+              onIntro={() => setIntroCard(card)}
+              onPurchase={() => openAction("purchase", card)}
+              onRecords={() => openRecords(card)}
+              onRecharge={() => openAction("recharge", card)}
+              onUse={() => openClub(card)}
+            />
+          )}
+          ListEmptyComponent={
+            !token && !showingSale ? (
+              <EmptyState
+                message={clubIdValue ? "登录后查看已购盼享卡" : "登录后查看卡券"}
+                actionLabel="去登录"
+                onAction={requireLogin}
+                style={styles.listEmpty}
+              />
+            ) : query.isError ? (
+              <ErrorState onRetry={() => query.refetch()} />
+            ) : query.isLoading ? (
+              <LoadingState />
+            ) : clubIdValue ? (
+              <EmptyState
+                message={showingSale ? "暂无可购买的盼享卡" : "还没有盼享卡"}
+                style={styles.listEmpty}
+              />
+            ) : (
+              // 我的卡券-盼享卡空态：对齐 Figma「这里空无一物～」，列表剩余区居中
+              <ListFallbackState kind="empty" />
+            )
+          }
+          ListHeaderComponent={showingSale && owned.isError ? <ErrorState message="持卡状态加载失败" onRetry={() => owned.refetch()} /> : null}
+          ListFooterComponent={showingMineCards && cards.length > 0 ? (
+            <PaginationFooter
+              loading={mine.isFetchingNextPage}
+              hasMore={mine.hasNextPage}
+              pageCount={mine.data?.pages.length}
+              failed={mine.isFetchNextPageError}
+              onRetry={loadMore}
+            />
+          ) : null}
+        />
+      ) : null}
       {introCard ? (
         <BottomSheet
           visible={focused}
@@ -242,8 +320,62 @@ const styles = StyleSheet.create({
   selectedTabText: { fontWeight: "600", color: colors.text },
   rulesButton: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4 },
   rulesText: { fontSize: 13, color: colors.brand, textDecorationLine: "underline" },
+  // Figma L1 Tabs/normal：灰底、py8、px16、option 间距 24
+  mineL1Tabs: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 24,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: "#F2F2F2",
+  },
+  mineL1Tab: {
+    position: "relative",
+    height: 32,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  mineL1TabTextMeasure: {
+    fontSize: 16,
+    lineHeight: 24,
+    fontWeight: "600",
+    opacity: 0,
+    includeFontPadding: false,
+  },
+  mineL1TabTextPaint: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 4,
+    height: 24,
+    fontSize: 16,
+    lineHeight: 24,
+    textAlign: "center",
+    includeFontPadding: false,
+    textAlignVertical: "center",
+  },
+  mineL1TabTextIdle: {
+    color: "#656566",
+    fontWeight: "400",
+  },
+  mineL1TabTextSelected: {
+    color: "#0D0D0F",
+    fontWeight: "600",
+  },
+  mineL1Indicator: {
+    position: "absolute",
+    bottom: 0,
+    alignSelf: "center",
+    width: 12,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: "#FE1F4C",
+  },
   list: { padding: CARD_LIST_PADDING, gap: 12 },
+  // flex 只加在 FlatList 外层；勿写入 contentContainerStyle，否则有数据时无法滚动
+  mineList: { flex: 1, backgroundColor: "#F2F2F2" },
   emptyList: { flexGrow: 1 },
+  listEmpty: { flexGrow: 1 },
   introSheet: {
     maxHeight: "75%",
     backgroundColor: colors.surface,
