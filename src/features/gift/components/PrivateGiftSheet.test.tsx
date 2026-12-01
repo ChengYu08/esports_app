@@ -51,7 +51,7 @@ vi.mock("@esports/auth", () => ({
 }));
 vi.mock("@fluentui/react-native-icons", () => ({
   Checkmark16Regular: "Icon", ChevronDown16Regular: "Icon", ChevronRight16Regular: "Icon", GiftRegular: "Icon",
-  Couch24Regular: "Icon", Diamond20Filled: "Icon", Dismiss24Regular: "Icon", Gift24Regular: "Icon",
+  Couch24Regular: "Icon", Diamond20Filled: "Icon", Dismiss24Regular: "Icon", Dismiss16Regular: "Icon", Gift24Regular: "Icon",
 }));
 vi.mock("react-native-svg/filter-image", () => ({ FilterImage: "FilterImage" }));
 vi.mock("@tanstack/react-query", () => ({
@@ -102,7 +102,7 @@ vi.mock("react-native", () => ({
     },
   },
 }));
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 44, bottom: 34 }) }));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }) }));
 vi.mock("@/shared/ui/AppPrompt", () => ({ AppPrompt: "Prompt" }));
 vi.mock("@/shared/ui/BottomSheet", () => ({
   BottomSheet: ({ visible, children }: { visible: boolean; children: ReactNode }) => visible ? children : null,
@@ -117,6 +117,7 @@ for (const extension of [".png", ".webp", ".svg", ".ttf"]) {
 }
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const { PrivateGiftSheet } = await import("./PrivateGiftSheet");
+const { GiftRecipientLeftPrompt } = await import("./GiftRecipientLeftPrompt");
 const PressableHost = "Pressable" as unknown as ElementType;
 const TextInputHost = "TextInput" as unknown as ElementType;
 const ListHost = "List" as unknown as ElementType;
@@ -684,7 +685,7 @@ it("语聊房可全麦或单选，按人数计费，送出后保留面板和选�
   expect(send).not.toHaveBeenCalled();
 });
 
-it("语聊房预选成员离房时取消提示，留在送礼面板并可改选", async () => {
+it("语聊房预选成员离房时关闭提示，留在送礼面板并可改选", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("requestAnimationFrame", (callback: () => void) => setTimeout(callback, 16));
   vi.stubGlobal("cancelAnimationFrame", clearTimeout);
@@ -702,9 +703,9 @@ it("语聊房预选成员离房时取消提示，留在送礼面板并可改选"
   await act(async () => { renderer!.update(panel([sender, second])); });
   expect(button("请选择收礼人").props.disabled).toBe(true);
   await act(async () => { await vi.advanceTimersByTimeAsync(16); });
-  const prompt = () => renderer!.root.findAllByType(AppPrompt).find(({ props: item }) => item.title === "成员已离房")!;
+  const prompt = () => renderer!.root.findByType(GiftRecipientLeftPrompt);
   expect(prompt().props.visible).toBe(true);
-  await act(async () => { prompt().props.onCancel(); });
+  await press("关闭送礼失败提示");
   expect(prompt().props.visible).toBe(false);
   expect(props.onClose).not.toHaveBeenCalled();
   await press("小周");
@@ -1214,7 +1215,7 @@ it("频道工具栏只按麦序显示麦上成员，收起再打开保留选择�
   expect(button("赠送数量，当前10")).toBeTruthy();
 });
 
-it("频道资料卡预填成员离房后，取消提示保留面板且重开无旧提示", async () => {
+it("频道资料卡预填成员离房后，系统返回关闭提示保留面板且重开无旧提示", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("requestAnimationFrame", (callback: () => void) => setTimeout(callback, 16));
   vi.stubGlobal("cancelAnimationFrame", clearTimeout);
@@ -1232,10 +1233,10 @@ it("频道资料卡预填成员离房后，取消提示保留面板且重开无�
   expect(button("小菲").props.accessibilityState.checked).toBe(true);
   await act(async () => { renderer!.update(panel([second], [second])); });
   await act(async () => { await vi.advanceTimersByTimeAsync(16); });
-  const prompt = () => renderer!.root.findAllByType(AppPrompt).find(({ props: item }) => item.title === "成员已离房")!;
+  const prompt = () => renderer!.root.findByType(GiftRecipientLeftPrompt);
   expect(prompt().props.visible).toBe(true);
   expect(button("请选择收礼人").props.disabled).toBe(true);
-  await act(async () => { prompt().props.onCancel(); });
+  await act(async () => { prompt().findByType("Modal" as ElementType).props.onRequestClose(); });
   expect(prompt().props.visible).toBe(false);
   expect(props.onClose).not.toHaveBeenCalled();
   await press("小周");
@@ -1272,7 +1273,7 @@ it.each([
   expect(button("请选择收礼人").props.disabled).toBe(true);
   await act(async () => { await vi.advanceTimersByTimeAsync(16); });
   expect(showToast).toHaveBeenCalledExactlyOnceWith("收礼人已下麦，请重新确认赠送对象");
-  const prompt = renderer!.root.findAllByType(AppPrompt).find(({ props: item }) => item.title === "成员已离房");
+  const prompt = renderer!.root.findByType(GiftRecipientLeftPrompt);
   expect(prompt?.props.visible).toBe(false);
   await act(async () => { renderer!.update(panel([mic])); });
   expect(button("小周").props.accessibilityState.checked).toBe(false);
