@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { downloadRongImageMessage } from './rongcloud-im';
 import type { ManagedMessage } from './message-state';
 
+vi.mock('@esports/auth', () => ({ useAuthStore: { getState: () => ({}) } }));
 vi.mock('@/core/logging/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock('@/core/network/api-client', () => ({ ApiError: class ApiError extends Error {} }));
 vi.mock('@/core/config/env', () => ({ getRuntimeConfig: () => ({ env: { rongCloudAppKey: 'test-key' } }) }));

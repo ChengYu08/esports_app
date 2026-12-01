@@ -18,7 +18,7 @@ const MESSAGE_NEAR_BOTTOM_THRESHOLD = 80;
 const WELCOME_NOTICE: VoiceRoomMessage = {
   id: "welcome",
   kind: "notice",
-  text: "欢迎来到盼之电竞，请文明交流，禁止发布辱骂、涉政、暴力、广告、色情低俗等内容，禁止违规私下交易，频道内容采取24小时人工巡查，如有任何违规信息，请及时举报，以防上当受骗！",
+  text: "官方倡导绿色互动，请勿发布违法、低俗暴力、广告等内容，禁止违规私下交易，频道内容采取24小时人工巡查，如有任何违规信息，请及时举报，以防上当受骗！平台倡导理性消费，严禁未成年人打赏！",
   sentAt: 1,
 };
 

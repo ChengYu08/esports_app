@@ -1,5 +1,5 @@
-import { usePathname } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useNavigationContainerRef, usePathname } from "expo-router";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Easing, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { useChannelWindow, type ChannelWindowParams } from "../channel-window";
@@ -15,6 +15,17 @@ const SECONDARY_COVER_DELAY_MS = 400;
 export function ChannelWindowHost() {
   const { mode, params, origin, point, openSeq } = useChannelWindow();
   const pathname = usePathname();
+  const navigation = useNavigationContainerRef();
+  // 同路径 push 只会改变页面实例，pathname 不变；订阅导航状态才能及时让出大厅浮层。
+  const subscribeToNavigation = useCallback((listener: () => void) => navigation.addListener("state", listener), [navigation]);
+  const getRouteKey = useCallback(() => {
+    if (!navigation.isReady()) {
+      return null;
+    }
+    const route = navigation.getCurrentRoute() as { key: string } | undefined;
+    return route?.key ?? null;
+  }, [navigation]);
+  const routeKey = useSyncExternalStore(subscribeToNavigation, getRouteKey, getRouteKey);
   const { width, height } = useWindowDimensions();
   const [mounted, setMounted] = useState<ChannelWindowParams | null>(null);
   const [progress] = useState(() => new Animated.Value(0));
@@ -23,7 +34,7 @@ export function ChannelWindowHost() {
   // 派单二级页、App 内 WebView 等）。栈顶一旦偏离打开时所在的页面，必须隐藏窗口让位给新页面，
   // 否则新页面会被盖在窗口下面（如点发送图片后相册打开在房间下一层）；返回原页面时窗口自动恢复。
   // 注意不能用路由白名单判断：房间还能从私信页等页面打开/恢复，白名单会把这些底页误判成二级页
-  const [basePathname, setBasePathname] = useState<string | null>(null);
+  const [baseRoute, setBaseRoute] = useState<{ pathname: string; key: string | null } | null>(null);
   const prevModeRef = useRef(mode);
   // 已重录锚点的 openSeq:open 是显式打开动作,每次都应以当前路由重录锚点;
   // 否则窗口已 open 时经由二级页(如聊天页)再次点开邀请卡,锚点停留在旧页面,
@@ -32,18 +43,20 @@ export function ChannelWindowHost() {
   useEffect(() => {
     if (mode === "open" && anchoredOpenSeqRef.current !== openSeq) {
       anchoredOpenSeqRef.current = openSeq;
-      setBasePathname(pathname);
+      setBaseRoute({ pathname, key: routeKey });
     }
     // 关闭/最小化时清掉锚点：下次在其他页面打开时第一帧不会被旧锚点误判成二级页
-    if (mode !== "open" && basePathname != null) {
+    if (mode !== "open" && baseRoute != null) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- 锚点随窗口生命周期登记/清理，非渲染派生状态
-      setBasePathname(null);
+      setBaseRoute(null);
     }
     prevModeRef.current = mode;
-  }, [mode, openSeq, pathname, basePathname]);
+  }, [mode, openSeq, pathname, routeKey, baseRoute]);
   // 栈顶偏离锚点 = 房间内发起了跳转：立即停掉窗口交互（转场期间不可再点房间），
   // 但窗口本身延迟 SECONDARY_COVER_DELAY_MS 再隐藏，让新页面先在窗口下面完成转场
-  const routeDiverged = mode === "open" && basePathname != null && pathname !== basePathname;
+  const routeDiverged = mode === "open" && baseRoute != null && (
+    pathname !== baseRoute.pathname || (baseRoute.key != null && routeKey != null && routeKey !== baseRoute.key)
+  );
   const [secondary, setSecondary] = useState(false);
   useEffect(() => {
     if (!routeDiverged) {

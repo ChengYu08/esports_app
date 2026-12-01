@@ -12,6 +12,7 @@ import { initializeRongCloud, subscribeRongChatRoomEntries, subscribeRongCommand
 import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-room.api";
 import { checkVoiceDeviceRelease, checkVoiceOccupancy, confirmVoiceDevice, ensureVoiceDevice } from "@/features/voice-room/voice-room-device";
 import { getCachedVoiceChatMessages, setCachedVoiceChatMessages, subscribeCachedVoiceChatAppends } from "@/features/voice-room/voice-room-message-cache";
+import { createMemberSnapshotEvents } from "@/features/voice-room/member-snapshot-events";
 import { joinVoiceChatRoom, leaveVoiceChatRoom, sendVoiceChatImage, sendVoiceChatMessage, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
 import { applyVoiceRtcRole, getVoiceRtcSnapshot, isVoiceRtcPublishing, joinVoiceRtc, leaveVoiceRtc, muteVoiceRtc, type VoiceRtcCallbacks, type VoiceRtcPublishRole } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from "@/features/voice-room/voice-room-session";
@@ -634,7 +635,9 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       effects.enqueue([String(user.id)]);
     }
     let memberFrames = new Map<string, AvatarFrame | null>();
+    const memberEvents = createMemberSnapshotEvents();
     let refreshing = false;
+    let lastRoomMembers: Awaited<ReturnType<typeof voiceRoomApi.getRoomMembers>>["members"] = [];
     let refreshAgain = false;
     let micRequest: Promise<ChannelMicState> | null = null;
     function loadMic() {
@@ -655,6 +658,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         return true;
       }
       refreshing = true;
+      const requestStartedAt = Date.now();
       try {
         const [snapshot, memberSnapshot, appearanceSnapshot, roles, stats, roomPermissions] = await Promise.all([
           loadMic(),
@@ -664,9 +668,17 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           clubId ? channelRoomApi.stats(clubId).catch(() => null) : Promise.resolve(null),
           channelRoomApi.permissions(roomId, accessToken).catch(() => null),
         ]);
-        const roomMembers = Array.isArray(memberSnapshot?.members) ? memberSnapshot.members.filter((member) => member && typeof member === "object") : [];
+        // 成员接口失败时沿用上次快照，避免把临时拉取失败误判为离房。
+        if (Array.isArray(memberSnapshot?.members)) {
+          lastRoomMembers = memberSnapshot.members.filter((member) => member && typeof member === "object");
+        }
+        const roomMembers = lastRoomMembers;
         // 过滤空 userId：空麦位若带回 null/undefined 会被 String() 变成幽灵成员行
-        const ids = [...new Set([...roomMembers.map((member) => String(member.userId)), ...snapshot.seats.map((seat) => String(seat.userId))])].filter((id) => id && id !== "null" && id !== "undefined");
+        // 成员快照成功时以在房名单为准，旧麦位不能复活已退出用户；失败才沿用上次名单和麦位。
+        const snapshotIds = [...new Set([...roomMembers.map((member) => String(member.userId)),
+          ...(memberSnapshot ? [] : snapshot.seats.map((seat) => String(seat.userId)))])]
+          .filter((id) => id && id !== "null" && id !== "undefined");
+        const ids = memberEvents.apply(snapshotIds, requestStartedAt);
         await useUserProfileStore.getState().hydrateProfiles(ids, accessToken);
         const activeRoom = useVoiceRoomSessionStore.getState().activeRoom;
         if (!active || useAuthStore.getState().accessToken !== accessToken || useAuthStore.getState().user?.id !== user?.id
@@ -690,7 +702,8 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           setPermissions(roomPermissions);
         }
         setPermissionsReady(true);
-        setMembers(ids.map((id) => {
+        // 资料补全也会等待网络，应用时再次重放这期间的成员事件。
+        setMembers(memberEvents.apply(ids, requestStartedAt).map((id) => {
           const member = roomMembers.find((item) => String(item.userId) === id);
           const role = currentRoles[id];
           return { userId: id, nickname: profiles[id]?.nickname || member?.nickname, headImage: profiles[id]?.headImage || member?.avatar, avatarFrame: memberFrames.get(id), badges: appearanceById.get(id)?.badges, roleName: role?.name, roleCode: role?.code, roleWeight: role?.weight ?? 0 };
@@ -738,10 +751,16 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       }
     });
     const stopMembers = subscribeVoiceChatMembers((id, actions) => {
-      if (id === chatroomId) {
-        effects.enqueue(actions.filter((action) => action.actionType === 1 && action.userId && String(action.userId) !== String(user?.id) && action.userId !== "invite").map((action) => String(action.userId)));
-        refresh();
+      if (id !== chatroomId || !active) {
+        return;
       }
+      effects.enqueue(actions.filter((action) => action.actionType === 1 && action.userId && String(action.userId) !== String(user?.id) && action.userId !== "invite").map((action) => String(action.userId)));
+      memberEvents.record(actions);
+      const leftIds = new Set(actions.filter((action) => action.actionType === 2).map((action) => String(action.userId)));
+      if (leftIds.size) {
+        setMembers((items) => items.filter((member) => !leftIds.has(String(member.userId))));
+      }
+      refresh();
     });
     // 指定单的私聊卡是持久消息而非命令。仅接收在房期间的新消息，核对付款人和房间后同步到房内。
     const stopPrivateOrderMessages = subscribeRongMessageEvents((peerId, message) => {

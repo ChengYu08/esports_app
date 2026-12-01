@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { applyVoiceRoomAudioSessionOwnership } from "./voice-room-video-audio-session";
+import { applyVoiceRoomAudioSessionOwnership, setVoiceRoomOwnsAudioSession } from "./voice-room-video-audio-session";
 
 const setAudioSessionManagementDisabled = vi.hoisted(() => vi.fn());
+vi.mock("react-native-video", () => ({ setAudioSessionManagementDisabled }));
 
 describe("语聊房视频音频会话仲裁", () => {
   beforeEach(() => {
@@ -33,6 +34,20 @@ describe("语聊房视频音频会话仲裁", () => {
       true,
       setAudioSessionManagementDisabled,
     );
+
+    expect(setAudioSessionManagementDisabled).not.toHaveBeenCalled();
+  });
+
+  it("实际进退房入口同步切换共用播放器的音频会话归属", () => {
+    setVoiceRoomOwnsAudioSession("ios", true);
+    setVoiceRoomOwnsAudioSession("ios", false);
+
+    expect(setAudioSessionManagementDisabled.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("实际 Android 入口不触发 iOS 音频会话管理", () => {
+    setVoiceRoomOwnsAudioSession("android", true);
+    setVoiceRoomOwnsAudioSession("android", false);
 
     expect(setAudioSessionManagementDisabled).not.toHaveBeenCalled();
   });

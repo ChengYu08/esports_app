@@ -16,6 +16,7 @@ import {
   clearVoiceChatMessageCache,
   getCachedVoiceChatMessages,
 } from "./voice-room-message-cache";
+import { getCachedRoomGifts, subscribeRoomGiftHistory, subscribeRoomGiftPlayback } from "@/features/gift/room-gift-cache";
 
 describe("频道发单通知", () => {
   it("识别公屏文本中的邀请编号", () => {
@@ -36,6 +37,7 @@ const rongMocks = vi.hoisted(() => {
   return {
     engine: null as Record<string, (...args: never[]) => unknown> | null,
     memberForwarder: null as ((targetId: string, actions: MemberAction[]) => void) | null,
+    messageForwarder: null as ((targetId: string, message: unknown) => void) | null,
   };
 });
 
@@ -43,7 +45,10 @@ vi.mock("@/features/message/rongcloud-im", () => ({
   getRongCloudEngine: vi.fn(() => rongMocks.engine),
   isRongCloudConnected: vi.fn(() => true),
   initializeRongCloud: vi.fn(async () => true),
-  subscribeRongChatRoomMessages: vi.fn(() => () => {}),
+  subscribeRongChatRoomMessages: vi.fn((callback: (targetId: string, message: unknown) => void) => {
+    rongMocks.messageForwarder = callback;
+    return () => { rongMocks.messageForwarder = null; };
+  }),
   subscribeRongChatRoomMembers: vi.fn(
     (callback: (targetId: string, actions: { userId?: string; actionType?: number }[]) => void) => {
       rongMocks.memberForwarder = callback;
@@ -309,6 +314,83 @@ function createCollector() {
   });
   return { received, stop };
 }
+
+function receiveRoomGift(targetId: string, id: string, payloadRoomId = targetId) {
+  rongMocks.messageForwarder?.(targetId, {
+    identifier: "GIFT_ROOM_INTERACTION",
+    fields: {
+      messageId: id, roomId: payloadRoomId,
+      sender: { userId: "sender", nickname: "赠送者" },
+      receivers: [{ user: { userId: "receiver", nickname: "收礼人" } }],
+      gift: { giftId: "flower", name: "鲜花" },
+      quantity: 1, sentAt: "2026-12-01T01:00:00Z",
+    },
+  });
+}
+
+describe("聊天室礼物会话缓存", () => {
+  afterEach(async () => {
+    rongMocks.engine = createJoinEngine();
+    await leaveVoiceChatRoom("gift-room-a");
+    await leaveVoiceChatRoom("gift-room-b");
+    rongMocks.engine = null;
+  });
+
+  it("页面未挂载时仍接收已加入房间的礼物，普通消息和其他房间互不影响", async () => {
+    rongMocks.engine = createJoinEngine();
+    await joinVoiceChatRoom("token", "gift-room-a");
+    receiveRoomGift("gift-room-a", "before-screen");
+    receiveRoomGift("gift-room-a", "before-screen");
+    receiveRoomGift("gift-room-a", "wrong-payload", "gift-room-b");
+    receiveRoomGift("gift-room-b", "not-joined");
+    rongMocks.messageForwarder?.("gift-room-a", { invalid: true });
+    rongMocks.messageForwarder?.("gift-room-a", { messageUId: "chat", text: "普通聊天", sentTime: 1 });
+    expect(getCachedRoomGifts("gift-room-a").orders.map(({ id }) => id)).toEqual(["before-screen"]);
+    expect(getCachedRoomGifts("gift-room-b").orders).toEqual([]);
+    expect(getCachedVoiceChatMessages("gift-room-a").map(({ id }) => id)).toEqual(["chat"]);
+
+    await joinVoiceChatRoom("token", "gift-room-b");
+    receiveRoomGift("gift-room-b", "other-room");
+    expect(getCachedRoomGifts("gift-room-b").orders.map(({ id }) => id)).toEqual(["other-room"]);
+  });
+
+  it("缓存恢复不重播，页面隐藏期间的送礼记录继续累计", async () => {
+    rongMocks.engine = createJoinEngine();
+    await joinVoiceChatRoom("token", "gift-room-a");
+    receiveRoomGift("gift-room-a", "history");
+    const stopHistory = subscribeRoomGiftHistory("room-a:0", "gift-room-a", vi.fn());
+    const onGift = vi.fn();
+    const stopPlayback = subscribeRoomGiftPlayback("room-a:0", "gift-room-a", onGift);
+    expect(onGift).not.toHaveBeenCalled();
+    receiveRoomGift("gift-room-a", "history");
+    receiveRoomGift("gift-room-a", "visible");
+    expect(onGift).toHaveBeenCalledOnce();
+    stopPlayback();
+    stopHistory();
+    receiveRoomGift("gift-room-a", "minimized");
+    expect(getCachedRoomGifts("gift-room-a").orders.map(({ id }) => id)).toEqual(["history", "visible", "minimized"]);
+    expect(onGift).toHaveBeenCalledOnce();
+  });
+
+  it("真正退房清空缓存并拒绝旧回执，再次进同一房间重新开始", async () => {
+    rongMocks.engine = createJoinEngine();
+    await joinVoiceChatRoom("token", "gift-room-a");
+    receiveRoomGift("gift-room-a", "old");
+    const previous = getCachedRoomGifts("gift-room-a");
+    await leaveVoiceChatRoom("gift-room-a");
+    receiveRoomGift("gift-room-a", "after-leave");
+    previous.acceptGift({ ...previous.orders[0], id: "late-confirmation" });
+    expect(getCachedRoomGifts("gift-room-a").orders).toEqual([]);
+    await joinVoiceChatRoom("token", "gift-room-a");
+    receiveRoomGift("gift-room-a", "fresh");
+    previous.acceptGift({ ...previous.orders[0], id: "stale-after-rejoin" });
+    expect(getCachedRoomGifts("gift-room-a").orders.map(({ id }) => id)).toEqual(["fresh"]);
+
+    rongMocks.engine = null;
+    await leaveVoiceChatRoom("gift-room-a");
+    expect(getCachedRoomGifts("gift-room-a").orders).toEqual([]);
+  });
+});
 
 describe("聊天室成员事件缓冲", () => {
   afterEach(() => {

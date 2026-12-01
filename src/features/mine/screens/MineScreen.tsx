@@ -7,10 +7,8 @@ import {
   ChevronRight20Regular,
   Dismiss24Regular,
   TicketDiagonal16Regular,
-  Wallet16Regular,
 } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect, type Href } from "expo-router";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import {
@@ -29,10 +27,13 @@ import { clientAuthApi } from "@/features/auth/client-auth.api";
 import { getAvatarFrameRevision } from "@/features/auth/avatar-frame-sync";
 import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
 import { MemberGradeCard } from "@/features/mine/components/MemberGradeCard";
+import { MineWalletSummary } from "@/features/mine/components/WalletBalanceCard";
 import { resolveMineMenuKeys, type MineMenuKey } from "@/features/mine/mine-menu";
 import { calculateAge } from "@/features/mine/profile-utils";
 import { useCustomerServiceEntry } from "@/features/mine/hooks/use-customer-service-entry";
 import { useUserFollowCount } from "@/features/mine/hooks/use-user-follow";
+import { useGiftWallet } from "@/features/gift/use-gift-wallet";
+import { openWalletRecharge } from "@/features/mine/wallet-navigation";
 import {
   ensureRealNameBeforeVoiceRoomEnter,
   promptSelfRealNameIfNeeded,
@@ -84,6 +85,9 @@ export default function MineScreen() {
     useCustomerServiceEntry();
 
   const userId = user?.id;
+  const giftWallet = useGiftWallet();
+  const bambooBalance = giftWallet.data?.availableBamboo ?? null;
+  const diamondBalance = giftWallet.data?.diamondBalance ?? user?.starBalance ?? null;
 
   useFocusEffect(
     useCallback(() => {
@@ -190,7 +194,7 @@ export default function MineScreen() {
       },
     });
   };
-  const openWalletDetails = () => {
+  const openWallet = () => {
     if (!requireLogin()) {
       return;
     }
@@ -200,7 +204,7 @@ export default function MineScreen() {
     if (!requireLogin()) {
       return;
     }
-    router.push("/star-recharge");
+    openWalletRecharge();
   };
   const openMyRoom = async () => {
     if (!requireLogin() || !accessToken || openingVoiceRoom) return;
@@ -494,47 +498,12 @@ export default function MineScreen() {
             </Pressable>
           </View>
         </View>
-        <View style={styles.walletCard}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="查看钱包明细"
-            onPress={openWalletDetails}
-            style={({ pressed }) => pressed && styles.buttonPressed}
-          >
-            <LinearGradient
-              colors={["#FFE5EA", "#FFFCFD"]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.walletHeader}
-            >
-              <View style={styles.walletHeaderTitle}>
-                <Wallet16Regular color="#0D0D0F" width={16} height={16} />
-                <Text style={styles.walletTitle}>我的钱包</Text>
-              </View>
-              <View style={styles.walletDetails}>
-                <Text style={styles.walletDetailsText}>明细</Text>
-                <ChevronRight20Regular color="#979799" width={20} height={20} />
-              </View>
-            </LinearGradient>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="钻石充值"
-            onPress={openStarRecharge}
-            style={({ pressed }) => [styles.walletBody, pressed && styles.buttonPressed]}
-          >
-            <View style={styles.walletBalanceRow}>
-              <Text numberOfLines={1} style={styles.walletBalance}>
-                {user?.starBalance ?? "--"}
-              </Text>
-              <Text style={styles.gameUnit}>钻石</Text>
-            </View>
-            <View style={styles.rechargeButton}>
-              <Text style={styles.rechargeText}>充值</Text>
-            </View>
-          </Pressable>
-        </View>
-        {/* 会员等级卡片：我的钱包之下、功能菜单（我的房间）之上 */}
+        <MineWalletSummary
+          diamondBalance={diamondBalance}
+          bambooBalance={bambooBalance}
+          onWallet={openWallet}
+          onRecharge={openStarRecharge}
+        />
         <MemberGradeCard />
         <View style={styles.menuCard}>
           {menuItems.map(({ key, ...item }) => (
@@ -731,61 +700,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
   },
-  walletCard: {
-    marginHorizontal: 12,
-    marginBottom: 8,
-    borderRadius: 12,
-    backgroundColor: "#FFFFFF",
-    overflow: "hidden",
-  },
-  walletHeader: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  walletHeaderTitle: { flexDirection: "row", alignItems: "center", gap: 4 },
-  walletTitle: { color: "#0D0D0F", fontSize: 14, lineHeight: 22, fontWeight: "400" },
-  walletDetails: { flexDirection: "row", alignItems: "center" },
-  walletDetailsText: { color: "#656566", fontSize: 14, lineHeight: 22 },
-  walletBody: {
-    padding: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  walletBalanceRow: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  walletBalance: {
-    flexShrink: 1,
-    color: "#FE1F4C",
-    fontSize: 24,
-    lineHeight: 32,
-    fontWeight: "600",
-  },
-  gameUnit: {
-    fontSize: 11,
-    fontWeight: "400",
-    color: "#979799",
-    lineHeight: 16,
-    marginLeft: 2,
-  },
-  rechargeButton: {
-    minWidth: 52,
-    height: 32,
-    paddingHorizontal: 12,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#FE1F4C",
-  },
-  rechargeText: { color: "#FFFFFF", fontSize: 14, lineHeight: 22, fontWeight: "600" },
   menuCard: {
     marginHorizontal: 12,
     marginTop: 0,

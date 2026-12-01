@@ -7,6 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppToastHost } from "./AppToastHost";
 import { showGlobalToast, useGlobalToast } from "./app-toast";
 
+vi.mock("@fluentui/react-native-icons", () => ({ CheckmarkCircle20Filled: "CheckmarkCircle20Filled" }));
+vi.mock("react-native", () => ({
+  StyleSheet: { create: (styles: unknown) => styles },
+  Text: "Text",
+  View: "View",
+}));
+
 // 保留真实 Portal 容器切换行为，仅替换依赖原生动画的 Toast 渲染。
 vi.mock("react-native-root-toast", () => ({
   default: {

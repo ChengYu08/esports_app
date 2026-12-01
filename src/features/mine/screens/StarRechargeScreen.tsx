@@ -16,11 +16,10 @@ import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import { Skeleton } from "@/shared/ui/Skeleton";
 
-const headerBg = require("../../../../assets/mine/star-recharge-bg.webp");
+const headerBg = require("../../../../assets/images/star-recharge-header-bg.png");
 const diamondIcon = require("../../../../assets/mine/star-recharge-diamond.png");
 
 const SCREEN_WIDTH = Dimensions.get("window").width;
-const HEADER_BG_HEIGHT = (SCREEN_WIDTH * 552) / 750;
 const GRID_GAP = 8;
 const GRID_PADDING = 16;
 const CARD_WIDTH = (SCREEN_WIDTH - GRID_PADDING * 2 - GRID_GAP * 2) / 3;
@@ -165,8 +164,9 @@ export default function StarRechargeScreen() {
     <View style={styles.screen}>
       <Image
         source={headerBg}
-        contentFit="cover"
-        style={[styles.headerBg, { height: HEADER_BG_HEIGHT }]}
+        contentFit="fill"
+        pointerEvents="none"
+        style={styles.headerBg}
       />
 
       <ScreenHeader
@@ -358,12 +358,13 @@ function RechargeOption({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#F5F6F7" },
+  screen: { flex: 1, backgroundColor: "#FFFFFF" },
   headerBg: {
     position: "absolute",
     top: 0,
     left: 0,
-    width: SCREEN_WIDTH,
+    width: "100%",
+    aspectRatio: 375 / 276,
   },
   headerTitle: {
     color: "#0D0D0F",
@@ -372,6 +373,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   balanceSection: {
+    alignItems: "center",
     paddingHorizontal: 24,
     paddingTop: 16,
     paddingBottom: 12,
@@ -390,7 +392,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   contentSection: {
-    marginTop: 12,
     borderTopLeftRadius: 12,
     borderTopRightRadius: 12,
     backgroundColor: "#FFFFFF",

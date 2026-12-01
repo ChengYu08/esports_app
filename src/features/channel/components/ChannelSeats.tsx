@@ -16,13 +16,14 @@ type Member = { userId: string; nickname?: string; headImage?: string; avatarFra
 const SEAT_EMPTY = require("../../../../assets/images/channel/seat-empty.svg");
 const SEAT_MUTED = require("../../../../assets/images/channel/seat-muted.svg");
 
-export const ChannelSeats = memo(function ChannelSeats({ state, members, speaking, onSeatPress, onMemberPress }: {
+export const ChannelSeats = memo(function ChannelSeats({ state, members, speaking, onSeatPress, onMemberPress, onAvatarRef }: {
   state: ChannelMicState;
   members: Member[];
   speaking: string[];
   onSeatPress: (seatNo: number) => void;
   /** 点击已上麦成员：弹成员信息卡（空位仍走 onSeatPress 上麦） */
   onMemberPress?: (member: { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null; roleName?: string; roleCode?: string; micId?: string }) => void;
+  onAvatarRef?: (userId: string, view: View | null) => void;
 }) {
   return (
     <View style={styles.grid}>
@@ -47,7 +48,11 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
               onSeatPress(number);
             }}
           >
-            <View style={styles.avatarWrap}>
+            <View
+              ref={seat && onAvatarRef ? (view) => onAvatarRef(String(seat.userId), view) : undefined}
+              collapsable={false}
+              style={styles.avatarWrap}
+            >
               {seat ? (
                 <Animated.View key={String(seat.userId)} entering={FadeIn.duration(180)} style={styles.avatarWrap}>
                   {/* 说话波纹：三圈同心圆，由外到内描边渐实（对齐 Figma） */}

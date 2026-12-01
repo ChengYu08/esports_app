@@ -76,6 +76,7 @@ type Props = {
   /** 非空时「主页」/「下单」入口拦截（活动需求进行中限制唯一下单链路），点击仅提示不跳转 */
   orderEntryBlockedText?: string;
   onClose: () => void;
+  onSendGift?: (userId: string) => void;
   onMemberKicked: (userId: string) => void;
 };
 
@@ -86,6 +87,7 @@ export function VoiceRoomMemberSheet({
   roomId,
   orderEntryBlockedText,
   onClose,
+  onSendGift,
   onMemberKicked,
 }: Props) {
   const insets = useSafeAreaInsets();
@@ -496,6 +498,19 @@ export function VoiceRoomMemberSheet({
                         : "关注"}
                   </Text>
                 )}
+              </Pressable>
+            ) : null}
+            {!isSelf && onSendGift ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`送礼给${nickname}`}
+                onPress={() => {
+                  onClose();
+                  onSendGift(member.userId);
+                }}
+                style={styles.button}
+              >
+                <Text style={[styles.buttonText, styles.kickText]}>送礼</Text>
               </Pressable>
             ) : null}
           </View>

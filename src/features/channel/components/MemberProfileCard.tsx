@@ -22,6 +22,7 @@ import { RootSiblingParent } from "react-native-root-siblings";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { ChevronLeft16Regular, ChevronRight16Regular } from "@fluentui/react-native-icons";
 
+import { GiftWallEntry } from "@/features/gift/components/GiftWallEntry";
 import { fetchProfileDetail, fetchProfileGameDetail } from "@/features/mine/api/profile.api";
 import type { ProfileDetail } from "@/features/mine/api/profile.types";
 import {
@@ -85,6 +86,7 @@ type MemberProfileCardProps = {
   operate?: (action: { type: string; micId?: string; userId?: string }) => Promise<unknown>;
   /** 点「移动」回调：父级先收起本卡，待退场结束后再拉起移动人员弹层（iOS 无法叠加两个原生 Modal） */
   onMove?: (member: MemberProfileCardMember) => void;
+  onSendGift?: (member: MemberProfileCardMember) => void;
   /** 本卡退场动画结束后的回调：父级在此时挂下一个弹窗 */
   onExited?: () => void;
   onClose: () => void;
@@ -102,13 +104,13 @@ function AdminActionButton({ label, onPress, disabled }: { label: string; onPres
 /**
  * 频道大厅成员信息卡（Figma 3308-142922 / 3308-143241 / 3308-143146、陪玩师卡 3262-124976）。
  * 屏幕居中弹窗；按视角出形态：
- * - 自己（坐位/在房人员点自己头像）：仅资料头部 + 主页，不出任何操作按钮
- * - 语聊接待（CLUB_SERVICE）：仅资料头部 + 主页，不出游戏列表与下单（接待不下单）
- * - 外部俱乐部陪玩（资料 clubId ≠ 房间 clubId）：仅资料头部 + 主页，其服务报价归属外部俱乐部，本房不可下单
+ * - 自己（坐位/在房人员点自己头像）：资料头部 + 礼物墙 + 主页，不出其他操作按钮
+ * - 语聊接待（CLUB_SERVICE）：资料头部 + 礼物墙 + 主页，不出游戏列表与下单（接待不下单）
+ * - 外部俱乐部陪玩（资料 clubId ≠ 房间 clubId）：资料头部 + 礼物墙 + 主页，其服务报价归属外部俱乐部，本房不可下单
  * - 有在售服务的成员（陪玩师/普通陪玩）：游戏列表 + 主页+下单（从房间选择游戏与服务）
  * - 管理员看成员：另出踢出/移动/强制下麦
  */
-export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, micState, operate, onMove, onExited, onClose }: MemberProfileCardProps) {
+export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, micState, operate, onMove, onSendGift, onExited, onClose }: MemberProfileCardProps) {
   const insets = useSafeAreaInsets();
   const [cardEntrance] = useState(() => new Animated.Value(0));
   const [adminConfirm, setAdminConfirm] = useState<{ type: "kick" | "down"; userId: string; nickname: string; micId?: string } | null>(null);
@@ -154,7 +156,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   const isAdmin = Boolean(permissions?.canManageRoom);
   const canMoveMembers = Boolean(permissions?.canMoveMembers);
   const isSelf = Boolean(current && user?.id && String(current.userId) === String(user.id));
-  // 自己视角（点自己头像）：卡片仅保留主页入口，聊天/关注/下单/服务卡/管理操作全部不展示
+  // 自己视角（点自己头像）：卡片保留礼物墙与主页入口，聊天/关注/下单/服务卡/管理操作全部不展示
   const selfView = isSelf;
   const showAdminRow = !isSelf && (isAdmin || canMoveMembers);
 
@@ -248,6 +250,11 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   function goProfile() {
     onClose();
     router.push({ pathname: "/profile", params: { userId: targetUserId, ...(clubId ? { clubId } : {}) } });
+  }
+
+  function goGiftWall() {
+    onClose();
+    router.push({ pathname: "/profile", params: { userId: targetUserId, initialTab: "gift", ...(clubId ? { clubId } : {}) } });
   }
 
   function goOrder() {
@@ -395,50 +402,60 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                 ) : null}
               </View>
 
-              {/* 服务卡区：全部游戏的技能卡按价格升序，默认两列、可右滑查看更多；单卡时单列铺满；自己/语聊接待/外部陪玩视角不展示 */}
-              {!selfView && !isReceptionist && !isExternalCompanion && serviceCards.length > 0 ? (
-                <View style={styles.servicesRow}>
-                  <ScrollView
-                    key={targetUserId}
-                    ref={servicesRef}
-                    horizontal
-                    style={styles.servicesViewport}
-                    nestedScrollEnabled
-                    showsHorizontalScrollIndicator={false}
-                    onLayout={(event) => setServicesTrackWidth(event.nativeEvent.layout.width)}
-                    onScroll={(event) => setServicesOffset(event.nativeEvent.contentOffset.x)}
-                    scrollEventThrottle={32}
-                    contentContainerStyle={styles.servicesTrack}
-                  >
-                    {serviceCards.map((card) => {
-                      const label = [card.modeName, card.levelName].filter(Boolean).join("-") || "服务";
-                      return (
-                        <View
-                          key={`${card.companionServiceId ?? `${card.gameModeId}-${card.gameLevelId}`}`}
-                          style={[styles.serviceCard, { width: servicesTrackWidth > 0 ? (serviceCards.length === 1 ? servicesTrackWidth : (servicesTrackWidth - 8) / 2) : undefined, minWidth: servicesTrackWidth > 0 ? undefined : 140 }]}
-                        >
-                          <View style={styles.serviceGameRow}>
-                            {card.iconUrl ? <Image source={{ uri: card.iconUrl }} style={styles.serviceLogo} contentFit="cover" /> : null}
-                            <Text numberOfLines={1} style={styles.serviceGameName}>{card.gameName}</Text>
-                          </View>
-                          <View style={styles.servicePriceRow}>
-                            <Text numberOfLines={1} ellipsizeMode="tail" style={styles.serviceLabel}>{label}</Text>
-                            <Text style={styles.servicePriceText}>{card.price}</Text>
-                          </View>
-                        </View>
-                      );
-                    })}
-                  </ScrollView>
-                  {serviceCards.length > 2 && servicesTrackWidth > 0 && servicesOffset > 2 ? <Pressable accessibilityRole="button" accessibilityLabel="查看上一个服务" onPress={() => servicesRef.current?.scrollTo({ x: Math.max(0, servicesOffset - (servicesTrackWidth + 8) / 2), animated: true })} style={[styles.serviceArrow, styles.serviceArrowLeft]}><ChevronLeft16Regular color="#656566" /></Pressable> : null}
-                  {serviceCards.length > 2 && servicesTrackWidth > 0 && servicesOffset < (serviceCards.length - 2) * (servicesTrackWidth + 8) / 2 - 2 ? <Pressable accessibilityRole="button" accessibilityLabel="查看更多服务" onPress={() => servicesRef.current?.scrollTo({ x: Math.min((serviceCards.length - 2) * (servicesTrackWidth + 8) / 2, servicesOffset + (servicesTrackWidth + 8) / 2), animated: true })} style={[styles.serviceArrow, styles.serviceArrowRight]}><ChevronRight16Regular color="#656566" /></Pressable> : null}
+              <View style={styles.memberContent}>
+                <View style={styles.giftWallRow}>
+                  <GiftWallEntry userId={targetUserId} active={active} onPress={goGiftWall} />
                 </View>
-              ) : null}
+                {/* 服务卡区：全部游戏的技能卡按价格升序，默认两列、可右滑查看更多；单卡时单列铺满；自己/语聊接待/外部陪玩视角不展示 */}
+                {!selfView && !isReceptionist && !isExternalCompanion && serviceCards.length > 0 ? (
+                  <View style={styles.servicesRow}>
+                    <ScrollView
+                      key={targetUserId}
+                      ref={servicesRef}
+                      horizontal
+                      style={styles.servicesViewport}
+                      nestedScrollEnabled
+                      showsHorizontalScrollIndicator={false}
+                      onLayout={(event) => setServicesTrackWidth(event.nativeEvent.layout.width)}
+                      onScroll={(event) => setServicesOffset(event.nativeEvent.contentOffset.x)}
+                      scrollEventThrottle={32}
+                      contentContainerStyle={styles.servicesTrack}
+                    >
+                      {serviceCards.map((card) => {
+                        const label = [card.modeName, card.levelName].filter(Boolean).join("-") || "服务";
+                        return (
+                          <View
+                            key={`${card.companionServiceId ?? `${card.gameModeId}-${card.gameLevelId}`}`}
+                            style={[styles.serviceCard, { width: servicesTrackWidth > 0 ? (serviceCards.length === 1 ? servicesTrackWidth : (servicesTrackWidth - 8) / 2) : undefined, minWidth: servicesTrackWidth > 0 ? undefined : 140 }]}
+                          >
+                            <View style={styles.serviceGameRow}>
+                              {card.iconUrl ? <Image source={{ uri: card.iconUrl }} style={styles.serviceLogo} contentFit="cover" /> : null}
+                              <Text numberOfLines={1} style={styles.serviceGameName}>{card.gameName}</Text>
+                            </View>
+                            <View style={styles.servicePriceRow}>
+                              <Text numberOfLines={1} ellipsizeMode="tail" style={styles.serviceLabel}>{label}</Text>
+                              <Text style={styles.servicePriceText}>{card.price}</Text>
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </ScrollView>
+                    {serviceCards.length > 2 && servicesTrackWidth > 0 && servicesOffset > 2 ? <Pressable accessibilityRole="button" accessibilityLabel="查看上一个服务" onPress={() => servicesRef.current?.scrollTo({ x: Math.max(0, servicesOffset - (servicesTrackWidth + 8) / 2), animated: true })} style={[styles.serviceArrow, styles.serviceArrowLeft]}><ChevronLeft16Regular color="#656566" /></Pressable> : null}
+                    {serviceCards.length > 2 && servicesTrackWidth > 0 && servicesOffset < (serviceCards.length - 2) * (servicesTrackWidth + 8) / 2 - 2 ? <Pressable accessibilityRole="button" accessibilityLabel="查看更多服务" onPress={() => servicesRef.current?.scrollTo({ x: Math.min((serviceCards.length - 2) * (servicesTrackWidth + 8) / 2, servicesOffset + (servicesTrackWidth + 8) / 2), animated: true })} style={[styles.serviceArrow, styles.serviceArrowRight]}><ChevronRight16Regular color="#656566" /></Pressable> : null}
+                  </View>
+                ) : null}
+              </View>
 
               {/* 主操作区：有在售服务（陪玩师/普通陪玩）显示主页+下单；自己/语聊接待/其他仅主页 */}
               <View style={styles.actionRow}>
                 <Pressable accessibilityRole="button" accessibilityLabel="主页" onPress={goProfile} style={[styles.actionButton, styles.homeButton]}>
                   <Text style={styles.homeButtonText}>主页</Text>
                 </Pressable>
+                {!isSelf && member && onSendGift ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel="送礼" onPress={() => onSendGift(member)} style={[styles.actionButton, styles.orderButton]}>
+                    <Text style={styles.orderButtonText}>送礼</Text>
+                  </Pressable>
+                ) : null}
                 {!selfView && isCompanion ? (
                   <Pressable accessibilityRole="button" accessibilityLabel="下单" onPress={goOrder} style={[styles.actionButton, styles.orderButton]}>
                     <Text style={styles.orderButtonText}>下单</Text>
@@ -586,6 +603,12 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     textAlign: "left",
     alignSelf: "stretch",
+  },
+  memberContent: {
+    gap: 8,
+  },
+  giftWallRow: {
+    paddingHorizontal: 16,
   },
   servicesRow: {
     paddingHorizontal: 16,
