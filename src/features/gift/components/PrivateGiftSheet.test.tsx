@@ -612,7 +612,7 @@ it.each([
   { scene: "voice-room", size: "MEDIUM", width: "82%", height: "76%", maxWidth: 288 },
   { scene: "voice-room", size: "LARGE", width: "100%", height: "100%", maxWidth: undefined },
   { scene: "voice-room", size: "SMALL", width: "56%", height: "48%", maxWidth: 176 },
-  { scene: "channel-room", size: "MEDIUM", width: "76%", height: "76%", maxWidth: undefined },
+  { scene: "channel-room", size: "MEDIUM", width: "76%", height: `${484 / 636 * 100}%`, maxWidth: undefined },
   { scene: "channel-room", size: "LARGE", width: "100%", height: "100%", maxWidth: undefined },
   { scene: "private-chat", size: "MEDIUM", width: "76%", height: "76%", maxWidth: undefined },
 ] as const)("$scene 的 $size 素材失败后，兜底图片及缺图图标继承规格画布", async ({ scene, size, width, height, maxWidth }) => {

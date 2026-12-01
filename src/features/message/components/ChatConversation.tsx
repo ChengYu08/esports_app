@@ -363,8 +363,9 @@ export function ChatConversation({
   const isPinned = Boolean(conversation?.isPinned);
   // 系统会话没有输入框，加大列表底部留白，避免最后一条消息贴屏幕底不利查看
   const isSystemConversation = isSystemConversationId(conversationId);
+  // 与 PC 一致，客服身份不限制私聊送礼，仍校验真实对端、本人和黑名单。
   const canSendGift = !isSheet && !!userId && /^[1-9]\d*$/.test(conversationId)
-    && !isSystemConversation && !isSelfConversation && !isCustomerService && !isPeerBlacklisted;
+    && !isSystemConversation && !isSelfConversation && !isPeerBlacklisted;
   const giftPanelVisible = giftVisible && canSendGift && !!accessToken;
   const giftScopeKey = `${userId}:${conversationId}`;
   const { foreground: giftForeground, warmGift: idleGift } = useGiftPreload({

@@ -17,6 +17,13 @@ const privateChatViewports = StyleSheet.create<Record<GiftAnimationSize, ViewSty
   LARGE: { width: "100%", height: "100%" },
 });
 
+// 频道房设计基准为 375×636，三档区域共用中心，随可用区域按比例缩放。
+const channelRoomViewports = StyleSheet.create<Record<GiftAnimationSize, ViewStyle>>({
+  SMALL: { width: `${193 / 375 * 100}%`, height: `${326 / 636 * 100}%` },
+  MEDIUM: { width: "76%", height: `${484 / 636 * 100}%` },
+  LARGE: { width: "100%", height: "100%" },
+});
+
 const voiceRoomViewports = StyleSheet.create<Record<GiftAnimationSize, ViewStyle>>({
   SMALL: { width: "56%", height: "48%", maxWidth: 176, maxHeight: 224 },
   MEDIUM: { width: "82%", height: "76%", maxWidth: 288, maxHeight: 384 },
@@ -28,7 +35,8 @@ type PlaybackProps = { gift: PlaybackGift; playbackId?: string; active?: boolean
 type GiftScene = "private-chat" | "voice-room" | "channel-room";
 
 export function GiftAnimation({ gift, playbackId, active = true, onStarted, onFinished, scene = "private-chat" }: PlaybackProps & { scene?: GiftScene }) {
-  const viewports = scene === "voice-room" ? voiceRoomViewports : privateChatViewports;
+  const viewports = scene === "voice-room" ? voiceRoomViewports
+    : scene === "channel-room" ? channelRoomViewports : privateChatViewports;
   return (
     <GiftPlayback
       key={gift.mobileAnimationUrl ?? gift.id}
@@ -36,7 +44,7 @@ export function GiftAnimation({ gift, playbackId, active = true, onStarted, onFi
       playbackId={playbackId}
       active={active}
       viewport={viewports[gift.animationSize ?? "SMALL"] ?? viewports.SMALL}
-      fillViewport={scene === "private-chat" && (gift.animationSize === "MEDIUM" || gift.animationSize === "LARGE")}
+      fillViewport={scene === "channel-room" || (scene === "private-chat" && (gift.animationSize === "MEDIUM" || gift.animationSize === "LARGE"))}
       onStarted={onStarted}
       onFinished={onFinished}
     />

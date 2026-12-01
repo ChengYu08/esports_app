@@ -70,12 +70,13 @@ function legacyZip(withMatte = false, missingMatte = false) {
   return Buffer.concat([...local, directory, end]);
 }
 
-async function prepare(data: Buffer, failBitmap = false, play = false) {
+async function prepare(data: Buffer, failBitmap = false, play = false, playCount = 1) {
   const imageSources: string[] = [];
   const events: { type: string; id?: string }[] = [];
   const frames: number[] = [];
   let requestedAt = 0;
   let finishedAt = 0;
+  let round = 0;
   const scripts = [...createSvgaGiftDocument(data.toString("base64")).matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
   const style = { setProperty() {} };
   class Div {
@@ -118,10 +119,13 @@ async function prepare(data: Buffer, failBitmap = false, play = false) {
     ReactNativeWebView: { postMessage: (json: string) => {
       const event = JSON.parse(json);
       events.push(event);
-      if (play && event.type === "ready") {
+      if (play && (event.type === "ready" || (event.type === "finished" && round < playCount))) {
         queueMicrotask(() => {
-          requestedAt = Date.now();
-          (context as unknown as { __giftPlayback: { play: (id: string) => void } }).__giftPlayback.play("matte");
+          if (round === 0) {
+            requestedAt = Date.now();
+          }
+          round += 1;
+          (context as unknown as { __giftPlayback: { play: (id: string) => void } }).__giftPlayback.play(playCount === 1 ? "matte" : `matte:${round}`);
         });
       } else if (!play || event.type !== "started") {
         finishedAt = Date.now();
@@ -161,6 +165,19 @@ describe("真实随包 SVGA 解析器兼容性", () => {
       expect(result.durationMs).toBeGreaterThanOrEqual(duration);
       expect(result.durationMs).toBeLessThan(duration + 50);
       expect(result.events.filter(({ type }) => type === "finished")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("真实播放器复用同一素材连续完整播放三份，每份均产生首帧和结束回执", async () => {
+    vi.useFakeTimers();
+    try {
+      const playback = prepare(protobuf(png, 120, 12), false, true, 3);
+      await vi.advanceTimersByTimeAsync(16000);
+      const result = await playback;
+      expect(result.events.filter(({ type }) => type === "started").map(({ id }) => id)).toEqual(["matte:1", "matte:2", "matte:3"]);
+      expect(result.events.filter(({ type }) => type === "finished").map(({ id }) => id)).toEqual(["matte:1", "matte:2", "matte:3"]);
+      expect(result.frames.filter((frame) => frame === 119)).toHaveLength(3);
     } finally {
       vi.useRealTimers();
     }

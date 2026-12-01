@@ -27,7 +27,8 @@ export function usePrivateGiftPlayback({ userId, conversationId, canPlay }: Play
       const next = added.filter((gift) => gift.mobileAnimationUrl).map((gift) => ({
         gift,
         round: 0,
-        count: !gift.isMine && Number.isSafeInteger(gift.quantity) && gift.quantity > 0
+        // 发送与接收共用逐份播放规则，不能把本机成功回显固定成一次。
+        count: Number.isSafeInteger(gift.quantity) && gift.quantity > 0
           ? Math.min(gift.quantity, MAX_GIFT_QUANTITY) : 1,
       }));
       return { userId, conversationId, entries: [...waiting, ...next] };

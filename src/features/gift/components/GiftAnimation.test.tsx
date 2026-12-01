@@ -27,11 +27,39 @@ it.each([
   { scene: "private-chat", size: "SMALL", fill: false },
   { scene: "voice-room", size: "LARGE", fill: false },
   { scene: "voice-room", size: "MEDIUM", fill: false },
-  { scene: "channel-room", size: "LARGE", fill: false },
-  { scene: "channel-room", size: "MEDIUM", fill: false },
+  { scene: "channel-room", size: "LARGE", fill: true },
+  { scene: "channel-room", size: "MEDIUM", fill: true },
+  { scene: "channel-room", size: "SMALL", fill: true },
 ] as const)("$scene 的 $size 使用铺满策略 $fill，不影响其他场景规格", async ({ scene, size, fill }) => {
   await act(async () => { renderer = create(<GiftAnimation scene={scene} gift={{ ...gift, animationSize: size }} onFinished={vi.fn()} />); });
   expect(renderer.root.findByType(Svga).props.fillViewport).toBe(fill);
+});
+
+it.each([
+  { size: "LARGE", width: 375, height: 636 },
+  { size: "MEDIUM", width: 285, height: 484 },
+  { size: "SMALL", width: 193, height: 326 },
+] as const)("频道房 $size 以设计的 $width×$height 区域居中播放", async ({ size, width, height }) => {
+  await act(async () => { renderer = create(<GiftAnimation scene="channel-room" gift={{ ...gift, animationSize: size }} onFinished={vi.fn()} />); });
+  const views = renderer.root.findAllByType("View" as ElementType);
+  expect(views[0].props.style).toContainEqual(expect.objectContaining({ alignItems: "center", justifyContent: "center", overflow: "hidden" }));
+  const viewport = Object.assign({}, ...views[1].props.style);
+  expect(parseFloat(viewport.width) * 375 / 100).toBeCloseTo(width, 5);
+  expect(parseFloat(viewport.height) * 636 / 100).toBeCloseTo(height, 5);
+  expect(viewport.maxWidth).toBeUndefined();
+  expect(viewport.maxHeight).toBeUndefined();
+  expect(renderer.root.findByType(Svga).props.fillViewport).toBe(true);
+});
+
+it("频道房切换礼物规格只调整画布，复用当前播放器与播放批次", async () => {
+  const props = { scene: "channel-room" as const, playbackId: "channel-order:0", onFinished: vi.fn() };
+  await act(async () => { renderer = create(<GiftAnimation {...props} gift={{ ...gift, animationSize: "LARGE" }} />); });
+  const player = renderer.root.findByType(Svga);
+  await act(async () => { renderer.update(<GiftAnimation {...props} gift={{ ...gift, animationSize: "SMALL" }} />); });
+  expect(renderer.root.findByType(Svga)).toBe(player);
+  expect(player.props.playbackId).toBe("channel-order:0");
+  expect(player.props.fillViewport).toBe(true);
+  expect(props.onFinished).not.toHaveBeenCalled();
 });
 
 it("私聊中尺寸保留设计稿约 76% 的居中画布，素材铺满该画布", async () => {

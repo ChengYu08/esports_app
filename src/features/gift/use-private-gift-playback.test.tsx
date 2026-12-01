@@ -79,8 +79,10 @@ it("本机送礼不会覆盖正在播放的收礼，所有轮次播完才开始�
     expect(playback.playingGift).toBe(incoming);
     await act(async () => { playback.finish(); });
   }
-  expect(playback.playingGift).toBe(outgoing);
-  await act(async () => { playback.finish(); });
+  for (let index = 0; index < outgoing.quantity; index += 1) {
+    expect(playback.playingGift).toBe(outgoing);
+    await act(async () => { playback.finish(); });
+  }
   expect(playback.playingGift).toBe(next);
 });
 

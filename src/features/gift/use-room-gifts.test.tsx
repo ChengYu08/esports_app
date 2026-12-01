@@ -79,11 +79,13 @@ describe("房间礼物订单和公屏提示", () => {
     await act(async () => { renderer = create(<Harness />); });
 
     expect(api.orders.map(({ id }) => id)).toEqual(["before", "while-minimized"]);
-    expect(api.notices).toMatchObject([{ id: "before", quantity: 2 }]);
+    expect(api.notices).toMatchObject([{ id: "before", quantity: 1 }, { id: "while-minimized", quantity: 1 }]);
     expect(onGift).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(4000);
     act(() => { receive(order("after-return")); });
-    expect(api.notices).toMatchObject([{ id: "before", quantity: 2 }, { id: "after-return", quantity: 1 }]);
+    expect(api.notices).toMatchObject([
+      { id: "before", quantity: 1 }, { id: "while-minimized", quantity: 1 }, { id: "after-return", quantity: 1 },
+    ]);
     expect(onGift).toHaveBeenCalledTimes(2);
   });
 
@@ -119,7 +121,7 @@ describe("房间礼物订单和公屏提示", () => {
   it.each(["local-first", "im-first"])("%s：接口确认和 IM 回声不重复计数或播放", (delivery) => {
     for (let count = 1; count <= 3; count += 1) {
       vi.advanceTimersByTime(1000);
-      const gift = order(`gift-room-${count}`);
+      const gift = { ...order(`gift-room-${count}`), quantity: 5 };
       act(() => {
         if (delivery === "local-first") {
           api.acceptGift(gift);
@@ -130,15 +132,16 @@ describe("房间礼物订单和公屏提示", () => {
         }
         receive(gift);
       });
-      expect(api.notices).toMatchObject([{ id: "gift-room-1", quantity: count }]);
+      expect(api.notices).toMatchObject(api.orders);
+      expect(api.notices).toHaveLength(count);
       expect(api.orders).toHaveLength(count);
       expect(onGift).toHaveBeenCalledTimes(count);
     }
-    expect(api.orders.map(({ quantity }) => quantity)).toEqual([1, 1, 1]);
-    expect(onGift.mock.calls.map(([gift]) => gift.quantity)).toEqual([1, 1, 1]);
+    expect(api.orders.map(({ quantity }) => quantity)).toEqual([5, 5, 5]);
+    expect(onGift.mock.calls.map(([gift]) => gift.quantity)).toEqual([5, 5, 5]);
   });
 
-  it("远端房间消息同样合并，其他房间和无效消息不加入计数", () => {
+  it("远端房间消息逐笔展示，其他房间和无效消息不混入", () => {
     const first = order("a");
     act(() => {
       receive(first, "room-b");
@@ -147,11 +150,11 @@ describe("房间礼物订单和公屏提示", () => {
     });
     vi.advanceTimersByTime(1000);
     act(() => { receive(order("b")); });
-    expect(api.notices).toMatchObject([{ id: "a", quantity: 2 }]);
+    expect(api.notices).toMatchObject([{ id: "a", quantity: 1 }, { id: "b", quantity: 1 }]);
     expect(onGift).toHaveBeenCalledTimes(2);
   });
 
-  it("重复回声不会延长连送窗口", () => {
+  it("重复回声只去重同一笔订单，不影响随后新订单独立展示", () => {
     const first = order("a");
     act(() => { api.acceptGift(first); });
     vi.advanceTimersByTime(2500);
@@ -180,20 +183,22 @@ describe("房间礼物订单和公屏提示", () => {
     expect(onGift).toHaveBeenCalledTimes(3);
   });
 
-  it("长按超过八十单后计数不会因裁剪或浮窗返回回退，动效仍逐单触发", async () => {
+  it("超过八十单后公屏与记录保留相同的最新订单，浮窗返回不重复播放或恢复旧回声", async () => {
     for (let index = 0; index < 85; index += 1) {
       vi.advanceTimersByTime(1000);
       act(() => { api.acceptGift(order(String(index))); });
     }
     expect(api.orders).toHaveLength(80);
     expect(api.orders[0].id).toBe("5");
-    expect(api.notices).toMatchObject([{ id: "0", quantity: 85 }]);
+    expect(api.notices).toHaveLength(80);
+    expect(api.notices).toMatchObject(api.orders);
     expect(onGift).toHaveBeenCalledTimes(85);
     await act(async () => { renderer?.unmount(); });
     await act(async () => { renderer = create(<Harness />); });
     act(() => { receive(order("0")); });
     expect(api.orders).toHaveLength(80);
-    expect(api.notices).toMatchObject([{ id: "0", quantity: 85 }]);
+    expect(api.notices).toHaveLength(80);
+    expect(api.notices).toMatchObject(api.orders);
     expect(onGift).toHaveBeenCalledTimes(85);
   });
 });
