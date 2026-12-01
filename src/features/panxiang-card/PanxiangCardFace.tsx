@@ -1,8 +1,9 @@
 import { ChevronRight16Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import { LinearGradient } from "expo-linear-gradient";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import Svg, { Defs, FeColorMatrix, Filter, Image as SvgImage } from "react-native-svg";
 import { getDDinProStyle, SYSTEM_FONT } from "@/shared/theme/typography";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { canRechargeCard, cardTextColor, diamond } from "./panxiang-card";
@@ -59,11 +60,12 @@ export function PanxiangCardFace({
   card, availableWidth, variant, titleFontLoaded, showUse, showClub, purchaseDisabled,
   onIntro, onPurchase, onRecords, onRecharge, onUse,
 }: Props) {
-  const scale = Math.min(1, Math.max(1, availableWidth) / 400);
+  const scale = Math.min(1, Math.max(1, availableWidth) / 343);
   const styles = useMemo(() => createCardStyles(scale), [scale]);
+  const [cardSize, setCardSize] = useState({ width: 0, height: 0 });
   const sale = variant === "sale";
   const invalid = !sale && card.status === "INVALID";
-  const color = cardTextColor(card.textColor);
+  const color = invalid ? "#FFFFFF" : cardTextColor(card.textColor);
   const imageUrl = card.bgUrl?.trim() ?? "";
   const imageSource = { uri: imageUrl, cacheKey: `panxiang-card-face:${imageUrl}` };
   const background = useQuery({
@@ -74,24 +76,41 @@ export function PanxiangCardFace({
     retry: false,
   });
 
-  const tint = background.data ?? FALLBACK_CARD_PRIMARY;
+  const tint = invalid ? "#454545" : background.data ?? FALLBACK_CARD_PRIMARY;
   const textStyle = { color };
-  const buyTime = !sale && card.buyTime?.slice(0, 10).replace(/-/g, "/");
   const intro = card.intro?.trim();
   const amount = diamond(sale ? card.price : card.balance);
 
   return (
-    <View style={[styles.card, { backgroundColor: tint }]}>
+    <View
+      style={[styles.card, { backgroundColor: tint }]}
+      onLayout={({ nativeEvent: { layout } }) => {
+        setCardSize((current) => current.width === layout.width && current.height === layout.height
+          ? current
+          : { width: layout.width, height: layout.height });
+      }}
+    >
       {imageUrl ? (
         <>
-          <CachedImage
-            source={imageSource}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-          />
+          {invalid ? (
+            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+              {cardSize.width > 0 && cardSize.height > 0 ? (
+                <Svg width={cardSize.width} height={cardSize.height} viewBox={`0 0 ${cardSize.width} ${cardSize.height}`}>
+                  <Defs>
+                    <Filter id="card-grayscale" x="0" y="0" width={cardSize.width} height={cardSize.height} filterUnits="userSpaceOnUse">
+                      <FeColorMatrix type="saturate" values="0" />
+                    </Filter>
+                  </Defs>
+                  <SvgImage href={{ uri: imageUrl }} x="0" y="0" width={cardSize.width} height={cardSize.height} preserveAspectRatio="xMidYMid slice" filter="url(#card-grayscale)" />
+                </Svg>
+              ) : null}
+            </View>
+          ) : (
+            <CachedImage source={imageSource} style={StyleSheet.absoluteFill} contentFit="cover" />
+          )}
           <LinearGradient
-            colors={[tint, tint, `${tint}00`]}
-            locations={[0, 0.154, 0.698]}
+            colors={invalid ? ["#00000080", "#00000000"] : [tint, tint, `${tint}00`]}
+            locations={invalid ? [0, 0.8] : [0, 0.154, 0.698]}
             start={{ x: 0, y: 0.5 }}
             end={{ x: 1, y: 0.5 }}
             style={StyleSheet.absoluteFill}
@@ -105,56 +124,35 @@ export function PanxiangCardFace({
           style={StyleSheet.absoluteFill}
         />
       )}
-      <Text accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE} style={[styles.name, titleFontLoaded && styles.titleFont, textStyle]}>
-        {card.cardName}
-      </Text>
-      {showClub && card.clubName ? (
-        <Text numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE} style={[styles.detail, textStyle]}>{card.clubName}</Text>
-      ) : null}
-      {buyTime || intro ? (
-        <View style={styles.subtitle}>
-          {buyTime ? <Text numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE} style={[styles.detail, textStyle]}>购买于 {buyTime}</Text> : null}
-          {intro ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`查看${card.cardName}权益说明`}
-              onPress={onIntro}
-              hitSlop={{ top: 8, bottom: 8 }}
-              style={({ pressed }) => [styles.benefit, pressed && styles.pressed]}
-            >
-              <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={[styles.detail, textStyle]}>权益说明</Text>
-              <ChevronRight16Regular width={14 * scale} height={14 * scale} color={color} />
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
+      <View style={styles.titleRow}>
+        <Text accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE} style={[styles.name, titleFontLoaded && styles.titleFont, textStyle]}>
+          {card.cardName}
+        </Text>
+        {invalid ? <View style={styles.invalidBadge}><Text style={styles.invalidText}>已失效</Text></View> : null}
+      </View>
+      <View style={styles.subtitle}>
+        <DiscountText card={card} color={color} styles={styles} />
+        {intro ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={`查看${card.cardName}权益说明`} onPress={onIntro} hitSlop={{ top: 8, bottom: 8 }} style={({ pressed }) => [styles.benefit, pressed && styles.pressed]}>
+            <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={[styles.detail, textStyle]}>说明</Text>
+            <ChevronRight16Regular width={14 * scale} height={14 * scale} color={color} />
+          </Pressable>
+        ) : null}
+      </View>
+      {showClub && card.clubName ? <Text numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE} style={[styles.detail, textStyle]}>{card.clubName}</Text> : null}
       <View style={styles.main}>
-        <View style={styles.figure}>
-          {sale ? null : <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={[styles.detail, textStyle]}>余额</Text>}
-          <View accessible accessibilityLabel={`${amount} 钻石`} style={styles.amountRow}>
-            <Text numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE} style={[styles.amount, textStyle]}>{amount}</Text>
-            <CachedImage source={DIAMOND_ICON} style={styles.diamond} contentFit="contain" />
-          </View>
-          {sale ? <DiscountText card={card} color={color} styles={styles} /> : null}
+        <View accessible accessibilityLabel={`${amount} 钻石`} style={styles.amountRow}>
+          <Text numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE} style={[styles.amount, textStyle]}>{amount}</Text>
+          <CachedImage source={DIAMOND_ICON} style={styles.diamond} contentFit="contain" />
         </View>
         <View style={styles.actions}>
           {sale ? (
-            <CardAction label="立即购买" color={color} tint={tint} styles={styles} disabled={purchaseDisabled} onPress={onPurchase} />
+            <CardAction label="购买" color={color} tint={tint} styles={styles} disabled={purchaseDisabled} onPress={onPurchase} />
           ) : (
             <>
-              {showUse ? (
-                <CardAction label="立即使用" color={color} tint={tint} styles={styles} onPress={onUse} />
-              ) : null}
-              {invalid ? (
-                <View style={styles.invalidBadge}>
-                  <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={[styles.actionLabel, styles.invalidText]}>已失效</Text>
-                </View>
-              ) : null}
-              {canRechargeCard(card) ? <CardAction label="充值" color={color} tint={tint} styles={styles} onPress={onRecharge} /> : null}
               <CardAction label="明细" color={color} tint={tint} styles={styles} onPress={onRecords} />
-              {invalid && card.invalidReason ? (
-                <Text numberOfLines={2} maxFontSizeMultiplier={MAX_FONT_SCALE} style={[styles.detail, textStyle]}>{card.invalidReason}</Text>
-              ) : null}
+              {canRechargeCard(card) ? <CardAction label="充值" color={color} tint={tint} styles={styles} onPress={onRecharge} /> : null}
+              {showUse ? <CardAction label="使用" color={color} tint={tint} styles={styles} onPress={onUse} /> : null}
             </>
           )}
         </View>
@@ -198,32 +196,31 @@ function createCardStyles(scale: number) {
       aspectRatio: 2,
       alignSelf: "center",
       borderRadius: 24 * scale,
-      paddingHorizontal: 20 * scale,
-      paddingVertical: 14 * scale,
+      paddingHorizontal: 24 * scale,
+      paddingTop: 19 * scale,
+      paddingBottom: 20 * scale,
       overflow: "hidden",
     },
-    name: { fontFamily: SYSTEM_FONT, fontSize: 27 * scale, lineHeight: 30 * scale, fontWeight: "700" },
+    titleRow: { flexDirection: "row", alignItems: "center", gap: 8 * scale },
+    name: { fontFamily: SYSTEM_FONT, fontSize: 24 * scale, lineHeight: 29 * scale, fontWeight: "700", flexShrink: 1 },
     titleFont: { fontFamily: PANXIANG_TITLE_FONT, fontWeight: "normal" },
-    subtitle: { flexDirection: "row", alignItems: "center", gap: 10 * scale, marginTop: 2 * scale },
-    detail: { fontFamily: SYSTEM_FONT, fontSize: 13 * scale, lineHeight: 16 * scale, flexShrink: 1 },
+    subtitle: { flexDirection: "row", alignItems: "center", gap: 8 * scale, marginTop: 4 * scale },
+    detail: { fontFamily: SYSTEM_FONT, fontSize: 12 * scale, lineHeight: 18 * scale, flexShrink: 1 },
     benefit: { flexDirection: "row", alignItems: "center", gap: 2 },
-    main: { marginTop: "auto", paddingTop: 6 * scale, gap: 7 * scale },
+    main: { marginTop: "auto", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4 * scale },
     figure: { gap: 2 * scale },
-    amountRow: { flexDirection: "row", alignItems: "center", gap: 5 * scale },
-    amount: { ...getDDinProStyle(700), fontSize: 28 * scale, lineHeight: 29 * scale, flexShrink: 1 },
+    amountRow: { flexDirection: "row", alignItems: "center", gap: 2 * scale },
+    amount: { ...getDDinProStyle(700), fontSize: 24 * scale, lineHeight: 26 * scale, flexShrink: 1 },
     diamond: { width: 18 * scale, height: 18 * scale },
     discountValue: { ...getDDinProStyle(700), fontSize: 15 * scale },
     actions: { flexDirection: "row", alignItems: "center", gap: 8 * scale },
     action: {
-      minHeight: 32 * scale, borderRadius: 999, paddingHorizontal: 14 * scale, paddingVertical: 5 * scale,
+      minHeight: 26 * scale, borderRadius: 999, paddingHorizontal: 12 * scale, paddingVertical: 4 * scale,
       justifyContent: "center",
     },
-    actionLabel: { fontFamily: SYSTEM_FONT, fontSize: 13 * scale, lineHeight: 18 * scale, fontWeight: "600" },
-    invalidBadge: {
-      minHeight: 32 * scale, borderRadius: 999, paddingHorizontal: 14 * scale, justifyContent: "center",
-      backgroundColor: "rgba(0, 0, 0, 0.48)",
-    },
-    invalidText: { color: "#FFFFFF" },
+    actionLabel: { fontFamily: SYSTEM_FONT, fontSize: 12 * scale, lineHeight: 18 * scale, fontWeight: "600" },
+    invalidBadge: { borderRadius: 4, paddingHorizontal: 4, paddingVertical: 2, backgroundColor: "#FFFFFF" },
+    invalidText: { color: "#000000", fontSize: 10 * scale, lineHeight: 14 * scale, fontWeight: "500" },
     disabled: { opacity: 0.55 },
     pressed: { opacity: 0.8 },
   });
