@@ -2,6 +2,7 @@ import { useAuthStore } from "@esports/auth";
 import { Image, type ImageStyle } from "expo-image";
 import { useState } from "react";
 import { StyleSheet, Text, View, type StyleProp } from "react-native";
+import { RNSvgaPlayer } from "rn-newarch-svga-player";
 
 import { getPropTypeName, type BackpackItem } from "../backpack";
 import { resolveBenefitIcon } from "./member-benefit-icons";
@@ -31,6 +32,30 @@ export function BackpackCoverImage({ uri, fallbackName, style }: BackpackCoverIm
   );
 }
 
+type BackpackSvgaAnimationProps = {
+  uri: string;
+  /** 动画加载失败时回退为静态封面 */
+  fallbackName: string;
+  style: StyleProp<ImageStyle>;
+};
+
+/** SVGA 动效播放：加载失败或播放出错时回落静态封面，不阻塞道具展示 */
+function BackpackSvgaAnimation({ uri, fallbackName, style }: BackpackSvgaAnimationProps) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return <BackpackCoverImage uri="" fallbackName={fallbackName} style={style} />;
+  }
+  return (
+    <RNSvgaPlayer
+      source={uri}
+      autoPlay
+      loops={0}
+      onError={() => setFailed(true)}
+      style={style}
+    />
+  );
+}
+
 type BackpackPropPreviewProps = {
   item: BackpackItem;
   /** card：背包卡片；sheet：佩戴弹窗（头像框叠在本人头像上、气泡叠示例文案） */
@@ -41,6 +66,9 @@ type BackpackPropPreviewProps = {
 export function BackpackPropPreview({ item, kind }: BackpackPropPreviewProps) {
   const headImage = useAuthStore((state) => state.user?.headImage);
   const fallbackName = getPropTypeName(item.propType);
+  // SVGA 动效优先播放；VAP 及无动效回落静态封面
+  const svgaUri = item.animationType === "SVGA" ? item.animationUrl : null;
+  const animationStyle = kind === "sheet" ? styles.coverOverlay : styles.cover;
 
   if (item.propType === "AVATAR_FRAME") {
     return (
@@ -53,11 +81,15 @@ export function BackpackPropPreview({ item, kind }: BackpackPropPreviewProps) {
             style={styles.avatar}
           />
         ) : null}
-        <BackpackCoverImage
-          uri={item.coverUrl}
-          fallbackName={fallbackName}
-          style={kind === "sheet" ? styles.coverOverlay : styles.cover}
-        />
+        {svgaUri ? (
+          <BackpackSvgaAnimation uri={svgaUri} fallbackName={fallbackName} style={animationStyle} />
+        ) : (
+          <BackpackCoverImage
+            uri={item.coverUrl}
+            fallbackName={fallbackName}
+            style={animationStyle}
+          />
+        )}
       </View>
     );
   }
@@ -66,7 +98,11 @@ export function BackpackPropPreview({ item, kind }: BackpackPropPreviewProps) {
     return (
       <View style={styles.preview}>
         <View style={styles.bubble}>
-          <BackpackCoverImage uri={item.coverUrl} fallbackName={fallbackName} style={StyleSheet.absoluteFill} />
+          {svgaUri ? (
+            <BackpackSvgaAnimation uri={svgaUri} fallbackName={fallbackName} style={StyleSheet.absoluteFill} />
+          ) : (
+            <BackpackCoverImage uri={item.coverUrl} fallbackName={fallbackName} style={StyleSheet.absoluteFill} />
+          )}
           {kind === "sheet" ? <Text style={styles.bubbleText}>聊天框</Text> : null}
         </View>
       </View>
@@ -75,7 +111,11 @@ export function BackpackPropPreview({ item, kind }: BackpackPropPreviewProps) {
 
   return (
     <View style={styles.preview}>
-      <BackpackCoverImage uri={item.coverUrl} fallbackName={fallbackName} style={styles.cover} />
+      {svgaUri ? (
+        <BackpackSvgaAnimation uri={svgaUri} fallbackName={fallbackName} style={styles.cover} />
+      ) : (
+        <BackpackCoverImage uri={item.coverUrl} fallbackName={fallbackName} style={styles.cover} />
+      )}
     </View>
   );
 }

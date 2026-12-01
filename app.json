@@ -69,6 +69,7 @@
       "./plugins/withUmengAndroid",
       "./plugins/withRongCloudAndroidPushClick",
       "./plugins/withRongCloudIosPush",
+      "./plugins/withSvgaFabricRegister",
       [
         "expo-media-library",
         {
