@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@esports/auth";
-import { invalidateAvatarFrameRefresh, refreshCurrentAvatarFrame, setCurrentAvatarFrame } from "@/features/auth/avatar-frame-sync";
+import { invalidateAvatarFrameRefresh, refreshCurrentAvatarFrame, setCurrentAvatarFrame, setCurrentChatBubble } from "@/features/auth/avatar-frame-sync";
 
 import { changeBackpackWear, fetchBackpackList } from "../api/backpack.api";
 import {
@@ -81,7 +81,7 @@ export function useBackpackWear() {
     onMutate: async (params) => {
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<BackpackItem[]>(queryKey);
-      if (["AVATAR_FRAME", "BADGE"].includes(previous?.find((item) => item.id === params.id)?.propType ?? "")) {
+      if (["AVATAR_FRAME", "BADGE", "CHAT_BUBBLE"].includes(previous?.find((item) => item.id === params.id)?.propType ?? "")) {
         invalidateAvatarFrameRefresh();
       }
       queryClient.setQueryData<BackpackItem[]>(queryKey, (items) => {
@@ -103,6 +103,9 @@ export function useBackpackWear() {
         refreshCurrentAvatarFrame().catch(() => undefined);
         return;
       }
+      if (item.propType === "CHAT_BUBBLE" && token && userId && (params.wearing || item.wearing)) {
+        setCurrentChatBubble(token, userId, params.wearing ? { propId: item.propId, coverUrl: item.coverUrl, animationUrl: item.animationUrl, animationType: item.animationType } : null);
+      }
       if (item.propType !== "AVATAR_FRAME" || !token || !userId || (!params.wearing && !item.wearing)) {
         return;
       }
@@ -115,7 +118,7 @@ export function useBackpackWear() {
     },
     onSettled: async (_result, _error, params, context) => {
       const item = context?.previous?.find((entry) => entry.id === params.id);
-      if ((!item || item.propType === "BADGE") && token && useAuthStore.getState().accessToken === token && useAuthStore.getState().user?.id === userId) {
+      if ((!item || item.propType === "BADGE" || item.propType === "CHAT_BUBBLE") && token && useAuthStore.getState().accessToken === token && useAuthStore.getState().user?.id === userId) {
         refreshCurrentAvatarFrame().catch(() => undefined);
       }
       await queryClient.invalidateQueries({ queryKey });

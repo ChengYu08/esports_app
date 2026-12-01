@@ -16,6 +16,7 @@ export function toAuthUser(profile: ClientUserInfo, fallbackPhone?: string): Aut
     nickname: profile.nickname,
     headImage: profile.headImage,
     avatarFrame: profile.memberOverview?.memberUserBenefits?.appearance?.avatarFrame,
+    chatBubble: profile.memberOverview?.memberUserBenefits?.appearance?.chatBubble,
     badges: profile.memberOverview?.memberUserBenefits?.appearance?.badges,
     phone: resolveAuthPhone(profile.phone, fallbackPhone),
     gender: profile.gender,

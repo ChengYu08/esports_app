@@ -18,7 +18,7 @@ export type ClientUserInfo = {
   id: number;
   nickname: string;
   headImage: string;
-  memberOverview?: { memberUserBenefits?: { appearance?: { avatarFrame?: AvatarFrame | null; badges?: UserBadge[] | null } | null } | null } | null;
+  memberOverview?: { memberUserBenefits?: { appearance?: { avatarFrame?: AvatarFrame | null; chatBubble?: AvatarFrame | null; badges?: UserBadge[] | null } | null } | null } | null;
   phone?: string;
   gender?: number;
   birth?: string;

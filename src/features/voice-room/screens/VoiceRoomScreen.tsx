@@ -418,6 +418,10 @@ export default function VoiceRoomScreen() {
     },
     [members],
   );
+  const bubbleByUserId = useCallback(
+    (userId?: string) => members.find((member) => member.userId === userId)?.appearance?.chatBubble,
+    [members],
+  );
 
   const {
     messages,
@@ -428,7 +432,7 @@ export default function VoiceRoomScreen() {
     handleMessageScroll,
     handleMessageContentSizeChange,
     followLatestMessage,
-  } = useVoiceRoomMessages(roleByUserId, chatroomId);
+  } = useVoiceRoomMessages(roleByUserId, chatroomId, bubbleByUserId);
   const handleRoomGiftSent = useCallback((order: RoomGiftOrder) => {
     followLatestMessage();
     const origin = measureGiftPoint(giftOriginRef.current);

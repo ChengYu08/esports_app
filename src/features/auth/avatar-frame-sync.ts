@@ -33,6 +33,21 @@ export function setCurrentAvatarFrame(token: string, userId: string, frame: Avat
   });
 }
 
+/** 佩戴成功后立即更新本人聊天气泡，作废此前的装扮请求。 */
+export function setCurrentChatBubble(token: string, userId: string, bubble: AvatarFrame | null) {
+  const current = useAuthStore.getState();
+  if (current.accessToken !== token || current.user?.id !== userId) {
+    return;
+  }
+  invalidateAvatarFrameRefresh();
+  useAuthStore.setState((state) => {
+    if (state.accessToken !== token || state.user?.id !== userId) {
+      return state;
+    }
+    return { user: { ...state.user, chatBubble: bubble } };
+  });
+}
+
 /** 回到前台时校正跨设备的佩戴状态；缺失字段时保留现有状态。 */
 export async function refreshCurrentAvatarFrame() {
   const { accessToken, user } = useAuthStore.getState();
@@ -44,13 +59,14 @@ export async function refreshCurrentAvatarFrame() {
   const appearance = profile.memberOverview?.memberUserBenefits?.appearance;
   const frame = appearance?.avatarFrame;
   const badges = appearance?.badges;
-  if (requestRevision !== revision || (frame === undefined && badges === undefined) || String(profile.id) !== user.id) {
+  const bubble = appearance?.chatBubble;
+  if (requestRevision !== revision || (frame === undefined && badges === undefined && bubble === undefined) || String(profile.id) !== user.id) {
     return;
   }
   useAuthStore.setState((state) => {
     if (state.accessToken !== accessToken || state.user?.id !== user.id) {
       return state;
     }
-    return { user: { ...state.user, avatarFrame: frame === undefined ? state.user.avatarFrame : frame, badges: badges === undefined ? state.user.badges : badges } };
+    return { user: { ...state.user, avatarFrame: frame === undefined ? state.user.avatarFrame : frame, badges: badges === undefined ? state.user.badges : badges, chatBubble: bubble === undefined ? state.user.chatBubble : bubble } };
   });
 }

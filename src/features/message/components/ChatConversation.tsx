@@ -1,5 +1,6 @@
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
+import { ChatBubbleBackground } from "@/features/auth/ChatBubbleBackground";
 import type { UserAppearance } from "@/types/user-appearance";
 import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
 import { useChannelWindow } from "@/features/channel/channel-window";
@@ -1780,6 +1781,7 @@ const ChatBubble = memo(function ChatBubble({
           isPlatformNotification && item.kind !== "image" && styles.platformNotificationBubble,
         ]}
       >
+        {!isPlatformNotification && (item.kind === "text" || item.kind === "image") ? <ChatBubbleBackground userId={item.isMine ? myUserId : peerUserId} bubble={item.isMine ? undefined : peerAppearance?.chatBubble} /> : null}
         {!isPlatformNotification ? <SessionUserBadges userId={item.isMine ? myUserId : peerUserId} badges={item.isMine ? undefined : peerAppearance?.badges} height={10} style={styles.messageBadges} /> : null}
         {item.kind === "image" ? (
           <Pressable

@@ -5,6 +5,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { logger } from "@/core/logging/logger";
 import { createImagePreviewParams } from "@/features/mine/image-preview.params";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
+import { ChatBubbleBackground } from "@/features/auth/ChatBubbleBackground";
+import type { AvatarFrame } from "@/types/avatar";
 
 import type { VoiceRoomMemberRole, VoiceRoomMessage } from "./voice-room.types";
 
@@ -21,13 +23,16 @@ function ImageMessage({
   message,
   memberRole,
   name,
+  bubble,
 }: {
   message: VoiceRoomMessage;
   memberRole?: VoiceRoomMemberRole;
   name: string;
+  bubble?: AvatarFrame | null;
 }) {
   return (
     <View style={styles.imageBubble}>
+      <ChatBubbleBackground userId={message.userId} bubble={bubble} />
       <View style={styles.imageInline}>
         <MessageRoleTag role={memberRole} />
         <SessionUserBadges userId={message.userId} height={10} />
@@ -78,6 +83,7 @@ export function MessageRoleTag({ role }: { role?: VoiceRoomMemberRole }) {
 export function displayMessage(
   message: VoiceRoomMessage,
   memberRole?: VoiceRoomMemberRole,
+  bubble?: AvatarFrame | null,
 ) {
   if (message.kind === "gift" && message.gift) {
     const { sender, recipients, gift, quantity } = message.gift;
@@ -132,11 +138,13 @@ export function displayMessage(
         message={message}
         memberRole={memberRole}
         name={name}
+        bubble={bubble}
       />
     );
   }
   return (
     <View style={styles.chatBubble}>
+      <ChatBubbleBackground userId={message.userId} bubble={bubble} />
       <View style={styles.chatInline}>
         <MessageRoleTag role={memberRole} />
         <SessionUserBadges userId={message.userId} height={10} />

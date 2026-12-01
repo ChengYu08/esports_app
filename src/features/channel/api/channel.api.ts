@@ -4,6 +4,7 @@ import type { UserBadge } from "@/types/user-badge";
 
 export type ChannelMemberAppearance = {
   avatarFrame?: AvatarFrame | null;
+  chatBubble?: AvatarFrame | null;
   entryEffect?: AvatarFrame | null;
   badges?: UserBadge[] | null;
 };

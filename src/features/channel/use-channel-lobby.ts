@@ -41,7 +41,7 @@ import { mergeChannelMemberFrames } from "./channel-member-avatar";
 import { createChannelEntryEffects, type ChannelEntryEffect } from "./channel-entry-effects";
 import { clearChannelReceptionEntry, isChannelReceptionEntry } from "./channel-reception-entry";
 
-type Member = { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null; badges?: UserBadge[] | null; roleName?: string; roleCode?: string; roleWeight: number };
+type Member = { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null; chatBubble?: AvatarFrame | null; badges?: UserBadge[] | null; roleName?: string; roleCode?: string; roleWeight: number };
 
 /** SDK 自动重连的观察窗口：期间不打断 SDK 自愈，超时后才主动重入（对齐 PC 端） */
 const RTC_RECONNECT_GRACE_MS = 60_000;
@@ -767,7 +767,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         setMembers(memberEvents.apply(ids, requestStartedAt).map((id) => {
           const member = roomMembers.find((item) => String(item.userId) === id);
           const role = currentRoles[id];
-          return { userId: id, nickname: profiles[id]?.nickname || member?.nickname, headImage: profiles[id]?.headImage || member?.avatar, avatarFrame: memberFrames.get(id), badges: appearanceById.get(id)?.badges, roleName: role?.name, roleCode: role?.code, roleWeight: role?.weight ?? 0 };
+          return { userId: id, nickname: profiles[id]?.nickname || member?.nickname, headImage: profiles[id]?.headImage || member?.avatar, avatarFrame: memberFrames.get(id), chatBubble: appearanceById.get(id)?.chatBubble, badges: appearanceById.get(id)?.badges, roleName: role?.name, roleCode: role?.code, roleWeight: role?.weight ?? 0 };
         }));
         // 入房提示音基线只在首刷播种一次（此后 refresh 仅扩张，LEAVE 单独移除）：
         // 后续轮次若反复重建，会把中途退出又进入的成员重新拦进基线，导致其再次进入不响

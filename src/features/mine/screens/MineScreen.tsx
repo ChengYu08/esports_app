@@ -123,6 +123,9 @@ export default function MineScreen() {
               badges: frameRevision !== getAvatarFrameRevision() || profile.memberOverview?.memberUserBenefits?.appearance?.badges === undefined
                 ? state.user.badges
                 : profile.memberOverview?.memberUserBenefits?.appearance?.badges,
+              chatBubble: frameRevision !== getAvatarFrameRevision() || profile.memberOverview?.memberUserBenefits?.appearance?.chatBubble === undefined
+                ? state.user.chatBubble
+                : profile.memberOverview?.memberUserBenefits?.appearance?.chatBubble,
               nickname: profile.nickname ?? state.user.nickname,
               headImage: profile.headImage || state.user.headImage,
               gender: profile.gender ?? state.user.gender,
