@@ -533,15 +533,48 @@ it.each([
     expect(paddingBottom()).toBe(24);
     expect(inputBottom()).toBe(300);
     await act(async () => { keyboardEvents.get("keyboardDidHide")!(event); });
-    expect(paddingBottom()).toBe(24);
-    expect(inputBottom()).toBe(0);
-    await press("确认数量");
-    expect(button("赠送数量，当前1")).toBeTruthy();
+    expect(renderer!.root.findAllByType(TextInputHost)).toHaveLength(0);
+    expect(button("确认数量")).toBeUndefined();
+    expect(button("收起数量选项")).toBeUndefined();
+    expect(button("赠送数量，当前1").props.accessibilityState.expanded).toBe(false);
+    expect(button("赠送数量，当前1").parent!.parent!.props.pointerEvents).toBe("box-none");
     expect(props.onClose).not.toHaveBeenCalled();
     expect(remove).toHaveBeenCalledTimes(2);
   } finally {
     listeners.mockRestore();
     Object.assign(Platform, { OS: platform });
+  }
+});
+
+it.each(["", "66"])("自定义数量草稿为“%s”时收起键盘，取消编辑并保留已选数量", async (draft) => {
+  const keyboardEvents = new Map<string, (event: KeyboardEvent) => void>();
+  const listeners = vi.spyOn(Keyboard, "addListener").mockImplementation((name, handler) => {
+    keyboardEvents.set(name, handler);
+    return { remove: vi.fn() } as unknown as ReturnType<typeof Keyboard.addListener>;
+  });
+  try {
+    await act(async () => { renderer = create(<PrivateGiftSheet {...props} />); });
+    await press("赠送数量，当前1");
+    await press(10);
+    await press("赠送数量，当前10");
+    await press("自定义");
+    await act(async () => { renderer!.root.findByType(TextInputHost).props.onChangeText(draft); });
+    await act(async () => { keyboardEvents.get("keyboardDidHide")!({} as KeyboardEvent); });
+
+    expect(renderer!.root.findAllByType(TextInputHost)).toHaveLength(0);
+    expect(button("确认数量")).toBeUndefined();
+    expect(button("收起数量选项")).toBeUndefined();
+    expect(button("赠送数量，当前10").props.accessibilityState.expanded).toBe(false);
+    expect(button("赠送数量，当前10").parent!.parent!.props.pointerEvents).toBe("box-none");
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+
+    await press("赠送数量，当前10");
+    await press("自定义");
+    expect(renderer!.root.findByType(TextInputHost).props.value).toBe("10");
+    expect(renderer!.root.findByType(TextInputHost).parent!.parent!.props.style.at(-1).bottom).toBe(0);
+  } finally {
+    listeners.mockRestore();
   }
 });
 

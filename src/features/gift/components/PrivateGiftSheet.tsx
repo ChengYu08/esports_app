@@ -256,6 +256,9 @@ function PrivateGiftPanel({
     const hide = () => {
       keyboardTopRef.current = null;
       setQuantityKeyboardInset(0);
+      // 收起键盘即取消本次编辑，避免输入条落到底部后遮挡赠送按钮。
+      setCustomQuantity(null);
+      setQuantityOpen(false);
     };
     const showSubscription = Keyboard.addListener(
       Platform.OS === "ios" ? "keyboardDidChangeFrame" : "keyboardDidShow",
@@ -713,6 +716,14 @@ function PrivateGiftPanel({
         />
       ) : null}
       <View pointerEvents={editingQuantity ? "none" : "box-none"} style={styles.footer}>
+        {room ? (
+          <View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, { bottom: -panelBottomPadding }]}
+          >
+            <GiftPanelBackdrop target={blurTarget} variant="footer" />
+          </View>
+        ) : null}
         <View pointerEvents="none" style={styles.total}>
           <Text style={[styles.totalLabel, room && styles.roomMuted]}>合计</Text>
           <Text numberOfLines={1} style={styles.totalValue}>{formatDiamonds(total)}</Text>
@@ -754,7 +765,7 @@ function PrivateGiftPanel({
           { bottom: panelBottomPadding + 44 },
           room && styles.roomQuantityMenu,
         ]}>
-          {room ? <GiftPanelBackdrop target={blurTarget} menu /> : null}
+          {room ? <GiftPanelBackdrop target={blurTarget} variant="menu" /> : null}
           <ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
             {quantities.map((value) => (
               <Pressable
