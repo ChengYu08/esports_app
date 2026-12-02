@@ -20,10 +20,11 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { RootSiblingParent } from "react-native-root-siblings";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { ChevronLeft16Regular, ChevronRight16Regular } from "@fluentui/react-native-icons";
+import { Chat20Regular, PersonAdd20Regular, Person20Regular, ChevronLeft16Regular, ChevronRight16Regular } from "@fluentui/react-native-icons";
 
 import { GiftWallEntry } from "@/features/gift/components/GiftWallEntry";
 import { fetchProfileDetail, fetchProfileGameDetail } from "@/features/mine/api/profile.api";
+import { NineSliceChatBubbleBackground } from "@/shared/ui/NineSliceChatBubbleBackground";
 import type { ProfileDetail } from "@/features/mine/api/profile.types";
 import {
   fetchUserFollowState,
@@ -368,13 +369,14 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
           {/* 底部对齐（设计稿 3308-142922：卡片底边贴房间底部操作栏上方）：bottom 间距 = 安全区 + 操作栏高（12 顶距 + 36 按钮） */}
           <View style={[styles.centerWrap, { paddingBottom: insets.bottom + 48 }]} pointerEvents="box-none">
             <Animated.View style={[styles.card, styles.cardWidth, showAdminRow && styles.cardWithAdminRow, { opacity: cardEntrance, transform: [{ translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
+              {detail?.appearance?.card?.coverUrl?.trim() ? <NineSliceChatBubbleBackground key={detail.appearance.card.coverUrl} uri={detail.appearance.card.coverUrl.trim()} fill onLoaded={() => {}} onLoadError={() => {}} /> : null}
               {/* 头部：头像/昵称/性别年龄/ID/签名，右上角悬浮聊天+关注 */}
               <View style={styles.header}>
                 <View style={styles.hoverRow}>
                   {!selfView ? (
                     <>
                       <Pressable accessibilityRole="button" accessibilityLabel="聊天" onPress={goChat} style={styles.miniButton}>
-                        <Text style={styles.miniButtonText}>聊天</Text>
+                        <Chat20Regular color={useDarkMemberCard ? "#FFFFFF" : "#0D0D0F"} />
                       </Pressable>
                       <Pressable
                         accessibilityRole="button"
@@ -383,7 +385,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                         onPress={toggleFollow}
                         style={styles.miniButton}
                       >
-                        <Text style={styles.miniButtonText}>{followBusy ? "…" : followed ? "已关注" : "关注"}</Text>
+                        {followBusy ? <ActivityIndicator size="small" color={useDarkMemberCard ? "#FFFFFF" : "#0D0D0F"} /> : followed ? <Person20Regular color={useDarkMemberCard ? "#FFFFFF" : "#0D0D0F"} /> : <PersonAdd20Regular color={useDarkMemberCard ? "#FFFFFF" : "#0D0D0F"} />}
                       </Pressable>
                     </>
                   ) : null}
@@ -404,7 +406,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
 
               <View style={styles.memberContent}>
                 <View style={styles.giftWallRow}>
-                  <GiftWallEntry userId={targetUserId} active={active} onPress={goGiftWall} />
+                  <GiftWallEntry userId={targetUserId} active={active} onPress={goGiftWall} dark={useDarkMemberCard} />
                 </View>
                 {/* 服务卡区：全部游戏的技能卡按价格升序，默认两列、可右滑查看更多；单卡时单列铺满；自己/语聊接待/外部陪玩视角不展示 */}
                 {!selfView && !isReceptionist && !isExternalCompanion && serviceCards.length > 0 ? (
@@ -500,7 +502,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.7)",
@@ -542,8 +544,9 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   miniButton: {
-    height: 22,
-    borderRadius: 4,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     borderWidth: 0.5,
     borderColor: "#CACACC",
     backgroundColor: "#FFFFFF",
@@ -733,3 +736,23 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
 });
+
+// 保留浅色皮肤，调整此开关即可恢复。
+const useDarkMemberCard = false;
+const styles = useDarkMemberCard ? StyleSheet.create({
+  ...lightStyles,
+  card: { ...lightStyles.card, backgroundColor: "#252525", borderRadius: 32 },
+  nickname: { ...lightStyles.nickname, color: "#FFFFFF" },
+  idText: { ...lightStyles.idText, color: "rgba(255,255,255,0.54)" },
+  signature: { ...lightStyles.signature, color: "rgba(255,255,255,0.6)" },
+  metaDivider: { ...lightStyles.metaDivider, backgroundColor: "rgba(255,255,255,0.15)" },
+  miniButton: { ...lightStyles.miniButton, width: 40, height: 40, borderRadius: 20, paddingHorizontal: 0, backgroundColor: "#333333", borderColor: "#333333" },
+  miniButtonText: { ...lightStyles.miniButtonText, color: "#FFFFFF" },
+  serviceCard: { ...lightStyles.serviceCard, backgroundColor: "#1A1A1A", borderRadius: 16 },
+  serviceGameName: { ...lightStyles.serviceGameName, color: "#FFFFFF" },
+  serviceLabel: { ...lightStyles.serviceLabel, color: "rgba(255,255,255,0.54)" },
+  homeButton: { ...lightStyles.homeButton, backgroundColor: "#333333", borderColor: "#333333" },
+  homeButtonText: { ...lightStyles.homeButtonText, color: "#FFFFFF" },
+  adminRow: { ...lightStyles.adminRow, borderTopColor: "rgba(255,255,255,0.15)" },
+  adminDivider: { ...lightStyles.adminDivider, backgroundColor: "rgba(255,255,255,0.15)" },
+}) : lightStyles;

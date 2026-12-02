@@ -7,10 +7,11 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { fetchGiftWall } from "../gift.api";
 
 /** 账号卡片的礼物墙入口，与个人主页共用查询缓存和点亮数量口径。 */
-export function GiftWallEntry({ userId, active, onPress }: {
+export function GiftWallEntry({ userId, active, onPress, dark = false }: {
   userId: string;
   active: boolean;
   onPress: () => void;
+  dark?: boolean;
 }) {
   const token = useAuthStore((state) => state.accessToken);
   const wall = useQuery({
@@ -37,7 +38,7 @@ export function GiftWallEntry({ userId, active, onPress }: {
   }
 
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={retry ? "重试加载礼物墙" : "查看礼物墙"} onPress={handlePress} style={styles.entry}>
+    <Pressable accessibilityRole="button" accessibilityLabel={retry ? "重试加载礼物墙" : "查看礼物墙"} onPress={handlePress} style={[styles.entry, dark && styles.darkEntry]}>
       <View style={styles.icon}>
         {firstGift?.iconUrl ? (
           <Image source={{ uri: firstGift.iconUrl }} style={styles.giftImage} contentFit="contain" />
@@ -46,14 +47,17 @@ export function GiftWallEntry({ userId, active, onPress }: {
         )}
       </View>
       <View style={styles.copy}>
-        <Text style={styles.title}>礼物墙</Text>
-        <Text numberOfLines={1} style={styles.summary}>{summary}</Text>
+        <Text style={[styles.title, dark && styles.darkTitle]}>礼物墙</Text>
+        <Text numberOfLines={1} style={[styles.summary, dark && styles.darkSummary]}>{summary}</Text>
       </View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
+  darkEntry: { backgroundColor: "#1A1A1A", borderRadius: 16, flex: 1 },
+  darkTitle: { color: "#FFFFFF" },
+  darkSummary: { color: "rgba(255,255,255,0.54)" },
   entry: { flexDirection: "row", alignItems: "center", gap: 4, padding: 12, borderRadius: 8, backgroundColor: "#F5F6F7" },
   icon: { width: 40, height: 40, borderRadius: 8, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   giftImage: { width: 40, height: 40 },

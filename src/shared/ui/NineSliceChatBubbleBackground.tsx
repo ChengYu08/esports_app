@@ -6,6 +6,7 @@ type Props = {
   uri: string;
   onLoaded: (uri: string) => void;
   onLoadError: (uri: string) => void;
+  fill?: boolean;
 };
 
 // 与 PC 端的素材切分比例和边框宽度保持一致。
@@ -18,7 +19,7 @@ function edges(length: number, start: number, end: number) {
 }
 
 /** 将素材分为九块，只延展边缘和中心，避免整张图片随文本放大。 */
-export function NineSliceChatBubbleBackground({ uri, onLoaded, onLoadError }: Props) {
+export function NineSliceChatBubbleBackground({ uri, onLoaded, onLoadError, fill = false }: Props) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [failed, setFailed] = useState(false);
   const failedRef = useRef(false);
@@ -34,7 +35,7 @@ export function NineSliceChatBubbleBackground({ uri, onLoaded, onLoadError }: Pr
   }
 
   return (
-    <View pointerEvents="none" onLayout={onLayout} style={styles.background}>
+    <View pointerEvents="none" onLayout={onLayout} style={fill ? StyleSheet.absoluteFill : styles.background}>
       {size.width > 0 && size.height > 0 && SOURCE_Y.slice(0, 3).flatMap((sourceTop, row) =>
         SOURCE_X.slice(0, 3).map((sourceLeft, column) => {
           const width = x[column + 1] - x[column];
