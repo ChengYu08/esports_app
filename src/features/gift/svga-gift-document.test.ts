@@ -3,6 +3,27 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createSvgaGiftDocument } from "./svga-gift-document";
 
+it("素材铺满目标区域后在可见边缘渐隐，保留原始形状而不套椭圆遮罩", () => {
+  const html = createSvgaGiftDocument("c3ZnYQ==");
+  const style = html.match(/<style>([\s\S]*?)<\/style>/)?.[1];
+  expect(style).toMatch(/(?:^|\n)\s*#stage\s*\{/);
+  expect(style).toContain("linear-gradient(to right, transparent 0%, white 25%, white 75%, transparent 100%)");
+  expect(style).toContain("linear-gradient(to bottom, transparent 0%, white 25%, white 75%, transparent 100%)");
+  expect(style).toContain("-webkit-mask-image: var(--gift-edge-mask)");
+  expect(style).toContain("mask-image: var(--gift-edge-mask)");
+  expect(style).toContain("-webkit-mask-size: 100% 100%");
+  expect(style).toContain("mask-size: 100% 100%");
+  expect(style).toContain("-webkit-mask-composite: source-in");
+  expect(style).toContain("mask-composite: intersect");
+  expect(style).toContain("transform: scale(var(--gift-content-scale, 1))");
+  expect(style).toContain("transform-origin: center bottom");
+  expect(html).toContain('<div id="stage"><div id="content"></div></div>');
+  expect(style).not.toContain("#stage canvas {");
+  expect(style).not.toContain("radial-gradient");
+  expect(html).not.toContain("--gift-aspect");
+  expect(html).not.toContain("gift-fill");
+});
+
 it("预解析不自动播放，批次切换复用素材并带 ID 上报首帧和完成", () => {
   const events: { type: string; id?: string }[] = [];
   let onFrame: () => void;
@@ -10,14 +31,12 @@ it("预解析不自动播放，批次切换复用素材并带 ID 上报首帧和
   const start = vi.fn(() => onFrame());
   const stop = vi.fn();
   const setVideo = vi.fn();
-  const setProperty = vi.fn();
-  const toggle = vi.fn();
   const setContentMode = vi.fn();
-  const getElementById = vi.fn(() => ({ style: { setProperty }, classList: { toggle } }));
+  const setProperty = vi.fn();
   const parse = vi.fn((_url: string, ready: (video: object) => void) => ready({ videoSize: { width: 375, height: 812 } }));
   const window = {
     ReactNativeWebView: { postMessage: (data: string) => events.push(JSON.parse(data)) },
-    __giftPlayback: undefined as undefined | { play: (id: string) => void; stop: () => void; setPresentation: (fill: boolean) => void },
+    __giftPlayback: undefined as undefined | { play: (id: string) => void; stop: () => void; setPresentation: (fill: boolean, edgeFadePercent?: number, horizontalEdgeFadePercent?: number, contentScale?: number) => void },
   };
   let checkPrepared!: () => void;
   const renderer = { _prepared: false };
@@ -35,31 +54,37 @@ it("预解析不自动播放，批次切换复用素材并带 ID 上报首帧和
   const html = createSvgaGiftDocument("c3ZnYQ==");
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)?.[1];
   expect(script).toBeDefined();
-  expect(html).toContain("mask-composite: intersect");
-  expect(html).toContain("transparent 0%, white 25%, white 75%, transparent 100%");
-  expect(html).toContain("#stage.gift-fill");
-  expect(html).toContain("--gift-mask-size: 100% 100%");
-  expect(html).toContain("transparent 0%, white 6%, white 94%, transparent 100%");
   runInNewContext(script!, {
     window,
-    document: { getElementById },
+    document: { getElementById: () => ({ style: { setProperty } }) },
     SVGA: { Player, Parser },
     setTimeout(callback: () => void) { checkPrepared = callback; },
   });
   expect(events).toEqual([]);
-  expect(getElementById).toHaveBeenCalledExactlyOnceWith("stage");
-  expect(setProperty).toHaveBeenCalledExactlyOnceWith("--gift-aspect", String(375 / 812));
+  expect(setContentMode).toHaveBeenCalledExactlyOnceWith("AspectFit");
   renderer._prepared = true;
   checkPrepared();
   expect(events).toEqual([{ type: "ready" }]);
   expect(start).not.toHaveBeenCalled();
-  window.__giftPlayback!.setPresentation(true);
-  expect(toggle).toHaveBeenLastCalledWith("gift-fill", true);
+  window.__giftPlayback!.setPresentation(true, 5, 0, 1.1);
+  expect(setProperty.mock.calls.at(-3)).toEqual(["--gift-content-scale", "1.1"]);
   expect(setContentMode).toHaveBeenLastCalledWith("AspectFill");
+  expect(setProperty.mock.calls.slice(-2)).toEqual([
+    ["--gift-horizontal-mask", "linear-gradient(white, white)"],
+    ["--gift-vertical-mask", "linear-gradient(to bottom, transparent 0%, white 5%, white 95%, transparent 100%)"],
+  ]);
   window.__giftPlayback!.setPresentation(false);
-  expect(toggle).toHaveBeenLastCalledWith("gift-fill", false);
+  expect(setProperty.mock.calls.at(-3)).toEqual(["--gift-content-scale", "1"]);
   expect(setContentMode).toHaveBeenLastCalledWith("AspectFit");
+  expect(setProperty.mock.calls.slice(-2)).toEqual([
+    ["--gift-horizontal-mask", "linear-gradient(to right, transparent 0%, white 25%, white 75%, transparent 100%)"],
+    ["--gift-vertical-mask", "linear-gradient(to bottom, transparent 0%, white 25%, white 75%, transparent 100%)"],
+  ]);
   expect(start).not.toHaveBeenCalled();
+  for (const [scale, expected] of [[0, "1"], [Infinity, "1"], [NaN, "1"], [3, "2"]]) {
+    window.__giftPlayback!.setPresentation(true, 5, 0, scale as number);
+    expect(setProperty.mock.calls.at(-3)).toEqual(["--gift-content-scale", expected]);
+  }
   for (const id of ["order-a", "order-a:round:1", "order-b"]) {
     window.__giftPlayback!.play(id);
     onFrame!();

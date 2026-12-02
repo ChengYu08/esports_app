@@ -15,6 +15,9 @@ type Props = {
   playbackId?: string;
   active?: boolean;
   fillViewport?: boolean;
+  edgeFadePercent?: number;
+  horizontalEdgeFadePercent?: number;
+  contentScale?: number;
   onStarted?: () => void;
   onFinished: () => void;
   onUnavailable: () => void;
@@ -24,7 +27,7 @@ export function SvgaGiftAnimation(props: Props) {
   return <SvgaGiftPlayer key={props.url} {...props} />;
 }
 
-function SvgaGiftPlayer({ url, playbackId = url, active = true, fillViewport = false, onStarted, onFinished, onUnavailable }: Props) {
+function SvgaGiftPlayer({ url, playbackId = url, active = true, fillViewport = false, edgeFadePercent = 25, horizontalEdgeFadePercent = edgeFadePercent, contentScale = 1, onStarted, onFinished, onUnavailable }: Props) {
   const [document, setDocument] = useState<SvgaGiftDocument | undefined>(() => getCachedSvgaDocument(url));
   const source = useMemo(() => document?.uri ? { uri: document.uri }
     : document?.html !== undefined ? { html: document.html } : undefined, [document]);
@@ -32,7 +35,7 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, fillViewport = f
   const generation = useRef(0);
   const webview = useRef<WebView>(null);
   const ready = useRef(false);
-  const presentation = useRef(fillViewport);
+  const presentation = useRef({ fillViewport, edgeFadePercent, horizontalEdgeFadePercent, contentScale });
   const unavailable = useRef(false);
   const playback = useRef<{ id: string; requested: boolean; started: boolean; settled: boolean; requestedAt: number; prewarmed: boolean; player?: WebView } | undefined>(undefined);
   const prepareStartedAt = useRef(0);
@@ -40,15 +43,15 @@ function SvgaGiftPlayer({ url, playbackId = url, active = true, fillViewport = f
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const callbacks = useRef({ onStarted, onFinished, onUnavailable });
   const configurePresentation = useCallback(() => {
-    webview.current?.injectJavaScript(`window.__giftPlayback?.setPresentation?.(${presentation.current}); true;`);
+    webview.current?.injectJavaScript(`window.__giftPlayback?.setPresentation?.(${presentation.current.fillViewport}, ${presentation.current.edgeFadePercent}, ${presentation.current.horizontalEdgeFadePercent}, ${presentation.current.contentScale}); true;`);
   }, []);
   useEffect(() => {
-    presentation.current = fillViewport;
+    presentation.current = { fillViewport, edgeFadePercent, horizontalEdgeFadePercent, contentScale };
     if (ready.current) {
       // 仅调整布局，不重建已预热的 WebView，也不重置当前动画时钟。
       configurePresentation();
     }
-  }, [configurePresentation, fillViewport]);
+  }, [configurePresentation, contentScale, edgeFadePercent, fillViewport, horizontalEdgeFadePercent]);
   useEffect(() => {
     callbacks.current = { onStarted, onFinished, onUnavailable };
   }, [onStarted, onFinished, onUnavailable]);
