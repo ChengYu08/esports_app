@@ -1,6 +1,7 @@
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
-import { ChatBubbleBackground } from "@/features/auth/ChatBubbleBackground";
+import { chatBubblePadding, useChatBubble } from "@/features/auth/ChatBubbleBackground";
+import { NineSliceChatBubbleBackground } from "@/shared/ui/NineSliceChatBubbleBackground";
 import type { UserAppearance } from "@/types/user-appearance";
 import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
 import { useChannelWindow } from "@/features/channel/channel-window";
@@ -1705,6 +1706,8 @@ const ChatBubble = memo(function ChatBubble({
   ) => void;
 }) {
   const bubbleRef = useRef<View | null>(null);
+  const bubbleUri = useChatBubble(item.isMine ? myUserId : peerUserId, item.isMine ? undefined : peerAppearance?.chatBubble);
+  const [loadedBubbleUri, setLoadedBubbleUri] = useState<string | null>(null);
   const copyableText = item.kind === "text" ? item.text : "";
   // 长按文案消息：测出气泡窗口坐标交给父层浮层挂菜单。
   // 浮层不抢输入框焦点，软键盘保持弹起，坐标直接测直接用，无需先收键盘
@@ -1779,10 +1782,12 @@ const ChatBubble = memo(function ChatBubble({
             maxWidth: Math.round(windowWidth * 0.68),
           },
           isPlatformNotification && item.kind !== "image" && styles.platformNotificationBubble,
+          !isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri ? chatBubblePadding : undefined,
+          !isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri && loadedBubbleUri === bubbleUri ? styles.customBubbleBackground : undefined,
         ]}
       >
-        {!isPlatformNotification && (item.kind === "text" || item.kind === "image") ? <ChatBubbleBackground userId={item.isMine ? myUserId : peerUserId} bubble={item.isMine ? undefined : peerAppearance?.chatBubble} /> : null}
-        {!isPlatformNotification ? <SessionUserBadges userId={item.isMine ? myUserId : peerUserId} badges={item.isMine ? undefined : peerAppearance?.badges} height={10} style={styles.messageBadges} /> : null}
+        {!isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri ? <NineSliceChatBubbleBackground key={bubbleUri} uri={bubbleUri} onLoaded={setLoadedBubbleUri} onLoadError={(uri) => setLoadedBubbleUri((current) => current === uri ? null : current)} /> : null}
+        {!isPlatformNotification && item.kind !== "text" && item.kind !== "image" ? <SessionUserBadges userId={item.isMine ? myUserId : peerUserId} badges={item.isMine ? undefined : peerAppearance?.badges} height={10} style={styles.messageBadges} /> : null}
         {item.kind === "image" ? (
           <Pressable
             accessibilityLabel="预览聊天图片"
@@ -1959,6 +1964,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
+  customBubbleBackground: { backgroundColor: "transparent" },
   messageBadges: { marginBottom: 2, maxWidth: "100%" },
   headerAvatar: {
     width: 32,

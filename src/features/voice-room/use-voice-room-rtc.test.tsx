@@ -8,6 +8,7 @@ const rtcMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@esports/auth", () => ({ useAuthStore: { getState: () => ({ accessToken: "token", user: { id: "5" } }) } }));
+vi.mock("@/features/auth/client-auth.api", () => ({ clientAuthApi: { getUserProfiles: vi.fn(async () => []) } }));
 vi.mock("@/features/auth/user-profile-store", () => ({
   useUserProfileStore: {
     getState: () => ({

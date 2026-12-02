@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { logger } from "@/core/logging/logger";
 import { createImagePreviewParams } from "@/features/mine/image-preview.params";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
-import { ChatBubbleBackground } from "@/features/auth/ChatBubbleBackground";
+import { ChatBubbleSurface } from "@/features/auth/ChatBubbleBackground";
 import type { AvatarFrame } from "@/types/avatar";
 
 import type { VoiceRoomMemberRole, VoiceRoomMessage } from "./voice-room.types";
@@ -31,8 +31,7 @@ function ImageMessage({
   bubble?: AvatarFrame | null;
 }) {
   return (
-    <View style={styles.imageBubble}>
-      <ChatBubbleBackground userId={message.userId} bubble={bubble} />
+    <ChatBubbleSurface style={styles.imageBubble} userId={message.userId} bubble={bubble} insetDecoration>
       <View style={styles.imageInline}>
         <MessageRoleTag role={memberRole} />
         <SessionUserBadges userId={message.userId} height={10} />
@@ -58,7 +57,7 @@ function ImageMessage({
           />
         </Pressable>
       </View>
-    </View>
+    </ChatBubbleSurface>
   );
 }
 
@@ -143,8 +142,7 @@ export function displayMessage(
     );
   }
   return (
-    <View style={styles.chatBubble}>
-      <ChatBubbleBackground userId={message.userId} bubble={bubble} />
+    <ChatBubbleSurface style={styles.chatBubble} userId={message.userId} bubble={bubble} insetDecoration>
       <View style={styles.chatInline}>
         <MessageRoleTag role={memberRole} />
         <SessionUserBadges userId={message.userId} height={10} />
@@ -153,7 +151,7 @@ export function displayMessage(
           <Text style={styles.chatBody}>{message.text}</Text>
         </Text>
       </View>
-    </View>
+    </ChatBubbleSurface>
   );
 }
 
@@ -221,6 +219,7 @@ const styles = StyleSheet.create({
   /** Figma 51:16950「种类=图片」：灰底胶囊内边距 4/8、圆角 8 */
   imageBubble: {
     alignSelf: "flex-start",
+    maxWidth: "100%",
     backgroundColor: "rgba(255,255,255,0.08)",
     borderRadius: 8,
     paddingHorizontal: 8,
