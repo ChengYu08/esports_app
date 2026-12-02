@@ -65,7 +65,7 @@ export function PanxiangCardFace({
   const [cardSize, setCardSize] = useState({ width: 0, height: 0 });
   const sale = variant === "sale";
   const invalid = !sale && card.status === "INVALID";
-  const color = invalid ? "#FFFFFF" : cardTextColor(card.textColor);
+  const color = cardTextColor(card.textColor);
   const imageUrl = card.bgUrl?.trim() ?? "";
   const imageSource = { uri: imageUrl, cacheKey: `panxiang-card-face:${imageUrl}` };
   const background = useQuery({
@@ -76,7 +76,7 @@ export function PanxiangCardFace({
     retry: false,
   });
 
-  const tint = invalid ? "#454545" : background.data ?? FALLBACK_CARD_PRIMARY;
+  const tint = background.data ?? FALLBACK_CARD_PRIMARY;
   const textStyle = { color };
   const intro = card.intro?.trim();
   const amount = diamond(sale ? card.price : card.balance);

@@ -209,7 +209,7 @@ export default function PanxiangCardScreen() {
               availableWidth={cardWidth}
               variant={showingSale ? "sale" : "owned"}
               titleFontLoaded={titleFontLoaded}
-              showClub={!clubIdValue}
+              showClub={false}
               showUse={clubIdValue ? card.status === "ACTIVE" : Boolean(card.clubId) && card.status !== "INVALID"}
               purchaseDisabled={Boolean(token && !owned.isSuccess)}
               onIntro={() => setIntroCard(card)}
