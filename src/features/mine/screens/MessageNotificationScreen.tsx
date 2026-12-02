@@ -1,5 +1,5 @@
-import { router } from "expo-router";
-import { useEffect, type ReactNode } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useEffect, type ReactNode } from "react";
 import Animated, {
   interpolateColor,
   useAnimatedStyle,
@@ -15,6 +15,7 @@ import {
   useSmsNotifyStatus,
   useUpdateSmsNotify,
 } from "@/features/mine/hooks/use-sms-notify";
+import { useLowWeightDispatchStatus, useUpdateLowWeightDispatch } from "@/features/mine/hooks/use-low-weight-dispatch";
 
 const backIcon = require("../../../../assets/svgs/icon-back.svg");
 
@@ -31,6 +32,22 @@ function MessageNotificationScreenImpl() {
   const { data, isSuccess, isError, error } = useSmsNotifyStatus();
   const updateSmsNotify = useUpdateSmsNotify();
   const smsEnabled = data === 1;
+  const lowWeight = useLowWeightDispatchStatus();
+  const updateLowWeight = useUpdateLowWeightDispatch();
+  const refetchLowWeight = lowWeight.refetch;
+
+  useFocusEffect(useCallback(() => {
+    refetchLowWeight();
+  }, [refetchLowWeight]));
+
+  const toggleLowWeight = (next: boolean) => {
+    if (lowWeight.data === undefined || lowWeight.isFetching || updateLowWeight.isPending) {
+      return;
+    }
+    updateLowWeight.mutate(next, {
+      onError: (err) => showToast(err instanceof Error ? err.message : "低权重技能派单设置保存失败，请重试"),
+    });
+  };
 
   useEffect(() => {
     if (isError) {
@@ -75,13 +92,30 @@ function MessageNotificationScreenImpl() {
           <NotificationRow
             title="短信通知"
             subtitle="开启后，平台重要通知会通过短信推送"
-            divider={false}
           >
             <NotificationSwitch
+              label="短信通知"
               value={smsEnabled}
               disabled={!isSuccess || updateSmsNotify.isPending}
               onToggle={toggleSmsNotify}
             />
+          </NotificationRow>
+          <NotificationRow title="低权重技能派单" subtitle="开启后，可接收低于自身技能等级权重的派单通知" divider={false}>
+            {lowWeight.isError ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="重试加载低权重技能派单设置" onPress={() => lowWeight.refetch()}>
+                <Text style={styles.retryText}>加载失败，重试</Text>
+              </Pressable>
+            ) : lowWeight.data === undefined ? (
+              <Text style={styles.rowSubtitle}>加载中</Text>
+            ) : (
+              <NotificationSwitch
+                label="低权重技能派单"
+                value={lowWeight.data === 1}
+                disabled={lowWeight.isFetching || updateLowWeight.isPending}
+                busy={lowWeight.isFetching || updateLowWeight.isPending}
+                onToggle={toggleLowWeight}
+              />
+            )}
           </NotificationRow>
         </View>
       </ScrollView>
@@ -115,12 +149,16 @@ function NotificationRow({
 }
 
 function NotificationSwitch({
+  label,
   value,
   disabled,
+  busy,
   onToggle,
 }: {
+  label: string;
   value: boolean;
   disabled?: boolean;
+  busy?: boolean;
   onToggle: (next: boolean) => void;
 }) {
   const progress = useSharedValue(value ? 1 : 0);
@@ -142,7 +180,8 @@ function NotificationSwitch({
   return (
     <Pressable
       accessibilityRole="switch"
-      accessibilityState={{ checked: value, disabled: Boolean(disabled) }}
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value, disabled: Boolean(disabled), busy: Boolean(busy) }}
       disabled={disabled}
       hitSlop={10}
       onPress={() => onToggle(!value)}
@@ -190,6 +229,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#EBEBEB",
     marginLeft: 16,
   },
+  retryText: { color: "#666666", fontSize: 12 },
   switch: {
     width: SWITCH_WIDTH,
     height: SWITCH_HEIGHT,
