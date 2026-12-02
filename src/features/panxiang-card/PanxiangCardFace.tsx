@@ -65,7 +65,7 @@ export function PanxiangCardFace({
   const [cardSize, setCardSize] = useState({ width: 0, height: 0 });
   const sale = variant === "sale";
   const invalid = !sale && card.status === "INVALID";
-  const color = cardTextColor(card.textColor);
+  const color = invalid ? "#FFFFFF" : cardTextColor(card.textColor);
   const imageUrl = card.bgUrl?.trim() ?? "";
   const imageSource = { uri: imageUrl, cacheKey: `panxiang-card-face:${imageUrl}` };
   const background = useQuery({
@@ -76,7 +76,8 @@ export function PanxiangCardFace({
     retry: false,
   });
 
-  const tint = background.data ?? FALLBACK_CARD_PRIMARY;
+  const tint = background.data?.button ?? FALLBACK_CARD_PRIMARY;
+  const maskColor = background.data?.mask;
   const textStyle = { color };
   const intro = card.intro?.trim();
   const amount = diamond(sale ? card.price : card.balance);
@@ -99,6 +100,7 @@ export function PanxiangCardFace({
                   <Defs>
                     <Filter id="card-grayscale" x="0" y="0" width={cardSize.width} height={cardSize.height} filterUnits="userSpaceOnUse">
                       <FeColorMatrix type="saturate" values="0" />
+                      <FeColorMatrix type="matrix" values="1.2 0 0 0 0 0 1.2 0 0 0 0 0 1.2 0 0 0 0 0 1 0" />
                     </Filter>
                   </Defs>
                   <SvgImage href={{ uri: imageUrl }} x="0" y="0" width={cardSize.width} height={cardSize.height} preserveAspectRatio="xMidYMid slice" filter="url(#card-grayscale)" />
@@ -108,17 +110,19 @@ export function PanxiangCardFace({
           ) : (
             <CachedImage source={imageSource} style={StyleSheet.absoluteFill} contentFit="cover" />
           )}
-          <LinearGradient
-            colors={invalid ? ["#00000080", "#00000000"] : [tint, tint, `${tint}00`]}
-            locations={invalid ? [0, 0.8] : [0, 0.154, 0.698]}
-            start={{ x: 0, y: 0.5 }}
-            end={{ x: 1, y: 0.5 }}
-            style={StyleSheet.absoluteFill}
-          />
+          {invalid || maskColor ? (
+            <LinearGradient
+              colors={invalid ? ["#00000080", "#00000080", "#00000000"] : [maskColor!, maskColor!, `${maskColor}00`]}
+              locations={invalid ? [0, 0.19804, 1] : [0, 0.1539, 0.49803]}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
         </>
       ) : (
         <LinearGradient
-          colors={["#5B6470", "#2C3038"]}
+          colors={invalid ? ["#606060", "#303030"] : ["#5B6470", "#2C3038"]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={StyleSheet.absoluteFill}
@@ -150,7 +154,7 @@ export function PanxiangCardFace({
             <CardAction label="购买" color={color} tint={tint} styles={styles} disabled={purchaseDisabled} onPress={onPurchase} />
           ) : (
             <>
-              <CardAction label="明细" color={color} tint={tint} styles={styles} onPress={onRecords} />
+              <CardAction label="明细" color={color} tint={invalid ? "#000000" : tint} styles={styles} onPress={onRecords} />
               {canRechargeCard(card) ? <CardAction label="充值" color={color} tint={tint} styles={styles} onPress={onRecharge} /> : null}
               {showUse ? <CardAction label="使用" color={color} tint={tint} styles={styles} onPress={onUse} /> : null}
             </>
