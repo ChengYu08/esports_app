@@ -1,14 +1,55 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { latestMessagePreview, mapRongMessage } from "./chat-message";
+import { latestMessagePreview, mapRongMessage, messagePreview } from "./chat-message";
 import { toManagedMessage } from "./rongcloud-im";
 
+vi.mock("@/core/network/api-client", () => ({ ApiError: class ApiError extends Error {} }));
 vi.mock("@/core/logging/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock("@/core/config/env", () => ({ env: { apiBaseUrl: "https://example.com" } }));
+vi.mock("@esports/auth", () => ({ useAuthStore: { getState: () => ({}) } }));
 // 隔离 rongcloud-im → image-compat → expo-file-system/react-native 的原生依赖链
 vi.mock("@/shared/media-picker/image-compat", () => ({ isGifImage: vi.fn(() => false) }));
 
 describe("mapRongMessage", () => {
+  it("解析服务端私聊礼物卡片，实时和历史消息使用同一个礼物订单标识", () => {
+    const fields = {
+      name: "GIFT_IM_MESSAGE",
+      data: JSON.stringify({
+        messageId: "gift-order-9223372036854775807",
+        sender: { nickname: "小泽" },
+        receiver: { nickname: "小菲" },
+        giftName: "粉玫晶束",
+        staticResourceUrl: "https://cdn.example.com/rose.png",
+        mobileAnimationUrl: "https://cdn.example.com/rose.svga",
+        animationSize: "MEDIUM",
+        quantity: 3,
+      }),
+    };
+    const enums = { image: 4, send: 0 };
+    const received = mapRongMessage({ identifier: "RC:CustomMsg", fields, messageUId: "live", direction: 1 }, enums);
+    const history = mapRongMessage({ identifier: "RC:CustomMsg", rawData: JSON.stringify(fields), messageUId: "history", direction: 0 }, enums);
+
+    expect(received).toEqual({
+      id: "gift-order-9223372036854775807",
+      kind: "gift",
+      senderName: "小泽",
+      receiverName: "小菲",
+      giftName: "粉玫晶束",
+      iconUrl: "https://cdn.example.com/rose.png",
+      mobileAnimationUrl: "https://cdn.example.com/rose.svga",
+      animationSize: "MEDIUM",
+      quantity: 3,
+      time: "",
+      isMine: false,
+    });
+    expect(history).toEqual({ ...received, isMine: true });
+    expect(received && messagePreview(received)).toBe("[礼物]");
+  });
+
+  it("忽略缺少有效赠礼数量的消息", () => {
+    expect(mapRongMessage({ name: "GIFT_IM_MESSAGE", data: { quantity: true } }, { image: 4, send: 0 })).toBeNull();
+  });
+
   it("maps a RongCloud image message to a renderable chat image", () => {
     expect(mapRongMessage({
       messageType: 4,

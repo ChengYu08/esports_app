@@ -15,7 +15,7 @@ const SEAT_MUTED = require("../../../../assets/images/channel/seat-muted.svg");
 /** 包房音乐角标：红色渐变圆 + 白色音符（Figma 3976-202919 切图），PC 端播放音乐时展示 */
 const SEAT_MUSIC = require("../../../../assets/images/channel/seat-music.svg");
 
-export const ChannelSeats = memo(function ChannelSeats({ state, members, speaking, musicByUser, onSeatPress, onMemberPress }: {
+export const ChannelSeats = memo(function ChannelSeats({ state, members, speaking, musicByUser, onSeatPress, onMemberPress, onAvatarRef }: {
   state: ChannelMicState;
   members: Member[];
   speaking: string[];
@@ -23,7 +23,8 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
   musicByUser: ChannelMusicIndex;
   onSeatPress: (seatNo: number) => void;
   /** 点击已上麦成员：弹成员信息卡（空位仍走 onSeatPress 上麦） */
-  onMemberPress?: (member: { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; micId?: string }) => void;
+  onMemberPress?: (member: { userId: string; nickname?: string; avatar?: string; micId?: string }) => void;
+  onAvatarRef?: (userId: string, view: View | null) => void;
 }) {
   return (
     <View style={styles.grid}>
@@ -44,13 +45,17 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
             disabled={!enabled && !seat}
             onPress={() => {
               if (seat) {
-                onMemberPress?.({ userId: String(seat.userId), nickname: member?.nickname, headImage: member?.headImage, roleName: member?.roleName, roleCode: member?.roleCode, micId: seat.micId });
+                onMemberPress?.({ userId: String(seat.userId), nickname: member?.nickname, avatar: member?.headImage, micId: seat.micId });
                 return;
               }
               onSeatPress(number);
             }}
           >
-            <View style={styles.avatarWrap}>
+            <View
+              ref={seat && onAvatarRef ? (view) => onAvatarRef(String(seat.userId), view) : undefined}
+              collapsable={false}
+              style={styles.avatarWrap}
+            >
               {seat ? (
                 <Animated.View key={String(seat.userId)} entering={FadeIn.duration(180)} style={styles.avatarWrap}>
                   {/* 说话波纹：三圈同心圆，由外到内描边渐实（对齐 Figma） */}

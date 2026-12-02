@@ -3,7 +3,7 @@ import type { ElementType } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { authState } = vi.hoisted(() => ({
+const { authState, route, push } = vi.hoisted(() => ({
   authState: {
     accessToken: "token-a",
     user: {
@@ -15,6 +15,8 @@ const { authState } = vi.hoisted(() => ({
       clubInfo: undefined,
     },
   },
+  route: { userId: undefined as string | undefined, initialTab: undefined as string | string[] | undefined },
+  push: vi.fn(),
 }));
 
 vi.mock("react-native", () => {
@@ -25,6 +27,7 @@ vi.mock("react-native", () => {
   }
 
   return {
+    Dimensions: { get: () => ({ width: 375, height: 812 }) },
     Animated: {
       Value: AnimatedValue,
       View: "AnimatedView",
@@ -53,21 +56,23 @@ vi.mock("@fluentui/react-native-icons", () => ({
   Star16Regular: "Star16Regular",
 }));
 vi.mock("expo-image", () => ({ Image: "Image" }));
+vi.mock("react-native-pager-view", () => ({ default: "PagerView" }));
 // 此处验证页面入口，动画由原生运行时负责；Node 环境只保留静态渲染契约。
 vi.mock("react-native-reanimated", () => ({
-  default: { View: "AnimatedView", FlatList: "FlatList" },
+  default: { View: "AnimatedView", FlatList: "FlatList", createAnimatedComponent: <T,>(component: T) => component },
   Extrapolation: { CLAMP: "clamp" },
   interpolate: () => 0,
   runOnJS: <T,>(callback: T) => callback,
   useAnimatedScrollHandler: () => vi.fn(),
   useAnimatedStyle: (factory: () => unknown) => factory(),
+  useEvent: () => vi.fn(),
   useSharedValue: (value: unknown) => ({ value }),
 }));
 vi.mock("expo-linear-gradient", () => ({ LinearGradient: "LinearGradient" }));
 vi.mock("expo-router", () => ({
-  router: { back: vi.fn(), dismissTo: vi.fn(), push: vi.fn() },
+  router: { back: vi.fn(), dismissTo: vi.fn(), push },
   useIsFocused: () => true,
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => route,
 }));
 vi.mock("expo-status-bar", () => ({ StatusBar: "StatusBar" }));
 vi.mock("react-native-safe-area-context", () => ({
@@ -80,7 +85,16 @@ vi.mock("@esports/auth", () => ({
   ),
 }));
 vi.mock("@/features/mine/hooks/use-profile-data", () => ({
-  useProfileDetail: () => ({ data: undefined, isLoading: false, isError: false }),
+  useProfileDetail: () => ({
+    data: route.userId ? {
+      userId: Number(route.userId), nickname: "小菲", signature: "", headImage: "avatar",
+      followCount: 0, fansCount: 0, clubId: 7, clubName: "", orderCount: 0,
+      onlineStatus: 0, gameStatus: 0, tagName: "", tagColor: "", games: [],
+    } : undefined,
+    isLoading: false,
+    isError: false,
+  }),
+  useProfileCirclePosts: () => ({ isLoading: false, isError: false }),
   useProfileGameDetail: () => ({
     data: undefined,
     isLoading: false,
@@ -92,6 +106,11 @@ vi.mock("@/features/mine/hooks/use-profile-data", () => ({
     isError: false,
   }),
 }));
+vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
+vi.mock("@/features/gift/components/ProfileGiftWall", () => ({ ProfileGiftWall: "ProfileGiftWall" }));
+vi.mock("@/features/circle/circle.api", () => ({ deleteMyCircleVideo: vi.fn() }));
+vi.mock("@/features/circle/use-circle-blocked-users", () => ({ useCircleBlockedUserIds: () => new Set() }));
+vi.mock("@/features/circle/components/CircleActionIcons", () => ({ CircleCommentHeartIcon: "Heart" }));
 vi.mock("@/features/mine/hooks/use-user-follow", () => ({
   useUserFollowState: () => ({ data: undefined, isLoading: false }),
   useToggleUserFollow: () => ({ isPending: false, mutateAsync: vi.fn() }),
@@ -148,6 +167,9 @@ nodeRequire.extensions[".webp"] = (module) => {
 nodeRequire.extensions[".svg"] = (module) => {
   module.exports = 1;
 };
+nodeRequire.extensions[".ttf"] = (module) => {
+  module.exports = 1;
+};
 
 const { default: ProfileScreen } = await import("./ProfileScreen");
 const PressableHost = "Pressable" as unknown as ElementType;
@@ -155,6 +177,8 @@ let renderer: ReactTestRenderer | undefined;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  route.userId = undefined;
+  route.initialTab = undefined;
 });
 
 afterEach(async () => {
@@ -165,6 +189,26 @@ afterEach(async () => {
 });
 
 describe("ProfileScreen 个人资料入口", () => {
+  it.each([{ initialTab: "gift" }, { initialTab: ["gift"] }])("礼物墙入口参数 $initialTab 直接显示正确的原生页签", async ({ initialTab }) => {
+    route.userId = "71";
+    route.initialTab = initialTab;
+    await act(async () => { renderer = create(<ProfileScreen />); });
+    const pager = renderer!.root.findByType("PagerView" as ElementType);
+    expect(pager.props.initialPage).toBe(2);
+    const tabs = renderer!.root.findAll((node) => node.props.tab === "礼物墙" && typeof node.props.onSelect === "function");
+    expect(tabs.length).toBeGreaterThan(0);
+    await act(async () => { tabs[0].props.onSelect("技能"); });
+    expect(renderer!.root.findAll((node) => node.props.tab === "技能").length).toBeGreaterThan(0);
+    // 初始页固定，用户之后手动切页不会被路由参数拉回。
+    expect(pager.props.initialPage).toBe(2);
+  });
+
+  it.each([undefined, "unknown"])("普通或无效入口 %s 保持默认技能页签", async (initialTab) => {
+    route.initialTab = initialTab;
+    await act(async () => { renderer = create(<ProfileScreen />); });
+    expect(renderer!.root.findByType("PagerView" as ElementType).props.initialPage).toBe(0);
+  });
+
   it("自己的主页保留编辑个人资料且不显示右上角设置", async () => {
     await act(async () => {
       renderer = create(<ProfileScreen />);
@@ -175,5 +219,20 @@ describe("ProfileScreen 个人资料入口", () => {
       .map((node) => node.props.accessibilityLabel);
     expect(labels).toContain("编辑个人资料");
     expect(labels).not.toContain("设置");
+    expect(renderer?.root.findAllByType(PressableHost).some((node) => node.findAllByType("Text" as unknown as ElementType).some((text) => text.props.children === "送礼"))).toBe(false);
+  });
+
+  it("他人主页的送礼入口打开目标私聊并请求直接展开礼物面板", async () => {
+    route.userId = "71";
+    await act(async () => { renderer = create(<ProfileScreen />); });
+    const textHost = "Text" as unknown as ElementType;
+    const actions = renderer!.root.findAllByType(PressableHost);
+    const gift = actions.find((node) => node.findAllByType(textHost).some((text) => text.props.children === "送礼"));
+    expect(gift).toBeTruthy();
+    await act(async () => { await gift!.props.onPress(); });
+    expect(push).toHaveBeenCalledExactlyOnceWith({
+      pathname: "/chat/[id]",
+      params: { id: "71", title: "小菲", avatar: "avatar", clubId: "7", fromProfile: "1", openGift: "1" },
+    });
   });
 });

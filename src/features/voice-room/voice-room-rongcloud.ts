@@ -4,6 +4,8 @@ import { logger } from '@/core/logging/logger';
 import { pickRongImageUrl, type RongSdkMessage } from '@/features/message/chat-message';
 import { parseQuickMatchRoomShare, type QuickMatchRoomShareCardData } from '@/features/message/quick-match-room-share-message';
 import { parseRoomOrderMessage } from '@/features/message/room-order-message';
+import { cacheReceivedRoomGift, clearRoomGiftCache } from '@/features/gift/room-gift-cache';
+import { parseRoomGiftMessage } from '@/features/gift/room-gift-message';
 
 import {
   initializeRongCloud,
@@ -84,6 +86,13 @@ function installRoomListeners() {
     roomMemberListeners.forEach((listener) => listener(targetId, actions));
   });
   subscribeRongChatRoomMessages((_targetId, message: RCIMIWMessage) => {
+    const gift = parseRoomGiftMessage(message, _targetId);
+    if (gift) {
+      if (joinedChatroomIds.has(_targetId)) {
+        cacheReceivedRoomGift(_targetId, gift);
+      }
+      return;
+    }
     let normalized: RoomMessage | null;
     try {
       normalized = normalizeRoomMessage(message);
@@ -188,6 +197,7 @@ export async function leaveVoiceChatRoom(chatroomId: string, options?: { retryOn
   bufferedMemberActions.delete(chatroomId);
   // 真正退房才清消息缓存；最小化只卸载屏组件、不退房，记录保留供重进恢复
   clearVoiceChatMessageCache(chatroomId);
+  clearRoomGiftCache(chatroomId);
   if (!engine) {
     return;
   }

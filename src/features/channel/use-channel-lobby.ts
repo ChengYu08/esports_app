@@ -13,6 +13,7 @@ import { resolveVoiceRoomId, voiceRoomApi } from "@/features/voice-room/voice-ro
 import { checkVoiceDeviceRelease, checkVoiceOccupancy, confirmVoiceDevice, ensureVoiceDevice } from "@/features/voice-room/voice-room-device";
 import { exitOccupiedVoiceRoom } from "@/features/voice-room/exit-voice-room";
 import { getCachedVoiceChatMessages, setCachedVoiceChatMessages, subscribeCachedVoiceChatAppends } from "@/features/voice-room/voice-room-message-cache";
+import { createMemberSnapshotEvents } from "@/features/voice-room/member-snapshot-events";
 import { joinVoiceChatRoom, leaveVoiceChatRoom, sendVoiceChatImage, sendVoiceChatMessage, subscribeVoiceChatMessages, subscribeVoiceChatMembers } from "@/features/voice-room/voice-room-rongcloud";
 import { applyVoiceRtcRole, getVoiceRtcSnapshot, isVoiceRtcPublishing, joinVoiceRtc, leaveVoiceRtc, muteVoiceRtc, type VoiceRtcCallbacks, type VoiceRtcPublishRole } from "@/features/voice-room/voice-room-rtc";
 import { useVoiceRoomSessionStore, type ActiveVoiceRoom } from "@/features/voice-room/voice-room-session";
@@ -676,7 +677,9 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     setMessages(mergeOrderInvites(cachedMessages, (message) => message.orderInviteId));
     const roomVersion = currentRoomVersion;
     const accessToken = token;
+    const memberEvents = createMemberSnapshotEvents();
     let refreshing = false;
+    let lastRoomMembers: Awaited<ReturnType<typeof voiceRoomApi.getRoomMembers>>["members"] = [];
     let refreshAgain = false;
     let micRequest: Promise<ChannelMicState> | null = null;
     function loadMic() {
@@ -697,6 +700,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         return true;
       }
       refreshing = true;
+      const requestStartedAt = Date.now();
       try {
         const [snapshot, memberSnapshot, roles, stats, roomPermissions] = await Promise.all([
           loadMic(),
@@ -705,9 +709,17 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           clubId ? channelRoomApi.stats(clubId).catch(() => null) : Promise.resolve(null),
           channelRoomApi.permissions(roomId, accessToken).catch(() => null),
         ]);
-        const roomMembers = Array.isArray(memberSnapshot?.members) ? memberSnapshot.members.filter((member) => member && typeof member === "object") : [];
+        // 成员接口失败时沿用上次快照，避免把临时拉取失败误判为离房。
+        if (Array.isArray(memberSnapshot?.members)) {
+          lastRoomMembers = memberSnapshot.members.filter((member) => member && typeof member === "object");
+        }
+        const roomMembers = lastRoomMembers;
         // 过滤空 userId：空麦位若带回 null/undefined 会被 String() 变成幽灵成员行
-        const ids = [...new Set([...roomMembers.map((member) => String(member.userId)), ...snapshot.seats.map((seat) => String(seat.userId))])].filter((id) => id && id !== "null" && id !== "undefined");
+        // 成员快照成功时以在房名单为准，旧麦位不能复活已退出用户；失败才沿用上次名单和麦位。
+        const snapshotIds = [...new Set([...roomMembers.map((member) => String(member.userId)),
+          ...(memberSnapshot ? [] : snapshot.seats.map((seat) => String(seat.userId)))])]
+          .filter((id) => id && id !== "null" && id !== "undefined");
+        const ids = memberEvents.apply(snapshotIds, requestStartedAt);
         await useUserProfileStore.getState().hydrateProfiles(ids, accessToken);
         if (!active) {
           return false;
@@ -728,7 +740,8 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           setPermissions(roomPermissions);
         }
         setPermissionsReady(true);
-        setMembers(ids.map((id) => {
+        // 资料补全也会等待网络，应用时再次重放这期间的成员事件。
+        setMembers(memberEvents.apply(ids, requestStartedAt).map((id) => {
           const member = roomMembers.find((item) => String(item.userId) === id);
           const role = currentRoles[id];
           return { userId: id, nickname: profiles[id]?.nickname || member?.nickname, headImage: profiles[id]?.headImage || member?.avatar, roleName: role?.name, roleCode: role?.code, roleWeight: role?.weight ?? 0 };
@@ -782,9 +795,10 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       }
     });
     const stopMembers = subscribeVoiceChatMembers((id, actions) => {
-      if (id !== chatroomId) {
+      if (id !== chatroomId || !active) {
         return;
       }
+      memberEvents.record(actions);
       // 有人真实进入大厅的提示音（对齐 PC 端 notifyChannelMemberJoined）：事件到达时同步判定——
       // 基线成员的补推 JOIN 静默；其余 JOIN 按成员 3 秒去重窗口响（只信 canManageRoom 权限镜像），
       // 不再等 refresh 落地校验「成员仍在」：旧快照会提前消费待提醒名单，成员快速退出再进入时
@@ -811,10 +825,8 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           joinSoundBaseline.delete(userId);
         }
       }
-      refresh();
-      // 进出房系统提示（对齐 PC 端 noticeRoomMemberChange）：他人 join/leave 各补一条「xx 进入了/离开了房间」
-      // 本地提示；自己的进出不提示（频道房进房只出公告）。昵称取不到先用「用户{id}」占位，
-      // 资料批量补全后按 messageId 原地更新（消息 text 只存动词，昵称在独立字段，渲染时拼接）
+      // 进出房系统提示（对齐 PC 端 noticeRoomMemberChange）：在移出离房成员前读取 membersRef 快照，
+      // 确保离开提示能拿到离房前昵称与头像；资料缺失时先用「用户{id}」占位并后台补全
       const selfId = user?.id != null ? String(user.id) : "";
       const { tips } = buildChannelMemberChangeNotice({
         roomId,
@@ -833,6 +845,11 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         const userIds = Array.from(new Set(enriched.filter((tip) => !tip.avatar || tip.nickname === `用户${tip.userId}`).map((tip) => String(tip.userId))));
         useUserProfileStore.getState().hydrateProfiles(userIds, accessToken);
       }
+      const leftIds = new Set(actions.filter((action) => action.actionType === 2).map((action) => String(action.userId)));
+      if (leftIds.size) {
+        setMembers((items) => items.filter((member) => !leftIds.has(String(member.userId))));
+      }
+      refresh();
     });
     // 资料请求可能已由成员刷新发起；监听缓存写入，确保退房后仍能补全通知快照。
     const stopProfileUpdates = useUserProfileStore.subscribe((state, previous) => {

@@ -31,6 +31,7 @@ import {
   mergeMessages,
   prependHistory,
   replacePendingMessage,
+  type ManagedGiftMessage,
   type ManagedMessage,
   type MessageConversation,
   type MessageHistoryPage,
@@ -93,6 +94,7 @@ export type MessageStoreState = {
   conversations: MessageConversation[];
   blacklistedUserIds: string[];
   messagesByPeerId: Record<string, ManagedMessage[]>;
+  pendingReceivedGifts: { peerId: string; gift: ManagedGiftMessage }[];
   historyByPeerId: Record<string, HistoryState>;
   openPeerIds: string[];
   activePeerId: string | null;
@@ -117,6 +119,9 @@ export type MessageStoreState = {
   closeConversation: (peerId?: string) => void;
   loadOlder: (peerId: string) => Promise<void>;
   sendText: (peerId: string, text: string, useChatPush?: boolean) => Promise<void>;
+  recordSentGift: (peerId: string, gift: ManagedGiftMessage) => void;
+  deferSentGiftEchoes: (peerId: string) => (confirmedMessageId?: string) => void;
+  takeVisibleGifts: (peerId: string, ids: ReadonlySet<string>) => ManagedGiftMessage[];
   sendAfterSaleCard: (peerId: string, payload: import('@/features/order/after-sale-card').AfterSaleCardPayload) => Promise<boolean>;
   sendImage: (peerId: string, path: string, useChatPush?: boolean) => Promise<void>;
   resolveImagePreview: (message: ManagedMessage) => Promise<string>;
@@ -137,6 +142,8 @@ const connectingMessage = '消息服务连接中，请稍后重试';
 const disconnectedMessage = '消息服务连接中断，请稍后重试';
 // 自动重连上限：达到后停止调度，避免连接不可用时无限请求 im/token。
 const MAX_RECONNECT_ATTEMPTS = 10;
+const MAX_PENDING_GIFTS = 80;
+const MAX_SEEN_GIFTS = 256;
 let clientSequence = 0;
 
 function now() {
@@ -209,6 +216,8 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
   let lifecycleRevision = 0;
   // 本次登录会话的就绪时间：离线补偿的历史消息（含已读）晚于它到达，但 sentAt 在它之前
   let sessionReadyAt = 0;
+  const seenGiftIds = new Set<string>();
+  const deferredGiftEchoes = new Map<string, { pending: number; messages: Map<string, ManagedGiftMessage> }>();
   // 空列表延迟重读的一次性闸门：避免每次聚焦消息页都重读（用户可能本来就 0 会话）
   let emptyListRetryUsed = false;
   // 允许少量设备间时钟误差，避免"刚好就绪时刻"的新消息被误判为补偿消息
@@ -274,6 +283,22 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
       const isReplayedHistory =
         message.receivedOffline === true
         && (sessionReadyAt === 0 || message.sentAt <= sessionReadyAt - BANNER_CLOCK_SKEW_MS);
+      // 只登记实时收礼事件，历史分页和离线补偿不触发播放。
+      const receivedGift = message.kind === 'gift' && !message.isMine && !isReplayedHistory && !seenGiftIds.has(message.id)
+        ? message : null;
+      if (receivedGift) {
+        seenGiftIds.add(receivedGift.id);
+        if (seenGiftIds.size > MAX_SEEN_GIFTS) {
+          const oldest = seenGiftIds.values().next().value;
+          if (oldest !== undefined) {
+            seenGiftIds.delete(oldest);
+          }
+        }
+      }
+      const deferred = message.isMine && message.kind === 'gift' ? deferredGiftEchoes.get(normalizedPeerId) : undefined;
+      if (deferred && message.kind === 'gift') {
+        deferred.messages.set(message.id, message);
+      }
       if (
         !isActive
         && !message.isMine
@@ -324,10 +349,13 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
             )
           : mergeConversations(state.conversations, nextConversation);
         return {
-          messagesByPeerId: state.openPeerIds.includes(normalizedPeerId)
+          messagesByPeerId: !deferred && state.openPeerIds.includes(normalizedPeerId)
             ? { ...state.messagesByPeerId, [normalizedPeerId]: mergeMessages(state.messagesByPeerId[normalizedPeerId] || [], message) }
             : state.messagesByPeerId,
           conversations,
+          pendingReceivedGifts: receivedGift
+            ? [...state.pendingReceivedGifts, { peerId: normalizedPeerId, gift: receivedGift }].slice(-MAX_PENDING_GIFTS)
+            : state.pendingReceivedGifts,
           compensatedCount: isReplayedHistory ? state.compensatedCount + 1 : state.compensatedCount,
         };
       });
@@ -346,8 +374,11 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
       const page = await adapter.getMessages(peerId, beforeSentTime);
       set((state) => {
         if (!state.openPeerIds.includes(peerId)) return state;
+        const current = state.messagesByPeerId[peerId] || [];
+        // 首屏历史拉取期间也可能已经确认连送订单，保留刚插入的本地回执。
+        const keep = beforeSentTime ? current : current.filter((item) => item.kind === 'gift' && (item as ManagedGiftMessage).holdId);
         return {
-          messagesByPeerId: { ...state.messagesByPeerId, [peerId]: beforeSentTime ? prependHistory(state.messagesByPeerId[peerId] || [], page.messages) : page.messages },
+          messagesByPeerId: { ...state.messagesByPeerId, [peerId]: beforeSentTime || keep.length ? prependHistory(keep, page.messages) : page.messages },
           historyByPeerId: { ...state.historyByPeerId, [peerId]: { nextCursor: page.nextCursor, hasMore: page.hasMore, loading: false } },
         };
       });
@@ -503,6 +534,7 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
       conversations: [],
       blacklistedUserIds: [],
       messagesByPeerId: {},
+      pendingReceivedGifts: [],
       historyByPeerId: {},
       openPeerIds: [],
       activePeerId: null,
@@ -894,6 +926,54 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         return imageUrl;
       },
 
+      recordSentGift: (peerId, gift) => {
+        set((state) => ({
+          messagesByPeerId: {
+            ...state.messagesByPeerId,
+            [peerId]: mergeMessages(state.messagesByPeerId[peerId] || [], gift),
+          },
+        }));
+        updateLocalPreview(peerId, gift);
+      },
+
+      deferSentGiftEchoes: (peerId) => {
+        const deferred = deferredGiftEchoes.get(peerId) ?? { pending: 0, messages: new Map<string, ManagedGiftMessage>() };
+        deferred.pending += 1;
+        deferredGiftEchoes.set(peerId, deferred);
+        let settled = false;
+        // 订单号由送礼接口确认，回传先到时先暂存，避免短暂渲染成单独的一条。
+        return (confirmedMessageId) => {
+          if (settled || deferredGiftEchoes.get(peerId) !== deferred) {
+            return;
+          }
+          settled = true;
+          if (confirmedMessageId) {
+            deferred.messages.delete(confirmedMessageId);
+          }
+          deferred.pending -= 1;
+          if (deferred.pending) {
+            return;
+          }
+          deferredGiftEchoes.delete(peerId);
+          if (deferred.messages.size && get().openPeerIds.includes(peerId)) {
+            set((state) => ({ messagesByPeerId: {
+              ...state.messagesByPeerId,
+              [peerId]: [...deferred.messages.values()].reduce(mergeMessages, state.messagesByPeerId[peerId] || []),
+            } }));
+          }
+        };
+      },
+
+      takeVisibleGifts: (peerId, ids) => {
+        const pending = get().pendingReceivedGifts;
+        const matches = ({ peerId: peer, gift }: (typeof pending)[number]) => peer === peerId && ids.has(gift.id);
+        const ready = pending.filter(matches);
+        if (ready.length) {
+          set({ pendingReceivedGifts: pending.filter((entry) => !matches(entry)) });
+        }
+        return ready.map(({ gift }) => gift);
+      },
+
       sendAfterSaleCard: async (peerId, payload) => {
         if (get().connectionState !== 'ready') { rejectSendWhileNotReady(); return false; }
         try {
@@ -979,6 +1059,8 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         conversationSyncPending = false;
         reconnectAttempts = 0;
         sessionReadyAt = 0;
+        seenGiftIds.clear();
+        deferredGiftEchoes.clear();
         emptyListRetryUsed = false;
         clearCsInviteClaimStates();
         if (reconnectTimer) clearTimeout(reconnectTimer);
@@ -994,7 +1076,7 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
         stopConversationSyncSubscription = undefined;
         stopReadSyncSubscription = undefined;
         // 先清本地态；断网或 SDK 异常不能阻塞退出，也不能在迟到回调中清掉新会话。
-        set({ connectionState: 'idle', conversationError: null, conversations: [], blacklistedUserIds: [], messagesByPeerId: {}, historyByPeerId: {}, openPeerIds: [], activePeerId: null, chatForeground: false, peerOnlineById: {}, compensatedCount: 0, lastError: null });
+        set({ connectionState: 'idle', conversationError: null, conversations: [], blacklistedUserIds: [], messagesByPeerId: {}, pendingReceivedGifts: [], historyByPeerId: {}, openPeerIds: [], activePeerId: null, chatForeground: false, peerOnlineById: {}, compensatedCount: 0, lastError: null });
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           await Promise.race([
