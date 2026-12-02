@@ -24,6 +24,7 @@ import { Chat20Regular, PersonAdd20Regular, Person20Regular, ChevronLeft16Regula
 
 import { GiftWallEntry } from "@/features/gift/components/GiftWallEntry";
 import { fetchProfileDetail, fetchProfileGameDetail } from "@/features/mine/api/profile.api";
+import { useCardDarkTheme } from "@/features/auth/use-card-theme";
 import { NineSliceChatBubbleBackground } from "@/shared/ui/NineSliceChatBubbleBackground";
 import type { ProfileDetail } from "@/features/mine/api/profile.types";
 import {
@@ -96,8 +97,8 @@ type MemberProfileCardProps = {
 /** 管理操作按钮（踢出/移动/强制下麦）；disabled 时文字置灰且不可点击 */
 function AdminActionButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} style={styles.adminButton}>
-      <Text style={[styles.adminButtonText, disabled && styles.adminButtonTextDisabled]}>{label}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} style={lightStyles.adminButton}>
+      <Text style={[lightStyles.adminButtonText, disabled && lightStyles.adminButtonTextDisabled]}>{label}</Text>
     </Pressable>
   );
 }
@@ -169,6 +170,8 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
     staleTime: 30_000,
   });
   const detail: ProfileDetail | undefined = detailQuery.data;
+  const useDarkMemberCard = useCardDarkTheme(detail?.appearance?.card?.coverUrl?.trim(), active);
+  const styles = useDarkMemberCard ? darkStyles : lightStyles;
 
   // 语聊接待不出游戏列表与下单：接待可能同时有陪玩资料与在售服务（资料接口照常返回 games），
   // 但产品上接待不下单，按房内岗位（CLUB_SERVICE）整段隐藏；其余成员按「有在售服务」出
@@ -738,8 +741,7 @@ const lightStyles = StyleSheet.create({
 });
 
 // 保留浅色皮肤，调整此开关即可恢复。
-const useDarkMemberCard = false;
-const styles = useDarkMemberCard ? StyleSheet.create({
+const darkStyles = StyleSheet.create({
   ...lightStyles,
   card: { ...lightStyles.card, backgroundColor: "#252525", borderRadius: 32 },
   nickname: { ...lightStyles.nickname, color: "#FFFFFF" },
@@ -755,4 +757,4 @@ const styles = useDarkMemberCard ? StyleSheet.create({
   homeButtonText: { ...lightStyles.homeButtonText, color: "#FFFFFF" },
   adminRow: { ...lightStyles.adminRow, borderTopColor: "rgba(255,255,255,0.15)" },
   adminDivider: { ...lightStyles.adminDivider, backgroundColor: "rgba(255,255,255,0.15)" },
-}) : lightStyles;
+});

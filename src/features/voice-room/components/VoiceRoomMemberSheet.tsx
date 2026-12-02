@@ -27,6 +27,7 @@ import type { PendingCompanionPayment } from "@/features/mine/api/companion-orde
 import { StarPaymentSheet } from "@/features/mine/components/StarPaymentSheet";
 import { useProfileDetail } from "@/features/mine/hooks/use-profile-data";
 import { GiftWallEntry } from "@/features/gift/components/GiftWallEntry";
+import { useCardDarkTheme } from "@/features/auth/use-card-theme";
 import { NineSliceChatBubbleBackground } from "@/shared/ui/NineSliceChatBubbleBackground";
 import {
   useToggleUserFollow,
@@ -104,6 +105,8 @@ export function VoiceRoomMemberSheet({
   );
   const profile = profileQuery.data;
   const cardUri = profile?.appearance?.card?.coverUrl?.trim();
+  const useDarkMemberCard = useCardDarkTheme(cardUri, visible);
+  const styles = useDarkMemberCard ? darkStyles : lightStyles;
   const [loadedCardUri, setLoadedCardUri] = useState<string | null>(null);
   const games = profile?.games ?? [];
   const clubId = profile?.clubId;
@@ -428,6 +431,7 @@ export function VoiceRoomMemberSheet({
                   <MemberServiceCard
                     key={`${item.card.companionServiceId}-${item.card.gameLevelId}`}
                     item={item}
+                    dark={useDarkMemberCard}
                     onOrder={handleOrder}
                   />
                 ))}
@@ -592,11 +596,14 @@ export function VoiceRoomMemberSheet({
 
 function MemberServiceCard({
   item,
+  dark,
   onOrder,
 }: {
   item: ServiceListItem;
+  dark: boolean;
   onOrder: (item: ServiceListItem) => void;
 }) {
+  const styles = dark ? darkStyles : lightStyles;
   const { card, gameName, gameIconUrl } = item;
   return (
     <View style={styles.serviceCard}>
@@ -647,7 +654,7 @@ function MemberServiceCard({
 const lightStyles = StyleSheet.create({
   headerActions: { position: "absolute", top: 12, right: 48, flexDirection: "row", gap: 8, zIndex: 3 },
   headerAction: { width: 40, height: 40, borderRadius: 20, backgroundColor: "#F2F2F2", alignItems: "center", justifyContent: "center" },
-  wallRow: { paddingHorizontal: 16, paddingTop: 16, flexDirection: "row" },
+  wallRow: { paddingHorizontal: 16, paddingTop: 16 },
   sheet: {
     backgroundColor: "#FFFFFF",
     borderTopLeftRadius: 20,
@@ -850,8 +857,7 @@ const lightStyles = StyleSheet.create({
 });
 
 // 保留浅色皮肤，调整此开关即可恢复。
-const useDarkMemberCard = false;
-const styles = useDarkMemberCard ? StyleSheet.create({
+const darkStyles = StyleSheet.create({
   ...lightStyles,
   sheet: { ...lightStyles.sheet, backgroundColor: "#252525", borderTopLeftRadius: 32, borderTopRightRadius: 32 },
   header: { ...lightStyles.header, height: 112 },
@@ -863,7 +869,7 @@ const styles = useDarkMemberCard ? StyleSheet.create({
   signature: { ...lightStyles.signature, color: "rgba(255,255,255,0.6)" },
   headerActions: { position: "absolute", top: 12, right: 48, flexDirection: "row", gap: 8, zIndex: 3 },
   headerAction: { width: 40, height: 40, borderRadius: 20, backgroundColor: "#333333", alignItems: "center", justifyContent: "center" },
-  wallRow: { paddingHorizontal: 16, paddingTop: 16, flexDirection: "row" },
+  wallRow: { paddingHorizontal: 16, paddingTop: 16 },
   serviceCard: { ...lightStyles.serviceCard, width: 260, backgroundColor: "#1A1A1A", borderRadius: 16 },
   serviceGameTitle: { ...lightStyles.serviceGameTitle, color: "#FFFFFF" },
   serviceName: { ...lightStyles.serviceName, color: "rgba(255,255,255,0.54)" },
@@ -872,4 +878,4 @@ const styles = useDarkMemberCard ? StyleSheet.create({
   buttonText: { ...lightStyles.buttonText, color: "#FFFFFF" },
   followedButton: { ...lightStyles.followedButton, backgroundColor: "#333333" },
   followedText: { ...lightStyles.followedText, color: "#FFFFFF" },
-}) : lightStyles;
+});

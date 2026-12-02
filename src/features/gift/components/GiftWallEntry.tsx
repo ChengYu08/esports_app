@@ -55,7 +55,7 @@ export function GiftWallEntry({ userId, active, onPress, dark = false }: {
 }
 
 const styles = StyleSheet.create({
-  darkEntry: { backgroundColor: "#1A1A1A", borderRadius: 16, flex: 1 },
+  darkEntry: { backgroundColor: "#1A1A1A", borderRadius: 16 },
   darkTitle: { color: "#FFFFFF" },
   darkSummary: { color: "rgba(255,255,255,0.54)" },
   entry: { flexDirection: "row", alignItems: "center", gap: 4, padding: 12, borderRadius: 8, backgroundColor: "#F5F6F7" },
