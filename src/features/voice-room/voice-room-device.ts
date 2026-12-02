@@ -1,9 +1,9 @@
-import { useAuthStore } from '@esports/auth';
 import { apiClient } from '@/core/network/api-client';
 import { useAppConfirm } from '@/shared/ui/app-confirm';
 import { showToast } from '@/shared/ui/app-toast';
-import { invalidateVoiceRtcOperations, leaveVoiceRtc } from './voice-room-rtc';
+import { useAuthStore } from '@esports/auth';
 import { leaveVoiceChatRoom } from './voice-room-rongcloud';
+import { invalidateVoiceRtcOperations, leaveVoiceRtc } from './voice-room-rtc';
 import { useVoiceRoomSessionStore } from './voice-room-session';
 import type { VoiceRoomDetail } from './voice-room.types';
 
@@ -56,7 +56,7 @@ export async function getOccupiedVoiceRoom(token: string): Promise<VoiceRoomDeta
     throw new Error('登录状态已变化，请重试');
   }
   if (occupancy.room?.roomType === 'CHANNEL') {
-    throw new Error(occupancy.message || '检测到PC端正在频道房间中，请先在PC端退房');
+    throw new Error(occupancy.message || '检测到正在频道房间中，请先在PC端退房');
   }
   return occupancy.room ?? null;
 }

@@ -7,7 +7,7 @@ function assetStub(): Plugin {
     name: "vitest-asset-stub",
     enforce: "pre",
     load(id) {
-      if (id.match(/\.(png|jpe?g|gif|webp|svg)$/)) {
+      if (id.match(/\.(png|jpe?g|gif|webp|svg|mp3)$/)) {
         return "export default 1;";
       }
       return null;
