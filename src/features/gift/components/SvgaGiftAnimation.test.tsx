@@ -148,7 +148,7 @@ describe("SVGA 缓存播放", () => {
     const source = node.props.source;
     message("ready");
     await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
-    expect(inject).toHaveBeenCalledExactlyOnceWith("window.__giftPlayback?.setPresentation?.(false); true;");
+    expect(inject).toHaveBeenCalledExactlyOnceWith("window.__giftPlayback?.setPresentation?.(false, 25, 25, 1); true;");
     expect(started).not.toHaveBeenCalled();
     expect(unavailable).not.toHaveBeenCalled();
     for (const id of ["batch", "batch:round:1", "next-batch"]) {
@@ -168,20 +168,26 @@ describe("SVGA 缓存播放", () => {
   it("大礼物首帧前设置铺满，切换规格不重载素材或重启动画", async () => {
     cached.set(url, { html: "cached-html" });
     const props = { url, onFinished: finished, onUnavailable: unavailable };
-    await act(async () => { renderer = create(<SvgaGiftAnimation {...props} fillViewport />, {
+    await act(async () => { renderer = create(<SvgaGiftAnimation {...props} fillViewport edgeFadePercent={5} horizontalEdgeFadePercent={0} contentScale={1.1} />, {
       createNodeMock: () => ({ injectJavaScript: inject }),
     }); });
     const player = renderer!.root.findByType(WebView);
     const source = player.props.source;
     message("ready");
     expect(inject.mock.calls.slice(-2)).toEqual([
-      ["window.__giftPlayback?.setPresentation?.(true); true;"],
+      ["window.__giftPlayback?.setPresentation?.(true, 5, 0, 1.1); true;"],
       [`window.__giftPlayback?.play(${JSON.stringify(url)}); true;`],
     ]);
     message("started");
     inject.mockClear();
+    await act(async () => { renderer!.update(<SvgaGiftAnimation {...props} fillViewport edgeFadePercent={5} horizontalEdgeFadePercent={0} contentScale={1.15} />); });
+    expect(inject).toHaveBeenCalledExactlyOnceWith("window.__giftPlayback?.setPresentation?.(true, 5, 0, 1.15); true;");
+    inject.mockClear();
+    await act(async () => { renderer!.update(<SvgaGiftAnimation {...props} fillViewport edgeFadePercent={25} />); });
+    expect(inject).toHaveBeenCalledExactlyOnceWith("window.__giftPlayback?.setPresentation?.(true, 25, 25, 1); true;");
+    inject.mockClear();
     await act(async () => { renderer!.update(<SvgaGiftAnimation {...props} fillViewport={false} />); });
-    expect(inject).toHaveBeenCalledExactlyOnceWith("window.__giftPlayback?.setPresentation?.(false); true;");
+    expect(inject).toHaveBeenCalledExactlyOnceWith("window.__giftPlayback?.setPresentation?.(false, 25, 25, 1); true;");
     expect(renderer!.root.findByType(WebView)).toBe(player);
     expect(player.props.source).toBe(source);
     expect(load).toHaveBeenCalledOnce();

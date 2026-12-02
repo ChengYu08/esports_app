@@ -1,49 +1,60 @@
 import { GiftRegular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, Platform, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import {
+  Animated,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from "react-native";
 
+import type { GiftChatMessage } from "@/features/message/chat-message";
 import { colors } from "@/shared/theme/tokens";
 import type { GiftAnimationSize } from "../gift.api";
-import type { GiftChatMessage } from "@/features/message/chat-message";
 import { SvgaGiftAnimation } from "./SvgaGiftAnimation";
 
 const STATIC_DURATION_MS = 1500;
 const LOADING_HINT_DELAY_MS = 350;
-// 私聊以导航栏与输入区之间的消息区为基准，三个规格顶部对齐、水平居中。
-const privateChatViewports = StyleSheet.create<Record<GiftAnimationSize, ViewStyle>>({
-  SMALL: { width: "51.5%", height: "51.5%" },
-  MEDIUM: { width: "76%", height: "76%" },
+// 大礼物以底部为锚点额外放大，减少素材自带的顶部留白。
+const LARGE_CONTENT_SCALE = 1.1;
+// 三种场景共用可用播放区域的宽高占比，素材等比放大铺满对应区域。
+const viewports = StyleSheet.create<Record<GiftAnimationSize, ViewStyle>>({
+  SMALL: { width: "45%", height: "45%" },
+  MEDIUM: { width: "75%", height: "75%" },
   LARGE: { width: "100%", height: "100%" },
 });
 
-// 频道房设计基准为 375×636，三档区域顶部对齐，随可用区域按比例缩放。
-const channelRoomViewports = StyleSheet.create<Record<GiftAnimationSize, ViewStyle>>({
-  SMALL: { width: `${193 / 375 * 100}%`, height: `${326 / 636 * 100}%` },
-  MEDIUM: { width: "76%", height: `${484 / 636 * 100}%` },
-  LARGE: { width: "100%", height: "100%" },
-});
-
-const voiceRoomViewports = StyleSheet.create<Record<GiftAnimationSize, ViewStyle>>({
-  SMALL: { width: "56%", height: "48%", maxWidth: 176, maxHeight: 224 },
-  MEDIUM: { width: "82%", height: "76%", maxWidth: 288, maxHeight: 384 },
-  LARGE: { width: "100%", height: "100%" },
-});
-
-type PlaybackGift = Pick<GiftChatMessage, "id" | "iconUrl" | "mobileAnimationUrl" | "animationSize">;
-type PlaybackProps = { gift: PlaybackGift; playbackId?: string; active?: boolean; onStarted?: () => void; onFinished: () => void };
+type PlaybackGift = Pick<
+  GiftChatMessage,
+  "id" | "iconUrl" | "mobileAnimationUrl" | "animationSize"
+>;
+type PlaybackProps = {
+  gift: PlaybackGift;
+  playbackId?: string;
+  active?: boolean;
+  onStarted?: () => void;
+  onFinished: () => void;
+};
 type GiftScene = "private-chat" | "voice-room" | "channel-room";
 
-export function GiftAnimation({ gift, playbackId, active = true, onStarted, onFinished, scene = "private-chat" }: PlaybackProps & { scene?: GiftScene }) {
-  const viewports = scene === "voice-room" ? voiceRoomViewports
-    : scene === "channel-room" ? channelRoomViewports : privateChatViewports;
+export function GiftAnimation({
+  gift,
+  playbackId,
+  active = true,
+  onStarted,
+  onFinished,
+  scene = "private-chat",
+}: PlaybackProps & { scene?: GiftScene }) {
+  const viewport = viewports[gift.animationSize ?? "SMALL"] ?? viewports.SMALL;
   return (
     <GiftPlayback
       key={gift.mobileAnimationUrl ?? gift.id}
       gift={gift}
       playbackId={playbackId}
       active={active}
-      viewport={viewports[gift.animationSize ?? "SMALL"] ?? viewports.SMALL}
+      viewport={viewport}
       topAligned={scene !== "voice-room"}
       onStarted={onStarted}
       onFinished={onFinished}
@@ -51,7 +62,15 @@ export function GiftAnimation({ gift, playbackId, active = true, onStarted, onFi
   );
 }
 
-function GiftPlayback({ gift, playbackId = gift.id, viewport, topAligned, active = true, onStarted, onFinished }: PlaybackProps & { viewport: ViewStyle; topAligned: boolean }) {
+function GiftPlayback({
+  gift,
+  playbackId = gift.id,
+  viewport,
+  topAligned,
+  active = true,
+  onStarted,
+  onFinished,
+}: PlaybackProps & { viewport: ViewStyle; topAligned: boolean }) {
   const [failedPlaybackId, setFailedPlaybackId] = useState<string>();
   const failed = failedPlaybackId === playbackId;
   const [startedPlaybackId, setStartedPlaybackId] = useState<string>();
@@ -59,8 +78,12 @@ function GiftPlayback({ gift, playbackId = gift.id, viewport, topAligned, active
     setStartedPlaybackId(playbackId);
     onStarted?.();
   }, [onStarted, playbackId]);
-  const showFallback = useCallback(() => setFailedPlaybackId(playbackId), [playbackId]);
-  const mobileAnimationUrl = Platform.OS !== "web" ? gift.mobileAnimationUrl : undefined;
+  const showFallback = useCallback(
+    () => setFailedPlaybackId(playbackId),
+    [playbackId],
+  );
+  const mobileAnimationUrl =
+    Platform.OS !== "web" ? gift.mobileAnimationUrl : undefined;
   const completed = useRef<string | undefined>(undefined);
   useEffect(() => {
     // 未配置动效时直接完成本轮，不额外播放礼物图标的浮现动画。
@@ -74,17 +97,48 @@ function GiftPlayback({ gift, playbackId = gift.id, viewport, topAligned, active
   }
 
   return (
-    <View pointerEvents={active ? "box-none" : "none"} style={[StyleSheet.absoluteFill, styles.stage, topAligned && styles.topAligned, !active && styles.preparing]}>
+    <View
+      pointerEvents={active ? "box-none" : "none"}
+      style={[
+        StyleSheet.absoluteFill,
+        styles.stage,
+        topAligned && styles.topAligned,
+        !active && styles.preparing,
+      ]}
+    >
       <View pointerEvents="none" style={[styles.viewport, viewport]}>
         {mobileAnimationUrl ? (
           <View style={[StyleSheet.absoluteFill, failed && styles.preparing]}>
-            <SvgaGiftAnimation url={mobileAnimationUrl} playbackId={playbackId} active={active && !failed} fillViewport={false} onStarted={handleStarted} onFinished={onFinished} onUnavailable={showFallback} />
+            <SvgaGiftAnimation
+              url={mobileAnimationUrl}
+              playbackId={playbackId}
+              active={active && !failed}
+              fillViewport
+              contentScale={gift.animationSize === "LARGE" ? LARGE_CONTENT_SCALE : 1}
+              edgeFadePercent={gift.animationSize === "LARGE" ? 5 : 25}
+              horizontalEdgeFadePercent={
+                gift.animationSize === "LARGE" ? 0 : 25
+              }
+              onStarted={handleStarted}
+              onFinished={onFinished}
+              onUnavailable={showFallback}
+            />
           </View>
         ) : null}
         {active && failed ? (
-          <StaticGiftEffect key={playbackId} gift={gift} onStarted={onStarted} onFinished={onFinished} />
+          <StaticGiftEffect
+            key={playbackId}
+            gift={gift}
+            onStarted={onStarted}
+            onFinished={onFinished}
+          />
         ) : null}
-        {active && mobileAnimationUrl && !failed && startedPlaybackId !== playbackId ? <GiftLoadingHint key={playbackId} /> : null}
+        {active &&
+        mobileAnimationUrl &&
+        !failed &&
+        startedPlaybackId !== playbackId ? (
+          <GiftLoadingHint key={playbackId} />
+        ) : null}
       </View>
     </View>
   );
@@ -101,12 +155,18 @@ function GiftLoadingHint() {
   }
   return (
     <View pointerEvents="none" style={styles.loading}>
-      <Text accessibilityLiveRegion="polite" style={styles.loadingText}>动效加载中…</Text>
+      <Text accessibilityLiveRegion="polite" style={styles.loadingText}>
+        动效加载中…
+      </Text>
     </View>
   );
 }
 
-export function StaticGiftEffect({ gift, onStarted, onFinished }: PlaybackProps) {
+export function StaticGiftEffect({
+  gift,
+  onStarted,
+  onFinished,
+}: PlaybackProps) {
   const [failed, setFailed] = useState(false);
   const [progress] = useState(() => new Animated.Value(0));
   const callbacks = useRef({ onStarted, onFinished });
@@ -118,7 +178,10 @@ export function StaticGiftEffect({ gift, onStarted, onFinished }: PlaybackProps)
   useEffect(() => {
     callbacks.current.onStarted?.();
     const effect = Animated.timing(progress, {
-      toValue: 1, duration: STATIC_DURATION_MS, useNativeDriver: true, isInteraction: false,
+      toValue: 1,
+      duration: STATIC_DURATION_MS,
+      useNativeDriver: true,
+      isInteraction: false,
     });
     effect.start(({ finished }) => {
       if (finished) {
@@ -131,13 +194,31 @@ export function StaticGiftEffect({ gift, onStarted, onFinished }: PlaybackProps)
   return (
     <Animated.View
       pointerEvents="none"
-      style={[styles.staticStage, {
-        opacity: progress.interpolate({ inputRange: [0, 0.15, 0.72, 1], outputRange: [0, 1, 1, 0] }),
-        transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [12, -12] }) }],
-      }]}
+      style={[
+        styles.staticStage,
+        {
+          opacity: progress.interpolate({
+            inputRange: [0, 0.15, 0.72, 1],
+            outputRange: [0, 1, 1, 0],
+          }),
+          transform: [
+            {
+              translateY: progress.interpolate({
+                inputRange: [0, 1],
+                outputRange: [12, -12],
+              }),
+            },
+          ],
+        },
+      ]}
     >
       {source && !failed ? (
-        <Image source={source} contentFit="contain" onError={() => setFailed(true)} style={styles.staticGift} />
+        <Image
+          source={source}
+          contentFit="contain"
+          onError={() => setFailed(true)}
+          style={styles.staticGift}
+        />
       ) : (
         <GiftRegular color={colors.brand} width="100%" height="100%" />
       )}
@@ -149,10 +230,25 @@ const styles = StyleSheet.create({
   stage: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
   topAligned: { justifyContent: "flex-start" },
   preparing: { opacity: 0 },
-  viewport: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  viewport: {
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
   // 降级图片与缺图图标也填满当前规格的画布，不能把中屏和大屏都固定成 88px。
-  staticStage: { width: "100%", height: "100%", alignItems: "center", justifyContent: "center" },
+  staticStage: {
+    width: "100%",
+    height: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+  },
   staticGift: { width: "100%", height: "100%" },
-  loading: { position: "absolute", paddingVertical: 8, paddingHorizontal: 12, borderRadius: 16, backgroundColor: "#000000AA" },
+  loading: {
+    position: "absolute",
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    backgroundColor: "#000000AA",
+  },
   loadingText: { color: "#FFFFFF", fontSize: 13 },
 });

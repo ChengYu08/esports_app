@@ -26,9 +26,10 @@ export function WalletCurrencyIcon({ currency, white = false, size = 16 }: {
   );
 }
 
-export function WalletBalanceCard({ currency, balance, onDetails, onAction, actionDisabled }: {
+export function WalletBalanceCard({ currency, balance, pendingBalance, onDetails, onAction, actionDisabled }: {
   currency: WalletCurrency;
   balance: number | string | null;
+  pendingBalance?: number | string | null;
   onDetails: () => void;
   onAction: () => void;
   actionDisabled?: boolean;
@@ -44,18 +45,30 @@ export function WalletBalanceCard({ currency, balance, onDetails, onAction, acti
         pointerEvents="none"
         style={StyleSheet.absoluteFill}
       />
-      <View style={styles.cardHeader}>
-        <View style={styles.inline}>
-          <WalletCurrencyIcon currency={currency} white size={20} />
-          <Text style={styles.cardTitle}>{title}</Text>
+      <View style={[styles.cardHeader, !diamond && styles.bambooHeader]}>
+        <View style={styles.headerCopy}>
+          <View style={styles.inline}>
+            <WalletCurrencyIcon currency={currency} white size={20} />
+            <Text style={styles.cardTitle}>{title}</Text>
+          </View>
+          {!diamond ? (
+            <Text numberOfLines={1} adjustsFontSizeToFit style={styles.exchangeHint}>兑换比例 1:1，仅支持竹子兑换钻石</Text>
+          ) : null}
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={`${title}明细`} onPress={onDetails} hitSlop={6} style={styles.inline}>
           <Text style={styles.cardDetail}>明细</Text>
           <ChevronRight16Regular color="#FFFFFF" width={14} height={14} />
         </Pressable>
       </View>
-      <View style={styles.cardBody}>
-        <Text numberOfLines={1} adjustsFontSizeToFit style={styles.cardBalance}>{balance ?? "--"}</Text>
+      <View style={[styles.cardBody, !diamond && styles.bambooBody]}>
+        {diamond ? (
+          <Text numberOfLines={1} adjustsFontSizeToFit style={styles.cardBalance}>{balance ?? "--"}</Text>
+        ) : (
+          <View style={styles.balanceGroup}>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={styles.cardBalance}>{balance ?? "--"}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={styles.pendingBalance}>{`待结算竹子 ${pendingBalance ?? "--"}`}</Text>
+          </View>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={diamond ? "钻石充值" : "兑换钻石"}
@@ -115,10 +128,17 @@ const styles = StyleSheet.create({
   diamondCard: { backgroundColor: "#FC2949" },
   bambooCard: { backgroundColor: "#4BD276" },
   cardHeader: { paddingHorizontal: 16, height: 46, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  bambooHeader: { height: "auto", minHeight: 54, paddingVertical: 9, gap: 12 },
+  headerCopy: { flex: 1, minWidth: 0 },
   cardTitle: { color: "#FFFFFF", fontSize: 14, fontWeight: "500", lineHeight: 22 },
+  exchangeHint: { marginTop: 4, color: "#FFFFFF", fontSize: 10, lineHeight: 14 },
   cardDetail: { color: "#FFFFFF", fontSize: 14, lineHeight: 22 },
   cardBody: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexGrow: 1, gap: 12, padding: 16 },
+  // 两行余额共56px，上下各15px，余额区域保持86px高度。
+  bambooBody: { paddingVertical: 15 },
+  balanceGroup: { flex: 1, minWidth: 0 },
   cardBalance: { flexShrink: 1, color: "#FFFFFF", fontSize: 32, lineHeight: 38, ...getDDinProStyle(600) },
+  pendingBalance: { color: "#FFFFFF", fontSize: 12, lineHeight: 18 },
   cardAction: { backgroundColor: "#FFFFFF", minWidth: 60, minHeight: 30, paddingHorizontal: 12, borderRadius: 18, alignItems: "center", justifyContent: "center" },
   actionText: { color: "#FE1F4C", fontSize: 14, lineHeight: 22, fontWeight: "500" },
   bambooText: { color: "#40C971" },
