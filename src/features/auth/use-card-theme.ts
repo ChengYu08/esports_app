@@ -21,18 +21,22 @@ export function isDarkCardPixels(pixels: Uint8Array) {
 async function sampleCard(uri: string) {
   let downloaded: File | undefined;
   let thumbnail: File | undefined;
+  let context: ReturnType<typeof ImageManipulator.manipulate> | undefined;
+  let image: Awaited<ReturnType<NonNullable<typeof context>["renderAsync"]>> | undefined;
   try {
     const target = new File(Paths.cache, `card-theme-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     downloaded = await File.downloadFileAsync(uri, target);
-    const context = ImageManipulator.manipulate(downloaded.uri);
+    context = ImageManipulator.manipulate(downloaded.uri);
     context.resize({ width: 32, height: 32 });
-    const image = await context.renderAsync();
+    image = await context.renderAsync();
     const result = await image.saveAsync({ format: SaveFormat.PNG });
     thumbnail = new File(result.uri);
     const bytes = await thumbnail.bytes();
     const decoded = UPNG.decode(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
     return isDarkCardPixels(new Uint8Array(UPNG.toRGBA8(decoded)[0]));
   } finally {
+    image?.release();
+    context?.release();
     try { downloaded?.delete(); } catch { /* 临时文件已被清理 */ }
     try { thumbnail?.delete(); } catch { /* 临时文件已被清理 */ }
   }
