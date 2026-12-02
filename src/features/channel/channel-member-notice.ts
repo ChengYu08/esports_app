@@ -15,7 +15,7 @@ export type ChannelMemberChangeNoticeOptions = {
   /** 当前登录用户：自己的进出不提示（对齐 PC 频道房：进房只出公告，退出时页面即将离开） */
   selfId: string;
   /** 在房成员表：昵称优先取成员表快照，取不到先用占位再由调用方异步补全 */
-  members: { userId: string; nickname?: string }[];
+  members: { userId: string; nickname?: string; headImage?: string }[];
   /** 融云聊天室成员变更动作批次（原生事件 userId 可能是数字，函数内统一 String 归一） */
   actions: { userId?: string | number; actionType?: number }[];
   /** 当前时间（毫秒），测试可注入；缺省取系统时间 */
@@ -63,7 +63,7 @@ export function buildChannelMemberChangeNotice(
       action: changeAction,
       createdAt: options.now,
     });
-    tips.push(tip);
+    tips.push(member?.headImage ? { ...tip, avatar: member.headImage } : tip);
     if (!member?.nickname) {
       placeholderTips.push({ messageId: tip.id, userId });
     }

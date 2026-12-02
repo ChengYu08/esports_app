@@ -1,6 +1,14 @@
 import type { AfterSaleCardPayload } from "../order/after-sale-card";
 import { AFTER_SALE_CARD_TITLE } from "../order/after-sale-card";
+import {
+  CHANNEL_RECEPTION_CALL_COMMAND,
+  CHANNEL_RECEPTION_MESSAGE_SUMMARY,
+  channelReceptionMessageId,
+  parseReceptionCallNotice,
+  type ChannelReceptionCallNotice,
+} from "../channel/channel-reception-notice";
 import { parseRoomOrderMessage } from "./room-order-message";
+import { isDispatchAssistantConversationId } from "./system-conversations";
 
 export type ChatTextMessage = {
   id: string;
@@ -121,7 +129,15 @@ export type CsInviteCardMessage = {
   isMine: boolean;
 };
 
-export type ChatMessage = ChatTextMessage | ChatMarkdownMessage | ChatImageMessage | RoomInviteMessage | ChannelInviteMessage | RoomOrderInviteMessage | AfterSaleCardMessage | OrderNotifyCardMessage | CsInviteCardMessage;
+export type ChannelReceptionCallMessage = {
+  id: string;
+  kind: "channelReceptionCall";
+  notice: ChannelReceptionCallNotice;
+  time: string;
+  isMine: boolean;
+};
+
+export type ChatMessage = ChatTextMessage | ChatMarkdownMessage | ChatImageMessage | RoomInviteMessage | ChannelInviteMessage | RoomOrderInviteMessage | AfterSaleCardMessage | OrderNotifyCardMessage | CsInviteCardMessage | ChannelReceptionCallMessage;
 
 export function messagePreview(message: ChatMessage): string {
   switch (message.kind) {
@@ -138,6 +154,8 @@ export function messagePreview(message: ChatMessage): string {
       return message.title;
     case "csInvite":
       return "[接待邀请]";
+    case "channelReceptionCall":
+      return CHANNEL_RECEPTION_MESSAGE_SUMMARY;
     case "markdown":
       // 与 Web 端一致：摘要剥掉 markdown 标记只留纯文本，空内容回退为 [通知]。
       return message.text.replace(/[*_~`#>]+/g, "").trim() || "[通知]";
@@ -373,6 +391,24 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
       rtcChannelName: payload.rtcChannelName == null ? undefined : String(payload.rtcChannelName),
       time,
       isMine,
+    };
+  }
+
+  if (customName === CHANNEL_RECEPTION_CALL_COMMAND) {
+    if (message.senderUserId && !isDispatchAssistantConversationId(message.senderUserId)) {
+      return null;
+    }
+    const payload = mergeCustomPayload(fields, customPayload);
+    const notice = parseReceptionCallNotice(payload);
+    if (!notice) {
+      return null;
+    }
+    return {
+      id: channelReceptionMessageId(notice.callId),
+      kind: "channelReceptionCall",
+      notice,
+      time,
+      isMine: false,
     };
   }
 

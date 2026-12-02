@@ -239,6 +239,44 @@ function createJoinEngine() {
 describe("语聊房网络无回调", () => {
   afterEach(() => { vi.useRealTimers(); rongMocks.engine = null; });
 
+  it.each(["提交失败", "回调失败"])("退出%s时允许重试一次", async (mode) => {
+    const leave = vi.fn(async (_id: string, callback: { onChatRoomLeft: (code: number) => void }) => {
+      if (leave.mock.calls.length === 1) {
+        if (mode === "回调失败") {
+          callback.onChatRoomLeft(30001);
+          return 0;
+        }
+        return 30001;
+      }
+      callback.onChatRoomLeft(0);
+      return 0;
+    });
+    rongMocks.engine = { leaveChatRoom: leave } as never;
+    await expect(leaveVoiceChatRoom("room-retry", { retryOnFailure: () => true })).resolves.toBeUndefined();
+    expect(leave).toHaveBeenCalledTimes(2);
+  });
+
+  it("退出连续失败只重试一次，会话变化时不重试", async () => {
+    const leave = vi.fn(async () => 30001);
+    rongMocks.engine = { leaveChatRoom: leave } as never;
+    await expect(leaveVoiceChatRoom("room-retry", { retryOnFailure: () => true })).rejects.toThrow("30001");
+    expect(leave).toHaveBeenCalledTimes(2);
+    leave.mockClear();
+    await expect(leaveVoiceChatRoom("room-retry", { retryOnFailure: () => false })).rejects.toThrow("30001");
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  it("退出回调超时不重试未确认的请求", async () => {
+    vi.useFakeTimers();
+    const leave = vi.fn(async () => 0);
+    rongMocks.engine = { leaveChatRoom: leave } as never;
+    const pending = leaveVoiceChatRoom("room-leave-timeout", { retryOnFailure: () => true });
+    const assertion = expect(pending).rejects.toThrow("超时");
+    await vi.advanceTimersByTimeAsync(10_001);
+    await assertion;
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+
   it("历史分页用原始消息时间推进游标，即使整页无法展示", async () => {
     const getChatRoomMessages = vi.fn<Parameters<typeof fetchVoiceChatHistoryPage>[0]["getChatRoomMessages"]>(
       async (_id, _time, _order, _count, callback) => {

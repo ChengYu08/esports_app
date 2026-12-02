@@ -7,6 +7,13 @@ vi.mock("@/core/logging/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn()
 const NOW = Date.UTC(2025, 11, 31, 16, 0, 0); // 北京时间 2026-01-01 00:00:00
 
 describe("buildChannelMemberChangeNotice", () => {
+  it("反复进出时将成员头像保存到每条通知", () => {
+    const base = { roomId: "avatar", roomVersion: "1", selfId: "1000", members: [{ userId: "1001", nickname: "小明", headImage: "avatar.png" }], now: NOW };
+    for (const actionType of [1, 2, 1, 2, 1]) {
+      const { tips } = buildChannelMemberChangeNotice({ ...base, actions: [{ userId: "1001", actionType }] });
+      expect(tips[0].avatar).toBe("avatar.png");
+    }
+  });
   it("join/leave 各生成一条 system 提示，昵称取成员表，userId 数字串化", () => {
     const { tips, placeholderTips } = buildChannelMemberChangeNotice({
       roomId: "88",

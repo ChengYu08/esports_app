@@ -124,6 +124,8 @@ export type MessageStoreState = {
   markRead: (peerId: string) => Promise<void>;
   setConversationNote: (peerId: string, note: string) => void;
   setConversationPinned: (peerId: string, isPinned: boolean) => Promise<void>;
+  /** 本地命令触发时预先写入会话消息（如频道呼叫接待卡片，按 message.id 与持久消息去重） */
+  ingestLocalMessage: (peerId: string, message: ManagedMessage, conversation: MessageConversation) => void;
   clearAllUnread: () => Promise<void>;
   reset: () => Promise<void>;
 };
@@ -235,6 +237,12 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
 
     const receiveMessage = (peerId: string, message: ManagedMessage, conversation: MessageConversation) => {
       const normalizedPeerId = normalizeSystemConversationId(peerId);
+      if (
+        message.kind === 'channelReceptionCall'
+        && get().messagesByPeerId[normalizedPeerId]?.some((item) => item.id === message.id)
+      ) {
+        return;
+      }
       const normalizedConversationTitle = getSystemConversationTitle(normalizedPeerId, conversation.title);
       const isActive = get().activePeerId === normalizedPeerId && get().chatForeground;
       const preview = messagePreview(message);
@@ -502,6 +510,10 @@ export function createMessageStore(adapter: MessageAdapter): StoreApi<MessageSto
       peerOnlineById: {},
       compensatedCount: 0,
       lastError: null,
+
+      ingestLocalMessage: (peerId, message, conversation) => {
+        receiveMessage(peerId, message, conversation);
+      },
 
       refreshOnlineStatuses: async (token, peerId) => {
         const requestId = ++onlineStatusRequestId;

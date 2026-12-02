@@ -48,6 +48,7 @@ import { CachedImage } from "@/shared/ui/CachedImage";
 import { enterRoomFromInvite } from "@/features/voice-room/enter-room-from-invite";
 import { resolveChannelInviteTarget } from "@/features/channel/channel-invite";
 import { leaveActiveRoomForChannelInvite } from "@/features/channel/channel-invite-entry";
+import { ChannelReceptionCard } from "./ChannelReceptionCard";
 import { CsInviteCard } from "./CsInviteCard";
 import { AfterSaleOrderCard, type TransferManageTarget } from "./AfterSaleOrderCard";
 import { ExamNotifyCard } from "./ExamNotifyCard";
@@ -1614,7 +1615,7 @@ const ChatBubble = memo(function ChatBubble({
       style={[
         styles.bubbleRow,
         item.isMine && styles.mineRow,
-        (item.kind === "orderNotify" || item.kind === "csInvite" || examNotify) &&
+        (item.kind === "orderNotify" || item.kind === "csInvite" || item.kind === "channelReceptionCall" || examNotify) &&
           !item.isMine &&
           styles.orderNotifyMessageRow,
         isPlatformNotification && styles.platformNotificationRow,
@@ -1642,10 +1643,10 @@ const ChatBubble = memo(function ChatBubble({
           item.isMine ? styles.mineBubble : styles.theirBubble,
           item.kind === "image" && styles.imageBubble,
           (item.kind === "roomInvite" || item.kind === "channelInvite") && styles.roomInviteBubble,
-          (item.kind === "orderNotify" || item.kind === "csInvite" || item.kind === "roomOrderInvite") &&
+          (item.kind === "orderNotify" || item.kind === "csInvite" || item.kind === "channelReceptionCall" || item.kind === "roomOrderInvite") &&
             styles.orderNotifyBubble,
           examNotify && styles.examNotifyBubble,
-          item.kind === "csInvite" && {
+          (item.kind === "csInvite" || item.kind === "channelReceptionCall") && {
             maxWidth: Math.round(windowWidth * 0.68),
           },
           isPlatformNotification && item.kind !== "image" && styles.platformNotificationBubble,
@@ -1755,6 +1756,8 @@ const ChatBubble = memo(function ChatBubble({
             onOpenTransferManage={onOpenTransferManage} onContactTransferBuyer={onContactTransferBuyer} />
         ) : item.kind === "csInvite" ? (
           <CsInviteCard item={item} />
+        ) : item.kind === "channelReceptionCall" ? (
+          <ChannelReceptionCard item={item} />
         ) : item.kind === "markdown" && examNotify ? (
           <ExamNotifyCard notify={examNotify} onView={onOpenExamOrders} />
         ) : item.kind === "markdown" ? (
