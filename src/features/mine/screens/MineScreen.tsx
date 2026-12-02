@@ -54,7 +54,6 @@ const menuCompanionIcon = require("../../../../assets/svgs/mine-menu-companion.s
 const menuSettingsIcon = require("../../../../assets/svgs/mine-menu-settings.svg");
 const menuServiceIcon = require("../../../../assets/svgs/mine-menu-service.svg");
 const menuOrderIcon = require("../../../../assets/svgs/mine-menu-order.svg");
-const menuCouponIcon = require("../../../../assets/svgs/mine-menu-coupon.svg");
 
 type MenuItem = {
   key: string;
@@ -292,19 +291,7 @@ export default function MineScreen() {
     }
   };
 
-  // 优惠券为固定入口：插在「我的订单」前；若无订单项则插在「基础设置」前。
-  const couponMenuItem: MenuItem = {
-    key: "coupons",
-    title: "优惠券",
-    icon: menuIcon(menuCouponIcon),
-    onPress: () => {
-      if (requireLogin()) {
-        router.push("/coupons" as Href);
-      }
-    },
-  };
-
-  const baseMenuItems: MenuItem[] = [
+  const menuItems: MenuItem[] = [
     {
       key: "room",
       title: openingVoiceRoom ? "正在进入房间" : "我的房间",
@@ -338,19 +325,6 @@ export default function MineScreen() {
       disabled: enteringCustomerService,
       busy: enteringCustomerService,
     },
-  ];
-  const orderIndex = baseMenuItems.findIndex((item) => item.key === "MY_ORDERS");
-  const settingsIndex = baseMenuItems.findIndex((item) => item.key === "settings");
-  const couponAt =
-    orderIndex >= 0
-      ? orderIndex
-      : settingsIndex >= 0
-        ? settingsIndex
-        : baseMenuItems.length;
-  const menuItems: MenuItem[] = [
-    ...baseMenuItems.slice(0, couponAt),
-    couponMenuItem,
-    ...baseMenuItems.slice(couponAt),
   ];
 
   return (

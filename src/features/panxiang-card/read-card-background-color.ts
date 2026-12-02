@@ -14,7 +14,10 @@ export async function readCardBackgroundColor(source: { uri: string; cacheKey: s
 
   try {
     const [pixels] = toRGBA8(decode(await file.arrayBuffer()));
-    return dominantCardColor(new Uint8Array(pixels));
+    const data = new Uint8Array(pixels);
+    const mask = dominantCardColor(data, false);
+    const button = dominantCardColor(data);
+    return mask && button ? { mask, button } : null;
   } finally {
     if (file.exists) {
       file.delete();

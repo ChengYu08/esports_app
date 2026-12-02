@@ -63,6 +63,7 @@ import { OrderAcceptanceHost } from "@/features/order/components/OrderAcceptance
 import { AppToastHost } from "@/shared/ui/AppToastHost";
 
 import { StartupSplash } from "@/shared/ui/StartupSplash";
+import { TrackingHost } from "@/core/tracking/TrackingHost";
 
 // 启动图由 AppTheme 的 windowBackground 全屏承载，无需再钉住/收起系统 splash。
 
@@ -351,6 +352,7 @@ export default function RootLayout() {
                 <PushyUpdateHost>
                   {/* 网络监控、整包升级检查与热更新均在同意隐私后启动 */}
                   <NetworkRecovery />
+                  <TrackingHost />
                   <AppUpgradeHost />
                   <Stack
                     screenOptions={{

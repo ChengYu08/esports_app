@@ -5,7 +5,8 @@
 # 分支规则（自动选择构建环境）：
 #   - prod 或分支名包含 prod     -> 正式包（config/env/production.*.env，走 android-prod 流水线）
 #   - test / dev / 其它分支      -> 测试包（config/env/development.*.env，本流水线脚本自动判断）
-#   - 可用自定义事件变量覆盖：DRONE_ENV=prod|test、DRONE_ABI=arm64|universal|all
+#   - 非 prod 流水线可用自定义事件变量覆盖：DRONE_ENV=prod|test、DRONE_ABI=arm64|universal|all
+#   - prod 流水线固定只构建 universal 包
 #
 # 触发策略（测试包）：
 #   - android-deployment：仅 push 到 test / test_debug 自动构建
@@ -649,8 +650,7 @@ trigger:
 ---
 # =============================================================================
 # prod 分支专用流水线：仅 prod 分支（push / custom）触发，
-# 固定使用 config/env/production.*.env 构建，默认一次构建两个包：
-#   arm64 纯 64 位包 + universal（32+64）全兼容包。
+# 固定使用 config/env/production.*.env 构建，只构建 universal（32+64）全兼容包。
 # 上传到 dev 下载站正式包目录 /android/esportsapp/prod/<版本>/（与测试包隔离），
 # 并在流水线末尾打印构建信息与下载地址。
 # =============================================================================
@@ -706,10 +706,9 @@ steps:
 
         # prod 分支固定使用 config/env/production.*.env
         BUILD_ENV="prod"
-        # 默认 all：一次构建 arm64（纯 64 位）+ universal（32+64 全兼容）两个包；
-        # 可用自定义事件变量 DRONE_ABI=arm64|universal 临时只出单包
-        BUILD_ABI="$${DRONE_ABI:-all}"
-        echo "构建环境: $${BUILD_ENV}（config/env/production.*.env）  ABI: $${BUILD_ABI}（all = arm64 + universal 两个包）"
+        # prod 固定只构建 universal（32+64 全兼容）包
+        BUILD_ABI="universal"
+        echo "构建环境: $${BUILD_ENV}（config/env/production.*.env）  ABI: $${BUILD_ABI}"
         echo "=========================================="
 
         mkdir -p "$${ANDROID_HOME}/licenses"

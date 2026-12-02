@@ -1,3 +1,5 @@
-import CouponsScreen from "@/features/coupon/screens/CouponsScreen";
+import { Redirect } from "expo-router";
 
-export default CouponsScreen;
+export default function CouponsRedirect() {
+  return <Redirect href="/panxiang-card?tab=coupon" />;
+}

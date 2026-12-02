@@ -9,6 +9,19 @@ import type { VoiceRoomMessage } from "@/features/voice-room/voice-room.types";
 /** 融云聊天室成员动作（RCIMIWChatRoomMemberActionType：UNKNOWN=0 / JOIN=1 / LEAVE=2），未知动作不提示 */
 const ACTION_BY_TYPE: Record<number, MemberChangeAction | undefined> = { 1: "join", 2: "leave" };
 
+/** 仅为进出房提示追加设备本地时间，兼容会话内缓存的旧提示。 */
+export function formatChannelMessageText(message: VoiceRoomMessage): string {
+  if (message.kind !== "system" || !message.id.startsWith("member-change:")) {
+    return message.text;
+  }
+  const date = new Date(message.sentAt);
+  if (Number.isNaN(date.getTime())) {
+    return message.text;
+  }
+  const time = [date.getHours(), date.getMinutes(), date.getSeconds()].map((value) => String(value).padStart(2, "0")).join(":");
+  return `${message.text} ${time}`;
+}
+
 export type ChannelMemberChangeNoticeOptions = {
   roomId: string;
   roomVersion: string;
