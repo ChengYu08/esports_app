@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["CarrierAuthModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.carrier.auth.CarrierAuthModule"]
+  }
+}

@@ -57,7 +57,7 @@
       "./plugins/withAndroidOverridePathCheck",
       "./plugins/withAndroidReleaseBuild",
       "./plugins/withPushyDeepLink",
-      "./plugins/withPzOneClickLibs",
+      "./plugins/withCarrierAuthLibs",
       "./plugins/withAliFaceVerifyLibs",
       "./plugins/withVoiceRoomBackground",
       "./plugins/withRongCloudPush",

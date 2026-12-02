@@ -23,9 +23,9 @@
 - **路由**:Expo Router(文件式,typedRoutes + reactCompiler)
 - **状态**:Zustand(auth)+ TanStack React Query(服务端数据)
 - **网络**:axios 封装 `apiClient`(自动 token 头)
-- **核心原生服务**:融云 IM、声网 Agora 组队房、阿里云一键登录(`modules/pz-one-click`)
+- **核心原生服务**:融云 IM、声网 Agora 组队房、阿里云一键登录(`modules/carrier-auth`)
 - **架构分层**:`app → features → core → shared`;已有 npm workspaces(`packages/auth`、`packages/sso-sdk`)
-- **平台意识**:多处 `Platform.OS === 'web'` 守卫 + `PzOneClickModule.web.ts` 桩,说明原作者已考虑多平台
+- **平台意识**:多处 `Platform.OS === 'web'` 守卫 + `CarrierAuthModule.web.ts` 桩,说明原作者已考虑多平台
 
 ---
 
@@ -118,7 +118,7 @@ rongcloud-im.ts → connectRongCloud()/sendRongText() → 融云 HarmonyOS SDK
 | -------------- | ---------------------------------------------------------------------- | --------- | ------------------------------------- | ------------------------------ |
 | 融云 IM        | `rongcloud-im.ts`、`voice-room-rongcloud.ts`、`conversation-loader.ts` | ✅        | 🟢→🛠️ 自研 ArkTS TurboModule + 事件桥 | 🛠️ 融云 Web IM SDK + `.web.ts` |
 | 声网组队房 RTC | `voice-room-rtc.ts`                                                    | ✅        | 🟢→🛠️ 自研 ArkTS TurboModule          | 🛠️ Agora Web SDK               |
-| 阿里一键登录   | `packages/sso-sdk/native-quick-login.ts` → `modules/pz-one-click`      | ✅ 最规范 | 🟢→🛠️ 用 `.ets` 重写 PzOneClickModule | ✅ 已 reject,走短信/SSO        |
+| 阿里一键登录   | `packages/sso-sdk/native-quick-login.ts` → `modules/carrier-auth`      | ✅ 最规范 | 🟢→🛠️ 用 `.ets` 重写 CarrierAuthModule | ✅ 已 reject,走短信/SSO        |
 
 > 这三处写法(窄接口 + require 懒加载 + 平台守卫)是全仓模板。
 

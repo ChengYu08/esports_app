@@ -108,7 +108,7 @@
 | ---------------------- | ----------------------------------------------------------------------------------------------------------- |
 | 产品名称               | 阿里云号码认证（本机号码一键登录）                                                                          |
 | 所属机构               | 阿里云计算有限公司                                                                                          |
-| 工程模块               | 本地模块 `modules/pz-one-click`                                                                             |
+| 工程模块               | 本地模块 `modules/carrier-auth`                                                                             |
 | Android 原生           | 本地 AAR：`auth_number_product-2.14.24-...`、`logger-2.2.2`、`main-2.2.3`                                   |
 | iOS 原生               | `ATAuthSDK.xcframework`、`YTXMonitor.xcframework`、`YTXOperators.xcframework`                               |
 | 涉及平台               | Android、iOS                                                                                                |
@@ -176,7 +176,7 @@
 | ----------------------- | ------------------------------- | ------- | -------------------------------------- | ------------------ |
 | `voice-room-background` | `modules/voice-room-background` | 双端    | 组队房前台服务与通知保活               | 否（本地服务状态） |
 | `expo-app-toolkit`      | `modules/expo-app-toolkit`      | Android | 是否可请求安装未知应用、文件 MD5 校验  | 否                 |
-| `pz-one-click`          | `modules/pz-one-click`          | 双端    | 封装阿里云一键登录（采集见 4.4 / 4.5） | 经第三方 SDK       |
+| `carrier-auth`          | `modules/carrier-auth`          | 双端    | 封装阿里云一键登录（采集见 4.4 / 4.5） | 经第三方 SDK       |
 
 ---
 

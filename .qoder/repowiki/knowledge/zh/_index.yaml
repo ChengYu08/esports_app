@@ -81,7 +81,7 @@ modules:
         dir_name: 阿里云号码一键登录 Expo 原生模块
         title: 阿里云号码一键登录 Expo 原生模块
         scope:
-            - modules/pz-one-click/
+            - modules/carrier-auth/
         source_files: []
         children: []
         depends_on: []
