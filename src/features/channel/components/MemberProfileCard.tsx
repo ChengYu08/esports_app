@@ -24,8 +24,8 @@ import { Chat20Regular, PersonAdd20Regular, Person20Regular, ChevronLeft16Regula
 
 import { GiftWallEntry } from "@/features/gift/components/GiftWallEntry";
 import { fetchProfileDetail, fetchProfileGameDetail } from "@/features/mine/api/profile.api";
+import { getCardImageUrl } from "@/features/auth/card-image-url";
 import { useCardDarkTheme } from "@/features/auth/use-card-theme";
-import { NineSliceChatBubbleBackground } from "@/shared/ui/NineSliceChatBubbleBackground";
 import type { ProfileDetail } from "@/features/mine/api/profile.types";
 import {
   fetchUserFollowState,
@@ -170,7 +170,8 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
     staleTime: 30_000,
   });
   const detail: ProfileDetail | undefined = detailQuery.data;
-  const useDarkMemberCard = useCardDarkTheme(detail?.appearance?.card?.coverUrl?.trim(), active);
+  const cardUri = getCardImageUrl(detail?.appearance?.card?.coverUrl);
+  const useDarkMemberCard = useCardDarkTheme(cardUri, active);
   const styles = useDarkMemberCard ? darkStyles : lightStyles;
 
   // 语聊接待不出游戏列表与下单：接待可能同时有陪玩资料与在售服务（资料接口照常返回 games），
@@ -372,7 +373,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
           {/* 底部对齐（设计稿 3308-142922：卡片底边贴房间底部操作栏上方）：bottom 间距 = 安全区 + 操作栏高（12 顶距 + 36 按钮） */}
           <View style={[styles.centerWrap, { paddingBottom: insets.bottom + 48 }]} pointerEvents="box-none">
             <Animated.View style={[styles.card, styles.cardWidth, showAdminRow && styles.cardWithAdminRow, { opacity: cardEntrance, transform: [{ translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
-              {detail?.appearance?.card?.coverUrl?.trim() ? <NineSliceChatBubbleBackground key={detail.appearance.card.coverUrl} uri={detail.appearance.card.coverUrl.trim()} fill onLoaded={() => {}} onLoadError={() => {}} /> : null}
+              {cardUri ? <Image pointerEvents="none" source={{ uri: cardUri }} contentFit="fill" style={[StyleSheet.absoluteFill, { borderRadius: useDarkMemberCard ? 32 : 12 }]} /> : null}
               {/* 头部：头像/昵称/性别年龄/ID/签名，右上角悬浮聊天+关注 */}
               <View style={styles.header}>
                 <View style={styles.hoverRow}>

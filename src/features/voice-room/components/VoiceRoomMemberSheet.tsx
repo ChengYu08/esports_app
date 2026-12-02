@@ -27,8 +27,8 @@ import type { PendingCompanionPayment } from "@/features/mine/api/companion-orde
 import { StarPaymentSheet } from "@/features/mine/components/StarPaymentSheet";
 import { useProfileDetail } from "@/features/mine/hooks/use-profile-data";
 import { GiftWallEntry } from "@/features/gift/components/GiftWallEntry";
+import { getCardImageUrl } from "@/features/auth/card-image-url";
 import { useCardDarkTheme } from "@/features/auth/use-card-theme";
-import { NineSliceChatBubbleBackground } from "@/shared/ui/NineSliceChatBubbleBackground";
 import {
   useToggleUserFollow,
   useUserFollowState,
@@ -104,7 +104,7 @@ export function VoiceRoomMemberSheet({
     visible,
   );
   const profile = profileQuery.data;
-  const cardUri = profile?.appearance?.card?.coverUrl?.trim();
+  const cardUri = getCardImageUrl(profile?.appearance?.card?.coverUrl);
   const useDarkMemberCard = useCardDarkTheme(cardUri, visible);
   const styles = useDarkMemberCard ? darkStyles : lightStyles;
   const [loadedCardUri, setLoadedCardUri] = useState<string | null>(null);
@@ -324,7 +324,7 @@ export function VoiceRoomMemberSheet({
         }
       >
         <View style={[styles.sheetInner, { maxHeight: sheetMaxHeight }]}>
-          {cardUri ? <NineSliceChatBubbleBackground key={cardUri} uri={cardUri} fill onLoaded={setLoadedCardUri} onLoadError={(uri) => setLoadedCardUri((current) => current === uri ? null : current)} /> : null}
+          {cardUri ? <Image key={cardUri} pointerEvents="none" source={{ uri: cardUri }} contentFit="fill" style={StyleSheet.absoluteFill} onLoad={() => setLoadedCardUri(cardUri)} onError={() => setLoadedCardUri((current) => current === cardUri ? null : current)} /> : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="关闭用户资料"
