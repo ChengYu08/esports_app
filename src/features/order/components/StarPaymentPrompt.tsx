@@ -36,7 +36,7 @@ export function StarPaymentPrompt({
       return;
     }
     let active = true;
-    fetchStarBalance(token)
+    fetchStarBalance(token, item.id)
       .then((value) => {
         if (active) {
           setBalance(value);

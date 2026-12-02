@@ -44,6 +44,7 @@ export function StarPaymentSheet({
     message: string;
   } | null>(null);
   const balance = useStarBalance(token, visible, {
+    orderId: order.orderId,
     refreshKey: balanceAttempt,
     onError: (error) => {
       setBalanceFailed(true);
@@ -74,12 +75,17 @@ export function StarPaymentSheet({
     if (payingRef.current) {
       return;
     }
-    if (!token) return setPrompt({ message: "请先登录" });
-    if ((balance ?? 0) < order.total)
-      return setPrompt({
+    if (!token) {
+      setPrompt({ message: "请先登录" });
+      return;
+    }
+    if ((balance ?? 0) < order.total) {
+      setPrompt({
         title: "余额不足",
         message: "当前钻石余额不足，请充值后再支付",
       });
+      return;
+    }
     payingRef.current = true;
     setPaying(true);
     try {
@@ -144,7 +150,7 @@ export function StarPaymentSheet({
                 ? () => setPrompt(null)
                 : undefined
             }
-            onConfirm={() => void confirmPrompt()}
+            onConfirm={confirmPrompt}
           />
         }
       >
@@ -159,7 +165,7 @@ export function StarPaymentSheet({
             accessibilityLabel="关闭钻石支付"
             disabled={paying}
             hitSlop={8}
-            onPress={() => void onClose()}
+            onPress={onClose}
             style={styles.paymentClose}
           >
             <View style={styles.paymentCloseIcon}>

@@ -35,13 +35,15 @@ function Harness({
   enabled,
   initialBalance = null,
   refreshKey = 0,
+  orderId,
 }: {
   token: string | null;
   enabled: boolean;
   initialBalance?: number | null;
   refreshKey?: number;
+  orderId?: number | string;
 }) {
-  const balance = useStarBalance(token, enabled, { initialBalance, refreshKey });
+  const balance = useStarBalance(token, enabled, { initialBalance, refreshKey, orderId });
   return <>{balance === null ? "null" : String(balance)}</>;
 }
 
@@ -83,6 +85,13 @@ describe("useStarBalance", () => {
     await act(async () => { renderer!.update(<Harness token="tok" enabled refreshKey={1} />); });
     expect(String(renderer!.toJSON())).toBe("200");
     expect(fetchStarBalanceMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("已有订单传订单号查询账本，切换订单重新刷新余额", async () => {
+    await act(async () => { renderer = create(<Harness token="tok" enabled orderId="order-1" />); });
+    expect(fetchStarBalanceMock).toHaveBeenLastCalledWith("tok", "order-1");
+    await act(async () => { renderer?.update(<Harness token="tok" enabled orderId="order-2" />); });
+    expect(fetchStarBalanceMock).toHaveBeenLastCalledWith("tok", "order-2");
   });
 
   it("充值返回再次获得焦点时重新拉取并更新余额", async () => {

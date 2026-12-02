@@ -78,9 +78,10 @@ export async function createCompanionOrder(
   return requireSuccess(response, "创建订单失败");
 }
 
-export async function fetchStarBalance(token: string): Promise<number> {
+export async function fetchStarBalance(token: string, orderId?: number | string): Promise<number> {
+  const query = orderId == null ? "" : `?orderId=${encodeURIComponent(orderId)}`;
   const response = await apiClient<ApiEnvelope<{ starBalance?: number | string }>>(
-    "/client/v1/pay/starBalance",
+    `/client/v1/pay/starBalance${query}`,
     { method: "POST", token, body: {} },
   );
   return Number(requireSuccess(response, "钻石余额查询失败").starBalance) || 0;

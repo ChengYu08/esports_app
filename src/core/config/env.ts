@@ -11,7 +11,8 @@ const envSchema = z.object({
   environment: z
     .enum(["development", "preview", "production"])
     .default("development"),
-  ssoClientAppId: z.enum(["dianjing-ios", "dianjing-android"]),
+  ssoClientAppId: z.string().min(1),
+  iapAppCode: z.string().trim().max(64).default(""),
   ssoClientSecret: z.string().default(""),
   aliyunIosAuthKey: z.string().default(""),
   aliyunAndroidAuthKey: z.string().default(""),
@@ -44,7 +45,10 @@ export const env = envSchema.parse({
   protocolBaseUrlAndroid: protocolBaseUrl,
   referer,
   environment,
-  ssoClientAppId: isIos ? "dianjing-ios" : "dianjing-android",
+  ssoClientAppId: isIos
+    ? platformValues.EXPO_PUBLIC_SSO_IOS_CLIENT_APP_ID || "dianjing-ios"
+    : "dianjing-android",
+  iapAppCode: platformValues.EXPO_PUBLIC_IAP_APP_CODE_IOS,
   ssoClientSecret: isIos
     ? platformValues.EXPO_PUBLIC_SSO_IOS_CLIENT_SECRET
     : platformValues.EXPO_PUBLIC_SSO_ANDROID_CLIENT_SECRET,

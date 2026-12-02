@@ -1,7 +1,7 @@
 import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -16,7 +16,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { APP_LINKS } from "@/core/config/links";
 import { useStarIap } from "@/features/iap/use-star-iap";
-import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
 import { requiresSelfRealNameVerification } from "@/features/mine/order-real-name";
 import { openInAppWebView } from "@/shared/navigation/open-web-view";
 import { getDDinProStyle } from "@/shared/theme/typography";
@@ -38,7 +37,6 @@ export default function StarRechargeScreen() {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const token = useAuthStore((state) => state.accessToken);
-  const profileBalance = useAuthStore((state) => state.user?.starBalance);
   const route = useLocalSearchParams<{ shortfall?: string | string[] }>();
   const rawShortfall = Array.isArray(route.shortfall)
     ? route.shortfall[0]
@@ -48,13 +46,6 @@ export default function StarRechargeScreen() {
     Number.isFinite(parsedShortfall) && parsedShortfall > 0
       ? parsedShortfall
       : null;
-  const parsedProfileBalance =
-    profileBalance === undefined ? null : Number(profileBalance);
-  const [balance, setBalance] = useState<number | null>(() =>
-    parsedProfileBalance !== null && Number.isFinite(parsedProfileBalance)
-      ? parsedProfileBalance
-      : null,
-  );
   const [selectedPackageId, setSelectedPackageId] = useState<string | null>(
     null,
   );
@@ -66,39 +57,29 @@ export default function StarRechargeScreen() {
     message: string;
   } | null>(null);
 
-  const refreshBalance = useCallback(() => {
-    if (!token) {
-      return;
-    }
-    fetchStarBalance(token)
-      .then(setBalance)
-      .catch(() => {
-        // Keep the last known balance when the refresh is unavailable.
-      });
-  }, [token]);
-
   const handleDelivered = useCallback(() => {
-    // 到账以服务端钱包为准，重新拉取余额。
-    refreshBalance();
     setPrompt({
       title: "充值成功",
       message: "钻石已到账，可用于平台服务消费。",
     });
-  }, [refreshBalance]);
+  }, []);
 
-  const handlePending = useCallback(() => {
+  const handlePending = useCallback((result: { message?: string }) => {
     setPrompt({
       title: "充值处理中",
-      message: "系统将自动补发，请稍后查询钻石余额。",
+      message: result.message || "交易处理中，请稍后查询钻石余额。",
     });
   }, []);
 
   const {
     packages,
     products,
+    connected,
+    ledgerContext,
     status: iapStatus,
     errorMessage: iapErrorMessage,
     purchase,
+    reload,
     clearError,
   } = useStarIap({
     token,
@@ -106,26 +87,8 @@ export default function StarRechargeScreen() {
     onPending: handlePending,
   });
 
-  useEffect(() => {
-    if (!token) {
-      return;
-    }
-    let active = true;
-    fetchStarBalance(token)
-      .then((nextBalance) => {
-        if (active) {
-          setBalance(nextBalance);
-        }
-      })
-      .catch(() => {
-        // Keep the last known profile balance if refreshing fails.
-      });
-    return () => {
-      active = false;
-    };
-  }, [token]);
-
-  const packagesLoading = packages.length === 0;
+  const balance = ledgerContext ? Number(ledgerContext.starBalance) : null;
+  const packagesLoading = packages.length === 0 && (iapStatus === "idle" || iapStatus === "loading");
 
   const userSelectedValid =
     userTouchedSelection &&
@@ -139,8 +102,12 @@ export default function StarRechargeScreen() {
   );
   const purchaseDisabled =
     !agreementAccepted ||
+    !connected ||
+    !ledgerContext ||
     selectedStoreProduct === undefined ||
+    iapStatus === "loading" ||
     iapStatus === "purchasing" ||
+    iapStatus === "pending" ||
     iapStatus === "verifying";
   const cardWidth =
     (windowWidth - GRID_PADDING * 2 - GRID_GAP * 2) / 3;
@@ -210,7 +177,10 @@ export default function StarRechargeScreen() {
           <Text style={styles.balanceValue}>
             {balance === null ? "--" : formatAmount(balance)}
           </Text>
-          <Text style={styles.balanceLabel}>我的钻石余额</Text>
+          <Text style={styles.balanceLabel}>
+            {ledgerContext?.businessEnvironment === "SANDBOX" ? "测试钻石余额" : "我的钻石余额"}
+          </Text>
+          {ledgerContext?.notice ? <Text style={styles.ledgerNotice}>{ledgerContext.notice}</Text> : null}
         </View>
 
         <View style={styles.contentSection}>
@@ -260,6 +230,14 @@ export default function StarRechargeScreen() {
                   );
                 })}
           </View>
+          {!packagesLoading && packages.length === 0 ? (
+            <Text style={styles.sectionDescription}>暂无可充值档位，请稍后重试。</Text>
+          ) : null}
+          {iapStatus === "error" || iapStatus === "pending" || (!packagesLoading && packages.length === 0) ? (
+            <Pressable accessibilityRole="button" onPress={reload} style={styles.retryButton}>
+              <Text style={styles.retryText}>{iapStatus === "pending" ? "查询充值结果" : "重新加载"}</Text>
+            </Pressable>
+          ) : null}
         </View>
       </ScrollView>
 
@@ -316,7 +294,9 @@ export default function StarRechargeScreen() {
           ]}
         >
           <Text style={styles.confirmText}>
-            {iapStatus === "purchasing" || iapStatus === "verifying"
+            {iapStatus === "pending"
+              ? "充值处理中"
+              : iapStatus === "purchasing" || iapStatus === "verifying"
               ? "支付处理中..."
               : `确认支付 ${selectedStoreProduct?.displayPrice ?? ""}`}
           </Text>
@@ -357,7 +337,7 @@ function RechargeOption({
   onPress,
 }: {
   width: number;
-  diamonds: number;
+  diamonds: string;
   price: string;
   selected: boolean;
   onPress: () => void;
@@ -418,6 +398,13 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
   },
+  ledgerNotice: {
+    color: "#A36316",
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  retryButton: { alignSelf: "flex-start", paddingVertical: 8 },
+  retryText: { color: "#FE1F4C", fontSize: 14, lineHeight: 22 },
   scroll: { flex: 1 },
   scrollContent: { flexGrow: 1 },
   contentSection: {

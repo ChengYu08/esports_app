@@ -9,6 +9,8 @@ type UseStarBalanceOptions = {
   onError?: (error: Error) => void;
   /** 查询失败后由支付弹窗触发重试。 */
   refreshKey?: number;
+  /** 已建订单按服务端订单快照查询对应账本。 */
+  orderId?: number | string;
 };
 
 /**
@@ -19,7 +21,7 @@ export function useStarBalance(
   enabled: boolean,
   options: UseStarBalanceOptions = {},
 ): number | null {
-  const { initialBalance = null, onError, refreshKey = 0 } = options;
+  const { initialBalance = null, onError, refreshKey = 0, orderId } = options;
   const [balance, setBalance] = useState<number | null>(initialBalance);
   const onErrorRef = useRef(onError);
   useEffect(() => {
@@ -32,12 +34,17 @@ export function useStarBalance(
         return;
       }
       let cancelled = false;
-      void fetchStarBalance(token)
+      const request = orderId == null ? fetchStarBalance(token) : fetchStarBalance(token, orderId);
+      request
         .then((next) => {
-          if (!cancelled) setBalance(next);
+          if (!cancelled) {
+            setBalance(next);
+          }
         })
         .catch((error: unknown) => {
-          if (cancelled) return;
+          if (cancelled) {
+            return;
+          }
           onErrorRef.current?.(
             error instanceof Error ? error : new Error("钻石余额查询失败"),
           );
@@ -47,7 +54,7 @@ export function useStarBalance(
       };
     // refreshKey 是用户手动重试信号，变化时重新执行焦点请求。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [enabled, token, refreshKey]),
+    }, [enabled, token, refreshKey, orderId]),
   );
 
   return balance;
