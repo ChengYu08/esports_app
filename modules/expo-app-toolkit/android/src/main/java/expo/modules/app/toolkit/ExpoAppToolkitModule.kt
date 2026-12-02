@@ -52,6 +52,12 @@ class ExpoAppToolkitModule : Module() {
       RongPushClient.clearAllPushNotifications(context)
     }
 
+    AsyncFunction("clearAllNotifications") {
+      val context = appContext.reactContext
+        ?: throw CodedException("ERR_MISSING_CONTEXT", "React context is not available", null)
+      RongPushClient.clearAllNotifications(context)
+    }
+
     Function("canRequestPackageInstalls") {
       canRequestPackageInstalls()
     }

@@ -12,7 +12,13 @@ import { showToast } from "@/shared/ui/app-toast";
 import { markCsInviteClaimed, markCsInviteUnclaimed } from "@/features/message/cs-invite-claim-state";
 import type { RongCommand } from "@/features/message/rongcloud-command";
 import { registerRongCommandHandler } from "@/features/message/rong-command-dispatch/rong-command-registry";
-import { parseReceptionCallNotice } from "@/features/channel/channel-reception-notice";
+import {
+  CHANNEL_RECEPTION_CALL_COMMAND,
+  CHANNEL_RECEPTION_CALL_TTL_MS,
+  CHANNEL_RECEPTION_MESSAGE_SUMMARY,
+  channelReceptionMessageId,
+  parseReceptionCallNotice,
+} from "@/features/channel/channel-reception-notice";
 import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
 import { markChannelReceptionEntry, clearChannelReceptionEntry } from "@/features/channel/channel-reception-entry";
 import { formatServerDateTime, parseServerDateTime } from "@/shared/time/server-date";
@@ -23,14 +29,12 @@ import { claimAndEnterCustomerServiceRoom } from "./use-customer-service-room-fl
 import { useVoiceRoomSessionStore } from "./voice-room-session";
 
 const PLATFORM_NOTICE_USER_ID = "50000000";
+const DISPATCH_ASSISTANT_USER_ID = "50000001";
 const CUSTOMER_SERVICE_INVITE = "CUSTOMER_SERVICE_INVITE";
 const QUICK_MATCH_CREATED = "QUICK_MATCH_CREATED";
-const CHANNEL_RECEPTION_CALL = "CHANNEL_RECEPTION_CALL";
 const MAX_BAR_DURATION_MS = 15_000;
 /** 离线消息重放门控：命令通知比这更旧视为离线积压，不再处理（超过即为离线重放） */
 const COMMAND_STALE_MAX_MS = 15 * 60_000;
-/** 频道呼叫冷却时长：后端固定 60s，通知条随呼叫到期自然消失 */
-const CHANNEL_CALL_DURATION_MS = 60_000;
 
 /** 邀请通知去重：roomId_roomVersion（条到期后清除，允许同房间下一轮邀请再次提示） */
 const csInviteKeys = new Map<string, number>();
@@ -185,7 +189,9 @@ export function releaseCsInviteKey(key: string) {
  * 通知条展示「{玩家} 呼叫接待」，点「进入房间」跳频道大厅，60s 到期自动消失。
  */
 export function handleChannelReceptionCall(command: RongCommand, now = Date.now()) {
-  if (command.name !== CHANNEL_RECEPTION_CALL || command.senderId !== PLATFORM_NOTICE_USER_ID) return;
+  if (command.name !== CHANNEL_RECEPTION_CALL_COMMAND || command.senderId !== PLATFORM_NOTICE_USER_ID) {
+    return;
+  }
 
   const notice = parseReceptionCallNotice(command.data);
   if (!notice) {
@@ -193,7 +199,7 @@ export function handleChannelReceptionCall(command: RongCommand, now = Date.now(
     return;
   }
   // 呼叫已过冷却期：多为离线/断连期间积压，或设备时钟偏差
-  if (notice.calledAt + CHANNEL_CALL_DURATION_MS <= now) {
+  if (notice.calledAt + CHANNEL_RECEPTION_CALL_TTL_MS <= now) {
     logger.warn("channel_reception_call.dropped_expired", {
       roomId: notice.roomId,
       callId: notice.callId,
@@ -209,6 +215,32 @@ export function handleChannelReceptionCall(command: RongCommand, now = Date.now(
   }
   channelReceptionCallKeys.set(notice.key, notice.callId);
 
+  // 持久消息可能晚到；用同一轮呼叫的 ID 先在派单助手展示卡片，后到的持久消息按 id 去重。
+  // 动态引入 messageStore，避免纯单测环境间接加载 react-native-svg 等原生依赖。
+  const sentAt = command.sentTime ?? notice.calledAt;
+  const time = new Date(sentAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+  const { messageStore } = require("@/features/message/message-store") as typeof import("@/features/message/message-store");
+  messageStore.getState().ingestLocalMessage(
+    DISPATCH_ASSISTANT_USER_ID,
+    {
+      id: channelReceptionMessageId(notice.callId),
+      kind: "channelReceptionCall",
+      notice,
+      time,
+      isMine: false,
+      status: "sent",
+      sentAt,
+    },
+    {
+      id: DISPATCH_ASSISTANT_USER_ID,
+      title: "派单助手",
+      preview: CHANNEL_RECEPTION_MESSAGE_SUMMARY,
+      time,
+      unreadCount: 0,
+      updatedAt: sentAt,
+    },
+  );
+
   const noticeId = `channel-call:${notice.key}`;
   let checkingEntry = false;
   logger.info("channel_reception_call.received", {
@@ -223,8 +255,8 @@ export function handleChannelReceptionCall(command: RongCommand, now = Date.now(
       text: `${notice.playerName} 呼叫接待`,
       actionText: "进入房间",
       icon: TRADE_NOTICE_ICON,
-      expireAt: notice.calledAt + CHANNEL_CALL_DURATION_MS,
-      maxDurationMs: CHANNEL_CALL_DURATION_MS,
+      expireAt: notice.calledAt + CHANNEL_RECEPTION_CALL_TTL_MS,
+      maxDurationMs: CHANNEL_RECEPTION_CALL_TTL_MS,
     },
     {
       onAction: async () => {

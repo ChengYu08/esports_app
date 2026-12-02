@@ -12,7 +12,7 @@ import { colors } from "@/shared/theme/tokens";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { fetchGiftReceipts, fetchGiftWall, fetchGiftWallDetail, nextGiftPage, type GiftReceipt, type ShopGift } from "../gift.api";
 
-const diamond = require("../../../../assets/mine/star-recharge-diamond.png");
+const diamond = require("../../../../assets/gift/gift-diamond.png");
 const UNLIT_GIFT_FILTER: Filters = [{ name: "feColorMatrix", type: "saturate", values: 0 }];
 
 function formatGiftDate(timestamp: number | undefined, withSeconds = false) {
@@ -150,8 +150,10 @@ export function ProfileGiftWall({ userId, isMine }: { userId: string; isMine: bo
 function GiftCardPrice({ price, quantity, unlit = false }: { price: number; quantity?: number; unlit?: boolean }) {
   return (
     <View style={styles.cardPrice}>
-      <Text style={[styles.cardCount, unlit && styles.unlitName]}>{price}</Text>
-      <Image source={diamond} style={styles.cardDiamond} contentFit="contain" />
+      <View style={styles.cardUnitPrice}>
+        <Text style={[styles.cardCount, unlit && styles.unlitName]}>{price}</Text>
+        <Image source={diamond} style={styles.cardDiamond} contentFit="contain" />
+      </View>
       {quantity !== undefined ? <Text style={styles.cardCount}>×{quantity}</Text> : null}
     </View>
   );
@@ -227,7 +229,8 @@ const styles = StyleSheet.create({
   card: { paddingVertical: 12, paddingHorizontal: 4, backgroundColor: "#E8E8EA", borderRadius: 12, alignItems: "center", minHeight: 112 },
   cardName: { fontSize: 14, lineHeight: 22, color: colors.text, marginTop: 4, maxWidth: "100%" },
   cardCount: { fontSize: 12, lineHeight: 18, color: colors.textSecondary },
-  cardPrice: { flexDirection: "row", alignItems: "center", justifyContent: "center", flexWrap: "wrap", columnGap: 2, maxWidth: "100%" },
+  cardPrice: { flexDirection: "row", alignItems: "center", justifyContent: "center", flexWrap: "wrap", columnGap: 4, maxWidth: "100%" },
+  cardUnitPrice: { flexDirection: "row", alignItems: "center", columnGap: 2 },
   cardDiamond: { width: 10, height: 10 },
   unlitName: { color: colors.textMuted },
   empty: { color: colors.textMuted, fontSize: 14, lineHeight: 22, textAlign: "center", paddingVertical: 24 },

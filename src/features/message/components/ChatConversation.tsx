@@ -62,6 +62,7 @@ import { CachedImage } from "@/shared/ui/CachedImage";
 import { enterRoomFromInvite } from "@/features/voice-room/enter-room-from-invite";
 import { resolveChannelInviteTarget } from "@/features/channel/channel-invite";
 import { leaveActiveRoomForChannelInvite } from "@/features/channel/channel-invite-entry";
+import { ChannelReceptionCard } from "./ChannelReceptionCard";
 import { CsInviteCard } from "./CsInviteCard";
 import { AfterSaleOrderCard, type TransferManageTarget } from "./AfterSaleOrderCard";
 import { PropGrantCard } from "./PropGrantCard";
@@ -1109,23 +1110,26 @@ export function ChatConversation({
       ) : null}
 
       {canSendGift && accessToken && userId ? (
-        <PrivateGiftSheet
-          key={`${userId}:${conversationId}`}
-          ref={giftSheetRef}
-          visible={giftPanelVisible}
-          active={giftForeground}
-          token={accessToken}
-          senderId={userId}
-          senderName={myNickname || "我"}
-          receiverId={conversationId}
-          receiverName={conversationBaseTitle}
-          source={giftSource}
-          onClose={closeGift}
-          onRecharge={openGiftRecharge}
-          onSent={handleGiftSent}
-          onHoldOrderStart={deferGiftEchoes}
-          onPrepare={prepareGift}
-        />
+        <View pointerEvents="box-none" style={styles.giftPanel}>
+          <PrivateGiftSheet
+            key={`${userId}:${conversationId}`}
+            ref={giftSheetRef}
+            visible={giftPanelVisible}
+            active={giftForeground}
+            token={accessToken}
+            senderId={userId}
+            senderName={myNickname || "我"}
+            receiverId={conversationId}
+            receiverName={conversationBaseTitle}
+            source={giftSource}
+            bottomInset={bottomInset}
+            onClose={closeGift}
+            onRecharge={openGiftRecharge}
+            onSent={handleGiftSent}
+            onHoldOrderStart={deferGiftEchoes}
+            onPrepare={prepareGift}
+          />
+        </View>
       ) : null}
       {!isSystemConversation ? (
         <ChatComposer
@@ -1324,6 +1328,7 @@ export function ChatConversation({
 
   return (
     <KeyboardAvoidingView
+      enabled={!giftPanelVisible}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       keyboardVerticalOffset={0}
       style={styles.screen}
@@ -1751,7 +1756,7 @@ const ChatBubble = memo(function ChatBubble({
       style={[
         styles.bubbleRow,
         item.isMine && styles.mineRow,
-        (item.kind === "orderNotify" || item.kind === "csInvite" || examNotify || propGrant) &&
+        (item.kind === "orderNotify" || item.kind === "csInvite" || item.kind === "channelReceptionCall" || examNotify || propGrant) &&
           !item.isMine &&
           styles.orderNotifyMessageRow,
         isPlatformNotification && styles.platformNotificationRow,
@@ -1775,10 +1780,10 @@ const ChatBubble = memo(function ChatBubble({
           item.isMine ? styles.mineBubble : styles.theirBubble,
           item.kind === "image" && styles.imageBubble,
           (item.kind === "roomInvite" || item.kind === "channelInvite") && styles.roomInviteBubble,
-          (item.kind === "orderNotify" || item.kind === "csInvite" || item.kind === "roomOrderInvite") &&
+          (item.kind === "orderNotify" || item.kind === "csInvite" || item.kind === "channelReceptionCall" || item.kind === "roomOrderInvite") &&
             styles.orderNotifyBubble,
           (examNotify || propGrant) && styles.examNotifyBubble,
-          item.kind === "csInvite" && {
+          (item.kind === "csInvite" || item.kind === "channelReceptionCall") && {
             maxWidth: Math.round(windowWidth * 0.68),
           },
           isPlatformNotification && item.kind !== "image" && styles.platformNotificationBubble,
@@ -1886,6 +1891,8 @@ const ChatBubble = memo(function ChatBubble({
           <CsInviteCard item={item} />
         ) : propGrant ? (
           <PropGrantCard grant={propGrant} />
+        ) : item.kind === "channelReceptionCall" ? (
+          <ChannelReceptionCard item={item} />
         ) : item.kind === "markdown" && examNotify ? (
           <ExamNotifyCard notify={examNotify} onView={onOpenExamOrders} />
         ) : item.kind === "markdown" ? (
@@ -1927,6 +1934,7 @@ const ChatBubble = memo(function ChatBubble({
 });
 
 const styles = StyleSheet.create({
+  giftPanel: { position: "absolute", bottom: 0, left: 0, right: 0, zIndex: 20 },
   screen: { flex: 1, backgroundColor: "#F7F7F7" },
   // 弹窗模式底色按设计稿 Gray-03 #F5F6F7
   screenSheet: { backgroundColor: "#F5F6F7" },

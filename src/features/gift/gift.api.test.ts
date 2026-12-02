@@ -102,6 +102,46 @@ describe("私聊礼物接口", () => {
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(GiftSendRejectedError);
   });
+
+  it.each([
+    "该礼物当前未在此商店展示", "该礼物尚未配置有效售价", "礼物不存在",
+    "礼物已下架", "礼物不可售", "礼物不可用", "当前礼物不支持购买",
+  ])("将商店拒绝“%s”识别为礼物不可购买", async (info) => {
+    request.mockResolvedValueOnce({ code: "FAILED", info });
+    const error = await sendPrivateGift("token", action).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(GiftSendRejectedError);
+    expect(error).toMatchObject({ message: info, giftUnavailable: true, insufficientBalance: false });
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it.each(["该礼物当前未在此商店展示", "该礼物尚未配置有效售价", "礼物不存在"])(
+    "逐收礼人回执“%s”同样识别为礼物不可购买", async (reason) => {
+      request.mockResolvedValueOnce({ code: "SUCCESS", data: { successCount: 0, results: [
+        { receiverId: "71", status: "FAILED", reasonCode: "GIFT_REJECTED", reason },
+      ] } });
+      await expect(sendGift("token", {
+        ...action, shopType: "ROOM", source: "ROOM_BAR", roomId: "88", receiverIds: ["71"],
+      })).rejects.toMatchObject({ giftUnavailable: true, insufficientBalance: false, leftRecipientIds: [] });
+    },
+  );
+
+  it.each(["送礼请求处理中，请稍后重试", "服务繁忙，请稍后重试"])(
+    "不将“%s”当作礼物不可购买，保留未知结果核对", async (info) => {
+      request.mockResolvedValueOnce({ code: "FAILED", info });
+      const error = await sendPrivateGift("token", action).catch((failure: unknown) => failure);
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(GiftSendRejectedError);
+    },
+  );
+
+  it("其他业务拒绝仍保留原始原因，不标记礼物下架", async () => {
+    request.mockResolvedValueOnce({ code: "FAILED", info: "钻石余额不足" });
+    await expect(sendPrivateGift("token", action)).rejects.toMatchObject({ insufficientBalance: true, giftUnavailable: false });
+    request.mockResolvedValueOnce({ code: "SUCCESS", data: { successCount: 0, results: [
+      { reasonCode: "GIFT_REJECTED", reason: "不能给自己送礼" },
+    ] } });
+    await expect(sendPrivateGift("token", action)).rejects.toMatchObject({ message: "不能给自己送礼", giftUnavailable: false });
+  });
 });
 
 

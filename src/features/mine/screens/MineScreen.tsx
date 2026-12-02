@@ -370,17 +370,8 @@ export default function MineScreen() {
   ];
   const orderIndex = baseMenuItems.findIndex((item) => item.key === "MY_ORDERS");
   const settingsIndex = baseMenuItems.findIndex((item) => item.key === "settings");
-  const couponAt =
-    orderIndex >= 0
-      ? orderIndex
-      : settingsIndex >= 0
-        ? settingsIndex
-        : baseMenuItems.length;
-  const menuItems: MenuItem[] = [
-    ...baseMenuItems.slice(0, couponAt),
-    couponMenuItem,
-    ...baseMenuItems.slice(couponAt),
-  ];
+  const couponAt = orderIndex >= 0 ? orderIndex : settingsIndex >= 0 ? settingsIndex : baseMenuItems.length;
+  const menuItems = [...baseMenuItems.slice(0, couponAt), couponMenuItem, ...baseMenuItems.slice(couponAt)];
 
   return (
     <View style={styles.screen}>

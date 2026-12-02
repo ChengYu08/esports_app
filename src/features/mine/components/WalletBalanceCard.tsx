@@ -4,7 +4,7 @@ import { ChevronRight16Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-const diamondIcon = require("../../../../assets/mine/star-recharge-diamond.png");
+const diamondIcon = require("../../../../assets/gift/gift-diamond.png");
 const bambooIcon = require("../../../../assets/svgs/bamboo.svg");
 const diamondCardIcon = require("../../../../assets/mine/wallet-diamond-white.png");
 const diamondBackground = require("../../../../assets/mine/wallet-diamond-bg.png");

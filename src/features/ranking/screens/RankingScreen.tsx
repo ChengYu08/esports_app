@@ -87,6 +87,9 @@ export default function RankingScreen({
     [filters.boardCode, viewProfile],
   );
 
+  // 神豪榜接口会置空 userId，不能用 userId 作列表 key。
+  const rankItemKey = useCallback((item: RankingItem) => String(item.rankNo), []);
+
   const changeBoard = (boardCode: RankingBoard) => {
     setFilters((value) => ({ ...value, boardCode }));
   };
@@ -236,7 +239,7 @@ export default function RankingScreen({
         <FlatList
           key={listKey}
           data={topItems}
-          keyExtractor={(item) => item.userId}
+          keyExtractor={rankItemKey}
           renderItem={renderItem}
           style={styles.list}
           contentContainerStyle={[

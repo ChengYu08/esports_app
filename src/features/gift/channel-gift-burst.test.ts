@@ -117,6 +117,17 @@ it("超时后的重试沿用原请求号和累计数量，不再追加数量", a
   expect(execute.mock.calls[1][0]).toMatchObject({ requestNo: "request-1", quantity: 20 });
 });
 
+it("长按结果未知后单击核对，保留原请求的长按标记", async () => {
+  const { sender, execute } = harness();
+  execute.mockResolvedValueOnce({ status: "unknown" });
+  sender.enqueue(click, "immediate");
+  await vi.advanceTimersByTimeAsync(1);
+  sender.enqueue(click, "batch");
+  await vi.advanceTimersByTimeAsync(300);
+  expect(execute).toHaveBeenCalledTimes(2);
+  expect(execute.mock.calls[1][0]).toMatchObject({ requestNo: "request-1", mode: "immediate", quantity: 10 });
+});
+
 it("关闭面板取消未发送的批次，重新打开不自动发送", async () => {
   const { sender, execute } = harness();
   sender.enqueue(click);

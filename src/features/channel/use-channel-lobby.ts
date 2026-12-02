@@ -823,10 +823,6 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       }
       effects.enqueue(actions.filter((action) => action.actionType === 1 && action.userId && String(action.userId) !== String(user?.id) && action.userId !== "invite").map((action) => String(action.userId)));
       memberEvents.record(actions);
-      const leftIds = new Set(actions.filter((action) => action.actionType === 2).map((action) => String(action.userId)));
-      if (leftIds.size) {
-        setMembers((items) => items.filter((member) => !leftIds.has(String(member.userId))));
-      }
       // 有人真实进入大厅的提示音（对齐 PC 端 notifyChannelMemberJoined）：事件到达时同步判定——
       // 基线成员的补推 JOIN 静默；其余 JOIN 按成员 3 秒去重窗口响（只信 canManageRoom 权限镜像），
       // 不再等 refresh 落地校验「成员仍在」：旧快照会提前消费待提醒名单，成员快速退出再进入时
@@ -853,12 +849,10 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           joinSoundBaseline.delete(userId);
         }
       }
-      refresh();
-      // 进出房系统提示（对齐 PC 端 noticeRoomMemberChange）：他人 join/leave 各补一条「xx 进入了/离开了房间」
-      // 本地提示；自己的进出不提示（频道房进房只出公告）。昵称取不到先用「用户{id}」占位，
-      // 资料批量补全后按 messageId 原地更新（消息 text 只存动词，昵称在独立字段，渲染时拼接）
+      // 进出房系统提示（对齐 PC 端 noticeRoomMemberChange）：在移出离房成员前读取 membersRef 快照，
+      // 确保离开提示能拿到离房前昵称与头像；资料缺失时先用「用户{id}」占位并后台补全
       const selfId = user?.id != null ? String(user.id) : "";
-      const { tips, placeholderTips } = buildChannelMemberChangeNotice({
+      const { tips } = buildChannelMemberChangeNotice({
         roomId,
         roomVersion,
         selfId,
@@ -866,29 +860,38 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         actions,
       });
       if (tips.length > 0) {
-        setMessages((items) => [...items, ...tips].slice(-500));
-      }
-      if (placeholderTips.length > 0) {
-        // 占位昵称统一走全局资料缓存批量补全，避免逐条 N+1 直查（同 VoiceRoomScreen 的做法）
-        const userIds = Array.from(new Set(placeholderTips.map((tip) => tip.userId)));
-        void useUserProfileStore.getState().hydrateProfiles(userIds, accessToken).then((profiles) => {
-          if (profiles.length === 0) {
-            return;
-          }
-          const nicknameById = new Map(profiles.filter((profile) => profile.nickname).map((profile) => [profile.id, profile.nickname]));
-          if (nicknameById.size === 0) {
-            return;
-          }
-          setMessages((items) => items.map((item) => {
-            const tip = placeholderTips.find((entry) => entry.messageId === item.id);
-            if (!tip) {
-              return item;
-            }
-            const nickname = nicknameById.get(tip.userId);
-            return nickname ? { ...item, nickname } : item;
-          }));
+        const profiles = useUserProfileStore.getState().byId;
+        const enriched = tips.map((tip) => {
+          const profile = tip.userId ? profiles[tip.userId] : undefined;
+          return { ...tip, nickname: tip.nickname === `用户${tip.userId}` ? profile?.nickname || tip.nickname : tip.nickname, avatar: tip.avatar || profile?.headImage };
         });
+        setMessages((items) => [...items, ...enriched].slice(-500));
+        const userIds = Array.from(new Set(enriched.filter((tip) => !tip.avatar || tip.nickname === `用户${tip.userId}`).map((tip) => String(tip.userId))));
+        useUserProfileStore.getState().hydrateProfiles(userIds, accessToken);
       }
+      const leftIds = new Set(actions.filter((action) => action.actionType === 2).map((action) => String(action.userId)));
+      if (leftIds.size) {
+        setMembers((items) => items.filter((member) => !leftIds.has(String(member.userId))));
+      }
+      refresh();
+    });
+    // 资料请求可能已由成员刷新发起；监听缓存写入，确保退房后仍能补全通知快照。
+    const stopProfileUpdates = useUserProfileStore.subscribe((state, previous) => {
+      if (state.byId === previous.byId || !active) {
+        return;
+      }
+      setMessages((items) => items.map((item) => {
+        if (!item.id.startsWith("member-change:") || !item.userId) {
+          return item;
+        }
+        const profile = state.byId[item.userId];
+        if (!profile) {
+          return item;
+        }
+        const nickname = item.nickname === `用户${item.userId}` ? profile.nickname || item.nickname : item.nickname;
+        const avatar = item.avatar || profile.headImage || undefined;
+        return nickname === item.nickname && avatar === item.avatar ? item : { ...item, nickname, avatar };
+      }));
     });
     // 指定单的私聊卡是持久消息而非命令。仅接收在房期间的新消息，核对付款人和房间后同步到房内。
     const stopPrivateOrderMessages = subscribeRongMessageEvents((peerId, message) => {
@@ -960,7 +963,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       }
       setMessages((items) => items.some((item) => item.id === notice.id) ? items : [...items, notice].slice(-500));
     });
-    return () => { active = false; effects.dispose(); entryEffectsRef.current = null; setEntryEffect(null); messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopCachedAppends(); stopEntries(); stopMembers(); stopPrivateOrderMessages(); stopChannelEvents(); unsubscribe(); };
+    return () => { active = false; effects.dispose(); entryEffectsRef.current = null; setEntryEffect(null); messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopCachedAppends(); stopEntries(); stopMembers(); stopProfileUpdates(); stopPrivateOrderMessages(); stopChannelEvents(); unsubscribe(); };
   }, [currentRoomId, currentRoomVersion, room?.rongChatroomId, token, clubId, queryClient, user?.id, setMessages, refreshRoomConfig]);
 
   const orderMessageIds = JSON.stringify([...new Set(messages.flatMap((message) => message.orderInviteId ? [message.orderInviteId] : []))].sort());
@@ -1442,7 +1445,12 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       throw error;
     }
     if (isCurrent()) {
-      await Promise.allSettled([leaveVoiceRtc(), room.rongChatroomId ? leaveVoiceChatRoom(room.rongChatroomId) : Promise.resolve()]);
+      const results = await Promise.allSettled([leaveVoiceRtc(), room.rongChatroomId ? leaveVoiceChatRoom(room.rongChatroomId, { retryOnFailure: isCurrent }) : Promise.resolve()]);
+      results.forEach((result) => {
+        if (result.status === "rejected") {
+          logger.warn("channel.leave_cleanup_failed", { roomId: String(room.id), error: String(result.reason) });
+        }
+      });
       if (isCurrent()) {
         useVoiceRoomSessionStore.getState().clearActiveRoom(String(room.id));
       }

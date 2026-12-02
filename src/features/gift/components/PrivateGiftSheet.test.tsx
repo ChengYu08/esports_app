@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { createRef, useState, type ElementType, type ReactNode } from "react";
 import { Keyboard, Platform, StyleSheet, type KeyboardEvent, type View } from "react-native";
+import { AndroidSoftInputModes, KeyboardController } from "react-native-keyboard-controller";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -39,6 +40,11 @@ vi.mock("../gift.api", async (importOriginal) => ({
   exchangeGiftBamboo: exchange,
 }));
 vi.mock("expo-crypto", () => ({ randomUUID }));
+vi.mock("react-native-keyboard-controller", () => ({
+  AndroidSoftInputModes: { SOFT_INPUT_ADJUST_NOTHING: 48 },
+  KeyboardController: { setInputMode: vi.fn(), setDefaultMode: vi.fn() },
+}));
+vi.mock("./GiftPanelBackdrop", () => ({ GiftPanelBackdrop: "GiftPanelBackdrop" }));
 vi.mock("../svga-gift-disk-cache", () => ({ openSvgaDiskCache: async () => undefined }));
 vi.mock("../svga-gift-cache", async (importOriginal) => ({
   ...await importOriginal<typeof import("../svga-gift-cache")>(), preloadSvgaGift,
@@ -215,6 +221,65 @@ function roomSheet(active = true, recipients = roomRecipients, onSendStart?: (or
 function channelSheet(active = true, recipients = roomRecipients, onSendStart?: (order: RoomGiftOrder) => () => void) {
   return roomSheet(active, recipients, onSendStart, true);
 }
+
+it("没有收礼人时按钮仍为赠送，点击提示选择且不发起请求", async () => {
+  useRoomCatalog();
+  await act(async () => { renderer = create(channelSheet(true, [])); });
+  expect(button("赠送礼物").props.disabled).toBe(false);
+  await tapRoomGift();
+  expect(showToast).toHaveBeenCalledExactlyOnceWith("请先选择收礼人");
+  expect(sendRoom).not.toHaveBeenCalled();
+  expect(props.onClose).not.toHaveBeenCalled();
+});
+
+it("频道单次赠送等待成功才收起，长按松手后的回执不收起", async () => {
+  vi.useFakeTimers();
+  useRoomCatalog();
+  let resolve!: (sent: Map<string, string>) => void;
+  sendRoom.mockImplementation(() => new Promise((done) => { resolve = done; }));
+  await act(async () => { renderer = create(channelSheet()); });
+  await tapRoomGift();
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect(props.onClose).not.toHaveBeenCalled();
+  await act(async () => { resolve(new Map(roomRecipients.map(({ userId }) => [userId, "order"]))); });
+  expect(props.onClose).toHaveBeenCalledOnce();
+  props.onClose.mockClear();
+  await act(async () => { button("赠送礼物").props.onLongPress(); });
+  await act(async () => { button("连送中").props.onPressOut(); });
+  await act(async () => { resolve(new Map(roomRecipients.map(({ userId }) => [userId, "order"]))); });
+  expect(props.onSent).toHaveBeenCalledTimes(2);
+  expect(props.onClose).not.toHaveBeenCalled();
+});
+
+it("Android 礼物面板关闭时恢复默认键盘布局模式", async () => {
+  const platform = Platform.OS;
+  Object.assign(Platform, { OS: "android" });
+  try {
+    await act(async () => { renderer = create(<PrivateGiftSheet {...props} />); });
+    expect(KeyboardController.setInputMode).toHaveBeenCalledWith(AndroidSoftInputModes.SOFT_INPUT_ADJUST_NOTHING);
+    await act(async () => { renderer!.update(<PrivateGiftSheet {...props} visible={false} />); });
+    expect(KeyboardController.setDefaultMode).toHaveBeenCalledOnce();
+  } finally {
+    Object.assign(Platform, { OS: platform });
+  }
+});
+
+it("频道自动收起前发完用户已点击的后续批次", async () => {
+  vi.useFakeTimers();
+  useRoomCatalog();
+  const completes: ((sent: Map<string, string>) => void)[] = [];
+  sendRoom.mockImplementation(() => new Promise((resolve) => { completes.push(resolve); }));
+  await act(async () => { renderer = create(channelSheet()); });
+  await tapRoomGift();
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  await tapRoomGift();
+  await act(async () => { completes[0](new Map(roomRecipients.map(({ userId }) => [userId, "first"]))); });
+  expect(props.onClose).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect(sendRoom).toHaveBeenCalledTimes(2);
+  await act(async () => { completes[1](new Map(roomRecipients.map(({ userId }) => [userId, "second"]))); });
+  expect(props.onClose).toHaveBeenCalledOnce();
+});
 
 it("打开面板和切换礼物时提前加载 SVGA，不触发送礼请求", async () => {
   const second = { ...defaultCatalog.categories[0].gifts[0], giftId: "43", mobileAnimationUrl: "https://example.test/next.svga" };
@@ -425,7 +490,7 @@ it("快捷档位不包含 1 时仍默认送 1，自定义数量只接受 1–999
 it.each([
   { os: "android", showEvent: "keyboardDidShow" },
   { os: "ios", showEvent: "keyboardDidChangeFrame" },
-])("$os 频道自定义数量只补实际键盘遮挡，宿主已避让时不重复偏移", async ({ os, showEvent }) => {
+])("$os 自定义数量仅输入条跟随键盘，礼物面板和底部按钮不抬升", async ({ os, showEvent }) => {
   useRoomCatalog();
   const platform = Platform.OS;
   Object.assign(Platform, { OS: os });
@@ -447,27 +512,69 @@ it.each([
     await press("自定义");
     const panel = () => renderer!.root.find((node) => node.type === ViewHost && Boolean(node.props.onLayout));
     const paddingBottom = () => panel().props.style.at(-1).paddingBottom;
+    const inputBottom = () => renderer!.root.findByType(TextInputHost).parent!.parent!.props.style.at(-1).bottom;
     const event = { endCoordinates: { screenY: 500 } } as KeyboardEvent;
     await act(async () => { keyboardEvents.get(showEvent)!(event); });
-    expect(paddingBottom()).toBe(316);
+    expect(paddingBottom()).toBe(24);
+    expect(inputBottom()).toBe(300);
     expect(button("确认数量")).toBeTruthy();
+    expect(button("赠送礼物")).toBeTruthy();
+    if (os === "android") {
+      expect(KeyboardController.setInputMode).toHaveBeenCalledWith(AndroidSoftInputModes.SOFT_INPUT_ADJUST_NOTHING);
+    }
 
     panelBottom = 500;
     await act(async () => { panel().props.onLayout(); });
-    expect(paddingBottom()).toBe(16);
+    expect(paddingBottom()).toBe(24);
+    expect(inputBottom()).toBe(0);
 
     panelBottom = 800;
     await act(async () => { keyboardEvents.get(showEvent)!(event); });
-    expect(paddingBottom()).toBe(316);
+    expect(paddingBottom()).toBe(24);
+    expect(inputBottom()).toBe(300);
     await act(async () => { keyboardEvents.get("keyboardDidHide")!(event); });
-    expect(paddingBottom()).toBe(16);
-    await press("确认数量");
-    expect(button("赠送数量，当前1")).toBeTruthy();
+    expect(renderer!.root.findAllByType(TextInputHost)).toHaveLength(0);
+    expect(button("确认数量")).toBeUndefined();
+    expect(button("收起数量选项")).toBeUndefined();
+    expect(button("赠送数量，当前1").props.accessibilityState.expanded).toBe(false);
+    expect(button("赠送数量，当前1").parent!.parent!.props.pointerEvents).toBe("box-none");
     expect(props.onClose).not.toHaveBeenCalled();
     expect(remove).toHaveBeenCalledTimes(2);
   } finally {
     listeners.mockRestore();
     Object.assign(Platform, { OS: platform });
+  }
+});
+
+it.each(["", "66"])("自定义数量草稿为“%s”时收起键盘，取消编辑并保留已选数量", async (draft) => {
+  const keyboardEvents = new Map<string, (event: KeyboardEvent) => void>();
+  const listeners = vi.spyOn(Keyboard, "addListener").mockImplementation((name, handler) => {
+    keyboardEvents.set(name, handler);
+    return { remove: vi.fn() } as unknown as ReturnType<typeof Keyboard.addListener>;
+  });
+  try {
+    await act(async () => { renderer = create(<PrivateGiftSheet {...props} />); });
+    await press("赠送数量，当前1");
+    await press(10);
+    await press("赠送数量，当前10");
+    await press("自定义");
+    await act(async () => { renderer!.root.findByType(TextInputHost).props.onChangeText(draft); });
+    await act(async () => { keyboardEvents.get("keyboardDidHide")!({} as KeyboardEvent); });
+
+    expect(renderer!.root.findAllByType(TextInputHost)).toHaveLength(0);
+    expect(button("确认数量")).toBeUndefined();
+    expect(button("收起数量选项")).toBeUndefined();
+    expect(button("赠送数量，当前10").props.accessibilityState.expanded).toBe(false);
+    expect(button("赠送数量，当前10").parent!.parent!.props.pointerEvents).toBe("box-none");
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+
+    await press("赠送数量，当前10");
+    await press("自定义");
+    expect(renderer!.root.findByType(TextInputHost).props.value).toBe("10");
+    expect(renderer!.root.findByType(TextInputHost).parent!.parent!.props.style.at(-1).bottom).toBe(0);
+  } finally {
+    listeners.mockRestore();
   }
 });
 
@@ -517,11 +624,46 @@ it("按接口分类顺序展示，已打开面板中的下架礼物会被拦截�
   expect(ids()).toEqual(["9"]);
   await press("礼物");
   await press("赠送礼物");
-  expect(renderer!.root.findByType(AppPrompt).props.message).toContain("已下架");
+  expect(renderer!.root.findByType(AppPrompt).props).toMatchObject({
+    visible: true, title: "送礼失败", message: "当前礼物不支持购买", confirmText: "知道了",
+  });
   expect(refetchShop).toHaveBeenCalledOnce();
   expect(ids()).toEqual(["15"]);
   expect(button("赠送礼物").props.disabled).toBe(true);
   expect(props.onSent).not.toHaveBeenCalled();
+  await act(async () => { renderer!.root.findByType(AppPrompt).props.onConfirm(); });
+  expect(renderer!.root.findByType(AppPrompt).props.visible).toBe(false);
+  expect(refetchShop).toHaveBeenCalledOnce();
+});
+
+it.each([["语聊房", false], ["频道房", true]] as const)("%s连送礼物不可购买时提示送礼失败、停止连送且只刷新一次", async (_label, channel) => {
+  vi.useFakeTimers();
+  useRoomCatalog();
+  const { GiftSendRejectedError } = await import("../gift.api");
+  sendRoom.mockRejectedValueOnce(new GiftSendRejectedError("该礼物当前未在此商店展示", true));
+  refetchShop.mockImplementation(() => {
+    catalog.data = { ...catalog.data, categories: catalog.data.categories.map((category) => ({
+      ...category, gifts: category.gifts.filter(({ giftId }) => giftId !== "102"),
+    })) };
+  });
+  const cancelPreview = vi.fn();
+  await act(async () => { renderer = create(roomSheet(true, roomRecipients, () => cancelPreview, channel)); });
+  await act(async () => { await giftTile("102").onLongPress(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(renderer!.root.findByType(AppPrompt).props).toMatchObject({
+    visible: true, title: "送礼失败", message: "当前礼物不支持购买", confirmText: "知道了",
+  });
+  expect(refetchShop).toHaveBeenCalledOnce();
+  expect(sendRoom).toHaveBeenCalledOnce();
+  expect(cancelPreview).toHaveBeenCalledOnce();
+  expect(props.onSent).not.toHaveBeenCalled();
+  expect(renderer!.root.findByType(ListHost).props.data.map(({ giftId }: { giftId: string }) => giftId)).toEqual(["101"]);
+  expect(button("赠送礼物").props.disabled).toBe(true);
+  await act(async () => { renderer!.root.findByType(AppPrompt).props.onConfirm(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(renderer!.root.findByType(AppPrompt).props.visible).toBe(false);
+  expect(refetchShop).toHaveBeenCalledOnce();
+  expect(sendRoom).toHaveBeenCalledOnce();
 });
 
 it("充值返回后保留所选分类、礼物和数量，并且只在手动点击时送出", async () => {
@@ -643,7 +785,7 @@ it.each([
   expect(finish).toHaveBeenCalledOnce();
 });
 
-it("语聊房可全麦或单选，按人数计费，送出后保留面板和选择", async () => {
+it("语聊房可全麦或单选，按人数计费，单次成功后收起面板", async () => {
   useRoomCatalog();
   const { VoiceRoomGiftPanel } = await import("@/features/voice-room/components/VoiceRoomGiftPanel");
   const sender = { userId: "52", nickname: "小泽" };
@@ -674,7 +816,7 @@ it("语聊房可全麦或单选，按人数计费，送出后保留面板和选�
     roomId: "88", shopType: "ROOM", source: "ROOM_BAR", giftId: "101", receiverIds: ["71", "82"], quantity: 10,
   }));
   expect(onSent).toHaveBeenCalledOnce();
-  expect(props.onClose).not.toHaveBeenCalled();
+  expect(props.onClose).toHaveBeenCalledOnce();
   expect(button("赠送数量，当前10")).toBeTruthy();
   expect(button("全麦").props.accessibilityState.checked).toBe(true);
   await tapRoomGift("充值后赠送");
@@ -701,7 +843,7 @@ it("语聊房预选成员离房时关闭提示，留在送礼面板并可改选"
   expect(button("小菲").props.accessibilityState.checked).toBe(true);
   expect(button("小周").props.accessibilityState.checked).toBe(false);
   await act(async () => { renderer!.update(panel([sender, second])); });
-  expect(button("请选择收礼人").props.disabled).toBe(true);
+  expect(button("赠送礼物").props.disabled).toBe(true);
   await act(async () => { await vi.advanceTimersByTimeAsync(16); });
   const prompt = () => renderer!.root.findByType(GiftRecipientLeftPrompt);
   expect(prompt().props.visible).toBe(true);
@@ -724,7 +866,7 @@ it("语聊房面板打开后首批成员同步时默认选中，主动取消后�
     <VoiceRoomGiftPanel {...props} sender={sender} members={members} roomId="88" bottomInset={16} />
   );
   await act(async () => { renderer = create(panel([sender])); });
-  expect(button("请选择收礼人").props.disabled).toBe(true);
+  expect(button("赠送礼物").props.disabled).toBe(false);
 
   await act(async () => { renderer!.update(panel([sender, recipient])); });
   expect(button("全麦").props.accessibilityState.checked).toBe(true);
@@ -737,7 +879,7 @@ it("语聊房面板打开后首批成员同步时默认选中，主动取消后�
 
   await press("11-女玩");
   await act(async () => { renderer!.update(panel([sender, { ...recipient }])); });
-  expect(button("请选择收礼人").props.disabled).toBe(true);
+  expect(button("赠送礼物").props.disabled).toBe(false);
   expect(button("全麦").props.accessibilityState.checked).toBe(false);
   expect(sendRoom).not.toHaveBeenCalled();
 
@@ -1179,7 +1321,7 @@ it("频道资料卡预填麦下成员，全部麦序替换选择，连续点击�
   expect(sendRoom).toHaveBeenCalledExactlyOnceWith("token", expect.objectContaining({
     roomId: "88", source: "ROOM_MEMBER_CARD", receiverIds: ["82", "71"], quantity: 2,
   }));
-  expect(props.onClose).not.toHaveBeenCalled();
+  expect(props.onClose).toHaveBeenCalledOnce();
   expect(button("小菲").props.accessibilityState.checked).toBe(true);
   await act(async () => { renderer!.update(panel(false, offMic)); });
   await act(async () => { renderer!.update(panel(true)); });
@@ -1200,7 +1342,7 @@ it("频道工具栏只按麦序显示麦上成员，收起再打开保留选择�
     ref={createRef<PrivateGiftSheetHandle>()} giftOriginRef={() => undefined} sender={sender}
     micRecipients={[first, second]} members={[sender, offMic, second, first]} roomId="88" roomVersion="1" />;
   await act(async () => { renderer = create(panel(true)); });
-  expect(button("请选择收礼人").props.disabled).toBe(true);
+  expect(button("赠送礼物").props.disabled).toBe(false);
   expect(button("全部麦序").props.disabled).toBe(false);
   expect(renderer!.root.findAllByType(PressableHost).filter((node) => node.props.accessibilityRole === "checkbox")
     .map((node) => node.props.accessibilityLabel)).toEqual(["全部麦序", "一麦", "二麦"]);
@@ -1235,7 +1377,7 @@ it("频道资料卡预填成员离房后，系统返回关闭提示保留面板�
   await act(async () => { await vi.advanceTimersByTimeAsync(16); });
   const prompt = () => renderer!.root.findByType(GiftRecipientLeftPrompt);
   expect(prompt().props.visible).toBe(true);
-  expect(button("请选择收礼人").props.disabled).toBe(true);
+  expect(button("赠送礼物").props.disabled).toBe(true);
   await act(async () => { prompt().findByType("Modal" as ElementType).props.onRequestClose(); });
   expect(prompt().props.visible).toBe(false);
   expect(props.onClose).not.toHaveBeenCalled();
@@ -1270,7 +1412,7 @@ it.each([
   expect(button("赠送礼物").props.disabled).toBe(false);
   await act(async () => { renderer!.update(panel([])); });
   expect(button("小周")).toBeUndefined();
-  expect(button("请选择收礼人").props.disabled).toBe(true);
+  expect(button("赠送礼物").props.disabled).toBe(true);
   await act(async () => { await vi.advanceTimersByTimeAsync(16); });
   expect(showToast).toHaveBeenCalledExactlyOnceWith("收礼人已下麦，请重新确认赠送对象");
   const prompt = renderer!.root.findByType(GiftRecipientLeftPrompt);

@@ -1,7 +1,7 @@
 import { Couch24Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
-import { useEffect, useRef, useState, type Ref } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type View as NativeView } from "react-native";
+import { useEffect, useRef, useState, type Ref, type RefObject } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View, type View as NativeView } from "react-native";
 
 import { GiftRecipientLeftPrompt } from "@/features/gift/components/GiftRecipientLeftPrompt";
 import { PrivateGiftSheet, type PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
@@ -25,6 +25,8 @@ type Props = {
   visible: boolean;
   active: boolean;
   token: string;
+  bottomInset?: number;
+  blurTarget?: RefObject<View | null>;
   onClose: () => void;
   onRecharge: () => void;
   onSendStart?: (order: RoomGiftOrder) => (() => void) | undefined;
@@ -35,7 +37,7 @@ type Props = {
 
 export function ChannelGiftPanel({
   ref, giftOriginRef, roomId, roomVersion, sender, micRecipients, members, initialRecipient, initialRecipientOnMic,
-  visible, active, token, onClose, onRecharge, onSendStart, onSent, onPrepare, onPendingOrders,
+  visible, active, token, bottomInset = 0, blurTarget, onClose, onRecharge, onSendStart, onSent, onPrepare, onPendingOrders,
 }: Props) {
   // 工具栏默认不选人；成员卡入口追加选中本人，关闭面板后保留已有选择。
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -165,7 +167,7 @@ export function ChannelGiftPanel({
           <View style={[styles.avatarRing, fullMic && styles.selectedRing]}>
             <View style={[styles.fullMicIcon, fullMic && styles.selectedIcon]}><Couch24Regular color="#FFF" /></View>
           </View>
-          <Text style={[styles.recipientName, fullMic && styles.selectedName]}>全部麦序</Text>
+          <Text style={[styles.recipientName, fullMic && styles.selectedName]}>全麦</Text>
         </Pressable>
         {people.map((member) => {
           const selected = selectedIds.includes(member.userId);
@@ -185,13 +187,12 @@ export function ChannelGiftPanel({
             </Pressable>
           );
         })}
-        {!people.length ? <Text style={styles.empty}>暂无可赠送的成员</Text> : null}
       </ScrollView>
     </View>
   );
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.panel, !visible && styles.hidden]}>
+    <View style={[styles.panel, !visible && styles.hidden]}>
       <PrivateGiftSheet
         ref={ref}
         active={active && !memberLeft && !removedKey}
@@ -200,10 +201,11 @@ export function ChannelGiftPanel({
         senderName={sender.nickname}
         onClose={onClose}
         onRecharge={onRecharge}
-        room={{ roomId, roomVersion, source: initialRecipient ? "ROOM_MEMBER_CARD" : "ROOM_BAR", channel: true, senderAvatar: sender.avatar, recipients, recipientBar, bottomInset: 0, giftOriginRef, onSendStart, onSent, onPrepare, onPendingOrders, onRecipientsLeft: handleRecipientsLeft }}
+        blurTarget={blurTarget}
+        room={{ roomId, roomVersion, source: initialRecipient ? "ROOM_MEMBER_CARD" : "ROOM_BAR", channel: true, senderAvatar: sender.avatar, recipients, recipientBar, bottomInset, giftOriginRef, onSendStart, onSent, onPrepare, onPendingOrders, onRecipientsLeft: handleRecipientsLeft }}
       />
       <GiftRecipientLeftPrompt visible={active && memberLeft} onDismiss={dismissMemberLeft} />
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -212,17 +214,16 @@ function RecipientAvatar({ recipient }: { recipient: RoomGiftRecipient }) {
 }
 
 const styles = StyleSheet.create({
-  panel: { flexShrink: 1 },
+  panel: { position: "absolute", bottom: 0, left: 0, right: 0 },
   hidden: { display: "none" },
-  recipientBar: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#FFFFFF26" },
-  recipientList: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, gap: 8, alignItems: "center" },
-  recipient: { width: 49, alignItems: "center" },
-  avatarRing: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 19, borderWidth: 1, borderColor: "transparent" },
+  recipientBar: { borderBottomWidth: 0.5, borderBottomColor: "#FFFFFF26" },
+  recipientList: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8, gap: 9, alignItems: "center" },
+  recipient: { width: 48, height: 44, alignItems: "center" },
+  avatarRing: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 19, borderWidth: 1.4, borderColor: "transparent" },
   selectedRing: { borderColor: accent },
   avatar: { width: 32, height: 32, borderRadius: 16 },
   fullMicIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#FFFFFF20", alignItems: "center", justifyContent: "center" },
   selectedIcon: { backgroundColor: accent },
-  recipientName: { color: "#FFF", fontSize: 10, lineHeight: 14, paddingHorizontal: 4, borderRadius: 7, overflow: "hidden", backgroundColor: "#62636A", marginTop: -7, maxWidth: 49 },
+  recipientName: { position: "absolute", bottom: 0, color: "#FFF", fontSize: 9, lineHeight: 14, paddingHorizontal: 4, borderRadius: 7, overflow: "hidden", backgroundColor: "#656566", maxWidth: 48 },
   selectedName: { backgroundColor: accent },
-  empty: { color: "#A6A6AD", fontSize: 12, lineHeight: 18 },
 });

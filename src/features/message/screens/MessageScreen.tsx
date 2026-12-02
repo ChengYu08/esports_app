@@ -4,12 +4,10 @@ import { Image } from "expo-image";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo } from "react";
-import { AppState, FlatList, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { layout } from "@/shared/theme/tokens";
-import { logger } from "@/core/logging/logger";
-import ExpoAppToolkit from "../../../../modules/expo-app-toolkit";
 import { stripCustomerServiceTitlePrefix } from "../customer-service.api";
 import { MessageHeader } from "../components/MessageHeader";
 import { MessageListItem } from "../components/MessageListItem";
@@ -26,6 +24,7 @@ import {
 import { isVisibleMessageConversation } from "../message-unread";
 import { getConversationDisplayTitle } from "../message-title";
 import type { MessageListItemModel } from "../message.types";
+import { clearChatPushNotifications } from "../push-notifications";
 import {
   isSelfConversationId,
   isSystemConversationId,
@@ -37,16 +36,6 @@ const systemNotificationAvatar = require("../../../../assets/svgs/message-system
 // 会话派生模型缓存（key = store 里的会话对象引用）
 const itemModelCache = new WeakMap<MessageConversation, MessageListItemModel>();
 
-function clearChatPushNotifications() {
-  if (Platform.OS !== "android") {
-    return;
-  }
-  ExpoAppToolkit?.clearRongPushNotifications?.().catch((error: unknown) => {
-    logger.warn("清除聊天推送通知失败", {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  });
-}
 // 设计稿 70-39249「消息页-无消息」：120×120 插画 + 8px 间距 + 12/18 #999 文案
 const messagePromptIllustration = (
   <Image

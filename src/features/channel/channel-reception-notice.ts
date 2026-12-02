@@ -1,3 +1,13 @@
+/** 频道呼叫的实时通知与派单助手历史消息共用常量与解析逻辑（对齐 PC 端 channel-reception-notice.ts） */
+export const CHANNEL_RECEPTION_CALL_COMMAND = "CHANNEL_RECEPTION_CALL";
+export const CHANNEL_RECEPTION_CALL_TTL_MS = 60_000;
+export const CHANNEL_RECEPTION_MESSAGE_SUMMARY = "[呼叫接待]";
+
+/** 同一轮呼叫的实时命令和持久消息共用一张聊天卡片。 */
+export function channelReceptionMessageId(callId: string): string {
+  return `channel-reception:${callId}`;
+}
+
 /** 频道呼叫接待通知（融云私聊命令 CHANNEL_RECEPTION_CALL 的 data，对齐 PC 端 ChannelReceptionNotice） */
 export interface ChannelReceptionCallNotice {
   /** 业务房间唯一键（clubId:roomId），同一房间保留最新一轮 */

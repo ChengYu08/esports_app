@@ -6,6 +6,7 @@ import { fetchUserDetail } from './api/companion.api';
 import { logger } from '@/core/logging/logger';
 import type { CompanionProfile } from '@/types/companion';
 import { resolveAuthPhone } from './auth-phone';
+import { tracker } from '@/core/tracking/tracker';
 
 type SetSession = (session: { accessToken: string; user: AuthUser }) => void;
 type SetCompanionStatus = (isCompanion: boolean, profile: CompanionProfile | null) => void;
@@ -46,6 +47,12 @@ export async function completeClientLogin(
   const session = { accessToken: login.token, user: toAuthUser(profile, fallbackPhone ?? ssoToken.phone) };
   await saveAuthSession(session);
   setSession(session);
+
+  // 统一登录完成后上报，启动恢复会话不经过此入口。
+  tracker.track('custom', 'login_success', { registerWay });
+  if (login.register === true) {
+    tracker.track('custom', 'register_success', { registerWay });
+  }
 
   // 检查陪玩身份
   if (setCompanionStatus) {

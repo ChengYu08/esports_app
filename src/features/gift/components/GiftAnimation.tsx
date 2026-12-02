@@ -10,14 +10,14 @@ import { SvgaGiftAnimation } from "./SvgaGiftAnimation";
 
 const STATIC_DURATION_MS = 1500;
 const LOADING_HINT_DELAY_MS = 350;
-// 私聊以导航栏与输入区之间的消息区为基准，三个规格共用消息区中心。
+// 私聊以导航栏与输入区之间的消息区为基准，三个规格顶部对齐、水平居中。
 const privateChatViewports = StyleSheet.create<Record<GiftAnimationSize, ViewStyle>>({
   SMALL: { width: "51.5%", height: "51.5%" },
   MEDIUM: { width: "76%", height: "76%" },
   LARGE: { width: "100%", height: "100%" },
 });
 
-// 频道房设计基准为 375×636，三档区域共用中心，随可用区域按比例缩放。
+// 频道房设计基准为 375×636，三档区域顶部对齐，随可用区域按比例缩放。
 const channelRoomViewports = StyleSheet.create<Record<GiftAnimationSize, ViewStyle>>({
   SMALL: { width: `${193 / 375 * 100}%`, height: `${326 / 636 * 100}%` },
   MEDIUM: { width: "76%", height: `${484 / 636 * 100}%` },
@@ -44,14 +44,14 @@ export function GiftAnimation({ gift, playbackId, active = true, onStarted, onFi
       playbackId={playbackId}
       active={active}
       viewport={viewports[gift.animationSize ?? "SMALL"] ?? viewports.SMALL}
-      fillViewport={scene === "channel-room" || (scene === "private-chat" && (gift.animationSize === "MEDIUM" || gift.animationSize === "LARGE"))}
+      topAligned={scene !== "voice-room"}
       onStarted={onStarted}
       onFinished={onFinished}
     />
   );
 }
 
-function GiftPlayback({ gift, playbackId = gift.id, viewport, fillViewport, active = true, onStarted, onFinished }: PlaybackProps & { viewport: ViewStyle; fillViewport: boolean }) {
+function GiftPlayback({ gift, playbackId = gift.id, viewport, topAligned, active = true, onStarted, onFinished }: PlaybackProps & { viewport: ViewStyle; topAligned: boolean }) {
   const [failedPlaybackId, setFailedPlaybackId] = useState<string>();
   const failed = failedPlaybackId === playbackId;
   const [startedPlaybackId, setStartedPlaybackId] = useState<string>();
@@ -74,18 +74,18 @@ function GiftPlayback({ gift, playbackId = gift.id, viewport, fillViewport, acti
   }
 
   return (
-    <View pointerEvents={active ? "box-none" : "none"} style={[StyleSheet.absoluteFill, styles.stage, !active && styles.preparing]}>
+    <View pointerEvents={active ? "box-none" : "none"} style={[StyleSheet.absoluteFill, styles.stage, topAligned && styles.topAligned, !active && styles.preparing]}>
       <View pointerEvents="none" style={[styles.viewport, viewport]}>
         {mobileAnimationUrl ? (
           <View style={[StyleSheet.absoluteFill, failed && styles.preparing]}>
-            <SvgaGiftAnimation url={mobileAnimationUrl} playbackId={playbackId} active={active && !failed} fillViewport={fillViewport} onStarted={handleStarted} onFinished={onFinished} onUnavailable={showFallback} />
+            <SvgaGiftAnimation url={mobileAnimationUrl} playbackId={playbackId} active={active && !failed} fillViewport={false} onStarted={handleStarted} onFinished={onFinished} onUnavailable={showFallback} />
           </View>
         ) : null}
         {active && failed ? (
           <StaticGiftEffect key={playbackId} gift={gift} onStarted={onStarted} onFinished={onFinished} />
         ) : null}
+        {active && mobileAnimationUrl && !failed && startedPlaybackId !== playbackId ? <GiftLoadingHint key={playbackId} /> : null}
       </View>
-      {active && mobileAnimationUrl && !failed && startedPlaybackId !== playbackId ? <GiftLoadingHint key={playbackId} /> : null}
     </View>
   );
 }
@@ -147,6 +147,7 @@ export function StaticGiftEffect({ gift, onStarted, onFinished }: PlaybackProps)
 
 const styles = StyleSheet.create({
   stage: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  topAligned: { justifyContent: "flex-start" },
   preparing: { opacity: 0 },
   viewport: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
   // 降级图片与缺图图标也填满当前规格的画布，不能把中屏和大屏都固定成 88px。

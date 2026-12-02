@@ -1,14 +1,29 @@
-import { router, Tabs } from "expo-router";
+import { logger } from "@/core/logging/logger";
 import { AppTabBar } from "@/shared/ui/AppTabBar";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
-import { useEffect, useState } from "react";
-import { BackHandler, Platform } from "react-native";
 import { useAuthStore } from "@esports/auth";
+import { router, Tabs, useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
+import { BackHandler, Platform } from "react-native";
+
+import ExpoAppToolkit from "../../../modules/expo-app-toolkit";
 
 export default function TabsLayout() {
   const [exitPromptVisible, setExitPromptVisible] = useState(false);
   const isAuthenticated = useAuthStore(
     (state) => Boolean(state.accessToken && state.user),
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS === "android" && isAuthenticated) {
+        ExpoAppToolkit?.clearAllNotifications?.().catch((error: unknown) => {
+          logger.warn("清除应用通知失败", {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
+      }
+    }, [isAuthenticated]),
   );
 
   useEffect(() => {

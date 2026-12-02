@@ -2,6 +2,7 @@ import { apiClient } from "@/core/network/api-client";
 
 export const MAX_GIFT_QUANTITY = 9999;
 const DEFAULT_GIFT_QUANTITIES = [1, 10, 66, 520];
+const GIFT_UNAVAILABLE_REASON = /已下架|不可售|不可用|礼物当前未在此商店展示|礼物尚未配置有效售价|礼物不存在|当前礼物不支持购买/;
 
 export type GiftAnimationSize = "SMALL" | "MEDIUM" | "LARGE";
 export type GiftShopType = "IM" | "ROOM";
@@ -172,8 +173,9 @@ export async function sendGift(token: string, action: SendGiftAction) {
     token,
     body: { action },
   });
-  if (response.code !== "SUCCESS" && response.info && /余额不足|已下架|不可售|不可用/.test(response.info)) {
-    throw new GiftSendRejectedError(response.info, /已下架|不可售|不可用/.test(response.info));
+  if (response.code !== "SUCCESS" && response.info
+    && (response.info.includes("余额不足") || GIFT_UNAVAILABLE_REASON.test(response.info))) {
+    throw new GiftSendRejectedError(response.info, GIFT_UNAVAILABLE_REASON.test(response.info));
   }
   const result = requireData(response, "暂未确认送礼结果");
   const leftRecipientIds = action.shopType === "ROOM" ? [...new Set((result.results ?? []).flatMap((item) => {
@@ -184,7 +186,7 @@ export async function sendGift(token: string, action: SendGiftAction) {
   }))] : [];
   if (result.successCount === 0 && result.results?.length) {
     const reason = result.results.find((item) => item.reason)?.reason || "赠送失败，请重试";
-    throw new GiftSendRejectedError(reason, /已下架|不可售|不可用/.test(reason), leftRecipientIds);
+    throw new GiftSendRejectedError(reason, GIFT_UNAVAILABLE_REASON.test(reason), leftRecipientIds);
   }
   const sent: GiftSendResult = new Map((result.results ?? []).flatMap((item) => {
     const status = item.status?.toUpperCase();

@@ -7,7 +7,7 @@ import { useRoomGifts } from "@/features/gift/use-room-gifts";
 import { useRoomGiftPreview } from "@/features/gift/use-room-gift-preview";
 import { useGiftPreload } from "@/features/gift/use-gift-preload";
 import { useAuthStore } from "@esports/auth";
-import { ChevronRight16Regular, Dismiss24Regular, Gift20Regular } from "@fluentui/react-native-icons";
+import { ChevronRight16Regular, Dismiss24Regular } from "@fluentui/react-native-icons";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
@@ -20,6 +20,7 @@ import PagerView from "react-native-pager-view";
 import { RNSvgaPlayer } from "rn-newarch-svga-player";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { GiftBlurTarget } from "@/features/gift/components/GiftPanelBackdrop";
 import type { PrivateGiftSheetHandle } from "@/features/gift/components/PrivateGiftSheet";
 import { RoomGiftPlayback, measureGiftPoint, type RoomGiftPlaybackEntry } from "@/features/gift/components/RoomGiftPlayback";
 import { fetchClubDetail } from "@/features/home/api/home.api";
@@ -40,6 +41,7 @@ import { useChannelGiftBubbles } from "../use-channel-gift-bubbles";
 import { mergeChannelGiftRecords } from "../channel-gift-records";
 import { useChannelWindow, type ChannelWindowParams } from "../channel-window";
 import { buildChannelRoomInviteLink } from "../channel-invite";
+import { formatChannelMessageText } from "../channel-member-notice";
 import { ROLE_TAG_COLORS } from "../channel-member-roles";
 import { useChannelMusicIndicators } from "../use-channel-music-indicators";
 import { useChannelReception } from "../use-channel-reception";
@@ -178,7 +180,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
     }
   }, [roomShareId, busy, room, roomId]);
   const [tab, setTab] = useState<"chat" | "orders" | "gifts">("chat");
-  // 消息/发单通知双页 pager：tab 点击与手势滑动双向联动（同 ChannelDispatchScreen 模式）
+  // 消息/发单通知/送礼记录三页 pager：tab 点击与手势滑动双向联动（同 ChannelDispatchScreen 模式）
   const tabPagerRef = useRef<PagerView>(null);
   useEffect(() => {
     if (!room?.rongChatroomId || !user?.id) {
@@ -352,6 +354,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
   const [pendingGiftOrders, setPendingGiftOrders] = useState<RoomGiftOrder[]>([]);
   const [giftPlayback, setGiftPlayback] = useState<RoomGiftPlaybackEntry[]>([]);
   const giftPanelRef = useRef<PrivateGiftSheetHandle>(null);
+  const giftBlurTarget = useRef<View>(null);
   const giftOriginRef = useRef<View>(null);
   const { foreground: giftForeground, warmGift: idleGift } = useGiftPreload({ active: isGiftVisible, token: token ?? "", shopType: "ROOM", scopeKey: giftRoomKey });
   const { bubbles: giftBubbles, receive: receiveGiftBubble, finish: finishGiftBubble } = useChannelGiftBubbles(giftRoomKey, isGiftVisible && giftForeground);
@@ -521,23 +524,8 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
     roomVersion: room?.roomVersion != null ? String(room.roomVersion) : undefined,
     rongChatroomId: room?.rongChatroomId,
     token: token ?? undefined,
+    members,
   });
-  // APP 兜底：成员离开且房内已无语聊接待（CLUB_SERVICE）时，立即恢复「呼叫接待」按钮——
-  // 接待离开的 KV 推送（reception_revision）存在缺失/延迟，reception.receptionPresent
-  // 会滞留为 true；本地按成员表即时判定拉起按钮，随后重拉服务端状态校准
-  const prevMemberIdsRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    const currentIds = new Set(members.map((member) => String(member.userId)));
-    const hasLeft = [...prevMemberIdsRef.current].some((id) => !currentIds.has(id));
-    prevMemberIdsRef.current = currentIds;
-    if (!hasLeft) {
-      return;
-    }
-    const hasReceptionInRoom = members.some((member) => member.roleCode === "CLUB_SERVICE");
-    if (!hasReceptionInRoom) {
-      reception.applyReceptionPresenceFallback();
-    }
-  }, [members, reception]);
   const orderById = useMemo(() => new Map(orders.map((order) => [String(order.inviteId), order])), [orders]);
   const noticeMessages = messages.flatMap((message) => {
     if (!message.orderInviteId) {
@@ -906,6 +894,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
 
   return (
     <View style={styles.screen}>
+      <GiftBlurTarget ref={giftBlurTarget} style={styles.screen}>
       {/* 房间背景：优先移动端有效背景（管理端配置远端主题后由 15s 房间刷新同步），旧数据回落 PC 图，未配置用内置默认 */}
       <Image source={room?.mobileBackgroundUrl ? { uri: room.mobileBackgroundUrl } : room?.backgroundUrl && !room.backgroundUrl.startsWith("theme:") ? { uri: room.backgroundUrl } : require("../../../../assets/images/channel/lobby-background.png")} style={StyleSheet.absoluteFill} contentFit="fill" />
       <View style={[styles.header, { paddingTop: insets.top }]}>
@@ -969,7 +958,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
         scrollEventThrottle={16}
         maintainVisibleContentPosition={readingHistory ? { minIndexForVisible: 0 } : undefined}
         style={styles.messages} data={chatFeed} keyExtractor={(item) => item.id} ListFooterComponent={<>
-          <View onLayout={measureGiftComboAnchor} style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>官方不会以任何名义引导线下交易、索要账号密码或验证码，请仅在平台内完成支付。</Text></View>{room.notice?.trim() ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => { if ("giftNotice" in item) { return <View style={styles.giftFeedRow}><ChannelGiftNoticeCard notice={item.giftNotice} /></View>; } const sender = messageSenderInfo(item, memberById); return <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: sender.nickname, avatar: sender.avatar, avatarFrame: sender.avatarFrame, roleCode: sender.roleCode })}><UserAvatar userId={item.userId} frame={sender.avatarFrame} source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} size={36} imageStyle={styles.messageAvatar} /></Pressable> : <UserAvatar userId={item.userId} frame={sender.avatarFrame} source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} size={36} imageStyle={styles.messageAvatar} />}<View style={styles.messageBody}><View style={styles.messageName}>{(() => { const color = sender.roleCode ? ROLE_TAG_COLORS[sender.roleCode] : undefined; return sender.roleName && color ? <View style={[styles.roleTag, { backgroundColor: color.bg }]}><Text style={[styles.roleTagText, { color: color.text }]}>{sender.roleName}</Text></View> : null; })()}<Text numberOfLines={1} style={styles.messageNameText}>{sender.nickname}</Text><SessionUserBadges userId={item.userId} badges={item.userId ? memberById.get(String(item.userId))?.badges : undefined} height={10} /></View><ChatBubbleSurface enabled={!item.orderInviteId && !item.quickMatchShare} userId={item.userId} bubble={item.userId ? memberById.get(String(item.userId))?.chatBubble : undefined} style={item.orderInviteId || item.quickMatchShare ? undefined : [styles.bubble, styles.bubbleHug]}>{item.quickMatchShare ? <QuickMatchRoomShareCard card={item.quickMatchShare} /> : item.orderInviteId && orderById.get(String(item.orderInviteId)) ? <RoomOrderNoticeCard invite={orderById.get(String(item.orderInviteId))!} canCancelOrder={canDispatchOrder} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} canCancelOrder={canDispatchOrder} orderInviteId={item.orderInviteId} token={token} /> : item.imageUrl ? <Pressable accessibilityLabel="查看图片" onPress={() => openMessageImage(String(item.imageUrl))}><Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /></Pressable> : <Text style={styles.messageText}>{item.text}</Text>}</ChatBubbleSurface></View></View>; } } />
+          <View onLayout={measureGiftComboAnchor} style={styles.notice}><Text style={styles.noticeTitle}>系统消息</Text><Text style={styles.messageText}>官方倡导绿色互动，请勿发布违法、低俗暴力、广告等内容，禁止违规私下交易，频道内容采取24小时人工巡查，如有任何违规信息，请及时举报，以防上当受骗！平台倡导理性消费，严禁未成年人打赏！</Text></View>{room.notice?.trim() ? <View style={styles.notice}><Text style={styles.noticeTitle}>房间公告</Text><Text style={styles.messageText}>{room.notice}</Text></View> : null}</>} renderItem={({ item }) => { if ("giftNotice" in item) { return <View style={styles.giftFeedRow}><ChannelGiftNoticeCard notice={item.giftNotice} /></View>; } const sender = messageSenderInfo(item, memberById); return <View style={styles.message}>{item.userId ? <Pressable accessibilityLabel="查看用户信息" onPress={() => setProfileMember({ userId: String(item.userId), nickname: sender.nickname, avatar: sender.avatar, avatarFrame: sender.avatarFrame, roleCode: sender.roleCode })}><UserAvatar userId={item.userId} frame={sender.avatarFrame} source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} size={36} imageStyle={styles.messageAvatar} /></Pressable> : <UserAvatar userId={item.userId} frame={sender.avatarFrame} source={sender.avatar ? { uri: sender.avatar } : require("../../../../assets/images/avatar_default.webp")} size={36} imageStyle={styles.messageAvatar} />}<View style={styles.messageBody}><View style={styles.messageName}>{(() => { const color = sender.roleCode ? ROLE_TAG_COLORS[sender.roleCode] : undefined; return sender.roleName && color ? <View style={[styles.roleTag, { backgroundColor: color.bg }]}><Text style={[styles.roleTagText, { color: color.text }]}>{sender.roleName}</Text></View> : null; })()}<Text numberOfLines={1} style={styles.messageNameText}>{sender.nickname}</Text><SessionUserBadges userId={item.userId} badges={item.userId ? memberById.get(String(item.userId))?.badges : undefined} height={10} /></View><ChatBubbleSurface enabled={!item.orderInviteId && !item.quickMatchShare} userId={item.userId} bubble={item.userId ? memberById.get(String(item.userId))?.chatBubble : undefined} style={item.orderInviteId || item.quickMatchShare ? undefined : [styles.bubble, styles.bubbleHug]}>{item.quickMatchShare ? <QuickMatchRoomShareCard card={item.quickMatchShare} /> : item.orderInviteId && orderById.get(String(item.orderInviteId)) ? <RoomOrderNoticeCard invite={orderById.get(String(item.orderInviteId))!} canCancelOrder={canDispatchOrder} /> : item.orderInviteId ? <RoomOrderPublicNotice summary={item.orderInviteSummary} canCancelOrder={canDispatchOrder} orderInviteId={item.orderInviteId} token={token} /> : item.imageUrl ? <Pressable accessibilityLabel="查看图片" onPress={() => openMessageImage(String(item.imageUrl))}><Image source={{ uri: item.imageUrl }} style={styles.messageImage} contentFit="cover" /></Pressable> : <Text style={styles.messageText}>{formatChannelMessageText(item)}</Text>}</ChatBubbleSurface></View></View>; } } />
               {hasNewMessages ? <Pressable accessibilityLabel="查看新消息" onPress={showLatestChatMessages} style={styles.newMessages}><Text style={styles.newMessagesText}>查看新消息 ↓</Text></Pressable> : null}
             </View>
             <View style={styles.pagerPage} collapsable={false}>
@@ -1004,32 +993,6 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
           </View>
           {/* 聊天面板展开时覆盖其余区域的点击捕获层：点外部收起键盘并关闭面板（与语聊房一致） */}
           {commentOpen ? <Pressable accessibilityLabel="关闭聊天面板" style={styles.commentBackdrop} onPress={dismissCommentFromOutside} /> : null}
-          {giftRoomKey && giftPanel && token && user ? (
-            <>
-              {giftPanelVisible ? <Pressable accessibilityLabel="收起频道礼物面板" style={styles.commentBackdrop} onPress={dismissGiftOptions} /> : null}
-              <ChannelGiftPanel
-                key={`${giftRoomKey}:${user.id}`}
-                ref={giftPanelRef}
-                giftOriginRef={giftOriginRef}
-                roomId={String(room.id)}
-                roomVersion={String(room.roomVersion)}
-                sender={{ userId: String(user.id), nickname: user.nickname || "我", avatar: user.headImage }}
-                micRecipients={micGiftRecipients}
-                members={giftMembers}
-                initialRecipient={giftPanel.recipient}
-                initialRecipientOnMic={giftPanel.onMic}
-                visible={giftPanelVisible}
-                active={giftPanelVisible && giftForeground && !voiceSettingsVisible && !micOfferVisible}
-                token={token}
-                onClose={closeGiftPanel}
-                onRecharge={openGiftRecharge}
-                onSent={roomGifts.acceptGift}
-                onPendingOrders={setPendingGiftOrders}
-                onSendStart={giftPreview.start}
-                onPrepare={giftPreview.prepare}
-              />
-            </>
-          ) : null}
           {commentOpen ? (
             <RoomCommentPanel
               bottomInset={insets.bottom}
@@ -1053,9 +1016,9 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
                 accessibilityState={{ expanded: giftPanelVisible, disabled: !giftRoomKey }}
                 disabled={!giftRoomKey}
                 onPress={giftPanelVisible ? dismissGiftOptions : () => openGiftPanel()}
-                style={[styles.tool, giftPanelVisible && styles.activeGiftTool]}
+                style={styles.tool}
               >
-                <Gift20Regular color={giftRoomKey ? "#FE1F4C" : "#fff"} />
+                <Image source={require("../../../../assets/gift/toolbar-gift.svg")} style={styles.giftToolIcon} />
               </Pressable>
               {/* 麦克风开关：开麦白显（产品要求开麦不变红），闭麦为带斜杠灰白图标 */}
             <Pressable accessibilityLabel={micOpen ? "关闭麦克风" : "打开麦克风"} accessibilityState={{ busy: micPending }} disabled={micPending} style={({ pressed }) => [styles.tool, { opacity: pressed || micPending ? 0.55 : 1 }]} onPress={handleToggleMic}>{micOpen ? <MicOnIcon size={20} color="#fff" /> : <MicToggleIcon size={20} color="#fff" />}</Pressable><Pressable accessibilityLabel="更多设置" style={styles.tool} onPress={() => setVoiceSettingsVisible(true)}><MoreMenuIcon size={20} color="#fff" /></Pressable>
@@ -1115,6 +1078,35 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
           ) : null}
         </>
       )}
+      </GiftBlurTarget>
+      {giftRoomKey && giftPanel && token && user && room ? (
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.giftLayer]}>
+          {giftPanelVisible ? <Pressable accessibilityLabel="收起频道礼物面板" style={styles.commentBackdrop} onPress={dismissGiftOptions} /> : null}
+          <ChannelGiftPanel
+            key={`${giftRoomKey}:${user.id}`}
+            ref={giftPanelRef}
+            giftOriginRef={giftOriginRef}
+            roomId={String(room.id)}
+            roomVersion={String(room.roomVersion)}
+            sender={{ userId: String(user.id), nickname: user.nickname || "我", avatar: user.headImage }}
+            micRecipients={micGiftRecipients}
+            members={giftMembers}
+            initialRecipient={giftPanel.recipient}
+            initialRecipientOnMic={giftPanel.onMic}
+            visible={giftPanelVisible}
+            active={giftPanelVisible && giftForeground && !voiceSettingsVisible && !micOfferVisible}
+            token={token}
+            bottomInset={insets.bottom}
+            blurTarget={giftBlurTarget}
+            onClose={closeGiftPanel}
+            onRecharge={openGiftRecharge}
+            onSent={roomGifts.acceptGift}
+            onPendingOrders={setPendingGiftOrders}
+            onSendStart={giftPreview.start}
+            onPrepare={giftPreview.prepare}
+          />
+        </View>
+      ) : null}
       <MemberProfileCard
         member={profileMember ? { ...profileMember, avatarFrame: memberById.get(String(profileMember.userId))?.avatarFrame !== undefined ? memberById.get(String(profileMember.userId))?.avatarFrame : profileMember.avatarFrame } : null}
         clubId={clubId}
@@ -1214,7 +1206,8 @@ const styles = StyleSheet.create({
   entryEffectOffset: { left: "7.67%", right: "-7.67%" },
   feed: { flex: 1 },
   giftFeedRow: { paddingVertical: 3, gap: 3 },
-  activeGiftTool: { backgroundColor: "#FE1F4C24" },
+  giftLayer: { zIndex: 20 },
+  giftToolIcon: { width: 20, height: 20 },
   tabs: { flexDirection: "row", paddingHorizontal: 16, gap: 24 }, tab: { height: 32, alignItems: "center" }, tabText: { fontSize: 14, lineHeight: 22, color: "rgba(255,255,255,0.6)" }, selected: { color: "#fff", fontWeight: "500" }, underline: { position: "absolute", left: 0, bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" },
   messages: { flex: 1, marginHorizontal: 16, marginTop: 12 },
   // 发单通知条目容器：无背景（订单卡片自带卡片底，与消息页签的订单消息一致，不套半透明气泡），仅保留条目间距
