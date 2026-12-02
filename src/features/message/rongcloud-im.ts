@@ -1,3 +1,4 @@
+import { useAuthStore } from "@esports/auth";
 import type {
   RCIMIWChatRoomMemberBlockEvent,
   RCIMIWConversation,
@@ -446,7 +447,10 @@ async function fetchImTokenWithRetry(accessToken: string, attemptEpoch: number) 
 
 async function emitReceived(message: RCIMIWMessage, offline: boolean) {
   const enums = getSdkEnums();
-  const peerId = normalizeSystemConversationId(message.senderUserId || message.targetId || '');
+  const mapped = enums ? toManagedMessage(message, enums) : null;
+  const senderId = useAuthStore.getState().user?.id;
+  const isOwnGift = mapped?.kind === 'gift' && senderId != null && String(senderId) === String(message.senderUserId);
+  const peerId = normalizeSystemConversationId(isOwnGift ? message.targetId || '' : message.senderUserId || message.targetId || '');
   if (!enums || message.conversationType !== enums.conversationType || !peerId) {
     // 重装回补场景下这里被丢弃的会话永远不会出现在列表里，必须留痕排查
     logger.warn('RongCloud message dropped before reaching conversation list', {
@@ -460,8 +464,10 @@ async function emitReceived(message: RCIMIWMessage, offline: boolean) {
     });
     return;
   }
-  const mapped = toManagedMessage(message);
   if (!mapped) return;
+  if (isOwnGift) {
+    mapped.isMine = true;
+  }
   if (offline) {
     mapped.receivedOffline = true;
   }
@@ -469,7 +475,7 @@ async function emitReceived(message: RCIMIWMessage, offline: boolean) {
     targetId: getRongConversationTargetId(peerId),
     conversationType: message.conversationType,
     lastMessage: message,
-    unreadCount: 1,
+    unreadCount: isOwnGift ? 0 : 1,
   } as RCIMIWConversation);
   // 资料已缓存时同步 emit，消息落地/横幅不被资料请求的网络往返拖住；
   // 未命中（本会话首次收到该用户消息）才等待补拉，行为与旧链路一致
@@ -524,7 +530,9 @@ function installListeners() {
   });
   engine.setOnChatRoomEntriesChangedListener((_operation, roomId, entries) => {
     const keys = entries instanceof Map ? [...entries.keys()] : Object.keys(entries || {});
-    if (keys.some((key) => key === 'mic_revision' || key === 'room_meta' || key.startsWith('member_role_'))) {
+    // channel_music_：PC 包房音乐播放标识（写/删均带通知），移动端据此展示播放中角标；
+    // reception_revision：呼叫接待状态变化（发起呼叫/接待入房清理），房间内据此刷新呼叫按钮
+    if (keys.some((key) => key === 'mic_revision' || key === 'room_meta' || key === 'reception_revision' || key.startsWith('member_role_') || key.startsWith('channel_music_'))) {
       chatRoomEntryListeners.forEach((listener) => listener(roomId));
     }
   });

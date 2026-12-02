@@ -1,5 +1,7 @@
+import { Gift24Regular } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
+import type { Ref } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -39,6 +41,8 @@ type VoiceRoomToolbarProps = {
   onToggleMute: () => void;
   onOpenMessages: () => void;
   onInvite: () => void;
+  onOpenGift?: () => void;
+  giftButtonRef?: Ref<View>;
   onCallService: () => void;
   onServiceDispatch?: () => void;
   onSelectCompanion?: () => void;
@@ -62,12 +66,15 @@ export function VoiceRoomToolbar({
   onToggleMute,
   onOpenMessages,
   onInvite,
+  onOpenGift,
+  giftButtonRef,
   onCallService,
   onServiceDispatch,
   onSelectCompanion,
 }: VoiceRoomToolbarProps) {
   const { width } = useWindowDimensions();
-  const compact = width < 360;
+  const hasRoomAction = showCallService || showServiceDispatch || showSelectCompanion;
+  const compact = width < 360 || (Boolean(onOpenGift) && hasRoomAction && width < 420);
   const selectCompanionLabel =
     selectCompanionGrabCount > 0
       ? `选择大神(${selectCompanionGrabCount})`
@@ -94,167 +101,188 @@ export function VoiceRoomToolbar({
           pressed && styles.pressed,
         ]}
       >
-        <Text style={styles.composerPlaceholder}>聊聊</Text>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+          style={[styles.composerPlaceholder, compact && styles.composerPlaceholderCompact]}
+        >
+          聊聊
+        </Text>
         <Image source={sendIcon} style={styles.icon} contentFit="contain" />
       </Pressable>
-      <View style={[styles.tools, compact && styles.toolsCompact]}>
-        <VoiceRoomMicControl
-          muted={muted}
-          ready={rtcReady}
-          connecting={connecting}
-          pending={micChanging}
-          disabled={leaving}
-          onPress={onToggleMute}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="打开消息列表"
-          onPress={onOpenMessages}
-          hitSlop={4}
-          style={({ pressed }) => [
-            styles.toolButton,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Image
-            source={messageIcon}
-            style={styles.icon}
-            contentFit="contain"
+      <View style={[styles.controls, compact && styles.controlsCompact]}>
+        <View style={[styles.tools, compact && styles.toolsCompact]}>
+          <VoiceRoomMicControl
+            muted={muted}
+            ready={rtcReady}
+            connecting={connecting}
+            pending={micChanging}
+            disabled={leaving}
+            onPress={onToggleMute}
           />
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="邀请用户"
-          onPress={onInvite}
-          hitSlop={4}
-          style={({ pressed }) => [
-            styles.toolButton,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Image source={inviteIcon} style={styles.icon} contentFit="contain" />
-        </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="打开消息列表"
+            onPress={onOpenMessages}
+            hitSlop={4}
+            style={({ pressed }) => [
+              styles.toolButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Image
+              source={messageIcon}
+              style={styles.icon}
+              contentFit="contain"
+            />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="邀请用户"
+            onPress={onInvite}
+            hitSlop={4}
+            style={({ pressed }) => [
+              styles.toolButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Image source={inviteIcon} style={styles.icon} contentFit="contain" />
+          </Pressable>
+          {onOpenGift ? (
+            <Pressable
+              ref={giftButtonRef}
+              collapsable={giftButtonRef ? false : undefined}
+              accessibilityRole="button"
+              accessibilityLabel="语聊房送礼"
+              onPress={onOpenGift}
+              disabled={leaving}
+              style={({ pressed }) => [styles.toolButton, pressed && styles.pressed]}
+            >
+              <Gift24Regular color="#FF204E" width={22} height={22} />
+            </Pressable>
+          ) : null}
+        </View>
+        {showCallService ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={serviceCalling ? "邀请中" : "接待派单"}
+            accessibilityState={{ disabled: serviceCalling || leaving, busy: serviceCalling }}
+            disabled={serviceCalling || leaving}
+            onPress={onCallService}
+            hitSlop={4}
+            style={({ pressed }) => [
+              styles.dispatchButton,
+              leaving && !serviceCalling && styles.disabled,
+              pressed && !serviceCalling && styles.pressed,
+            ]}
+          >
+            <LinearGradient
+              colors={["#FF1F2E", "#FF1F69"]}
+              start={{ x: 0.12, y: 0 }}
+              end={{ x: 1.08, y: 1 }}
+              style={[
+                styles.dispatchContent,
+                compact && styles.dispatchContentCompact,
+              ]}
+            >
+              <Image
+                source={dispatchIcon}
+                style={styles.dispatchIcon}
+                contentFit="contain"
+              />
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={[
+                  styles.dispatchText,
+                  compact && styles.dispatchTextCompact,
+                ]}
+              >
+                {serviceCalling ? "邀请中" : "接待派单"}
+              </Text>
+              {/* Figma 542:121821：邀请中态叠加 30% 白蒙层 */}
+              {serviceCalling ? (
+                <View pointerEvents="none" style={styles.dispatchCallingOverlay} />
+              ) : null}
+            </LinearGradient>
+          </Pressable>
+        ) : null}
+        {showServiceDispatch ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="客服派单"
+            disabled={leaving}
+            onPress={onServiceDispatch}
+            hitSlop={4}
+            style={({ pressed }) => [
+              styles.actionPillButton,
+              leaving && styles.disabled,
+              pressed && styles.pressed,
+            ]}
+          >
+            <LinearGradient
+              colors={["#FF1F2E", "#FF1F69"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={[
+                styles.actionPillContent,
+                compact && styles.actionPillContentCompact,
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={[
+                  styles.actionPillText,
+                  compact && styles.actionPillTextCompact,
+                ]}
+              >
+                客服派单
+              </Text>
+            </LinearGradient>
+          </Pressable>
+        ) : null}
+        {showSelectCompanion ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={selectCompanionLabel}
+            disabled={leaving}
+            onPress={onSelectCompanion}
+            hitSlop={4}
+            style={({ pressed }) => [
+              styles.selectCompanionButton,
+              leaving && styles.disabled,
+              pressed && styles.pressed,
+            ]}
+          >
+            <LinearGradient
+              colors={["#FF1F2E", "#FF1F69"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={[
+                styles.selectCompanionContent,
+                compact && styles.selectCompanionContentCompact,
+              ]}
+            >
+              <Image
+                source={selectCompanionIcon}
+                style={styles.selectCompanionIcon}
+                contentFit="contain"
+              />
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={[
+                  styles.selectCompanionText,
+                  compact && styles.selectCompanionTextCompact,
+                ]}
+              >
+                {selectCompanionLabel}
+              </Text>
+            </LinearGradient>
+          </Pressable>
+        ) : null}
       </View>
-      {showCallService ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={serviceCalling ? "邀请中" : "接待派单"}
-          accessibilityState={{ disabled: serviceCalling || leaving, busy: serviceCalling }}
-          disabled={serviceCalling || leaving}
-          onPress={onCallService}
-          hitSlop={4}
-          style={({ pressed }) => [
-            styles.dispatchButton,
-            leaving && !serviceCalling && styles.disabled,
-            pressed && !serviceCalling && styles.pressed,
-          ]}
-        >
-          <LinearGradient
-            colors={["#FF1F2E", "#FF1F69"]}
-            start={{ x: 0.12, y: 0 }}
-            end={{ x: 1.08, y: 1 }}
-            style={[
-              styles.dispatchContent,
-              compact && styles.dispatchContentCompact,
-            ]}
-          >
-            <Image
-              source={dispatchIcon}
-              style={styles.dispatchIcon}
-              contentFit="contain"
-            />
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.2}
-              style={[
-                styles.dispatchText,
-                compact && styles.dispatchTextCompact,
-              ]}
-            >
-              {serviceCalling ? "邀请中" : "接待派单"}
-            </Text>
-            {/* Figma 542:121821：邀请中态叠加 30% 白蒙层 */}
-            {serviceCalling ? (
-              <View pointerEvents="none" style={styles.dispatchCallingOverlay} />
-            ) : null}
-          </LinearGradient>
-        </Pressable>
-      ) : null}
-      {showServiceDispatch ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="客服派单"
-          disabled={leaving}
-          onPress={onServiceDispatch}
-          hitSlop={4}
-          style={({ pressed }) => [
-            styles.actionPillButton,
-            leaving && styles.disabled,
-            pressed && styles.pressed,
-          ]}
-        >
-          <LinearGradient
-            colors={["#FF1F2E", "#FF1F69"]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={[
-              styles.actionPillContent,
-              compact && styles.actionPillContentCompact,
-            ]}
-          >
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.2}
-              style={[
-                styles.actionPillText,
-                compact && styles.actionPillTextCompact,
-              ]}
-            >
-              客服派单
-            </Text>
-          </LinearGradient>
-        </Pressable>
-      ) : null}
-      {showSelectCompanion ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={selectCompanionLabel}
-          disabled={leaving}
-          onPress={onSelectCompanion}
-          hitSlop={4}
-          style={({ pressed }) => [
-            styles.selectCompanionButton,
-            leaving && styles.disabled,
-            pressed && styles.pressed,
-          ]}
-        >
-          <LinearGradient
-            colors={["#FF1F2E", "#FF1F69"]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={[
-              styles.selectCompanionContent,
-              compact && styles.selectCompanionContentCompact,
-            ]}
-          >
-            <Image
-              source={selectCompanionIcon}
-              style={styles.selectCompanionIcon}
-              contentFit="contain"
-            />
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.2}
-              style={[
-                styles.selectCompanionText,
-                compact && styles.selectCompanionTextCompact,
-              ]}
-            >
-              {selectCompanionLabel}
-            </Text>
-          </LinearGradient>
-        </Pressable>
-      ) : null}
     </View>
   );
 }
@@ -262,30 +290,37 @@ export function VoiceRoomToolbar({
 const styles = StyleSheet.create({
   container: {
     flexDirection: "row",
+    flexWrap: "wrap-reverse",
     alignItems: "center",
     gap: 12,
     paddingHorizontal: 16,
     paddingTop: 12,
     marginBottom: 40,
   },
-  containerCompact: { gap: 8, paddingHorizontal: 12 },
+  containerCompact: { gap: 8, paddingHorizontal: 10 },
   composer: {
-    flex: 1,
-    minWidth: 0,
+    flexGrow: 1,
+    flexBasis: 80,
+    minWidth: 80,
     height: 36,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 2,
     paddingHorizontal: 12,
     borderRadius: 18,
     backgroundColor: "rgba(255,255,255,0.08)",
   },
-  composerCompact: { paddingHorizontal: 8 },
+  composerCompact: { flexBasis: 70, minWidth: 70, paddingHorizontal: 8 },
   composerPlaceholder: {
     color: "#979799",
     fontSize: 14,
     lineHeight: 22,
   },
+  composerPlaceholderCompact: { fontSize: 12 },
+  // 窄屏换行时，工具和派单按钮作为一组显示在聊天入口上方。
+  controls: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", maxWidth: "100%", gap: 12 },
+  controlsCompact: { gap: 8 },
   tools: {
     flexDirection: "row",
     alignItems: "center",

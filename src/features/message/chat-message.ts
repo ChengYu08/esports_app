@@ -1,6 +1,15 @@
+import type { GiftAnimationSize } from "../gift/gift.api";
 import type { AfterSaleCardPayload } from "../order/after-sale-card";
 import { AFTER_SALE_CARD_TITLE } from "../order/after-sale-card";
+import {
+  CHANNEL_RECEPTION_CALL_COMMAND,
+  CHANNEL_RECEPTION_MESSAGE_SUMMARY,
+  channelReceptionMessageId,
+  parseReceptionCallNotice,
+  type ChannelReceptionCallNotice,
+} from "../channel/channel-reception-notice";
 import { parseRoomOrderMessage } from "./room-order-message";
+import { isDispatchAssistantConversationId } from "./system-conversations";
 
 export type ChatTextMessage = {
   id: string;
@@ -121,7 +130,40 @@ export type CsInviteCardMessage = {
   isMine: boolean;
 };
 
-export type ChatMessage = ChatTextMessage | ChatMarkdownMessage | ChatImageMessage | RoomInviteMessage | ChannelInviteMessage | RoomOrderInviteMessage | AfterSaleCardMessage | OrderNotifyCardMessage | CsInviteCardMessage;
+export type ChannelReceptionCallMessage = {
+  id: string;
+  kind: "channelReceptionCall";
+  notice: ChannelReceptionCallNotice;
+  time: string;
+  isMine: boolean;
+};
+
+export type GiftChatMessage = {
+  id: string;
+  kind: "gift";
+  senderName: string;
+  receiverName: string;
+  giftName: string;
+  iconUrl?: string;
+  mobileAnimationUrl?: string;
+  animationSize?: GiftAnimationSize;
+  quantity: number;
+  time: string;
+  isMine: boolean;
+};
+
+export type ChatMessage =
+  | ChatTextMessage
+  | ChatMarkdownMessage
+  | ChatImageMessage
+  | RoomInviteMessage
+  | ChannelInviteMessage
+  | RoomOrderInviteMessage
+  | AfterSaleCardMessage
+  | OrderNotifyCardMessage
+  | CsInviteCardMessage
+  | ChannelReceptionCallMessage
+  | GiftChatMessage;
 
 export function messagePreview(message: ChatMessage): string {
   switch (message.kind) {
@@ -138,6 +180,10 @@ export function messagePreview(message: ChatMessage): string {
       return message.title;
     case "csInvite":
       return "[接待邀请]";
+    case "channelReceptionCall":
+      return CHANNEL_RECEPTION_MESSAGE_SUMMARY;
+    case "gift":
+      return "[礼物]";
     case "markdown":
       // 与 Web 端一致：摘要剥掉 markdown 标记只留纯文本，空内容回退为 [通知]。
       return message.text.replace(/[*_~`#>]+/g, "").trim() || "[通知]";
@@ -211,6 +257,10 @@ function mergeCustomPayload(fields: Record<string, unknown>, payload: Record<str
   const metadata = new Set(["name", "data", "identifier", "messageIdentifier"]);
   const businessFields = Object.fromEntries(Object.entries(fields).filter(([key]) => !metadata.has(key)));
   return { ...businessFields, ...payload };
+}
+
+function giftText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
 }
 
 function optionalText(value: unknown) {
@@ -303,6 +353,28 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
   const customName = customIdentifier === "RC:CustomMsg" ? String(message.name || fields.name || "") : customIdentifier;
   const customPayload = parsePayload(message.data ?? fields.data, customName === "ORDER_NOTIFY" || customName === "TEXT_NOTIFY_MSG");
 
+  if (customName === "GIFT_IM_MESSAGE") {
+    const payload = mergeCustomPayload(fields, customPayload);
+    const quantity = typeof payload.quantity === "number" ? payload.quantity : Number(giftText(payload.quantity));
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 9999) {
+      return null;
+    }
+    const size = payload.animationSize;
+    return {
+      id: giftText(payload.messageId) || id,
+      kind: "gift",
+      senderName: giftText(parsePayload(payload.sender).nickname) || "匿名用户",
+      receiverName: giftText(parsePayload(payload.receiver).nickname) || "匿名用户",
+      giftName: giftText(payload.giftName) || "礼物",
+      iconUrl: giftText(payload.iconUrl) || giftText(payload.staticResourceUrl) || undefined,
+      mobileAnimationUrl: giftText(payload.mobileAnimationUrl) || undefined,
+      animationSize: size === "SMALL" || size === "MEDIUM" || size === "LARGE" ? size : undefined,
+      quantity,
+      time,
+      isMine,
+    };
+  }
+
   const roomOrder = parseRoomOrderMessage(message);
   if (roomOrder) {
     return { id, kind: "roomOrderInvite", inviteId: roomOrder.inviteId, time, isMine };
@@ -373,6 +445,24 @@ export function mapRongMessage(message: RongSdkMessage, enums: { image: number; 
       rtcChannelName: payload.rtcChannelName == null ? undefined : String(payload.rtcChannelName),
       time,
       isMine,
+    };
+  }
+
+  if (customName === CHANNEL_RECEPTION_CALL_COMMAND) {
+    if (message.senderUserId && !isDispatchAssistantConversationId(message.senderUserId)) {
+      return null;
+    }
+    const payload = mergeCustomPayload(fields, customPayload);
+    const notice = parseReceptionCallNotice(payload);
+    if (!notice) {
+      return null;
+    }
+    return {
+      id: channelReceptionMessageId(notice.callId),
+      kind: "channelReceptionCall",
+      notice,
+      time,
+      isMine: false,
     };
   }
 

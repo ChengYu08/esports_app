@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 
+import { createMemberSnapshotEvents } from "./member-snapshot-events";
 import { reconcileMembers } from "./member-normalize";
 import type { VoiceRoomMember } from "./voice-room.types";
 import { voiceRoomApi } from "./voice-room.api";
-import { subscribeVoiceChatConnection } from "./voice-room-rongcloud";
+import { subscribeVoiceChatConnection, subscribeVoiceChatMembers } from "./voice-room-rongcloud";
 
 /** 融云重连与回前台可能连续触发，与 join 时的 detail 拉取共用最小间隔 */
 const RECONCILE_MIN_INTERVAL_MS = 5_000;
@@ -21,6 +22,7 @@ type ReconcileCurrentUser = {
 type ReconcileRoomRef = {
   current: {
     roomVersion?: string | number;
+    rongChatroomId?: string;
     creatorUserId?: string | number;
     serviceUserId?: string | number;
   } | null;
@@ -50,106 +52,78 @@ export function useVoiceRoomMembersReconcile({
   hydrateMemberProfiles,
   setMembers,
 }: VoiceRoomMembersReconcileOptions) {
-  const lastAttemptAtRef = useRef<number | null>(null);
-  const inFlightRef = useRef(false);
-
-  // 进房流程已对账过一次，挂载后先压制 5s 内的重连触发，避免紧跟着 join 的重复请求
   useEffect(() => {
-    lastAttemptAtRef.current = Date.now();
-  }, []);
-
-  const reconcile = useCallback(() => {
-    if (!roomId || !accessToken || kickedRef.current) {
+    if (!roomId || !accessToken) {
       return;
     }
-    const now = Date.now();
-    const lastAttemptAt = lastAttemptAtRef.current;
-    if (lastAttemptAt != null && now - lastAttemptAt < RECONCILE_MIN_INTERVAL_MS) {
-      return;
+    let active = true;
+    let inFlight = false;
+    let lastAttemptAt = Date.now();
+    let eventRoomKey = "";
+    let events = createMemberSnapshotEvents();
+    function memberEvents() {
+      const key = JSON.stringify([roomRef.current?.rongChatroomId, roomRef.current?.roomVersion]);
+      if (key !== eventRoomKey) {
+        eventRoomKey = key;
+        events = createMemberSnapshotEvents();
+      }
+      return events;
     }
-    if (inFlightRef.current) {
-      return;
-    }
-    const roomVersion = roomRef.current?.roomVersion;
-    if (roomVersion == null) {
-      return;
-    }
-    lastAttemptAtRef.current = now;
-    inFlightRef.current = true;
-    const token = accessToken;
-    void (async () => {
+    const unsubscribeMembers = subscribeVoiceChatMembers((targetId, actions) => {
+      if (targetId === roomRef.current?.rongChatroomId) {
+        memberEvents().record(actions);
+      }
+    });
+    async function reconcile() {
+      const now = Date.now();
+      const roomVersion = roomRef.current?.roomVersion;
+      if (!active || kickedRef.current || inFlight || roomVersion == null
+        || now - lastAttemptAt < RECONCILE_MIN_INTERVAL_MS) {
+        return;
+      }
+      lastAttemptAt = now;
+      inFlight = true;
       try {
-        const snapshot = await voiceRoomApi.getRoomMembers(roomId, roomVersion, token);
-        if (kickedRef.current) return;
-        // 请求期间房间已重建：名单归属新实例，不能用新实例成员覆盖旧聊天室视图
-        if (String(roomRef.current?.roomVersion ?? "") !== String(roomVersion)) {
+        const snapshot = await voiceRoomApi.getRoomMembers(roomId!, roomVersion, accessToken!);
+        // 切房、切账号、卸载或房间重建后，旧请求不再修改新会话。
+        if (!active || kickedRef.current || String(roomRef.current?.roomVersion ?? "") !== String(roomVersion)) {
           return;
         }
         const room = roomRef.current;
-        setMembers((items) =>
-          reconcileMembers(
-            items,
-            {
-              roomVersion: snapshot.roomVersion,
-              creatorUserId: room?.creatorUserId,
-              serviceUserId: room?.serviceUserId,
-              members: snapshot.members,
-            },
-            currentUser ?? undefined,
-          ),
-        );
-        hydrateMemberProfiles(
-          snapshot.members
-            .map((member) => (member.userId == null ? "" : String(member.userId)))
-            .filter((userId) => userId && userId !== currentUser?.id),
-          token,
-        );
+        const memberIds = memberEvents().apply(snapshot.members.map((member) => String(member.userId)), now);
+        setMembers((items) => {
+          const byId = new Map([...items, ...snapshot.members].map((member) => [String(member.userId), member]));
+          return reconcileMembers(items, {
+            roomVersion: snapshot.roomVersion,
+            creatorUserId: room?.creatorUserId,
+            serviceUserId: room?.serviceUserId,
+            members: memberIds.map((userId) => byId.get(userId) ?? { userId, nickname: `用户${userId}` }),
+          }, currentUser ?? undefined);
+        });
+        hydrateMemberProfiles(memberIds.filter((id) => id && id !== currentUser?.id), accessToken!);
       } catch (cause) {
         console.warn("[voice-room] member reconcile failed", cause);
       } finally {
-        inFlightRef.current = false;
+        inFlight = false;
       }
-    })();
-  }, [
-    accessToken,
-    currentUser,
-    hydrateMemberProfiles,
-    kickedRef,
-    roomId,
-    roomRef,
-    setMembers,
-  ]);
-
-  useEffect(() => {
-    const sub = AppState.addEventListener("change", (state: AppStateStatus) => {
+    }
+    const appState = AppState.addEventListener("change", (state: AppStateStatus) => {
       if (state === "active") {
         reconcile();
       }
     });
-    return () => sub.remove();
-  }, [reconcile]);
-
-  useEffect(() => {
-    if (!roomId) {
-      return;
-    }
-    const unsubscribe = subscribeVoiceChatConnection((connected) => {
+    const unsubscribeConnection = subscribeVoiceChatConnection((connected) => {
       if (connected) {
         reconcile();
       }
     });
-    return () => {
-      unsubscribe();
-    };
-  }, [reconcile, roomId]);
-
-  useEffect(() => {
-    if (!roomId) {
-      return;
-    }
     const timer = setInterval(reconcile, RECONCILE_WATCHDOG_INTERVAL_MS);
     return () => {
+      active = false;
       clearInterval(timer);
+      appState.remove();
+      unsubscribeConnection();
+      unsubscribeMembers();
     };
-  }, [reconcile, roomId]);
+  }, [roomId, accessToken, currentUser, roomRef, kickedRef, hydrateMemberProfiles, setMembers]);
 }

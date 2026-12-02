@@ -139,6 +139,9 @@ export function ChannelMiniBar() {
 
   // 最小化回大厅：带俱乐部/频道上下文重新进栈，进房流程由 useChannelLobby 依据在房会话恢复
   function openRoom() {
+    if (!room) {
+      return;
+    }
     useChannelWindow.getState().open({ clubId: String(room?.clubId), channelId: String(room?.channelId), roomId: room?.roomId }, "icon");
   }
 

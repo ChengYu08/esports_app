@@ -63,10 +63,8 @@ export async function afterQuickMatchPaidOpenRoom(options: {
       return;
     }
     let room: VoiceRoomDetail | null | undefined = occupancy.room;
-    // 频道房不能复用为老板的订单房，保留支付通知但不发送频道房邀请。
     if (room?.roomType === "CHANNEL") {
-      showToast("自动创建语聊房失败，请先退出当前频道语聊房。");
-      await notifyOrderPaidToCompanions(options.companionUserIds, options.token);
+      await inviteCompanionsToChannel(room, options.companionUserIds, options.token);
       return;
     }
     if (!resolveVoiceRoomId(room)) {
@@ -101,6 +99,28 @@ export async function afterQuickMatchPaidOpenRoom(options: {
   }
 }
 
+async function inviteCompanionsToChannel(room: VoiceRoomDetail | null | undefined, companionUserIds: string[], token: string) {
+  const ids = [...new Set(companionUserIds.filter((id) => id && id !== "0"))];
+  const roomId = resolveVoiceRoomId(room);
+  const activeRoom = useVoiceRoomSessionStore.getState().activeRoom;
+  const clubId = room?.clubId ?? (activeRoom?.roomType === "CHANNEL" && activeRoom.roomId === String(roomId) ? activeRoom.clubId : undefined);
+  if (room?.roomType !== "CHANNEL" || !roomId || !clubId) {
+    await notifyOrderPaidToCompanions(ids, token);
+    showToast("支付成功，请进入频道房间后手动邀请陪玩");
+    return;
+  }
+  if (!ids.length || !await waitUntilMessageReady(token)) {
+    showToast("支付成功，房间邀请发送失败，请手动邀请陪玩");
+    return;
+  }
+  await notifyOrderPaidToCompanions(ids, token);
+  const link = buildChannelRoomInviteLink(String(clubId), String(roomId));
+  const results = await Promise.allSettled(ids.map((id) => sendRongText(id, link)));
+  if (results.some((result) => result.status === "rejected")) {
+    showToast("部分房间邀请发送失败，请手动邀请陪玩");
+  }
+}
+
 /** 代客派单支付后邀请陪玩进入用户当前所在的频道房间。 */
 export async function afterProxyMatchPaidInviteChannel(options: {
   companionUserIds: string[];
@@ -110,31 +130,12 @@ export async function afterProxyMatchPaidInviteChannel(options: {
   if (options.returnToOrders) {
     router.dismissTo({ pathname: "/(tabs)/order", params: { scope: "place" } });
   }
-  const ids = [...new Set(options.companionUserIds.filter((id) => id && id !== "0"))];
   try {
     const occupancy = await checkVoiceOccupancy(options.token);
     if (useAuthStore.getState().accessToken !== options.token) {
       return;
     }
-    const room = occupancy.room;
-    const roomId = resolveVoiceRoomId(room);
-    const activeRoom = useVoiceRoomSessionStore.getState().activeRoom;
-    const clubId = room?.clubId ?? (activeRoom?.roomType === "CHANNEL" && activeRoom.roomId === String(roomId) ? activeRoom.clubId : undefined);
-    if (room?.roomType !== "CHANNEL" || !roomId || !clubId) {
-      await notifyOrderPaidToCompanions(ids, options.token);
-      showToast("支付成功，请进入频道房间后手动邀请陪玩");
-      return;
-    }
-    if (!ids.length || !await waitUntilMessageReady(options.token)) {
-      showToast("支付成功，房间邀请发送失败，请手动邀请陪玩");
-      return;
-    }
-    await notifyOrderPaidToCompanions(ids, options.token);
-    const link = buildChannelRoomInviteLink(String(clubId), String(roomId));
-    const results = await Promise.allSettled(ids.map((id) => sendRongText(id, link)));
-    if (results.some((result) => result.status === "rejected")) {
-      showToast("部分房间邀请发送失败，请手动邀请陪玩");
-    }
+    await inviteCompanionsToChannel(occupancy.room, options.companionUserIds, options.token);
   } catch {
     showToast("支付成功，无法获取当前频道房间，请手动邀请陪玩");
   }

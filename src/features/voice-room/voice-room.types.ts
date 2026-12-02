@@ -1,4 +1,5 @@
 import type { QuickMatchRoomShareCardData } from '@/features/message/quick-match-room-share-message';
+import type { RoomGiftOrder } from "@/features/gift/gift.api";
 
 export type VoiceRoomMemberRole = 'owner' | 'service' | 'player' | 'guest';
 
@@ -27,7 +28,8 @@ export type VoiceRoomMessage = {
   orderInviteId?: string;
   orderInviteSummary?: string;
   quickMatchShare?: QuickMatchRoomShareCardData;
-  kind?: 'notice' | 'system' | 'chat';
+  kind?: 'notice' | 'system' | 'chat' | 'gift';
+  gift?: RoomGiftOrder;
   sentAt: number;
 };
 

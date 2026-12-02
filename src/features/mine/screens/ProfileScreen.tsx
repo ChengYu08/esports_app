@@ -1,4 +1,5 @@
 import { JoinClubEntry } from "@/features/mine/components/JoinClubEntry";
+import { ProfileGiftWall } from "@/features/gift/components/ProfileGiftWall";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { createHorizontalSwipeLock } from "@/shared/ui/horizontal-swipe-lock";
 import {
@@ -119,8 +120,9 @@ const NAV_BAR_CONTENT_HEIGHT = 44;
 const PROFILE_IDENTITY_TOP_GAP = 12;
 // 共享头部的标签行高度（styles.tabsBar），用于头部塌陷位移与列表内容 padding 的计算
 const PROFILE_TABS_BAR_HEIGHT = 48;
-type ProfileTab = "技能" | "评价" | "盼友圈";
-const PROFILE_TABS: ProfileTab[] = ["技能", "评价", "盼友圈"];
+type ProfileTab = "技能" | "评价" | "礼物墙" | "盼友圈";
+const PROFILE_TABS: ProfileTab[] = ["技能", "评价", "礼物墙", "盼友圈"];
+const PROFILE_PAGE_POSITIONS = PROFILE_TABS.map((_, index) => index);
 type ProfileListItem = { key: string; content: ReactElement };
 
 const profileKeyExtractor = (item: ProfileListItem) => item.key;
@@ -135,6 +137,7 @@ const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
 function useHeaderFade(
   scrollSkill: SharedValue<number>,
   scrollReview: SharedValue<number>,
+  scrollGift: SharedValue<number>,
   scrollCircle: SharedValue<number>,
   pagerProgress: SharedValue<number>,
   coverHeight: number,
@@ -164,10 +167,16 @@ function useHeaderFade(
       [0, 1],
       Extrapolation.CLAMP,
     );
+    const giftProgress = interpolate(
+      scrollGift.value,
+      [fadeStart - 1, fadeStart],
+      [0, 1],
+      Extrapolation.CLAMP,
+    );
     const progress = interpolate(
       pagerProgress.value,
-      [0, 1, 2],
-      [skillProgress, reviewProgress, circleProgress],
+      PROFILE_PAGE_POSITIONS,
+      [skillProgress, reviewProgress, giftProgress, circleProgress],
     );
     return { opacity: inverse ? 1 - progress : progress };
   }, [
@@ -175,6 +184,7 @@ function useHeaderFade(
     inverse,
     pagerProgress,
     scrollCircle,
+    scrollGift,
     scrollReview,
     scrollSkill,
     topInset,
@@ -188,6 +198,7 @@ export default function ProfileScreen() {
   const route = useLocalSearchParams<{
     clubId?: string | string[];
     userId?: string | string[];
+    initialTab?: string | string[];
     fromSearch?: string | string[];
     reorderGame?: string;
     reorderMode?: string;
@@ -208,11 +219,17 @@ export default function ProfileScreen() {
   const blockedUserIds = useCircleBlockedUserIds();
   const isProfileBlocked =
     !isMine && blockedUserIds?.has(routeParams?.userId ?? "") === true;
-  const [tab, setTab] = useState<ProfileTab>("技能");
+  const [initialTab] = useState<ProfileTab>(() => {
+    const requested = Array.isArray(route.initialTab) ? route.initialTab[0] : route.initialTab;
+    return requested === "gift" ? "礼物墙" : "技能";
+  });
+  const initialPage = PROFILE_TABS.indexOf(initialTab);
+  const [tab, setTab] = useState<ProfileTab>(initialTab);
   const [coverHeight, setCoverHeight] = useState(0);
   // 各内容页独立记录滚动位置与紧凑头部状态。
   const [skillCompactActive, setSkillCompactActive] = useState(false);
   const [reviewCompactActive, setReviewCompactActive] = useState(false);
+  const [giftCompactActive, setGiftCompactActive] = useState(false);
   const [circleCompactActive, setCircleCompactActive] = useState(false);
   const [navBgShown, setNavBgShown] = useState(false);
   const compactActive =
@@ -220,14 +237,18 @@ export default function ProfileScreen() {
       ? skillCompactActive
       : tab === "评价"
         ? reviewCompactActive
-        : circleCompactActive;
+        : tab === "礼物墙"
+          ? giftCompactActive
+          : circleCompactActive;
   // 滚动偏移与「上次阈值翻转结果」放 UI 线程共享值：每帧只在工作线程比对，
   // 仅跨越阈值时才回 JS 线程 setState 一次（原先每帧经原生驱动回调 JS listener）
   const skillScrollY = useSharedValue(0);
   const reviewScrollY = useSharedValue(0);
+  const giftScrollY = useSharedValue(0);
   const circleScrollY = useSharedValue(0);
   const skillCompactFlipped = useSharedValue(false);
   const reviewCompactFlipped = useSharedValue(false);
+  const giftCompactFlipped = useSharedValue(false);
   const circleCompactFlipped = useSharedValue(false);
   // 紧凑头部切换阈值：列表内标签行（两侧圆角的技能/评价栏）与固定标签行对齐时立刻切换。
   // 用 1px 行程做阶跃淡入淡出，达到阈值即默认头部马上隐藏、紧凑头部马上出现，
@@ -238,6 +259,8 @@ export default function ProfileScreen() {
       setSkillCompactActive(active);
     } else if (page === "评价") {
       setReviewCompactActive(active);
+    } else if (page === "礼物墙") {
+      setGiftCompactActive(active);
     } else {
       setCircleCompactActive(active);
     }
@@ -279,8 +302,19 @@ export default function ProfileScreen() {
     },
     [circleCompactFlipped, circleScrollY, fadeStart, handleCompactFlip],
   );
+  const handleGiftScroll = useAnimatedScrollHandler(
+    (event) => {
+      giftScrollY.value = event.contentOffset.y;
+      const active = event.contentOffset.y >= fadeStart;
+      if (active !== giftCompactFlipped.value) {
+        giftCompactFlipped.value = active;
+        runOnJS(handleCompactFlip)("礼物墙", active);
+      }
+    },
+    [fadeStart, giftCompactFlipped, giftScrollY, handleCompactFlip],
+  );
   // 顶部标签 ↔ pager 双向同步：点击标签 setPage，滑动结束回写标签。
-  const pagerProgress = useSharedValue(0);
+  const pagerProgress = useSharedValue(initialPage);
   const onPageScroll = useEvent<{
     eventName: string;
     position: number;
@@ -295,7 +329,7 @@ export default function ProfileScreen() {
     ["onPageScroll"],
   );
   const pagerRef = useRef<PagerView>(null);
-  const pagerIndexRef = useRef(0);
+  const pagerIndexRef = useRef(initialPage);
   const [pagerSelection] = useState(createPagerSelection);
   const setPagerEnabled = useCallback((enabled: boolean) => {
     pagerRef.current?.setScrollEnabled(enabled);
@@ -595,14 +629,17 @@ export default function ProfileScreen() {
     }
   };
 
-  const handleChatPress = async () => {
-    if (!requireLogin() || chatCheckPendingRef.current) return;
+  const handleChatPress = async (openGift = false) => {
+    if (!requireLogin() || chatCheckPendingRef.current) {
+      return;
+    }
     chatCheckPendingRef.current = true;
+    const blockedMessage = openGift ? "该用户已在黑名单中，无法送礼" : "该用户已在黑名单中，无法发起聊天";
 
     // 不用 try/finally：React Compiler 当前不支持带 finally 的 try，会让整个组件跳过编译优化
     try {
       if (await isUserBlacklisted(profile.userId)) {
-        showToast("该用户已在黑名单中，无法发起聊天");
+        showToast(blockedMessage);
         chatCheckPendingRef.current = false;
         return;
       }
@@ -615,7 +652,7 @@ export default function ProfileScreen() {
           nickname: profile.nickname,
           headImage: profile.headImage,
           clubId: profile.clubId,
-        }),
+        }, openGift),
       });
       chatCheckPendingRef.current = false;
     } catch {
@@ -623,6 +660,7 @@ export default function ProfileScreen() {
       showToast("黑名单状态读取失败，请稍后重试");
     }
   };
+  const handleGiftPress = () => handleChatPress(true);
 
   const openOrder = useCallback(
     async (card: ProfileSkillCard) => {
@@ -693,6 +731,7 @@ export default function ProfileScreen() {
   const navbarBgFadeStyle = useHeaderFade(
     skillScrollY,
     reviewScrollY,
+    giftScrollY,
     circleScrollY,
     pagerProgress,
     coverHeight,
@@ -702,6 +741,7 @@ export default function ProfileScreen() {
   const compactIdentityFadeStyle = useHeaderFade(
     skillScrollY,
     reviewScrollY,
+    giftScrollY,
     circleScrollY,
     pagerProgress,
     coverHeight,
@@ -711,6 +751,7 @@ export default function ProfileScreen() {
   const navTabsFadeStyle = useHeaderFade(
     skillScrollY,
     reviewScrollY,
+    giftScrollY,
     circleScrollY,
     pagerProgress,
     coverHeight,
@@ -721,6 +762,7 @@ export default function ProfileScreen() {
   const listTabsInverseFadeStyle = useHeaderFade(
     skillScrollY,
     reviewScrollY,
+    giftScrollY,
     circleScrollY,
     pagerProgress,
     coverHeight,
@@ -735,6 +777,7 @@ export default function ProfileScreen() {
     }
     const headerHeight = coverHeight + PROFILE_TABS_BAR_HEIGHT;
     const skillOffset = Math.min(Math.max(skillScrollY.value, 0), headerHeight);
+    const giftOffset = Math.min(Math.max(giftScrollY.value, 0), headerHeight);
     const reviewOffset = Math.min(
       Math.max(reviewScrollY.value, 0),
       headerHeight,
@@ -745,11 +788,11 @@ export default function ProfileScreen() {
     );
     const offset = interpolate(
       pagerProgress.value,
-      [0, 1, 2],
-      [skillOffset, reviewOffset, circleOffset],
+      PROFILE_PAGE_POSITIONS,
+      [skillOffset, reviewOffset, giftOffset, circleOffset],
     );
     return { transform: [{ translateY: -offset }] };
-  }, [circleScrollY, coverHeight, pagerProgress, reviewScrollY, skillScrollY]);
+  }, [circleScrollY, coverHeight, giftScrollY, pagerProgress, reviewScrollY, skillScrollY]);
 
   const skillItems = useMemo<ProfileListItem[]>(() => {
     if (games.length === 0) {
@@ -1001,6 +1044,11 @@ export default function ProfileScreen() {
     isMine,
   ]);
   const circlePageItems = circleItems;
+  const profileGiftUserId = String(profile.userId);
+  const giftWallItems = useMemo<ProfileListItem[]>(() => [{
+    key: profileGiftUserId,
+    content: <ProfileGiftWall userId={profileGiftUserId} isMine={isMine} />,
+  }], [isMine, profileGiftUserId]);
 
   if (routeParams && (detailQuery.isLoading || (!focused && !detail))) {
     return (
@@ -1040,12 +1088,12 @@ export default function ProfileScreen() {
   return (
     <View style={styles.screen}>
       <StatusBar style="light" />
-      {/* 技能、评价和盼友圈左右滑动切换；共享头部悬浮在 pager 上方。 */}
+      {/* 主页各页签左右滑动切换；共享头部悬浮在 pager 上方。 */}
       <HorizontalSwipePriorityContext.Provider value={setSwipeLocked}>
         <AnimatedPagerView
           ref={pagerRef}
           style={styles.scrollView}
-          initialPage={0}
+          initialPage={initialPage}
           onPageScroll={
             onPageScroll as unknown as NonNullable<
               React.ComponentProps<typeof PagerView>["onPageScroll"]
@@ -1091,6 +1139,22 @@ export default function ProfileScreen() {
               maxToRenderPerBatch={5}
               windowSize={5}
               onScroll={handleReviewScroll}
+              scrollEventThrottle={16}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{
+                flexGrow: 1,
+                paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
+                paddingBottom: 88 + insets.bottom,
+              }}
+            />
+          </View>
+          <View style={styles.pane} collapsable={false}>
+            <Animated.FlatList
+              style={styles.scrollView}
+              data={giftWallItems}
+              keyExtractor={profileKeyExtractor}
+              renderItem={profileRenderItem}
+              onScroll={handleGiftScroll}
               scrollEventThrottle={16}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={{
@@ -1258,15 +1322,19 @@ export default function ProfileScreen() {
               style={styles.followButton}
               onPress={() => void handleFollowPress()}
             >
-              <Text style={styles.followText}>
+              <Text style={[styles.followText, styles.giftActionText]}>
                 {followStateQuery.data?.followed ? "已关注" : "关注"}
               </Text>
             </Pressable>
             <Pressable
-              style={styles.chatButton}
+              accessibilityRole="button"
+              style={styles.followButton}
               onPress={() => void handleChatPress()}
             >
-              <Text style={styles.chatText}>聊一聊</Text>
+              <Text style={[styles.followText, styles.giftActionText]}>聊一聊</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={handleGiftPress} style={styles.chatButton}>
+              <Text style={[styles.chatText, styles.giftActionText]}>送礼</Text>
             </Pressable>
           </>
         )}
@@ -1448,7 +1516,7 @@ const ProfileTabs = memo(function ProfileTabs({
 }) {
   return (
     <View style={styles.tabs}>
-      {(["技能", "评价", "盼友圈"] as ProfileTab[]).map((item) => (
+      {PROFILE_TABS.map((item) => (
         <Pressable
           key={item}
           accessibilityRole="tab"
@@ -3148,4 +3216,5 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "600",
   },
+  giftActionText: { fontSize: 14, lineHeight: 22, fontWeight: "500" },
 });

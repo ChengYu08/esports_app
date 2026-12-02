@@ -14,6 +14,8 @@ export type ManagedMessage = ChatMessage & {
   mediaSource?: unknown;
 };
 
+export type ManagedGiftMessage = Extract<ManagedMessage, { kind: "gift" }> & { holdId?: string };
+
 export type MessageConversation = {
   id: string;
   title: string;
@@ -112,12 +114,15 @@ function messageKey(item: ManagedMessage) {
 
 function insertSortedMessage(
   items: ManagedMessage[],
-  incoming: ManagedMessage,
+  message: ManagedMessage,
 ) {
-  const key = messageKey(incoming);
+  const key = messageKey(message);
   if (!key) return items;
 
   const existingIndex = items.findIndex((item) => messageKey(item) === key);
+  const existing = items[existingIndex];
+  const holdId = existing?.kind === "gift" ? (existing as ManagedGiftMessage).holdId : undefined;
+  const incoming = message.kind === "gift" && holdId ? { ...message, holdId } : message;
   if (existingIndex >= 0 && items[existingIndex].sentAt === incoming.sentAt) {
     const next = items.slice();
     next[existingIndex] = incoming;

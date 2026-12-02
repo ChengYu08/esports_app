@@ -4,6 +4,8 @@ import { logger } from '@/core/logging/logger';
 import { pickRongImageUrl, type RongSdkMessage } from '@/features/message/chat-message';
 import { parseQuickMatchRoomShare, type QuickMatchRoomShareCardData } from '@/features/message/quick-match-room-share-message';
 import { parseRoomOrderMessage } from '@/features/message/room-order-message';
+import { cacheReceivedRoomGift, clearRoomGiftCache } from '@/features/gift/room-gift-cache';
+import { parseRoomGiftMessage } from '@/features/gift/room-gift-message';
 
 import {
   initializeRongCloud,
@@ -84,6 +86,13 @@ function installRoomListeners() {
     roomMemberListeners.forEach((listener) => listener(targetId, actions));
   });
   subscribeRongChatRoomMessages((_targetId, message: RCIMIWMessage) => {
+    const gift = parseRoomGiftMessage(message, _targetId);
+    if (gift) {
+      if (joinedChatroomIds.has(_targetId)) {
+        cacheReceivedRoomGift(_targetId, gift);
+      }
+      return;
+    }
     let normalized: RoomMessage | null;
     try {
       normalized = normalizeRoomMessage(message);
@@ -178,7 +187,9 @@ export async function joinVoiceChatRoom(accessToken: string, chatroomId: string)
   return sdk;
 }
 
-export async function leaveVoiceChatRoom(chatroomId: string) {
+class ChatRoomLeaveError extends Error {}
+
+export async function leaveVoiceChatRoom(chatroomId: string, options?: { retryOnFailure?: () => boolean }) {
   const engine = getRongCloudEngine();
   // A kicked user may already be absent on the server; always discard the
   // local joined marker so a later permitted join actually reaches the SDK.
@@ -186,11 +197,12 @@ export async function leaveVoiceChatRoom(chatroomId: string) {
   bufferedMemberActions.delete(chatroomId);
   // 真正退房才清消息缓存；最小化只卸载屏组件、不退房，记录保留供重进恢复
   clearVoiceChatMessageCache(chatroomId);
+  clearRoomGiftCache(chatroomId);
   if (!engine) {
     return;
   }
   // Promise 返回0只表示调用已受理；实际退出必须等待 onChatRoomLeft。
-  await new Promise<void>((resolve, reject) => {
+  const leaveOnce = () => new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => finish(new Error('退出语聊房超时，请稍后重试')), CHATROOM_LEAVE_TIMEOUT_MS);
     function finish(error?: unknown) {
       clearTimeout(timeout);
@@ -204,7 +216,7 @@ export async function leaveVoiceChatRoom(chatroomId: string) {
       if (code === 0 || CHATROOM_ABSENT_CODES.has(code)) {
         finish();
       } else {
-        finish(new Error(`退出语聊房失败（${code}）`));
+        finish(new ChatRoomLeaveError(`退出语聊房失败（${code}）`));
       }
     }
     engine.leaveChatRoom(chatroomId, { onChatRoomLeft: complete }).then((code) => {
@@ -213,6 +225,16 @@ export async function leaveVoiceChatRoom(chatroomId: string) {
       }
     }).catch(finish);
   });
+  try {
+    await leaveOnce();
+  } catch (error) {
+    // 只重试明确的失败回执；超时后的旧请求仍可能生效，不能安全地再发一次。
+    if (!(error instanceof ChatRoomLeaveError) || !options?.retryOnFailure?.()) {
+      throw error;
+    }
+    logger.warn('voice_room.chatroom_leave_retry', { chatroomId, error: String(error) });
+    await leaveOnce();
+  }
 }
 
 export async function getVoiceChatHistory(chatroomId: string) {
