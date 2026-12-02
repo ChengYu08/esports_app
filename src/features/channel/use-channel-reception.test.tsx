@@ -77,4 +77,31 @@ describe("频道呼叫接待本地兜底", () => {
     await act(async () => { renderer.update(<Harness members={[{ userId: "1" }]} />); });
     expect(result.visible).toBe(true);
   });
+
+  it("未确认的历史进入事件不会阻挡接待离开后的按钮", async () => {
+    const members = [{ userId: "1" }, { userId: "2", roleCode: "CLUB_SERVICE" }];
+    await act(async () => { renderer = create(<Harness members={members} />); });
+    await act(async () => { mocks.memberListener?.("room-1", [{ userId: "3", actionType: 1 }]); });
+    await act(async () => { mocks.memberListener?.("room-1", [{ userId: "2", actionType: 2 }]); });
+    expect(result.visible).toBe(true);
+  });
+
+  it("漏掉退出和重进事件时通过成员名单对账", async () => {
+    const members = [{ userId: "1" }, { userId: "2", roleCode: "CLUB_SERVICE" }];
+    await act(async () => { renderer = create(<Harness members={members} />); });
+    await act(async () => { renderer.update(<Harness members={[{ userId: "1" }]} />); });
+    expect(result.visible).toBe(true);
+    await act(async () => { renderer.update(<Harness members={members} />); });
+    expect(result.visible).toBe(false);
+  });
+
+  it("收到退出后名单确认离开，再漏掉重进事件时恢复接待状态", async () => {
+    const members = [{ userId: "1" }, { userId: "2", roleCode: "CLUB_SERVICE" }];
+    await act(async () => { renderer = create(<Harness members={members} />); });
+    await act(async () => { mocks.memberListener?.("room-1", [{ userId: "2", actionType: 2 }]); });
+    await act(async () => { renderer.update(<Harness members={[{ userId: "1" }]} />); });
+    expect(result.visible).toBe(true);
+    await act(async () => { renderer.update(<Harness members={members} />); });
+    expect(result.visible).toBe(false);
+  });
 });

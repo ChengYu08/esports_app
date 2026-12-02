@@ -6,6 +6,7 @@ export function createReceptionPresenceTracker() {
   let members: Member[] = [];
   let hasLeave = false;
   const departed = new Set<string>();
+  const absentInSnapshot = new Set<string>();
   const pending = new Set<string>();
 
   function presence(): boolean | null {
@@ -20,6 +21,21 @@ export function createReceptionPresenceTracker() {
 
   return {
     updateMembers(next: Member[]) {
+      const ids = new Set(next.map((member) => String(member.userId)));
+      if (members.length > 0 && next.length > 0 && members.some((member) => !ids.has(String(member.userId)))) {
+        hasLeave = true;
+        // 新名单已不含离开者，不能让历史上未确认的进入事件永久阻挡兜底。
+        pending.clear();
+      }
+      for (const id of departed) {
+        if (!ids.has(id)) {
+          absentInSnapshot.add(id);
+        } else if (absentInSnapshot.has(id)) {
+          // 漏掉重进事件时，以后续重新出现的成员快照恢复其在房状态。
+          departed.delete(id);
+          absentInSnapshot.delete(id);
+        }
+      }
       members = next;
       for (const member of next) {
         pending.delete(String(member.userId));
@@ -34,10 +50,12 @@ export function createReceptionPresenceTracker() {
         }
         if (action.actionType === 2) {
           departed.add(id);
-          pending.delete(id);
+          absentInSnapshot.delete(id);
+          pending.clear();
           hasLeave = true;
         } else if (action.actionType === 1) {
           departed.delete(id);
+          absentInSnapshot.delete(id);
           if (!members.some((member) => String(member.userId) === id)) {
             pending.add(id);
           }
