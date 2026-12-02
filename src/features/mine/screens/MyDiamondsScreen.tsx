@@ -39,6 +39,7 @@ export default function MyDiamondsScreen() {
           <WalletBalanceCard
             currency="bamboo"
             balance={bambooBalance}
+            pendingBalance={wallet.data?.pendingBamboo ?? null}
             onDetails={() => router.push({ pathname: "/wallet-details", params: { currency: "bamboo" } })}
             onAction={() => setExchangeUserId(userId)}
             actionDisabled={!canExchange}
