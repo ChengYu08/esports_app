@@ -38,7 +38,7 @@ import { acceptChannelMicState } from "./channel-seat-state";
 import { canViewRoomOrder } from "./room-order-visibility";
 import { leaveActiveRoomForChannelInvite } from "./channel-invite-entry";
 import { mergeChannelMemberFrames } from "./channel-member-avatar";
-import { createChannelEntryEffects, type ChannelEntryEffect } from "./channel-entry-effects";
+import { createChannelEntryEffects, type ChannelEntryEffect, type ChannelMount } from "./channel-entry-effects";
 import { clearChannelReceptionEntry, isChannelReceptionEntry } from "./channel-reception-entry";
 
 type Member = { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null; chatBubble?: AvatarFrame | null; badges?: UserBadge[] | null; roleName?: string; roleCode?: string; roleWeight: number };
@@ -192,6 +192,8 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
   // 实际逻辑由房间 effect 注入，引用稳定供弹窗 effect 依赖
   const refreshRoomRef = useRef<(() => Promise<boolean>) | null>(null);
   const memberRolesRef = useRef<{ chatroomId: string; roles: Awaited<ReturnType<typeof fetchChannelMemberRoles>> } | null>(null);
+  const [mounts, setMounts] = useState<ChannelMount[]>([]);
+  const finishMount = useCallback((id: string) => setMounts((items) => items.filter((item) => item.id !== id)), []);
   const [entryEffect, setEntryEffect] = useState<ChannelEntryEffect | null>(null);
   const entryEffectsRef = useRef<ReturnType<typeof createChannelEntryEffects> | null>(null);
   const newEntryRoomRef = useRef<string | null>(null);
@@ -688,7 +690,18 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     setMessages(mergeOrderInvites(cachedMessages, (message) => message.orderInviteId));
     const roomVersion = currentRoomVersion;
     const accessToken = token;
-    const effects = createChannelEntryEffects(() => channelRoomApi.members(roomId, accessToken), setEntryEffect);
+    const effects = createChannelEntryEffects(() => channelRoomApi.members(roomId, accessToken), setEntryEffect, (updates) => {
+      setMounts((previous) => {
+        const replacements = new Map(updates.map((item) => [item.id, item]));
+        const updated = previous.flatMap((item) => {
+          const replacement = replacements.get(item.id);
+          if (!replacement) return [item];
+          replacements.delete(item.id);
+          return replacement.pending || replacement.animationUrl ? [replacement] : [];
+        });
+        return [...updated, ...Array.from(replacements.values()).filter((item) => item.pending || item.animationUrl)];
+      });
+    });
     entryEffectsRef.current = effects;
     if (newEntryRoomRef.current === `${roomId}:${roomVersion}` && user?.id) {
       newEntryRoomRef.current = null;
@@ -963,7 +976,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       }
       setMessages((items) => items.some((item) => item.id === notice.id) ? items : [...items, notice].slice(-500));
     });
-    return () => { active = false; effects.dispose(); entryEffectsRef.current = null; setEntryEffect(null); messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopCachedAppends(); stopEntries(); stopMembers(); stopProfileUpdates(); stopPrivateOrderMessages(); stopChannelEvents(); unsubscribe(); };
+    return () => { active = false; effects.dispose(); entryEffectsRef.current = null; setEntryEffect(null); setMounts([]); messagesRoomRef.current = undefined; refreshMicRef.current = null; refreshRoomRef.current = null; clearInterval(watchdog); stopCachedAppends(); stopEntries(); stopMembers(); stopProfileUpdates(); stopPrivateOrderMessages(); stopChannelEvents(); unsubscribe(); };
   }, [currentRoomId, currentRoomVersion, room?.rongChatroomId, token, clubId, queryClient, user?.id, setMessages, refreshRoomConfig]);
 
   const orderMessageIds = JSON.stringify([...new Set(messages.flatMap((message) => message.orderInviteId ? [message.orderInviteId] : []))].sort());
@@ -1593,7 +1606,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
     });
   }, [members, setMessages]);
 
-  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, voiceConnection, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, entryEffect, entryEffectLoaded, entryEffectFinished, entryEffectFailed, submitPassword: (value: string, blockedRoomId?: string) => { if (blockedRoomId) { setTargetRoomId(blockedRoomId); } setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1), targetRoomId, passwordBlockedRoom };
+  return { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, voiceConnection, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, mounts, finishMount, entryEffect, entryEffectLoaded, entryEffectFinished, entryEffectFailed, submitPassword: (value: string, blockedRoomId?: string) => { if (blockedRoomId) { setTargetRoomId(blockedRoomId); } setPassword(value); setRevision((number) => number + 1); }, retry: () => setRevision((value) => value + 1), targetRoomId, passwordBlockedRoom };
 }
 
 function joinedIdSafe(room: ChannelRoom, activeRoom: ActiveVoiceRoom | null) {

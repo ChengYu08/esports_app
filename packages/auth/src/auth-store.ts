@@ -8,6 +8,7 @@ export type { AvatarFrame } from "../../../src/types/avatar";
 export type AuthUser = {
   id: string;
   nickname?: string;
+  prettyNo?: string | number | null;
   headImage?: string;
   avatarFrame?: AvatarFrame | null;
   chatBubble?: AvatarFrame | null;
@@ -44,7 +45,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   setSession: (session) => set((state) => ({
     ...session,
     user: state.accessToken === session.accessToken && state.user?.id === session.user.id
-      ? { ...session.user, avatarFrame: session.user.avatarFrame === undefined ? state.user.avatarFrame : session.user.avatarFrame, chatBubble: session.user.chatBubble === undefined ? state.user.chatBubble : session.user.chatBubble, badges: session.user.badges === undefined ? state.user.badges : session.user.badges }
+      ? { ...session.user, prettyNo: session.user.prettyNo === undefined ? state.user.prettyNo : session.user.prettyNo, avatarFrame: session.user.avatarFrame === undefined ? state.user.avatarFrame : session.user.avatarFrame, chatBubble: session.user.chatBubble === undefined ? state.user.chatBubble : session.user.chatBubble, badges: session.user.badges === undefined ? state.user.badges : session.user.badges }
       : session.user,
     isCompanion: session.user.positions?.some((position) => position.code === "COMPANION") ?? false,
     companionProfile: null,

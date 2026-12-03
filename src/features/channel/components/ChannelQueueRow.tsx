@@ -1,4 +1,5 @@
 import type { AvatarFrame } from "@/types/avatar";
+import { UserNickname } from "@/features/auth/UserNickname";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { Image } from "expo-image";
@@ -53,7 +54,7 @@ export function ChannelQueueRow({ rank, nickname, userId, avatar, avatarFrame, s
       <View style={styles.info}>
         <SessionUserBadges userId={userId} badges={profile.data?.appearance?.badges} />
         <View style={styles.nameRow}>
-          <Text numberOfLines={1} style={[styles.name, roleColor ? styles.nameTagged : null]}>{nickname}</Text>
+          <UserNickname userId={userId} numberOfLines={1} style={[styles.name, roleColor ? styles.nameTagged : null]}>{nickname}</UserNickname>
           {sex === 1 || sex === 2 || age ? (
             <View style={styles.genderRow}>
               {sex === 1 || sex === 2 ? <Image source={sex === 2 ? femaleIcon : maleIcon} style={styles.genderIcon} /> : null}

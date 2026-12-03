@@ -1,12 +1,15 @@
 import type { ChannelMemberSnapshot } from "./api/channel.api";
 
-export type ChannelEntryEffect = { id: number; animationUrl: string };
+export type ChannelEntryEffect = { id: number; animationUrl: string; nickname?: string; gradeName?: string };
+export type ChannelMount = { id: string; sentAt: number; animationUrl?: string; pending: boolean };
 let nextEffectId = 0;
+let nextMountId = 0;
 
 /** 按进房事件顺序解析装扮和播放，房间销毁后丢弃所有异步结果。 */
 export function createChannelEntryEffects(
   loadMembers: () => Promise<ChannelMemberSnapshot[]>,
   show: (effect: ChannelEntryEffect | null) => void,
+  mounts?: (items: ChannelMount[]) => void,
 ) {
   let active = true;
   let current = 0;
@@ -29,7 +32,8 @@ export function createChannelEntryEffects(
     if (!active) {
       return;
     }
-    const effect = Array.isArray(members) ? members.find((member) => member && String(member.userId) === item.userId)?.appearance?.entryEffect : null;
+    const member = Array.isArray(members) ? members.find((entry) => entry && String(entry.userId) === item.userId) : undefined;
+    const effect = member?.appearance?.entryEffect;
     if (effect?.animationType !== "SVGA" || !effect.animationUrl) {
       processing = false;
       next();
@@ -37,7 +41,7 @@ export function createChannelEntryEffects(
     }
     current = ++nextEffectId;
     hasLoaded = false;
-    show({ id: current, animationUrl: effect.animationUrl });
+    show({ id: current, animationUrl: effect.animationUrl, nickname: member?.nickname?.trim() || `用户${item.userId}`, gradeName: member?.gradeName?.trim() || undefined });
     // 原生播放器可能既不回调加载成功也不回调失败，不能因此卡住队列。
     later(() => finish(current, false), 10_000);
   }
@@ -69,6 +73,17 @@ export function createChannelEntryEffects(
       const members = new Promise<ChannelMemberSnapshot[] | null>((resolve) => {
         const timeout = setTimeout(() => resolve(null), 5_000);
         Promise.resolve().then(loadMembers).then((result) => resolve(result)).catch(() => resolve(null)).finally(() => clearTimeout(timeout));
+      });
+      const reservations = ids.map((userId) => ({ userId, id: `mount:${++nextMountId}`, sentAt: Date.now() }));
+      mounts?.(reservations.map(({ id, sentAt }) => ({ id, sentAt, pending: true })));
+      members.then((snapshot) => {
+        if (!active) {
+          return;
+        }
+        mounts?.(reservations.map(({ userId, id, sentAt }) => {
+          const mount = snapshot?.find((member) => String(member.userId) === userId)?.appearance?.mount;
+          return { id, sentAt, pending: false, animationUrl: mount?.animationType === "SVGA" ? mount.animationUrl ?? undefined : undefined };
+        }));
       });
       ids.forEach((userId) => queue.push({ userId, members }));
       next();

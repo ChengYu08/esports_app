@@ -1,3 +1,5 @@
+import { UserNickname } from "@/features/auth/UserNickname";
+import { isSystemConversationId } from "../system-conversations";
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -43,9 +45,7 @@ export const MessageListItem = memo(function MessageListItem({
       <View style={styles.content}>
         <View style={styles.heading}>
           <View style={styles.titleRow}>
-            <Text numberOfLines={1} style={styles.title}>
-              {item.title}
-            </Text>
+            <UserNickname userId={item.kind === "conversation" && !item.note && !isSystemConversationId(item.id) ? item.id : undefined} numberOfLines={1} style={styles.title}>{item.title}</UserNickname>
             {item.isCustomerService ? (
               <View style={styles.csTag}>
                 <Text style={styles.csTagText}>官方客服</Text>

@@ -1,3 +1,4 @@
+import { UserNickname } from "@/features/auth/UserNickname";
 import { requireOptionalNativeModule } from "expo";
 import { BlurTargetView, BlurView } from "expo-blur";
 import { memo, useRef, type ReactNode } from "react";
@@ -112,9 +113,7 @@ export const CompanionCard = memo(function CompanionCard({
       <View style={styles.cardRight}>
         <View style={styles.cardContent}>
           <View style={styles.nameRow}>
-            <Text numberOfLines={1} style={styles.name}>
-              {nickname}
-            </Text>
+            <UserNickname userId={userId} numberOfLines={1} style={styles.name}>{nickname}</UserNickname>
             {sex === 1 || sex === 2 ? (
               <CachedImage
                 source={sex === 1 ? maleIcon : femaleIcon}

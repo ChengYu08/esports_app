@@ -1,3 +1,5 @@
+import { UserPrettyNumber } from "@/shared/ui/UserPrettyNumber";
+import { UserNickname } from "@/features/auth/UserNickname";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { JoinClubEntry } from "@/features/mine/components/JoinClubEntry";
@@ -1267,9 +1269,7 @@ export default function ProfileScreen() {
             style={[styles.compactIdentity, compactIdentityFadeStyle]}
           >
             <UserAvatar userId={profile.userId} frame={profile.appearance?.avatarFrame} source={profile.headImage ? { uri: profile.headImage } : fallbackAvatar} size={32} imageStyle={styles.compactAvatar} />
-            <Text numberOfLines={1} style={styles.compactName}>
-              {profile.nickname}
-            </Text>
+            <UserNickname userId={profile.userId} numberOfLines={1} style={styles.compactName}>{profile.nickname}</UserNickname>
           </Animated.View>
           <View style={styles.navActions}>
             {!isMine ? (
@@ -1686,9 +1686,7 @@ function ProfileIdentity({
       )}
       <View style={styles.identityCopy}>
         <View style={styles.nameRow}>
-          <Text numberOfLines={1} style={styles.name}>
-            {profile.nickname}
-          </Text>
+          <UserNickname userId={profile.userId} numberOfLines={1} style={styles.name}>{profile.nickname}</UserNickname>
 
           {profile.sex === 1 || profile.sex === 2 ? (
             <View style={styles.headerPill}>
@@ -1763,7 +1761,7 @@ function ProfileIdentity({
             </Pressable>
           ) : null}
           {profile.userId ? (
-            <Text style={styles.idRow}>ID：{profile.userId}</Text>
+            profile.prettyNo != null ? <UserPrettyNumber value={profile.prettyNo} /> : <Text style={styles.idRow}>ID：{profile.userId}</Text>
           ) : null}
           {isBlacklisted ? (
             <View accessibilityLabel="已加入黑名单" style={styles.blacklistTag}>
@@ -1981,9 +1979,7 @@ const ReviewCard = memo(function ReviewCard({
       <UserAvatar userId={review.buyerUserId} source={review.buyerAvatar ? { uri: review.buyerAvatar } : fallbackAvatar} size={32} imageStyle={styles.reviewAvatar} />
       <View style={styles.reviewBody}>
         <View style={styles.reviewTopLine}>
-          <Text numberOfLines={1} style={styles.reviewer}>
-            {review.buyerNickname}
-          </Text>
+          <UserNickname userId={review.buyerUserId} numberOfLines={1} style={styles.reviewer}>{review.buyerNickname}</UserNickname>
           <View style={styles.starsRow}>
             {[1, 2, 3, 4, 5].map((star) =>
               star <= review.rating ? (

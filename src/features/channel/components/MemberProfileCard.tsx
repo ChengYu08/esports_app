@@ -1,3 +1,5 @@
+import { UserPrettyNumber } from "@/shared/ui/UserPrettyNumber";
+import { UserNickname } from "@/features/auth/UserNickname";
 import type { AvatarFrame } from "@/types/avatar";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
@@ -395,12 +397,12 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                   ) : null}
                 </View>
                 {avatar ? <UserAvatar userId={targetUserId} frame={detail?.appearance === null ? null : detail?.appearance?.avatarFrame !== undefined ? detail.appearance.avatarFrame : current?.avatarFrame} source={{ uri: avatar }} size={72} imageStyle={styles.avatar} /> : <View style={[styles.avatar, styles.avatarFallback]}><Text style={styles.avatarFallbackText}>{nickname.slice(0, 1)}</Text></View>}
-                <Text numberOfLines={1} style={styles.nickname}>{nickname}</Text>
+                <UserNickname userId={targetUserId} numberOfLines={1} style={styles.nickname}>{nickname}</UserNickname>
                 <View style={styles.metaRow}>
                   {detail?.sex ? <GenderIcon sex={detail.sex} /> : null}
                   {age ? <Text style={styles.ageText}>{age}</Text> : null}
                   {detail?.sex && age ? <View style={styles.metaDivider} /> : null}
-                  <Text style={styles.idText}>ID {detail?.userId ?? current?.userId}</Text>
+                  {detail?.prettyNo != null ? <UserPrettyNumber value={detail.prettyNo} /> : <Text style={styles.idText}>ID {detail?.userId ?? current?.userId}</Text>}
                 </View>
                 <SessionUserBadges userId={targetUserId} badges={detail?.appearance?.badges} />
                 {detail?.signature ? (

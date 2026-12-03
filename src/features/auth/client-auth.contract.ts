@@ -15,6 +15,7 @@ export type ClientLoginResult = { token: string; register: boolean };
 export type ClientSessionStatus = { voiceReleaseRequired: boolean };
 
 export type ClientUserInfo = {
+  prettyNo?: string | number | null;
   id: number;
   nickname: string;
   headImage: string;
@@ -57,6 +58,7 @@ export type ClientUserProfile = {
   id: string;
   nickname: string;
   headImage: string;
+  nicknameEffectCode?: string | null;
   appearance?: UserAppearance | null;
   /** 官方客服标识："1" 是客服；旧后端可能不下发该字段，缺省视为非客服 */
   customerService?: string;

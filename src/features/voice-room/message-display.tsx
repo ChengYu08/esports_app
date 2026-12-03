@@ -1,3 +1,4 @@
+import { UserNickname } from "@/features/auth/UserNickname";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -35,7 +36,7 @@ function ImageMessage({
       <View style={styles.imageInline}>
         <MessageRoleTag role={memberRole} />
         <SessionUserBadges userId={message.userId} height={10} />
-        <Text style={styles.chatName}>{`${name}：`}</Text>
+        <UserNickname userId={message.userId} style={styles.chatName}>{`${name}：`}</UserNickname>
         <Pressable
           accessibilityRole="imagebutton"
           accessibilityLabel="查看图片"
@@ -110,7 +111,7 @@ export function displayMessage(
     return (
       <View style={styles.systemBubble}>
         {message.nickname ? (
-          <Text style={styles.systemName}>{message.nickname}</Text>
+          <UserNickname userId={message.userId} style={styles.systemName}>{message.nickname}</UserNickname>
         ) : null}
         <Text style={styles.systemText}>{message.text}</Text>
       </View>
@@ -147,7 +148,7 @@ export function displayMessage(
         <MessageRoleTag role={memberRole} />
         <SessionUserBadges userId={message.userId} height={10} />
         <Text style={styles.chatCombined}>
-          <Text style={styles.chatName}>{`${name}：`}</Text>
+          <UserNickname userId={message.userId} style={styles.chatName}>{`${name}：`}</UserNickname>
           <Text style={styles.chatBody}>{message.text}</Text>
         </Text>
       </View>

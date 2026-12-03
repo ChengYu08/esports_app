@@ -30,6 +30,31 @@ describe('user profile store', () => {
     useUserProfileStore.getState().reset();
   });
 
+  it('旧资料响应不会覆盖刚保存的昵称开关', async () => {
+    let resolveBatch!: (value: Awaited<ReturnType<typeof getUserProfiles>>) => void;
+    getUserProfiles.mockImplementation(() => new Promise((resolve) => { resolveBatch = resolve; }));
+    const request = useUserProfileStore.getState().hydrateProfiles(['1'], 'token');
+    useUserProfileStore.getState().setNicknameEffect('1', 'brand-red-sweep');
+    resolveBatch([{ ...profile('1'), nicknameEffectCode: null }]);
+    await request;
+    expect(useUserProfileStore.getState().byId['1'].nicknameEffectCode).toBe('brand-red-sweep');
+  });
+
+  it('分别缓存本人和其他用户的昵称效果，修改本人不影响其他用户', async () => {
+    getUserProfiles.mockResolvedValue([
+      { ...profile('1'), nicknameEffectCode: 'brand-red-sweep' },
+      { ...profile('2'), nicknameEffectCode: 'brand-red-sweep' },
+      { ...profile('3'), nicknameEffectCode: null },
+    ]);
+    await useUserProfileStore.getState().hydrateProfiles(['1', '2', '3'], 'token');
+    expect(useUserProfileStore.getState().byId['1'].nicknameEffectCode).toBe('brand-red-sweep');
+    expect(useUserProfileStore.getState().byId['2'].nicknameEffectCode).toBe('brand-red-sweep');
+    expect(useUserProfileStore.getState().byId['3'].nicknameEffectCode).toBeNull();
+    useUserProfileStore.getState().setNicknameEffect('1', null);
+    expect(useUserProfileStore.getState().byId['1'].nicknameEffectCode).toBeNull();
+    expect(useUserProfileStore.getState().byId['2'].nicknameEffectCode).toBe('brand-red-sweep');
+  });
+
   it('fetches missing profiles in one batch call and caches them', async () => {
     getUserProfiles.mockResolvedValue([profile('1'), profile('2')]);
 

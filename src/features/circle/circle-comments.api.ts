@@ -31,6 +31,7 @@ export type CircleComment = {
   deleted: boolean;
   /** 回复二级评论时被回复的用户昵称。 */
   replyNickname?: string;
+  replyUserId?: string;
   /** 正文中的 @用户 引用（带位置优先，字典为 id→昵称）。 */
   mentions?: CircleContentRef[] | Record<string, string>;
   replies: CircleComment[];
@@ -103,6 +104,7 @@ function toCircleComment(item: ApiCircleComment): CircleComment {
     authorLiked: Boolean(item.authorLiked ?? item.authorLike),
     deleted: (item.status ?? "").toUpperCase() === "DELETED",
     replyNickname: (item.replyNickname ?? item.targetAuthorInfo?.nickname) || undefined,
+    replyUserId: item.targetAuthorInfo?.userId != null || item.targetAuthorInfo?.id != null ? String(item.targetAuthorInfo?.userId ?? item.targetAuthorInfo?.id) : undefined,
     mentions: item.mentionRefs?.length ? item.mentionRefs : item.mentionUsers,
     replies: (item.childComments ?? []).map(toCircleComment),
   };

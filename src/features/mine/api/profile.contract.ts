@@ -29,6 +29,7 @@ type ApiProfileGame = {
 
 type ApiProfileDetail = {
   userId?: number;
+  prettyNo?: string | number | null;
   appearance?: UserAppearance | null;
   nickname?: string;
   signature?: string;
@@ -123,6 +124,7 @@ function toId(value: string, field: string): number {
 function mapProfileDetail(data: ApiProfileDetail): ProfileDetail {
   return {
     userId: data.userId ?? 0,
+    prettyNo: data.prettyNo,
     appearance: data.appearance,
     nickname: data.nickname || "未命名用户",
     signature: data.signature || "",

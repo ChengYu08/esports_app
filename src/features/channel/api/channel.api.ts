@@ -6,12 +6,15 @@ export type ChannelMemberAppearance = {
   avatarFrame?: AvatarFrame | null;
   chatBubble?: AvatarFrame | null;
   entryEffect?: AvatarFrame | null;
+  mount?: AvatarFrame | null;
   badges?: UserBadge[] | null;
 };
 
 export type ChannelMemberSnapshot = {
   userId: string;
   nickname?: string;
+  gradeCode?: string | null;
+  gradeName?: string | null;
   headImage?: string;
   sex?: number | null;
   birth?: string | null;

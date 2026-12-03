@@ -8,6 +8,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { MemberPageTheme } from "./member-page-theme";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
+import { useMemberPrivileges } from "../hooks/use-member-privileges";
+import type { MemberPrivilegeCode } from "../api/member.api";
 
 type ContactKind = "number" | "service";
 
@@ -26,19 +28,22 @@ export function MemberSettingsSheet({ visible, onClose, themeKey }: {
 }) {
   const insets = useSafeAreaInsets();
   const contactTheme = CONTACT_THEMES[themeKey];
-  const [nicknameColor, setNicknameColor] = useState(false);
-  const [wealthHidden, setWealthHidden] = useState(false);
+  const { query, mutation } = useMemberPrivileges(visible);
   const [contact, setContact] = useState<ContactKind | null>(null);
   const openContact = (kind: ContactKind) => {
     setContact(kind);
   };
 
-  const switchRow = (title: string, description: string, enabled: boolean, toggle: () => void) => (
-    <Pressable accessibilityRole="switch" accessibilityLabel={title} accessibilityState={{ checked: enabled }} onPress={toggle} style={styles.row}>
+  const switchRow = (title: string, description: string, code: MemberPrivilegeCode) => {
+    const item = query.data?.find((entry) => entry.privilegeCode === code);
+    const enabled = item?.enabled === true;
+    const disabled = !item || query.isFetching || mutation.isPending;
+    return (
+    <Pressable accessibilityRole="switch" accessibilityLabel={title} accessibilityState={{ checked: enabled, disabled }} disabled={disabled} onPress={() => mutation.mutate({ code, enabled: !enabled })} style={[styles.row, disabled && styles.disabled]}>
       <View style={styles.copy}><Text style={styles.name}>{title}</Text><Text style={styles.description}>{description}</Text></View>
       <View style={[styles.switch, enabled && styles.switchOn]}><View style={[styles.knob, enabled && styles.knobOn]} /></View>
     </Pressable>
-  );
+  ); };
   const contactRow = (kind: ContactKind, title: string, description: string, button: string) => (
     <Pressable accessibilityRole="button" onPress={() => openContact(kind)} style={styles.row}>
       <View style={styles.copy}><Text style={styles.name}>{title}</Text><Text style={styles.description}>{description}</Text></View>
@@ -69,8 +74,9 @@ export function MemberSettingsSheet({ visible, onClose, themeKey }: {
       </View>
     ) : undefined}>
       <View style={styles.header}><Text style={styles.title}>权益设置</Text><Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="关闭" hitSlop={8}><Dismiss24Regular color="#7F7F80" /></Pressable></View>
-      {switchRow("昵称变色", "关闭后昵称变为普通模式", nicknameColor, () => setNicknameColor((value) => !value))}
-      {switchRow("财富隐身", "开启后将在神豪榜匿名展示", wealthHidden, () => setWealthHidden((value) => !value))}
+      {query.isError ? <Pressable accessibilityRole="button" onPress={() => { query.refetch(); }} style={styles.row}><Text style={styles.description}>权益设置加载失败，点击重试</Text></Pressable> : null}
+      {switchRow("昵称变色", query.isSuccess && !query.data?.some((item) => item.privilegeCode === "NICKNAME_COLOR") ? "当前等级未开通该特权" : "关闭后昵称变为普通模式", "NICKNAME_COLOR")}
+      {switchRow("财富隐身", query.isSuccess && !query.data?.some((item) => item.privilegeCode === "WEALTH_INVISIBLE") ? "当前等级未开通该特权" : "开启后将在神豪榜匿名展示", "WEALTH_INVISIBLE")}
       {contactRow("number", "靓号 ID 展示", "扫描二维码添加客服获取靓号", "获取靓号")}
       {contactRow("service", "专属服务", "扫描二维码添加客服开启专属服务", "去添加")}
       <View style={{ height: insets.bottom + 16 }} />
@@ -83,6 +89,7 @@ const styles = StyleSheet.create({
   header: { height: 56, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   title: { color: "#0D0D0F", fontSize: 16, lineHeight: 24, fontWeight: "600" },
   row: { padding: 16, flexDirection: "row", alignItems: "center", gap: 16 },
+  disabled: { opacity: 0.55 },
   copy: { flex: 1, gap: 2 },
   name: { color: "#0D0D0F", fontSize: 14, lineHeight: 22, fontWeight: "500" },
   description: { color: "#656566", fontSize: 12, lineHeight: 18 },

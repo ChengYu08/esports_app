@@ -1,4 +1,5 @@
 import type { AvatarFrame } from "@/types/avatar";
+import { UserNickname } from "@/features/auth/UserNickname";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { Dismiss24Regular, ChevronRight16Regular } from "@fluentui/react-native-icons";
@@ -90,7 +91,7 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onM
                 <UserAvatar userId={item.userId} frame={item.avatarFrame} source={item.headImage ? { uri: item.headImage } : defaultAvatar} size={42} imageStyle={styles.avatar} />
                 <View style={styles.info}>
                   <View style={styles.nameRow}>
-                    <Text numberOfLines={1} style={styles.nickname}>{item.nickname || `用户${item.userId}`}</Text>
+                    <UserNickname userId={item.userId} numberOfLines={1} style={styles.nickname}>{item.nickname || `用户${item.userId}`}</UserNickname>
                     {sex === 1 || sex === 2 || age ? (
                       <View style={styles.genderRow}>
                         {sex === 1 || sex === 2 ? <Image source={sex === 2 ? femaleIcon : maleIcon} style={styles.genderIcon} /> : null}

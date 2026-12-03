@@ -64,3 +64,20 @@ it("请求返回顺序不同也按进房顺序播放，连续重进不会丢失"
   expect(show.mock.lastCall?.[0]?.animationUrl).toBe("one");
   effects.dispose();
 });
+
+it("坐骑先占队列位置，查到素材或超时后解除等待", async () => {
+  let resolve!: (members: { userId: string; appearance: { mount: { animationType: string; animationUrl: string } } }[]) => void;
+  const load = () => new Promise<Parameters<typeof resolve>[0]>((next) => { resolve = next; });
+  const mounts = vi.fn();
+  const effects = createChannelEntryEffects(load, vi.fn(), mounts);
+  effects.enqueue(["1"]);
+  expect(mounts.mock.calls[0][0][0].pending).toBe(true);
+  await vi.advanceTimersByTimeAsync(0);
+  resolve([{ userId: "1", appearance: { mount: { animationType: "SVGA", animationUrl: "mount.svga" } } }]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(mounts.mock.calls[1][0][0]).toMatchObject({ pending: false, animationUrl: "mount.svga" });
+  effects.enqueue(["2"]);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(mounts.mock.lastCall?.[0][0]).toMatchObject({ pending: false, animationUrl: undefined });
+  effects.dispose();
+});

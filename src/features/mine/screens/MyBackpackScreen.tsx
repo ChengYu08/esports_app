@@ -64,6 +64,7 @@ export default function MyBackpackScreen() {
   const [activeItem, setActiveItem] = useState<BackpackItem | null>(null);
   // 弹层开合单独用状态控制：关闭后退场动画期间继续保留 activeItem，避免内容闪空
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [badgeTouching, setBadgeTouching] = useState(false);
 
   const badgeItems = filterBackpackByType(list.items, "BADGE");
   const editor = useBadgeEditor(badgeItems.filter((item) => item.wearing));
@@ -169,6 +170,7 @@ export default function MyBackpackScreen() {
             onStartEdit={editor.startEdit}
             onToggle={editor.toggle}
             onReorder={editor.reorder}
+            onTouchChange={setBadgeTouching}
           />
         </View>
       );
@@ -218,7 +220,7 @@ export default function MyBackpackScreen() {
         {resolvingCategory ? <BackpackFeedback message="正在加载道具…" loading /> : <BackpackPager options={CATEGORY_TABS} value={category} onChange={selectCategory} scrollEnabled={!editing && !applying} renderPage={(pageCategory) => {
           const hasContent = list.status === "ready" && filterBackpackByType(list.items, pageCategory).length > 0;
           return (
-            <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, { paddingBottom: hasContent ? insets.bottom + 16 : insets.bottom }]} showsVerticalScrollIndicator={false}>
+            <ScrollView scrollEnabled={pageCategory !== "BADGE" || !badgeTouching} style={styles.scroll} contentContainerStyle={[styles.content, { paddingBottom: hasContent ? insets.bottom + 16 : insets.bottom }]} showsVerticalScrollIndicator={false}>
               {renderBody(pageCategory)}
             </ScrollView>
           );

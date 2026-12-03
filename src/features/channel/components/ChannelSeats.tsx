@@ -1,5 +1,6 @@
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import type { AvatarFrame } from "@/types/avatar";
+import { UserNickname } from "@/features/auth/UserNickname";
 import type { UserBadge } from "@/types/user-badge";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { Image } from "expo-image";
@@ -84,7 +85,7 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
             <View style={styles.nameRow}>
               {/* 空闲坐位文案按麦位模式区分（Figma 2943-112237 / 3183-105215）：
                   自由模式提示可点击直接上麦，麦序模式仅展示「空闲」、点击无效果（上麦走底部排队按钮） */}
-              <Text numberOfLines={1} style={styles.name}>{seat ? member?.nickname || `用户${seat.userId}` : reserved ? "" : state.micMode === "FREE" ? "点击上麦" : "空闲"}</Text>
+              <UserNickname userId={seat?.userId} numberOfLines={1} style={styles.name}>{seat ? member?.nickname || `用户${seat.userId}` : reserved ? "" : state.micMode === "FREE" ? "点击上麦" : "空闲"}</UserNickname>
               {member?.roleName && roleColor ? <View style={[styles.tag, { backgroundColor: roleColor.bg }]}><Text style={[styles.tagText, { color: roleColor.text }]}>{member.roleName}</Text></View> : null}
             </View>
             {seat ? <SessionUserBadges userId={seat.userId} badges={member?.badges} height={8} style={styles.badges} /> : null}

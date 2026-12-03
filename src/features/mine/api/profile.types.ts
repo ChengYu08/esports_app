@@ -21,6 +21,7 @@ export type ProfileGame = {
 
 export type ProfileDetail = {
   userId: number;
+  prettyNo?: string | number | null;
   appearance?: UserAppearance | null;
   nickname: string;
   signature: string;

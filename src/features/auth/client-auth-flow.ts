@@ -14,6 +14,7 @@ type SetCompanionStatus = (isCompanion: boolean, profile: CompanionProfile | nul
 export function toAuthUser(profile: ClientUserInfo, fallbackPhone?: string): AuthUser {
   return {
     id: String(profile.id),
+    prettyNo: profile.prettyNo,
     nickname: profile.nickname,
     headImage: profile.headImage,
     avatarFrame: profile.memberOverview?.memberUserBenefits?.appearance?.avatarFrame,

@@ -12,6 +12,7 @@ export type CachedUserProfile = {
   id: string;
   nickname: string;
   headImage: string;
+  nicknameEffectCode?: string | null;
   fetchedAt: number;
 };
 
@@ -24,6 +25,7 @@ type UserProfileState = {
   getCached: (id: string) => CachedUserProfile | undefined;
   splitByCache: (ids: string[]) => { cached: CachedUserProfile[]; missing: string[] };
   setProfiles: (profiles: ClientUserProfile[]) => void;
+  setNicknameEffect: (id: string, effect: string | null) => void;
   isFetching: (id: string) => boolean;
   /** 拉取缺失资料并写缓存；返回本轮新拉到的条目（失败不缓存，下轮自然重试） */
   hydrateProfiles: (ids: string[], token: string) => Promise<FetchedUserProfile[]>;
@@ -34,6 +36,7 @@ const isFresh = (profile: CachedUserProfile | undefined) =>
   profile != null && Date.now() - profile.fetchedAt < PROFILE_TTL_MS;
 
 const dedupe = (ids: string[]) => Array.from(new Set(ids.filter(Boolean)));
+const effectRevisions = new Map<string, number>();
 
 export const useUserProfileStore = create<UserProfileState>((set, get) => ({
   byId: {},
@@ -61,11 +64,19 @@ export const useUserProfileStore = create<UserProfileState>((set, get) => ({
         id: profile.id,
         nickname: profile.nickname,
         headImage: profile.headImage,
+        nicknameEffectCode: profile.nicknameEffectCode ?? null,
         fetchedAt,
       };
     }
     return { byId };
   }),
+  setNicknameEffect: (id, nicknameEffectCode) => {
+    effectRevisions.set(id, (effectRevisions.get(id) ?? 0) + 1);
+    set((state) => {
+      const previous = state.byId[id];
+      return { byId: { ...state.byId, [id]: { id, nickname: previous?.nickname ?? '', headImage: previous?.headImage ?? '', fetchedAt: previous?.fetchedAt ?? 0, nicknameEffectCode } } };
+    });
+  },
   isFetching: (id) => get().inflightIds.includes(id),
   hydrateProfiles: async (ids, token) => {
     const { byId, inflightIds } = get();
@@ -74,6 +85,7 @@ export const useUserProfileStore = create<UserProfileState>((set, get) => ({
       (id) => !inflight.has(id) && !isFresh(byId[id]),
     );
     if (missing.length === 0 || !token) return [];
+    const revisions = new Map(missing.map((id) => [id, effectRevisions.get(id) ?? 0]));
     set({ inflightIds: [...get().inflightIds, ...missing] });
     try {
       const chunks: string[][] = [];
@@ -86,7 +98,9 @@ export const useUserProfileStore = create<UserProfileState>((set, get) => ({
       const fetched: FetchedUserProfile[] = [];
       for (const profiles of settled) {
         if (!profiles) continue;
-        get().setProfiles(profiles);
+        get().setProfiles(profiles.map((profile) => (effectRevisions.get(profile.id) ?? 0) !== revisions.get(profile.id)
+          ? { ...profile, nicknameEffectCode: get().byId[profile.id]?.nicknameEffectCode }
+          : profile));
         for (const profile of profiles) {
           fetched.push({ ...get().byId[profile.id], ...(profile.appearance === undefined ? {} : { appearance: profile.appearance }) });
         }
@@ -97,5 +111,5 @@ export const useUserProfileStore = create<UserProfileState>((set, get) => ({
       set({ inflightIds: get().inflightIds.filter((id) => !remaining.has(id)) });
     }
   },
-  reset: () => set({ byId: {}, inflightIds: [] }),
+  reset: () => { effectRevisions.clear(); set({ byId: {}, inflightIds: [] }); },
 }));

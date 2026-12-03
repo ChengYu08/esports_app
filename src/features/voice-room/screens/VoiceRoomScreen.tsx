@@ -1,3 +1,4 @@
+import { UserNickname } from "@/features/auth/UserNickname";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import type { RoomGiftOrder } from "@/features/gift/gift.api";
@@ -176,12 +177,7 @@ const MemberSlot = memo(function MemberSlot({
           </View>
         ) : null}
       </View>
-      <Text
-        numberOfLines={1}
-        style={[styles.memberName, invite && styles.inviteName]}
-      >
-        {invite ? inviteLabel : member.nickname}
-      </Text>
+      <UserNickname userId={invite ? undefined : member.userId} numberOfLines={1} style={[styles.memberName, invite && styles.inviteName]}>{invite ? inviteLabel : member.nickname}</UserNickname>
       {!invite ? <SessionUserBadges userId={member.userId} badges={member.appearance?.badges} height={8} style={styles.memberBadges} /> : null}
     </Pressable>
   );

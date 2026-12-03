@@ -74,6 +74,29 @@ function requireSuccess<T>(response: ApiEnvelope<T>, fallback: string): T {
   return response.data;
 }
 
+export type MemberPrivilegeCode = "NICKNAME_COLOR" | "WEALTH_INVISIBLE";
+export type MemberPrivilege = { privilegeCode: string; enabled: boolean };
+
+export async function fetchMemberPrivileges(token: string, signal?: AbortSignal): Promise<MemberPrivilege[]> {
+  const response = await apiClient<ApiEnvelope<{ privileges: MemberPrivilege[] }>>("/client/v1/member/getPrivileges", { token, signal });
+  const data = requireSuccess(response, "权益设置加载失败");
+  if (!data || !Array.isArray(data.privileges) || data.privileges.some((item) => typeof item.privilegeCode !== "string" || typeof item.enabled !== "boolean")) {
+    throw new Error("权益设置数据不完整");
+  }
+  return data.privileges;
+}
+
+export async function saveMemberPrivilege(token: string, privilegeCode: MemberPrivilegeCode, enabled: boolean): Promise<MemberPrivilege> {
+  const response = await apiClient<ApiEnvelope<MemberPrivilege>>("/client/v1/member/setPrivilege", {
+    method: "POST", token, body: { privilegeCode, enabled },
+  });
+  const item = requireSuccess(response, "权益设置保存失败");
+  if (!item || item.privilegeCode !== privilegeCode || typeof item.enabled !== "boolean") {
+    throw new Error("权益设置保存结果不完整");
+  }
+  return item;
+}
+
 /**
  * 会员档案：当前等级 + 总财富 + 全量等级目录。
  * 校验口径与文案同 PC 端 useMemberPage.loadInfo：档案结构完整、当前等级必须在目录中、

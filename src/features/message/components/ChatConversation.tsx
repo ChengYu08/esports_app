@@ -1,3 +1,4 @@
+import { UserNickname } from "@/features/auth/UserNickname";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { chatBubblePadding, useChatBubble } from "@/features/auth/ChatBubbleBackground";
@@ -918,9 +919,7 @@ export function ChatConversation({
           >
             <UserAvatar userId={conversationId} frame={conversation?.appearance?.avatarFrame} source={conversationAvatar} size={32} imageStyle={styles.headerAvatar} />
           </Pressable>
-          <Text numberOfLines={1} style={styles.name}>
-            {conversationTitle}
-          </Text>
+          <UserNickname userId={canViewProfile && !conversation?.note ? conversationId : undefined} numberOfLines={1} style={styles.name}>{conversationTitle}</UserNickname>
           {canViewProfile ? <SessionUserBadges userId={conversationId} badges={conversation?.appearance?.badges} height={10} /> : null}
           {!isSystemConversationId(conversationId) ? (
             <View style={styles.onlineStatus}>
@@ -1845,9 +1844,9 @@ const ChatBubble = memo(function ChatBubble({
               </Text>
               <View style={styles.roomInviteSender}>
                 <UserAvatar userId={item.isMine ? myUserId : peerUserId} frame={item.isMine ? undefined : peerAppearance?.avatarFrame} source={item.isMine ? myAvatar : peerAvatar} size={14} imageStyle={styles.roomInviteAvatar} />
-                <Text numberOfLines={1} style={styles.roomInviteName}>
+                <UserNickname userId={item.isMine ? myUserId : peerUserId} numberOfLines={1} style={styles.roomInviteName}>
                   {item.isMine ? myName : peerName}
-                </Text>
+                </UserNickname>
               </View>
             </View>
             <View style={styles.roomInviteButton}>
@@ -1871,9 +1870,9 @@ const ChatBubble = memo(function ChatBubble({
               </Text>
               <View style={styles.roomInviteSender}>
                 <UserAvatar userId={item.isMine ? myUserId : peerUserId} frame={item.isMine ? undefined : peerAppearance?.avatarFrame} source={item.isMine ? myAvatar : peerAvatar} size={14} imageStyle={styles.roomInviteAvatar} />
-                <Text numberOfLines={1} style={styles.roomInviteName}>
+                <UserNickname userId={item.isMine ? myUserId : peerUserId} numberOfLines={1} style={styles.roomInviteName}>
                   {item.isMine ? myName : peerName}
-                </Text>
+                </UserNickname>
               </View>
             </View>
             <View style={styles.roomInviteButton}>

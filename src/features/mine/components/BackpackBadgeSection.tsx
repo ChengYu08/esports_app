@@ -3,7 +3,7 @@ import {
   DismissCircle16Filled,
 } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -48,6 +48,7 @@ type SlotBadgeProps = {
   onDragChange: (id: string | null) => void;
   onReorder: (id: string, toIndex: number) => void;
   onRemove: (id: string) => void;
+  onTouchChange: (touching: boolean) => void;
 };
 
 /** 编辑态的已佩戴徽章：点击取消选中，长按后可横向拖拽换位 */
@@ -60,7 +61,13 @@ function SlotBadge({
   onDragChange,
   onReorder,
   onRemove,
+  onTouchChange,
 }: SlotBadgeProps) {
+  const reorderRef = useRef(onReorder);
+  const removeRef = useRef(onRemove);
+  useEffect(() => { reorderRef.current = onReorder; removeRef.current = onRemove; }, [onReorder, onRemove]);
+  const reorder = useCallback((id: string, target: number) => reorderRef.current(id, target), []);
+  const remove = useCallback((id: string) => removeRef.current(id), []);
   const x = useSharedValue(index * pitch);
   const startX = useSharedValue(0);
   const slot = useSharedValue(index);
@@ -79,26 +86,30 @@ function SlotBadge({
       Gesture.Pan()
         .activateAfterLongPress(LONG_PRESS_MS)
         .maxPointers(1)
+        .onBegin(() => { runOnJS(onTouchChange)(true); })
         .onStart(() => {
           startX.set(x.get());
           lifted.set(1);
           runOnJS(onDragChange)(item.id);
         })
+        // 回调只在手势触发时读取最新排序函数，不在渲染阶段读取。
+        // eslint-disable-next-line react-hooks/refs
         .onUpdate((event) => {
           const next = startX.get() + event.translationX;
           x.set(next);
           const target = Math.min(count - 1, Math.max(0, Math.round(next / pitch)));
           if (target !== slot.get()) {
             slot.set(target);
-            runOnJS(onReorder)(item.id, target);
+            runOnJS(reorder)(item.id, target);
           }
         })
         .onFinalize(() => {
           lifted.set(0);
           x.set(withTiming(slot.get() * pitch, { duration: SLOT_ANIMATION_MS, easing: SLOT_EASING }));
           runOnJS(onDragChange)(null);
+          runOnJS(onTouchChange)(false);
         }),
-    [count, item.id, lifted, onDragChange, onReorder, pitch, slot, startX, x],
+    [count, item.id, lifted, onDragChange, onTouchChange, reorder, pitch, slot, startX, x],
   );
 
   const tap = useMemo(
@@ -106,12 +117,13 @@ function SlotBadge({
       Gesture.Tap()
         .maxDistance(8)
         .runOnJS(true)
+        // eslint-disable-next-line react-hooks/refs
         .onEnd((_event, success) => {
           if (success) {
-            onRemove(item.id);
+            remove(item.id);
           }
         }),
-    [item.id, onRemove],
+    [item.id, remove],
   );
 
   const animatedStyle = useAnimatedStyle(() => ({
@@ -149,6 +161,7 @@ type WornCardProps = {
   onDragChange: (id: string | null) => void;
   onReorder: (id: string, toIndex: number) => void;
   onRemove: (id: string) => void;
+  onTouchChange: (touching: boolean) => void;
 };
 
 /** 「已佩戴」白色横条：高 104（内边距 16 + 徽章 72），四个佩戴位两端对齐 */
@@ -162,6 +175,7 @@ function WornCard({
   onDragChange,
   onReorder,
   onRemove,
+  onTouchChange,
 }: WornCardProps) {
   if (!editing && worn.length === 0) {
     return (
@@ -193,6 +207,7 @@ function WornCard({
               onDragChange={onDragChange}
               onReorder={onReorder}
               onRemove={onRemove}
+              onTouchChange={onTouchChange}
             />
           ) : (
             <BackpackCoverImage uri={item.coverUrl} fallbackName="徽章" style={styles.wornCover} />
@@ -267,6 +282,32 @@ function BadgeCard({ item, editing, selected, disabled, onPress }: BadgeCardProp
   );
 }
 
+function DraggableBadgeCard({ item, selected, disabled, onPress, onTouchChange, onDragStart, onDragMove, onDrop, onDragEnd }: {
+  item: BackpackItem; selected: boolean; disabled: boolean; onPress: (id: string) => void;
+  onTouchChange: (touching: boolean) => void;
+  onDragStart: (id: string, x: number, y: number) => void;
+  onDragMove: (x: number, y: number) => void;
+  onDrop: (id: string, x: number, y: number) => void;
+  onDragEnd: () => void;
+}) {
+  const pressRef = useRef(onPress);
+  useEffect(() => { pressRef.current = onPress; }, [onPress]);
+  const press = useCallback((id: string) => pressRef.current(id), []);
+  const pan = useMemo(() => Gesture.Pan().enabled(!disabled && !selected).activateAfterLongPress(LONG_PRESS_MS).maxPointers(1)
+    .runOnJS(true)
+    .onBegin(() => onTouchChange(true))
+    .onStart((event) => onDragStart(item.id, event.absoluteX, event.absoluteY))
+    .onUpdate((event) => onDragMove(event.absoluteX, event.absoluteY))
+    .onEnd((event, success) => { if (success) { onDrop(item.id, event.absoluteX, event.absoluteY); } })
+    .onFinalize(() => { onDragEnd(); onTouchChange(false); }),
+  [disabled, selected, item.id, onTouchChange, onDragStart, onDragMove, onDrop, onDragEnd]);
+  const tap = useMemo(() => Gesture.Tap().enabled(!disabled).maxDistance(8).runOnJS(true)
+    // eslint-disable-next-line react-hooks/refs
+    .onEnd((_event, success) => { if (success) { press(item.id); } }), [disabled, item.id, press]);
+  const gesture = useMemo(() => Gesture.Race(pan, tap), [pan, tap]);
+  return <GestureDetector gesture={gesture}><Animated.View><BadgeCard item={item} editing selected={selected} disabled onPress={press} /></Animated.View></GestureDetector>;
+}
+
 type BackpackBadgeSectionProps = {
   /** 徽章分类的全部道具 */
   items: BackpackItem[];
@@ -277,6 +318,7 @@ type BackpackBadgeSectionProps = {
   onStartEdit: () => void;
   onToggle: (id: string) => void;
   onReorder: (id: string, toIndex: number) => void;
+  onTouchChange: (touching: boolean) => void;
 };
 
 /**
@@ -292,9 +334,18 @@ export function BackpackBadgeSection({
   onStartEdit,
   onToggle,
   onReorder,
+  onTouchChange,
 }: BackpackBadgeSectionProps) {
   const { width } = useWindowDimensions();
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [ghost, setGhost] = useState<{ id: string; x: number; y: number } | null>(null);
+  const sectionRef = useRef<View>(null);
+  const wornRef = useRef<View>(null);
+  const sectionOrigin = useRef({ x: 0, y: 0 });
+  const wornBounds = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
+  const wornRefValues = useRef(worn);
+  const toggleRef = useRef(onToggle);
+  useEffect(() => { wornRefValues.current = worn; toggleRef.current = onToggle; }, [worn, onToggle]);
   // 横条内容宽 = 屏宽 - 两侧各 16 - 卡片内边距 16×2，四个佩戴位两端对齐
   const pitch = (width - 32 - 32 - backpackSizes.badge) / (SLOT_COUNT - 1);
 
@@ -302,6 +353,28 @@ export function BackpackBadgeSection({
   const onDragChange = useCallback((id: string | null) => {
     setDraggingId(id);
   }, []);
+  const startGridDrag = useCallback((id: string, x: number, y: number) => {
+    sectionRef.current?.measureInWindow((left, top) => {
+      sectionOrigin.current = { x: left, y: top };
+      setGhost({ id, x: x - left, y: y - top });
+    });
+    wornRef.current?.measureInWindow((left, top, width, height) => { wornBounds.current = { x: left, y: top, width, height }; });
+  }, []);
+  const moveGridDrag = useCallback((x: number, y: number) => {
+    setGhost((current) => current ? { ...current, x: x - sectionOrigin.current.x, y: y - sectionOrigin.current.y } : current);
+  }, []);
+  const dropGridBadge = useCallback((id: string, x: number, y: number) => {
+    const bounds = wornBounds.current;
+    if (!bounds || y < bounds.y || y > bounds.y + bounds.height) {
+      return;
+    }
+    const slot = Math.round((x - bounds.x - 16 - backpackSizes.badge / 2) / pitch);
+    const slotLeft = bounds.x + 16 + slot * pitch;
+    if (slot >= wornRefValues.current.length && slot < SLOT_COUNT && x >= slotLeft && x <= slotLeft + backpackSizes.badge) {
+      toggleRef.current(id);
+    }
+  }, [pitch]);
+  const endGridDrag = useCallback(() => { setGhost(null); }, []);
 
   const handleStartEdit = () => {
     if (applying) {
@@ -311,7 +384,7 @@ export function BackpackBadgeSection({
   };
 
   return (
-    <View style={styles.section}>
+    <View ref={sectionRef} collapsable={false} style={styles.section}>
       <View>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>已佩戴</Text>
@@ -329,7 +402,7 @@ export function BackpackBadgeSection({
             </Pressable>
           )}
         </View>
-        <View style={styles.wornWrap}>
+        <View ref={wornRef} collapsable={false} style={styles.wornWrap}>
           <WornCard
             worn={worn}
             editing={editing}
@@ -340,6 +413,7 @@ export function BackpackBadgeSection({
             onDragChange={onDragChange}
             onReorder={onReorder}
             onRemove={onToggle}
+            onTouchChange={onTouchChange}
           />
         </View>
       </View>
@@ -351,7 +425,7 @@ export function BackpackBadgeSection({
           columns={3}
           items={items}
           renderItem={(item) => (
-            <BadgeCard
+            editing ? <DraggableBadgeCard item={item} selected={worn.some((wornItem) => wornItem.id === item.id)} disabled={applying || Boolean(draggingId)} onPress={onToggle} onTouchChange={onTouchChange} onDragStart={startGridDrag} onDragMove={moveGridDrag} onDrop={dropGridBadge} onDragEnd={endGridDrag} /> : <BadgeCard
               item={item}
               editing={editing}
               selected={editing && worn.some((wornItem) => wornItem.id === item.id)}
@@ -361,6 +435,7 @@ export function BackpackBadgeSection({
           )}
         />
       </View>
+      {ghost ? <View pointerEvents="none" style={[styles.dragGhost, { left: ghost.x - backpackSizes.badge / 2, top: ghost.y - backpackSizes.badge / 2 }]}><BackpackCoverImage uri={items.find((item) => item.id === ghost.id)?.coverUrl ?? ""} fallbackName="徽章" style={styles.wornCover} /></View> : null}
     </View>
   );
 }
@@ -414,6 +489,7 @@ export function BackpackBadgeEditBar({ busy, onCancel, onFinish }: BackpackBadge
 
 const styles = StyleSheet.create({
   section: { gap: 16 },
+  dragGhost: { position: "absolute", zIndex: 10, elevation: 10 },
   sectionHeader: {
     height: 38,
     paddingHorizontal: 24,

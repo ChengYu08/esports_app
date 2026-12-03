@@ -1,3 +1,5 @@
+import { UserPrettyNumber } from "@/shared/ui/UserPrettyNumber";
+import { UserNickname } from "@/features/auth/UserNickname";
 import { ensureVoiceDevice } from '@/features/voice-room/voice-room-device';
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { UserBadges } from "@/shared/ui/UserBadges";
@@ -126,6 +128,7 @@ export default function MineScreen() {
               chatBubble: frameRevision !== getAvatarFrameRevision() || profile.memberOverview?.memberUserBenefits?.appearance?.chatBubble === undefined
                 ? state.user.chatBubble
                 : profile.memberOverview?.memberUserBenefits?.appearance?.chatBubble,
+              prettyNo: profile.prettyNo === undefined ? state.user.prettyNo : profile.prettyNo,
               nickname: profile.nickname ?? state.user.nickname,
               headImage: profile.headImage || state.user.headImage,
               gender: profile.gender ?? state.user.gender,
@@ -421,13 +424,8 @@ export default function MineScreen() {
               />
               <View style={styles.profileCopy}>
                 <View style={styles.nameLine}>
-                  <Text
-                    numberOfLines={1}
-                    ellipsizeMode="tail"
-                    style={styles.name}
-                  >
-                    {displayName}
-                  </Text>
+                  <UserNickname userId={user?.id} numberOfLines={1} ellipsizeMode="tail" style={styles.name}>{displayName}</UserNickname>
+                  {user?.prettyNo != null ? <UserPrettyNumber value={user.prettyNo} /> : null}
                   {genderIcon || age ? (
                     <View style={styles.badge}>
                       <Image source={genderIcon} style={styles.genderIcon} />

@@ -1,3 +1,5 @@
+import { UserPrettyNumber } from "@/shared/ui/UserPrettyNumber";
+import { UserNickname } from "@/features/auth/UserNickname";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { useAuthStore } from "@esports/auth";
@@ -368,9 +370,7 @@ export function VoiceRoomMemberSheet({
             </View>
 
             <View style={styles.info}>
-              <Text numberOfLines={2} style={styles.nickname}>
-                {nickname}
-              </Text>
+              <UserNickname userId={member.userId} numberOfLines={2} style={styles.nickname}>{nickname}</UserNickname>
               <View style={styles.meta}>
                 {gender === 1 || gender === 2 || age ? (
                   <View style={styles.metaItem}>
@@ -393,10 +393,7 @@ export function VoiceRoomMemberSheet({
                   style={styles.metaItem}
                   accessibilityLabel={`用户 ID ${member.userId}`}
                 >
-                  <Image source={idIcon} style={styles.idIcon} />
-                  <Text selectable style={styles.userId}>
-                    {member.userId}
-                  </Text>
+                  {profile?.prettyNo != null ? <UserPrettyNumber value={profile.prettyNo} /> : <><Image source={idIcon} style={styles.idIcon} /><Text selectable style={styles.userId}>{member.userId}</Text></>}
                 </View>
               </View>
               <SessionUserBadges userId={member.userId} badges={profile?.appearance?.badges} />

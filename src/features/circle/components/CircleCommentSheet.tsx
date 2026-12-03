@@ -1,3 +1,4 @@
+import { UserNickname } from "@/features/auth/UserNickname";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import {
@@ -460,9 +461,9 @@ export function CircleCommentSheet({
       <View style={styles.header}>
         <View style={styles.headerRow}>
           <UserAvatar userId={post.authorId} frame={post.appearance?.avatarFrame} source={post.avatar} size={20} imageStyle={styles.headerAvatar} />
-          <Text style={styles.headerNickname} numberOfLines={1}>
+          <UserNickname userId={post.authorId} style={styles.headerNickname} numberOfLines={1}>
             {nickname}
-          </Text>
+          </UserNickname>
           {!isOwnPost ? (
             <Pressable
               accessibilityRole="button"
@@ -883,9 +884,9 @@ function MentionUserList({
                   <Text style={styles.mentionAvatarFallback}>{user.nickname.slice(0, 1)}</Text>
                 )}
               </View>
-              <Text numberOfLines={1} style={styles.mentionNickname}>
+              <UserNickname userId={user.id} numberOfLines={1} style={styles.mentionNickname}>
                 {user.nickname}
-              </Text>
+              </UserNickname>
             </Pressable>
           ))}
         </ScrollView>
@@ -961,9 +962,7 @@ function CommentRow({
         </Pressable>
         <View style={styles.commentBody}>
           <View style={styles.commentNameRow}>
-            <Text style={styles.commentNickname} numberOfLines={1}>
-              {comment.nickname}
-            </Text>
+            <UserNickname userId={comment.userId} style={styles.commentNickname} numberOfLines={1}>{comment.nickname}</UserNickname>
             {comment.isAuthor || (Boolean(postAuthorId) && comment.userId === postAuthorId) ? (
               <View style={styles.authorTag}>
                 <Text style={styles.authorTagText}>作者</Text>
@@ -1101,9 +1100,7 @@ function ReplyRow({
       </Pressable>
       <View style={styles.commentBody}>
         <View style={styles.commentNameRow}>
-          <Text style={styles.commentNickname} numberOfLines={1}>
-            {reply.nickname}
-          </Text>
+          <UserNickname userId={reply.userId} style={styles.commentNickname} numberOfLines={1}>{reply.nickname}</UserNickname>
           {reply.isAuthor || (Boolean(postAuthorId) && reply.userId === postAuthorId) ? (
             <View style={styles.authorTag}>
               <Text style={styles.authorTagText}>作者</Text>
@@ -1115,7 +1112,7 @@ function ReplyRow({
         <Text style={styles.commentContent}>
           {reply.replyNickname ? (
             <Text style={styles.replyPrefix}>
-              回复 {reply.replyNickname}：
+              回复 <UserNickname userId={reply.replyUserId}>{reply.replyNickname}</UserNickname>：
             </Text>
           ) : null}
           <CircleContentText
