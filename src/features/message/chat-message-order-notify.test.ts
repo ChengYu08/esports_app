@@ -80,6 +80,16 @@ describe("server system notifications", () => {
     expect(messagePreview({ id: "1", kind: "markdown", text: "### **", time: "", isMine: false })).toBe("[通知]");
   });
 
+  it("盼享卡审核通知保留原正文，会话摘要隐藏样式标签", () => {
+    const content = '### 盼享卡通知\n\n盼享卡<u style="text-decoration: underline dashed;"><strong>已通过审核</strong></u>，请前往后台上架。';
+    const message = mapRongMessage({
+      messageIdentifier: "RC:CustomMsg",
+      fields: { name: "TEXT_NOTIFY_MSG", data: JSON.stringify({ content }) },
+    }, enums);
+    expect(message).toMatchObject({ kind: "markdown", text: content });
+    expect(messagePreview(message!)).toBe("盼享卡通知\n\n盼享卡已通过审核，请前往后台上架。");
+  });
+
   it("ignores non-text notification content", () => {
     expect(mapRongMessage({
       identifier: "TEXT_NOTIFY_MSG",

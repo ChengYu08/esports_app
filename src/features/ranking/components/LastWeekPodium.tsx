@@ -104,7 +104,6 @@ export function LastWeekPodium({
         <Image
           accessible={false}
           source={theme.image}
-          recyclingKey={board}
           contentFit="fill"
           style={styles.artwork}
         />
@@ -113,7 +112,6 @@ export function LastWeekPodium({
             <Image
               accessible={false}
               source={theme.image}
-              recyclingKey={board}
               contentFit="fill"
               style={[
                 styles.artwork,
