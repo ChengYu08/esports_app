@@ -10,6 +10,7 @@ import {
 } from "../channel/channel-reception-notice";
 import { parseRoomOrderMessage } from "./room-order-message";
 import { isDispatchAssistantConversationId } from "./system-conversations";
+import { parseMarkdownInline } from "./markdown";
 
 export type ChatTextMessage = {
   id: string;
@@ -185,8 +186,9 @@ export function messagePreview(message: ChatMessage): string {
     case "gift":
       return "[礼物]";
     case "markdown":
-      // 与 Web 端一致：摘要剥掉 markdown 标记只留纯文本，空内容回退为 [通知]。
-      return message.text.replace(/[*_~`#>]+/g, "").trim() || "[通知]";
+      // 正文与摘要共用行内解析，审核通知中的加粗、下划线标签不应出现在预览中。
+      return parseMarkdownInline(message.text).map((inline) => inline.text).join("")
+        .replace(/[*_~`#>]+/g, "").trim() || "[通知]";
     case "text":
       return message.text;
   }

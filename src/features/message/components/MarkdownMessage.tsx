@@ -17,6 +17,10 @@ function InlineRuns({ inlines, style }: { inlines: MarkdownInline[]; style?: Sty
             inline.bold && styles.bold,
             inline.italic && styles.italic,
             inline.strike && styles.strike,
+            inline.underline && {
+              textDecorationLine: inline.strike ? "underline line-through" : "underline",
+              textDecorationStyle: inline.underlineStyle ?? "solid",
+            },
             inline.code && styles.code,
           ]}
         >
