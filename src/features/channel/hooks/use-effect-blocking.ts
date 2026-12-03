@@ -25,10 +25,10 @@ export function useEffectBlocking(active: boolean) {
     mutationFn: async (change: Change) => {
       await client.cancelQueries({ queryKey: ["channel-effect-blocking", change.userId, change.token] });
       if (change.item === "all") {
-        await setEffectBlocking(change.token, change.value);
+        await setEffectBlocking(change.token, !change.value);
         return fetchEffectBlocking(change.token);
       }
-      return setEffectBlockingItem(change.token, change.item, !change.value);
+      return setEffectBlockingItem(change.token, change.item, change.value);
     },
     onSuccess: (settings, change) => {
       if (useAuthStore.getState().accessToken === change.token && useAuthStore.getState().user?.id === change.userId) {

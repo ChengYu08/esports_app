@@ -2,7 +2,7 @@ import { useAuthStore } from "@esports/auth";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearAuthSession } from "@/features/auth/session-persistence";
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   fetchGradeBenefits,
@@ -38,8 +38,7 @@ function defaultSelectedId(info: MemberInfo): string {
  * - getMemberInfo 后默认选中当前等级（当前为目录首级白银时默认选中下一级）；
  * - visibleGrades = grades.slice(1)：白银仅作等级计算基准，页面不展示；
  * - 选中 ≤ 当前：拉该等级 benefits，进度按 targetGrade（选中=当前时为下一级）请求；
- * - 选中 > 当前（锁定）：并发拉当前 + 选中及其后全部等级 benefits，
- *   经 groupLockedBenefits 分组出「选中等级可解锁新权益 / 更高等级可解锁」；
+ * - 选中 > 当前（锁定）：展示所选等级全部权益，并列出更高等级新增权益；
  * - MEMBER_NOT_INITIALIZED → needsRelogin，引导重新登录建档。
  * 各处的权益请求共用 memberBenefitsQueryKey 缓存，同一等级只请求一次。
  */
@@ -136,33 +135,63 @@ export function useMemberPage(): {
   // 下一等级：当前浏览等级的后一级
   const nextGrade = selectedIndex >= 0 ? (grades[selectedIndex + 1] ?? null) : null;
 
-  const fetchBenefitsCached = (gradeId: string) =>
+  const fetchBenefitsCached = useCallback((gradeId: string) =>
     queryClient.fetchQuery({
       queryKey: memberBenefitsQueryKey(userId, gradeId),
       queryFn: ({ signal }) => fetchGradeBenefits(gradeId, token ?? undefined, signal),
       staleTime: STALE_TIME,
-    });
+    }), [queryClient, userId, token]);
+
+  const loadBenefits = useCallback(async (index: number): Promise<MemberBenefits> => {
+    const gradeId = memberId(grades[index].id);
+    if (index <= currentIndex) {
+      return fetchBenefitsCached(gradeId);
+    }
+    const [currentBenefits, ...futureBenefits] = await Promise.all([
+      fetchBenefitsCached(memberId(grades[currentIndex].id)),
+      ...grades.slice(index).map((grade) => fetchBenefitsCached(memberId(grade.id))),
+    ]);
+    const grouped = groupLockedBenefits(currentBenefits, futureBenefits, index);
+    return { gradeBenefits: futureBenefits[0].gradeBenefits, otherBenefits: grouped.otherBenefits };
+  }, [grades, currentIndex, fetchBenefitsCached]);
+
+  useEffect(() => {
+    if (!hasAuth || selectedIndex < 0 || currentIndex < 0) {
+      return;
+    }
+    for (let index = Math.max(1, selectedIndex - 2); index <= Math.min(grades.length - 1, selectedIndex + 2); index += 1) {
+      if (index === selectedIndex) {
+        continue;
+      }
+      const gradeId = memberId(grades[index].id);
+      queryClient.prefetchQuery({
+        queryKey: ["member-page-benefits-v2", userId, gradeId, currentGradeKey],
+        queryFn: () => loadBenefits(index),
+        staleTime: STALE_TIME,
+      });
+      if (index <= currentIndex) {
+        const target = index === currentIndex ? grades[index + 1] : grades[index];
+        if (target) {
+          queryClient.prefetchQuery({
+            queryKey: ["member-grade-progress", userId, String(target.id)],
+            queryFn: ({ signal }) => fetchGradeProgress(String(target.id), token ?? undefined, signal),
+            staleTime: STALE_TIME,
+          });
+        }
+      }
+    }
+  }, [hasAuth, selectedIndex, currentIndex, grades, queryClient, userId, currentGradeKey, loadBenefits, token]);
 
   const benefitsQuery = useQuery({
     // 聚合结果与「当前等级」相关（锁定分组的参照），当前等级变化时一并失效
-    queryKey: ["member-page-benefits", userId, selectedId, currentGradeKey],
+    queryKey: ["member-page-benefits-v2", userId, selectedId, currentGradeKey],
     queryFn: async (): Promise<MemberBenefits> => {
       if (!selectedId) {
         throw new Error("未选择会员等级");
       }
-      // 选中为已拥有等级：只拉该等级权益（同 PC 端 getBenefits(gradeId)）
-      if (!selectedIsLocked) {
-        return fetchBenefitsCached(selectedId);
-      }
-      // 锁定等级：并发拉当前 + 选中及其后全部等级，分组出新增权益（同 PC 端 loadSelection）
-      const futureGrades = grades.slice(selectedIndex);
-      const [currentBenefits, ...futureBenefits] = await Promise.all([
-        fetchBenefitsCached(memberId(grades[currentIndex].id)),
-        ...futureGrades.map((grade) => fetchBenefitsCached(memberId(grade.id))),
-      ]);
-      return groupLockedBenefits(currentBenefits, futureBenefits, selectedIndex);
+      return loadBenefits(selectedIndex);
     },
-    enabled: hasAuth && Boolean(info) && Boolean(selectedId) && selectedIndex >= 0,
+    enabled: hasAuth && Boolean(info) && Boolean(selectedId) && selectedIndex >= 0 && currentIndex >= 0,
     staleTime: STALE_TIME,
     retry: 1,
   });

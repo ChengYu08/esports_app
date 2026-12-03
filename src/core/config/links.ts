@@ -28,4 +28,5 @@ export const APP_LINKS = {
   accountCancellation: `${protocolBaseUrl}/public/protocols?code=${protocolCode("user_cancellation")}`,
   // 盼之电竞社区公约（发视频页协议勾选链接）
   communityAgreement: `${protocolBaseUrl}/public/protocols?code=${protocolCode("community_agreement")}`,
+  memberGradeRules: `${protocolBaseUrl}/public/protocols?code=member_grade_rules`,
 } as const;

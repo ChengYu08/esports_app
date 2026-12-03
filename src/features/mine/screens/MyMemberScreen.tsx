@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useWindowDimensions } from "react-native";
+import Animated, { FadeIn, useReducedMotion } from "react-native-reanimated";
 
 import type { MemberBenefitItem } from "../member-benefits";
 import { formatMemberPoints, memberProgressPercent } from "../member-benefits";
@@ -33,6 +34,8 @@ import {
 } from "../components/member-page-theme";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import { getDDinProStyle } from "@/shared/theme/typography";
+import { APP_LINKS } from "@/core/config/links";
+import { openInAppWebView } from "@/shared/navigation/open-web-view";
 
 // 头部按设计稿 375 宽画布排布（坐标单位 pt），整体随屏宽等比缩放
 const DESIGN_WIDTH = 375;
@@ -299,6 +302,7 @@ function MemberHero({
 
 export default function MyMemberScreen() {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const { width: windowWidth } = useWindowDimensions();
   const [canvasWidth, setCanvasWidth] = useState(windowWidth);
   const page = useMemberPage();
@@ -391,7 +395,7 @@ export default function MyMemberScreen() {
       return renderFeedback("暂无可展示权益");
     }
     if (page.selectedIsLocked) {
-      // 锁定等级：分组标题与口径同 PC 端 benefitGroups
+      // 浏览未解锁等级时展示该等级的完整权益，均保持未解锁样式。
       return (
         <>
           <Pressable accessibilityRole="button" onPress={() => setSettingsVisible(true)} style={{ alignSelf: "flex-end", flexDirection: "row", alignItems: "center", marginHorizontal: 16, paddingVertical: 8 }}>
@@ -401,7 +405,7 @@ export default function MyMemberScreen() {
           {benefits.gradeBenefits.length > 0 ? (
             <View style={styles.sectionWrap}>
               <Text style={[styles.groupTitle, { color: theme.sectionTitleColor }]}>
-                {`${page.selectedGrade?.gradeName ?? ""}可解锁新权益`}
+                {`${page.selectedGrade?.gradeName ?? ""}权益`}
               </Text>
               <MemberBenefitGrid
                 items={benefits.gradeBenefits}
@@ -478,24 +482,26 @@ export default function MyMemberScreen() {
         <View style={styles.canvas}>
           {/* 主题背景：设计尺寸 375x475，铺满屏宽并保持比例 */}
           {themeReady ? (
-            <Image source={theme.bgImage} contentFit="fill" style={styles.bgImage} />
+            <Image source={theme.bgImage} contentFit="fill" transition={reducedMotion ? 0 : 250} style={styles.bgImage} />
           ) : null}
           {pageReady ? (
             <>
-              <MemberHero
-                theme={theme}
-                scale={scale}
-                shift={heroShift}
-                label={heroLabel}
-                copy={heroCopy}
-                hasTitleArt={resolved !== null}
-                gradeName={page.selectedGrade?.gradeName ?? ""}
-                showPrev={selectedVisibleIndex > 0}
-                showNext={selectedVisibleIndex < page.visibleGrades.length - 1}
-                onPrev={() => goOffset(-1)}
-                onNext={() => goOffset(1)}
-                onRetry={page.reloadSelection}
-              />
+              <Animated.View key={`hero-${page.selectedGrade?.id}`} entering={reducedMotion ? undefined : FadeIn.duration(250)}>
+                <MemberHero
+                  theme={theme}
+                  scale={scale}
+                  shift={heroShift}
+                  label={heroLabel}
+                  copy={heroCopy}
+                  hasTitleArt={resolved !== null}
+                  gradeName={page.selectedGrade?.gradeName ?? ""}
+                  showPrev={selectedVisibleIndex > 0}
+                  showNext={selectedVisibleIndex < page.visibleGrades.length - 1}
+                  onPrev={() => goOffset(-1)}
+                  onNext={() => goOffset(1)}
+                  onRetry={page.reloadSelection}
+                />
+              </Animated.View>
               <MemberGradeNav
                 visibleGrades={page.visibleGrades}
                 selectedIndex={selectedVisibleIndex}
@@ -504,7 +510,7 @@ export default function MyMemberScreen() {
                 width={canvasWidth}
                 onSelect={page.selectGrade}
               />
-              <View style={styles.content}>{renderBenefits()}</View>
+              <Animated.View key={`benefits-${page.selectedGrade?.id}`} entering={reducedMotion ? undefined : FadeIn.duration(250)} style={styles.content}>{renderBenefits()}</Animated.View>
             </>
           ) : (
             <View style={styles.stage}>
@@ -520,7 +526,7 @@ export default function MyMemberScreen() {
           )}
         </View>
       </ScrollView>
-      {/* 透明导航浮层：等级规则为占位入口（暂未开放，同 PC 端 disabled） */}
+      {/* 透明导航浮层 */}
       <View pointerEvents="box-none" style={styles.headerOverlay}>
         <ScreenHeader
           title="我的会员"
@@ -530,11 +536,11 @@ export default function MyMemberScreen() {
           titleStyle={{ color: navTitleColor }}
           style={{ paddingTop: insets.top, height: 44 + insets.top }}
           right={
-            <View style={styles.ruleWrap}>
+            <Pressable accessibilityRole="button" accessibilityLabel="等级规则" onPress={() => openInAppWebView(APP_LINKS.memberGradeRules, "等级规则")} style={styles.ruleWrap}>
               <Text style={[styles.ruleText, { color: themeReady ? theme.navRuleColor : "#999999" }]}>
                 等级规则
               </Text>
-            </View>
+            </Pressable>
           }
         />
       </View>

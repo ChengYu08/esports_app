@@ -982,6 +982,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
       <FlatList
         ref={listRef}
         inverted
+        contentContainerStyle={styles.chatContent}
         onScroll={onChatScroll}
         scrollEventThrottle={16}
         maintainVisibleContentPosition={readingHistory ? { minIndexForVisible: 0 } : undefined}
@@ -1233,7 +1234,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 }, centerText: { color: "#fff" }, retry: { color: "#FE1F4C" },
   seatsContainer: { maxHeight: 260, zIndex: 2 }, seatsScroll: { flexGrow: 0, maxHeight: 260 }, seatsContent: { paddingTop: 16, paddingBottom: 16 },
   // 播放区域中心对齐第一排麦位头像中心：上边距 16 + 头像容器高度 48 / 2。
-  entryEffect: { position: "absolute", top: -40, left: 0, right: 0, height: 160, alignItems: "center", justifyContent: "center", zIndex: 1 }, entryEffectPlayer: { position: "absolute", width: "100%", aspectRatio: 1 },
+  entryEffect: { position: "absolute", top: -40, left: 0, right: 0, height: 160, alignItems: "center", justifyContent: "center", zIndex: 1 }, entryEffectPlayer: { position: "absolute", width: "100%", aspectRatio: 1, alignSelf: "center" },
   entryEffectText: { color: "#FFFFFF", fontSize: 14, lineHeight: 22, textAlign: "center", paddingHorizontal: 24 }, entryEffectNickname: { color: "#FE1F4C", fontWeight: "600" },
   feed: { flex: 1 },
   giftFeedRow: { paddingVertical: 3, gap: 3 },
@@ -1241,6 +1242,8 @@ const styles = StyleSheet.create({
   giftToolIcon: { width: 20, height: 20 },
   tabs: { flexDirection: "row", paddingHorizontal: 16, gap: 24 }, tab: { height: 32, alignItems: "center" }, tabText: { fontSize: 14, lineHeight: 22, color: "rgba(255,255,255,0.6)" }, selected: { color: "#fff", fontWeight: "500" }, underline: { position: "absolute", left: 0, bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" },
   messages: { flex: 1, marginHorizontal: 16, marginTop: 12 },
+  // 倒序列表的尾部在屏幕顶部，内容不足一屏时将消息和公告贴到顶部。
+  chatContent: { flexGrow: 1, justifyContent: "flex-end" },
   // 发单通知条目容器：无背景（订单卡片自带卡片底，与消息页签的订单消息一致，不套半透明气泡），仅保留条目间距
   noticeStack: { marginBottom: 4 },
   notice: { backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 6, marginBottom: 4 }, noticeTitle: { color: "#FF943D", fontSize: 12, lineHeight: 18, fontWeight: "500" }, messageText: { color: "#fff", fontSize: 14, lineHeight: 22 },

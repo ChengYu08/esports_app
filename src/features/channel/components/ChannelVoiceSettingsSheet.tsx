@@ -34,6 +34,7 @@ import {
 } from "@/features/voice-room/voice-room-rtc";
 
 import type { EffectBlockItem, EffectBlocking } from "../api/effect-blocking.api";
+import { blockedChannelEffects } from "../effect-blocking";
 import { ChannelSheet } from "./ChannelSheet";
 import { VolumeSlider } from "./VolumeSlider";
 
@@ -262,7 +263,7 @@ export function ChannelVoiceSettingsSheet({ visible, onClose, effectSettings, ef
               <Text style={styles.effectLabel}>加载失败，点击重试</Text>
             </Pressable>
           ) : ([
-            { label: "频道特效", key: "all" },
+            { label: "屏蔽全部特效", key: "all" },
             { label: "送礼横幅滚动", key: "giftBanner" },
             { label: "礼物轨迹", key: "giftTrajectory" },
             { label: "礼物全屏动画", key: "giftAnimation" },
@@ -271,7 +272,7 @@ export function ChannelVoiceSettingsSheet({ visible, onClose, effectSettings, ef
           ] as const).map(({ label, key }, index, rows) => (
             <View key={key} style={[styles.effectRow, index === 0 ? styles.effectFirst : undefined, index === 1 ? styles.effectGroupFirst : undefined, index === rows.length - 1 ? styles.effectLast : undefined]}>
               <Text style={styles.effectLabel}>{label}</Text>
-              <VoiceSwitch dark disabled={effectLoading || (key !== "all" && !effectSettings?.enabled)} value={key === "all" ? Boolean(effectSettings?.enabled) : Boolean(effectSettings?.items[key])} onToggle={(value) => { if (!effectLoading) { onChangeEffect(key, value); } }} />
+              <VoiceSwitch dark disabled={effectLoading || (key !== "all" && !effectSettings?.enabled)} value={key === "all" ? Boolean(effectSettings?.eligible && !effectSettings.enabled) : blockedChannelEffects(effectSettings)[key]} onToggle={(value) => { if (!effectLoading) { onChangeEffect(key, value); } }} />
             </View>
           ))}
         </View>
@@ -284,7 +285,7 @@ export function ChannelVoiceSettingsSheet({ visible, onClose, effectSettings, ef
 
           <View style={styles.titleRow}>
             <Text style={styles.title}>更多设置</Text>
-            <Pressable accessibilityLabel="关闭更多设置" hitSlop={8} onPress={closeSettings} style={styles.closeButton}>
+            <Pressable accessibilityRole="button" accessibilityLabel="关闭更多设置" hitSlop={8} onPress={closeSettings} style={styles.closeButton}>
               <Dismiss24Regular color="#FFFFFF" />
             </Pressable>
           </View>
@@ -372,6 +373,7 @@ const styles = StyleSheet.create({
   },
   // 标题区白底 + 顶部圆角（设计稿 3308-141517：标题条白色、面板主体灰底 #F5F6F7），高 56 = 16 + 24 + 16
   titleRow: {
+    zIndex: 3,
     height: 56,
     justifyContent: "center",
     paddingLeft: 16,
