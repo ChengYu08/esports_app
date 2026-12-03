@@ -1,5 +1,58 @@
 export const CARD_SAMPLE_SIZE = 40;
 export const FALLBACK_CARD_PRIMARY = "#111111";
+/** 与 PC 一致：按钮底色与文字至少达到 WCAG AA 对比度 */
+export const MIN_BUTTON_CONTRAST = 4.5;
+
+function hexToRgb(hex: string) {
+  const value = Number.parseInt(hex.slice(1), 16);
+  return { r: (value >> 16) & 255, g: (value >> 8) & 255, b: value & 255 };
+}
+
+function getRelativeLuminance(hex: string) {
+  const { r, g, b } = hexToRgb(hex);
+  const linearize = (channel: number) => {
+    const srgb = channel / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b);
+}
+
+export function getContrastRatio(first: string, second: string) {
+  const firstLuminance = getRelativeLuminance(first);
+  const secondLuminance = getRelativeLuminance(second);
+  return (Math.max(firstLuminance, secondLuminance) + 0.05) / (Math.min(firstLuminance, secondLuminance) + 0.05);
+}
+
+/** 在黑/白中选取与给定色对比更强的一方。 */
+export function getContrastingColor(hex: string) {
+  const luminance = getRelativeLuminance(hex);
+  const contrastWithBlack = (luminance + 0.05) / 0.05;
+  const contrastWithWhite = 1.05 / (luminance + 0.05);
+  return contrastWithBlack >= contrastWithWhite ? "#000000" : "#FFFFFF";
+}
+
+/**
+ * 对齐 PC：无配置文字色时用采样色决定黑/白底；文字优先用采样色，
+ * 对比度不足 4.5 时强制改成与底色对比最强的黑或白。
+ */
+export function resolveCardButtonColors(options: {
+  invalid: boolean;
+  configuredTextColor: string | null;
+  sampledButtonColor?: string | null;
+}) {
+  const { invalid, configuredTextColor, sampledButtonColor } = options;
+  const textColor = configuredTextColor ?? "#FFFFFF";
+  const buttonBackground = !invalid && !configuredTextColor && sampledButtonColor
+    ? getContrastingColor(sampledButtonColor)
+    : textColor;
+  const preferredButtonText = invalid
+    ? "#000000"
+    : sampledButtonColor ?? (configuredTextColor ? getContrastingColor(configuredTextColor) : FALLBACK_CARD_PRIMARY);
+  const buttonText = getContrastRatio(buttonBackground, preferredButtonText) >= MIN_BUTTON_CONTRAST
+    ? preferredButtonText
+    : getContrastingColor(buttonBackground);
+  return { background: buttonBackground, text: buttonText };
+}
 
 /** 返回不透明像素中占比最多的颜色组，可选择调整 HSL 饱和度和明度。 */
 export function dominantCardColor(data: Uint8Array | Uint8ClampedArray, adjust = true): string | null {
