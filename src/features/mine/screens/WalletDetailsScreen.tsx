@@ -47,6 +47,7 @@ export default function WalletDetailsScreen() {
       id: `${pageIndex}:${index}:${entry.time}`,
       type,
       sourceInfo: entry.sourceInfo,
+      orderNo: entry.orderNo,
       amount: Number.isFinite(amount) ? Math.abs(amount) * (entry.direction === "EXPENSE" ? -1 : 1) : null,
       timestamp: entry.time?.replace("T", " ").slice(0, 16) || "-",
     };

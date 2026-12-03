@@ -7,7 +7,7 @@ export type WalletTransaction = {
   type: string;
   sourceInfo?: string;
   balanceAfter?: number | string | null;
-  orderId?: string;
+  orderNo?: string;
   timestamp: string;
 };
 
@@ -29,9 +29,8 @@ export function WalletTransactionCard({ entry, unit }: { entry: WalletTransactio
         <LedgerRow label="类型" value={entry.type} />
         <LedgerRow label="来源信息" value={entry.sourceInfo || "-"} />
       </View>
-      <View style={styles.divider} />
       <View style={styles.section}>
-        {entry.orderId ? <LedgerRow label="订单ID" value={entry.orderId} /> : null}
+        <LedgerRow label="订单号" value={entry.orderNo || "无"} />
         <LedgerRow label="流水时间" value={entry.timestamp} />
       </View>
     </View>
@@ -58,5 +57,4 @@ const styles = StyleSheet.create({
   unit: { fontSize: 12, lineHeight: 18 },
   positive: { color: "#FE1F4C" },
   negative: { color: "#14A357" },
-  divider: { height: 0.5, backgroundColor: "#E9E9EB" },
 });

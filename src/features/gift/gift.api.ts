@@ -334,6 +334,7 @@ type GiftWalletDetail = {
   type: string;
   typeLabel?: string;
   sourceInfo?: string;
+  orderNo?: string;
   amountChange: Numeric;
 };
 type WalletLedgerRecord = {
@@ -342,6 +343,7 @@ type WalletLedgerRecord = {
   transactionTypeDesc?: string;
   sourceDescription?: string | null;
   remark?: string | null;
+  relatedOrderNo?: string | null;
   amount?: Numeric | null;
 };
 
@@ -363,6 +365,7 @@ export async function fetchGiftWalletDetails(
       type: entry.transactionType ?? "",
       typeLabel: entry.transactionTypeDesc,
       sourceInfo: entry.sourceDescription?.trim() || entry.remark?.trim() || undefined,
+      orderNo: entry.relatedOrderNo?.trim() || undefined,
       amountChange: entry.amount ?? 0,
     })),
   };
