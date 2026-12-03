@@ -180,13 +180,13 @@ function resolveTheme(grade: MemberGrade): MemberCardTheme | null {
   );
 }
 
-/** 财富数值千分位格式化，口径同 PC 端 formatMemberPoints */
+/** 财富数值千分位格式化（App 端口径：向下取整去掉小数） */
 function formatWealth(value: string): string {
   const amount = Number(value);
   if (!Number.isFinite(amount)) {
     return value;
   }
-  return amount.toLocaleString("en-US");
+  return Math.floor(amount).toLocaleString("en-US");
 }
 
 export function MemberGradeCard() {

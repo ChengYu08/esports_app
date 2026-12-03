@@ -26,6 +26,7 @@ import { useEffect, useState } from "react";
 
 import type { MatchGame } from "@/features/match/api/match.types";
 import { MatchingCountdownText } from "@/features/match/components/MatchingCountdownText";
+import { PriorityDispatchHint } from "@/features/match/components/PriorityDispatchHint";
 
 const FOOTER_CONTENT_BOTTOM = 22;
 
@@ -59,6 +60,7 @@ type MatchingWaitingViewProps = {
   countdownSec: number;
   /** 发布页选中的游戏；无 icon 时显示名称首字 */
   game?: Pick<MatchGame, "name" | "iconUrl"> | null;
+  priorityDispatchEnabled?: boolean;
   onCancel?: () => void;
 };
 
@@ -323,6 +325,7 @@ export function MatchingWaitingView({
   countdownText,
   countdownSec,
   game,
+  priorityDispatchEnabled,
   onCancel,
 }: MatchingWaitingViewProps) {
   const insets = useSafeAreaInsets();
@@ -332,6 +335,7 @@ export function MatchingWaitingView({
     <View style={styles.root}>
       <View style={styles.main}>
         <View style={styles.textBlock}>
+          {priorityDispatchEnabled ? <PriorityDispatchHint /> : null}
           <AnimatedTitle />
           <MatchingCountdownText
             countdownText={countdownText}

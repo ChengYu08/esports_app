@@ -5,6 +5,7 @@ import { logger } from "@/core/logging/logger";
 
 import { apiAxios } from "./axios-instance";
 import { getDeviceHeaders } from "./device-headers";
+import { selectAppPropMaterials } from "./app-prop-materials";
 
 /** 显式传入优先；未传时回落当前登录态 token（有则带上，无则匿名）。 */
 function resolveRequestToken(explicit?: string): string | undefined {
@@ -147,6 +148,7 @@ async function processResponse<T>(
     await triggerRealNameRequiredIfNeed(errorPayload);
   }
   if (status < 200 || status >= 300) throw requestError;
+  selectAppPropMaterials(payload);
   return payload as T;
 }
 

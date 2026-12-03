@@ -40,6 +40,7 @@ import { MatchingGrabListView } from "@/features/match/components/MatchingGrabLi
 import { MatchingWaitingView } from "@/features/match/components/MatchingWaitingView";
 import { NoGrabLobbyDialog } from "@/features/match/components/NoGrabLobbyDialog";
 import { useQuickMatchSession } from "@/features/match/hooks/use-quick-match-session";
+import { usePriorityDispatch } from "@/features/match/hooks/use-priority-dispatch";
 import { useNoGrabLobbyGlobalStore } from "@/features/match/no-grab-lobby-global";
 import {
   fetchNoGrabReminderDelay,
@@ -146,6 +147,11 @@ export default function MatchMatchingScreen({
       }
     },
   });
+
+  const isOwnDispatch = session.detail?.publishType === "BUYER"
+    && session.detail?.buyerUserId === String(userId)
+    && session.detail?.publishSource !== "ACTIVITY";
+  const priorityDispatchEnabled = usePriorityDispatch(Boolean(focused && isOwnDispatch));
 
   const lobbyBlocked = surchargeDialog != null || raisingPrice || payVisible || cancelPromptVisible
     || session.submitting || session.orderPending;
@@ -636,6 +642,7 @@ export default function MatchMatchingScreen({
       <View style={styles.body}>
         {hasCandidates ? (
           <MatchingGrabListView
+            priorityDispatchEnabled={priorityDispatchEnabled}
             countdownText={session.countdownText}
             countdownSec={session.countdownSec}
             candidates={session.candidates}
@@ -651,6 +658,7 @@ export default function MatchMatchingScreen({
             countdownText={session.countdownText}
             countdownSec={session.countdownSec}
             game={game}
+            priorityDispatchEnabled={Boolean(priorityDispatchEnabled)}
             onCancel={openCancelPrompt}
           />
         )}

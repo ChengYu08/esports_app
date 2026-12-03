@@ -66,6 +66,8 @@ import { MinimizeIcon, ShareCircleIcon } from "../components/NavbarIcons";
 import { RoomMemberListSheet } from "../components/RoomMemberListSheet";
 import { RoomOrderNoticeCard, RoomOrderPublicNotice } from "../components/RoomOrderNoticeCard";
 import { useChannelMoveInvite } from "../hooks/use-channel-move-invite";
+import { useEffectBlocking } from "../hooks/use-effect-blocking";
+import { blockedChannelEffects } from "../effect-blocking";
 import { useChannelLobby } from "../use-channel-lobby";
 import { canViewRoomOrder } from "../room-order-visibility";
 
@@ -173,8 +175,33 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
     queryFn: ({ signal }) => fetchClubDetail(String(clubId), signal),
     enabled: Boolean(clubId),
   });
+  const effectBlocking = useEffectBlocking(isGiftVisible);
+  const blockedEffects = blockedChannelEffects(effectBlocking.settings);
   const roomShareId = windowParams ? undefined : routeParams.roomShareId;
   const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, mounts, finishMount, entryEffect, entryEffectLoaded, entryEffectFinished, entryEffectFailed, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId);
+  useEffect(() => {
+    if (blockedEffects?.entryEffect && entryEffect) {
+      entryEffectFailed(entryEffect.id);
+    }
+  }, [blockedEffects?.entryEffect, entryEffect, entryEffectFailed]);
+  const [suppressedMounts, setSuppressedMounts] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    const activeIds = new Set(mounts.map(({ id }) => id));
+    const next = new Set([...suppressedMounts].filter((id) => activeIds.has(id)));
+    if (blockedEffects?.mountAnimation) {
+      mounts.filter(({ pending }) => pending).forEach(({ id }) => next.add(id));
+    }
+    if (next.size !== suppressedMounts.size || [...next].some((id) => !suppressedMounts.has(id))) {
+      // 请求中的坐骑需要记住屏蔽状态，避免关闭屏蔽后迟到的结果再次播放。
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSuppressedMounts(next);
+    }
+    mounts.forEach(({ id, pending }) => {
+      if (!pending && (blockedEffects?.mountAnimation || suppressedMounts.has(id))) {
+        finishMount(id);
+      }
+    });
+  }, [blockedEffects?.mountAnimation, mounts, finishMount, suppressedMounts]);
   useEffect(() => {
     if (roomShareId && !busy && room && String(room.id) === roomId && displayRoomShareReceipt(roomShareId, room)) {
       router.setParams({ roomShareId: undefined });
@@ -358,7 +385,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
   const giftBlurTarget = useRef<View>(null);
   const giftOriginRef = useRef<View>(null);
   const { foreground: giftForeground, warmGift: idleGift } = useGiftPreload({ active: isGiftVisible, token: token ?? "", shopType: "ROOM", scopeKey: giftRoomKey });
-  const { bubbles: giftBubbles, receive: receiveGiftBubble, finish: finishGiftBubble } = useChannelGiftBubbles(giftRoomKey, isGiftVisible && giftForeground);
+  const { bubbles: giftBubbles, receive: receiveGiftBubble, finish: finishGiftBubble } = useChannelGiftBubbles(giftRoomKey, isGiftVisible && giftForeground && !blockedEffects?.giftBanner);
   const giftPreview = useRoomGiftPreview(isGiftVisible && giftRoomKey ? `${giftRoomKey}:${selfUserId}` : "", giftOriginRef);
   const giftButtonRef = useRef<View>(null);
   const giftSeats = useRef(new Map<string, View>());
@@ -939,7 +966,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
         <>
           <View style={styles.seatsContainer}>
             <ScrollView style={styles.seatsScroll} contentContainerStyle={styles.seatsContent}>{mic ? <ChannelSeats state={mic} members={members} speaking={speaking} musicByUser={musicByUser} onSeatPress={pressSeat} onMemberPress={(member) => setProfileMember({ ...member, avatar: member.headImage })} onAvatarRef={giftRoomKey ? registerGiftSeat : undefined} /> : error ? <Pressable onPress={retry}><Text style={styles.retry}>麦位加载失败，点击重试</Text></Pressable> : <ActivityIndicator color="#fff" />}</ScrollView>
-            {entryEffect ? <View pointerEvents="none" style={styles.entryEffect}><RNSvgaPlayer key={entryEffect.id} source={entryEffect.animationUrl} align="center" autoPlay loops={1} onLoaded={() => entryEffectLoaded(entryEffect.id)} onFinished={() => entryEffectFinished(entryEffect.id)} onError={() => entryEffectFailed(entryEffect.id)} style={styles.entryEffectPlayer} /><Text numberOfLines={1} style={styles.entryEffectText}>{entryEffect.gradeName ? `${entryEffect.gradeName}${entryEffect.gradeName.endsWith("会员") ? "" : "会员"} ` : ""}<Text style={styles.entryEffectNickname}>@{entryEffect.nickname}</Text> 进入了房间</Text></View> : null}
+            {entryEffect && !blockedEffects?.entryEffect ? <View pointerEvents="none" style={styles.entryEffect}><RNSvgaPlayer key={entryEffect.id} source={entryEffect.animationUrl} align="center" autoPlay loops={1} onLoaded={() => entryEffectLoaded(entryEffect.id)} onFinished={() => entryEffectFinished(entryEffect.id)} onError={() => entryEffectFailed(entryEffect.id)} style={styles.entryEffectPlayer} /><Text numberOfLines={1} style={styles.entryEffectText}>{entryEffect.gradeName ? `${entryEffect.gradeName}${entryEffect.gradeName.endsWith("会员") ? "" : "会员"} ` : ""}<Text style={styles.entryEffectNickname}>@{entryEffect.nickname}</Text> 进入了房间</Text></View> : null}
           </View>
           <View style={styles.tabs}>
             <Pressable onLayout={(event) => onTabLayout("chat", event)} onPress={() => { setTab("chat"); tabPagerRef.current?.setPage(0); }} style={styles.tab}><Text style={[styles.tabText, tab === "chat" && styles.selected]}>消息</Text></Pressable>
@@ -1044,7 +1071,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
             onExited={handleMembersSheetExited}
             onClose={() => setMembersSheetVisible(false)}
           />
-          <ChannelVoiceSettingsSheet visible={voiceSettingsVisible} onClose={() => setVoiceSettingsVisible(false)} />
+          <ChannelVoiceSettingsSheet visible={voiceSettingsVisible} onClose={() => setVoiceSettingsVisible(false)} effectSettings={effectBlocking.settings} effectLoading={effectBlocking.loading} effectError={effectBlocking.error} onRetryEffects={effectBlocking.retry} onChangeEffect={effectBlocking.change} />
           {giftRoomKey && isGiftVisible && giftFeedLayout ? (
             <ChannelGiftFeedEffects
               key={`gift-effects:${giftRoomKey}`}
@@ -1060,7 +1087,9 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
           {giftRoomKey && giftForeground ? (
             <RoomGiftPlayback
               entries={giftPlayback}
-              mounts={mounts}
+              mounts={blockedEffects?.mountAnimation ? [] : mounts.filter(({ id }) => !suppressedMounts.has(id))}
+              blockGiftAnimation={Boolean(blockedEffects?.giftAnimation)}
+              blockGiftTrajectory={Boolean(blockedEffects?.giftTrajectory)}
               onMountFinished={finishMount}
               previewEntries={giftPreview.entries}
               preparedGift={giftPreview.preparedGift ?? idleGift}

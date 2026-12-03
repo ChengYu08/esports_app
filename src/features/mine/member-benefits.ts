@@ -29,15 +29,13 @@ export function memberId(value: string | number): string {
   return id;
 }
 
-/** 财富千分位格式化（同 PC 端 formatMemberPoints，保留小数并去尾零） */
+/** 财富千分位格式化（App 端口径：向下取整去掉小数） */
 export function formatMemberPoints(value: string): string {
   const match = /^(\d+)(?:\.(\d+))?$/.exec(value);
   if (!match) {
     return value;
   }
-  const whole = match[1].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  const fraction = match[2]?.replace(/0+$/, "");
-  return fraction ? `${whole}.${fraction}` : whole;
+  return match[1].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
 /** 以整数计算进度百分比，避免大数浮点精度丢失（同 PC 端 memberProgressPercent），返回 0-100 */

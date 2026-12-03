@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { QuickMatchGrabItem } from "@/features/match/api/match.types";
 import { MatchLinearGradient } from "@/features/match/components/MatchLinearGradient";
 import { MatchingCountdownText } from "@/features/match/components/MatchingCountdownText";
+import { PriorityDispatchHint } from "@/features/match/components/PriorityDispatchHint";
 import { useMatchCandidateProfile } from "@/features/match/hooks/use-match-candidate-profile";
 import { calculateAge } from "@/features/mine/profile-utils";
 
@@ -47,6 +48,7 @@ type MatchingGrabListViewProps = {
   submitting: boolean;
   /** 技能类型为一陪多单时展示选人提示文案 */
   multiCompanion?: boolean;
+  priorityDispatchEnabled?: boolean;
   onSelect: (grabId: string) => void;
   onConfirm: () => void;
 };
@@ -177,6 +179,7 @@ export function MatchingGrabListView({
   selectedGrabIds,
   submitting,
   multiCompanion,
+  priorityDispatchEnabled,
   onSelect,
   onConfirm,
 }: MatchingGrabListViewProps) {
@@ -193,6 +196,7 @@ export function MatchingGrabListView({
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.textBlock}>
+          {priorityDispatchEnabled ? <PriorityDispatchHint /> : null}
           <Text style={styles.title}>选择你的陪玩大神</Text>
           <MatchingCountdownText
             countdownText={countdownText}

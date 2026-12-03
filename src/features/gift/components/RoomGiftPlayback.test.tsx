@@ -10,6 +10,7 @@ import { measureGiftPoint, RoomGiftPlayback, type RoomGiftPlaybackEntry } from "
 vi.mock("react-native", () => ({ View: "View", StyleSheet: { create: <T,>(value: T) => value } }));
 vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
 vi.mock("./GiftAnimation", () => ({ GiftAnimation: "GiftAnimation" }));
+vi.mock("./SvgaGiftAnimation", () => ({ SvgaGiftAnimation: "SvgaGiftAnimation" }));
 vi.mock("./RoomGiftFlight", () => ({ RoomGiftFlight: "Flight" }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -564,4 +565,17 @@ describe("房间送礼飞行与素材舞台", () => {
     await vi.advanceTimersByTimeAsync(100);
     await expect(result).resolves.toBeNull();
   });
+});
+
+
+it("屏蔽礼物动画与轨迹后仍完成订单，不阻塞队列", async () => {
+  const item = entry("blocked", { gift: { giftId: "42", name: "玫瑰", price: 50, iconUrl: "gift.png", mobileAnimationUrl: "gift.svga" } });
+  await act(async () => {
+    renderer = create(<RoomGiftPlayback entries={[item]} blockGiftAnimation blockGiftTrajectory scene="channel-room"
+      viewport={{ top: 40, height: 500 }} senderId="52" getSeat={getSeat} micRecipientIds={micIds}
+      giftButtonRef={giftButtonRef} panelVisible onFinished={onFinished} />, { createNodeMock: () => measuredView(10, 20, 390, 780) });
+  });
+  expect(renderer!.root.findAllByType(Stage)).toHaveLength(0);
+  expect(renderer!.root.findAllByType(Flight)).toHaveLength(0);
+  expect(onFinished).toHaveBeenCalledWith("blocked");
 });

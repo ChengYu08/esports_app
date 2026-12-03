@@ -29,6 +29,8 @@ export function measureGiftPoint(view: View | null, center = true): Promise<Gift
 
 type Props = {
   entries: RoomGiftPlaybackEntry[];
+  blockGiftAnimation?: boolean;
+  blockGiftTrajectory?: boolean;
   mounts?: ChannelMount[];
   onMountFinished?: (id: string) => void;
   previewEntries?: RoomGiftPlaybackEntry[];
@@ -63,13 +65,13 @@ function rememberRound(previous: ReadonlyMap<string, number>, id: string, index:
 
 /** 每笔订单只挂载当前一轮，上一轮的素材与弹道均结束后才播放下一个礼物。 */
 export function RoomGiftPlayback(props: Props) {
-  const { entries, previewEntries, previewedIds, previewedEffectIds, onPreviewStarted, onPreviewEffectFinished, onPreviewFinished, onFinished } = props;
+  const { entries, previewEntries, previewedIds, previewedEffectIds, onPreviewStarted, onPreviewEffectFinished, onPreviewFinished, onFinished, blockGiftAnimation } = props;
   const [rounds, setRounds] = useState<ReadonlyMap<string, number>>(() => new Map());
   const completed = useRef<ReadonlyMap<string, number>>(new Map());
   const flown = useRef<ReadonlyMap<string, number>>(new Map());
   const playback = useMemo(() => {
     const toRound = (entry: RoomGiftPlaybackEntry, preview: boolean): GiftRound => {
-      const { order } = entry;
+      const order = blockGiftAnimation ? { ...entry.order, gift: { ...entry.order.gift, mobileAnimationUrl: undefined } } : entry.order;
       const index = rounds.get(order.id) ?? 0;
       const count = Number.isSafeInteger(order.quantity) && order.quantity > 0 ? Math.min(order.quantity, MAX_GIFT_QUANTITY) : 1;
       return {
@@ -88,7 +90,7 @@ export function RoomGiftPlayback(props: Props) {
       previews: previews.map(({ entry }) => entry), entries: confirmed.map(({ entry }) => entry),
       previewedIds: mapIds(previewedIds), previewedEffectIds: mapIds(previewedEffectIds),
     };
-  }, [entries, previewEntries, previewedEffectIds, previewedIds, rounds]);
+  }, [blockGiftAnimation, entries, previewEntries, previewedEffectIds, previewedIds, rounds]);
 
   const finishRound = useCallback((id: string) => {
     const round = playback.byId.get(id);
@@ -137,7 +139,7 @@ export function RoomGiftPlayback(props: Props) {
   />;
 }
 
-function RoomGiftPlaybackRound({ entries, mounts, onMountFinished, previewEntries, preparedGift, previewedIds, previewedEffectIds, onPreviewStarted, onPreviewEffectFinished, onPreviewFinished, scene, viewport, onFinished, ...props }: Props) {
+function RoomGiftPlaybackRound({ entries, mounts, onMountFinished, previewEntries, preparedGift, previewedIds, previewedEffectIds, onPreviewStarted, onPreviewEffectFinished, onPreviewFinished, scene, viewport, onFinished, blockGiftAnimation, blockGiftTrajectory, ...props }: Props) {
   const [finishedEffects, setFinishedEffects] = useState<ReadonlySet<string>>(() => new Set());
   const [effectPlayback, setEffectPlayback] = useState<{ id: string; started: boolean }>();
   const effectQueue = [...(previewEntries ?? []), ...entries].filter(({ order }) => (
@@ -152,7 +154,7 @@ function RoomGiftPlaybackRound({ entries, mounts, onMountFinished, previewEntrie
   const mount = selectedMount ?? (!selectedGift && nextIsMount ? nextMount : undefined);
   const playing = selectedGift ?? (!mount ? nextGift : undefined);
   const playingId = mount?.id ?? playing?.id;
-  const currentGift = playing?.gift ?? (!mount ? preparedGift : undefined);
+  const currentGift = playing?.gift ?? (!mount && !blockGiftAnimation ? preparedGift : undefined);
   const stageGift = currentGift ? { ...currentGift, iconUrl: currentGift.iconUrl || currentGift.staticResourceUrl,
     id: playing?.id ?? `prepare:${currentGift.giftId}` } : undefined;
   if (playingId !== effectPlayback?.id) {
@@ -202,7 +204,7 @@ function RoomGiftPlaybackRound({ entries, mounts, onMountFinished, previewEntrie
       {onPreviewFinished ? previewEntries?.map((entry) => (
         <GiftFlightLayer
           key={`preview:${entry.order.id}`} entry={entry} effectFinished={effectFinished(entry.order)}
-          waitForEffect={waitForEffect(entry.order)} onStarted={onPreviewStarted} onFinished={onPreviewFinished} {...props}
+          waitForEffect={waitForEffect(entry.order)} skipFlight={blockGiftTrajectory} onStarted={onPreviewStarted} onFinished={onPreviewFinished} {...props}
         />
       )) : null}
       {entries.map((entry) => (
@@ -211,7 +213,7 @@ function RoomGiftPlaybackRound({ entries, mounts, onMountFinished, previewEntrie
           entry={entry}
           effectFinished={effectFinished(entry.order)}
           waitForEffect={waitForEffect(entry.order)}
-          skipFlight={previewedIds?.has(entry.order.id)}
+          skipFlight={blockGiftTrajectory || previewedIds?.has(entry.order.id)}
           waitForPreview={previewEntries?.some(({ order }) => order.id === entry.order.id)}
           onStarted={onPreviewStarted}
           onFinished={finishGift}
