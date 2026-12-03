@@ -18,7 +18,7 @@ vi.mock("@/features/gift/gift.api", () => ({
   GIFT_WALLET_QUERY: ["gift", "wallet"],
 }));
 vi.mock("@/features/gift/use-gift-wallet", () => ({
-  useGiftWallet: () => ({ data: { diamondBalance: 100, bambooBalance: 34.65, availableBamboo: 0 } }),
+  useGiftWallet: () => ({ data: { diamondBalance: 100, bambooBalance: 34.65, availableBamboo: 0, pendingBamboo: 34.65 } }),
 }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries }) }));
 vi.mock("@esports/auth", () => ({
@@ -111,10 +111,11 @@ it.each(["android", "ios"])("%s 仅显示外接键盘工具栏时保持弹窗居
   expect(exchange).not.toHaveBeenCalled();
 });
 
-it("钱包卡片与兑换弹窗均显示已结算余额，不包含待结算竹子", async () => {
+it("钱包分别展示已结算和待结算竹子，兑换额度仅使用已结算余额", async () => {
   await act(async () => { renderer = create(<MyDiamondsScreen />); });
   const card = renderer.root.findAllByType(host("WalletBalanceCard")).find((node) => node.props.currency === "bamboo")!;
   expect(card.props.balance).toBe(0);
+  expect(card.props.pendingBalance).toBe(34.65);
   await act(async () => { card.props.onAction(); });
   expect(renderer.root.findByType(WalletExchangeDialog).props.balance).toBe(0);
 });

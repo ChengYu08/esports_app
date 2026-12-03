@@ -17,7 +17,7 @@ vi.mock("react-native", () => ({
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let renderer: ReactTestRenderer;
-afterEach(async () => { await act(async () => renderer?.unmount()); });
+afterEach(async () => { await act(async () => renderer?.unmount()); vi.unstubAllGlobals(); });
 const Svga = "Svga" as ElementType;
 const gift = { id: "first", mobileAnimationUrl: "https://example.test/gift.svga" };
 
@@ -31,18 +31,26 @@ it.each([
   { scene: "channel-room", size: "LARGE" },
   { scene: "channel-room", size: "MEDIUM" },
   { scene: "channel-room", size: "SMALL" },
-] as const)("$scene 的 $size 等比适配完整素材，不铺满裁剪", async ({ scene, size }) => {
+] as const)("$scene 的 $size 等比放大铺满指定占比区域", async ({ scene, size }) => {
   await act(async () => { renderer = create(<GiftAnimation scene={scene} gift={{ ...gift, animationSize: size }} onFinished={vi.fn()} />); });
-  expect(renderer.root.findByType(Svga).props.fillViewport).toBe(false);
+  expect(renderer.root.findByType(Svga).props.fillViewport).toBe(true);
+  expect(renderer.root.findByType(Svga).props.edgeFadePercent).toBe(size === "LARGE" ? 5 : 25);
+  expect(renderer.root.findByType(Svga).props.horizontalEdgeFadePercent).toBe(size === "LARGE" ? 0 : 25);
+  expect(renderer.root.findByType(Svga).props.contentScale).toBe(size === "LARGE" ? 1.1 : 1);
   const stage = Object.assign({}, ...renderer.root.findAllByType("View" as ElementType)[0].props.style);
   expect(stage.alignItems).toBe("center");
   expect(stage.justifyContent).toBe(scene === "voice-room" ? "center" : "flex-start");
+  const viewport = Object.assign({}, ...renderer.root.findAllByType("View" as ElementType)[1].props.style);
+  const percent = { LARGE: "100%", MEDIUM: "75%", SMALL: "45%" }[size];
+  expect(viewport).toMatchObject({ width: percent, height: percent });
+  expect(viewport.maxWidth).toBeUndefined();
+  expect(viewport.maxHeight).toBeUndefined();
 });
 
 it.each([
   { size: "LARGE", width: 375, height: 636 },
-  { size: "MEDIUM", width: 285, height: 484 },
-  { size: "SMALL", width: 193, height: 326 },
+  { size: "MEDIUM", width: 281.25, height: 477 },
+  { size: "SMALL", width: 168.75, height: 286.2 },
 ] as const)("频道房 $size 保持 $width×$height 区域，顶部对齐并水平居中", async ({ size, width, height }) => {
   await act(async () => { renderer = create(<GiftAnimation scene="channel-room" gift={{ ...gift, animationSize: size }} onFinished={vi.fn()} />); });
   const views = renderer.root.findAllByType("View" as ElementType);
@@ -52,30 +60,53 @@ it.each([
   expect(parseFloat(viewport.height) * 636 / 100).toBeCloseTo(height, 5);
   expect(viewport.maxWidth).toBeUndefined();
   expect(viewport.maxHeight).toBeUndefined();
-  expect(renderer.root.findByType(Svga).props.fillViewport).toBe(false);
+  expect(renderer.root.findByType(Svga).props.fillViewport).toBe(true);
 });
 
 it("频道房切换礼物规格只调整画布，复用当前播放器与播放批次", async () => {
   const props = { scene: "channel-room" as const, playbackId: "channel-order:0", onFinished: vi.fn() };
   await act(async () => { renderer = create(<GiftAnimation {...props} gift={{ ...gift, animationSize: "LARGE" }} />); });
   const player = renderer.root.findByType(Svga);
+  expect(player.props.fillViewport).toBe(true);
+  expect(player.props.edgeFadePercent).toBe(5);
+  expect(player.props.horizontalEdgeFadePercent).toBe(0);
+  expect(player.props.contentScale).toBe(1.1);
   await act(async () => { renderer.update(<GiftAnimation {...props} gift={{ ...gift, animationSize: "SMALL" }} />); });
   expect(renderer.root.findByType(Svga)).toBe(player);
   expect(player.props.playbackId).toBe("channel-order:0");
-  expect(player.props.fillViewport).toBe(false);
+  expect(player.props.fillViewport).toBe(true);
+  expect(player.props.edgeFadePercent).toBe(25);
+  expect(player.props.horizontalEdgeFadePercent).toBe(25);
+  expect(player.props.contentScale).toBe(1);
   expect(props.onFinished).not.toHaveBeenCalled();
 });
 
 it.each([
-  { size: "SMALL", percent: "51.5%" },
-  { size: "MEDIUM", percent: "76%" },
-  { size: "LARGE", percent: "100%" },
-] as const)("私聊 $size 保留 $percent 画布，顶部对齐且完整展示素材", async ({ size, percent }) => {
+  { size: "SMALL", width: 168.75, height: 286.2 },
+  { size: "MEDIUM", width: 281.25, height: 477 },
+  { size: "LARGE", width: 375, height: 636 },
+] as const)("私聊 $size 按比例展示 $width×$height 区域，顶部对齐且等比适配素材", async ({ size, width, height }) => {
   await act(async () => { renderer = create(<GiftAnimation gift={{ ...gift, animationSize: size }} onFinished={vi.fn()} />); });
   const views = renderer.root.findAllByType("View" as ElementType);
   expect(Object.assign({}, ...views[0].props.style)).toMatchObject({ alignItems: "center", justifyContent: "flex-start", overflow: "hidden" });
-  expect(views[1].props.style).toContainEqual({ width: percent, height: percent });
-  expect(renderer.root.findByType(Svga).props.fillViewport).toBe(false);
+  const viewport = Object.assign({}, ...views[1].props.style);
+  expect(parseFloat(viewport.width) * 375 / 100).toBeCloseTo(width, 5);
+  expect(parseFloat(viewport.height) * 636 / 100).toBeCloseTo(height, 5);
+  expect(viewport.maxWidth).toBeUndefined();
+  expect(viewport.maxHeight).toBeUndefined();
+  expect(renderer.root.findByType(Svga).props.fillViewport).toBe(true);
+});
+
+it.each([true, false])("开发模式 %s 时均不显示调试边框，预热不触发赠送或播放", async (development) => {
+  vi.stubGlobal("__DEV__", development);
+  const finished = vi.fn();
+  await act(async () => { renderer = create(<GiftAnimation gift={{ ...gift, animationSize: "LARGE" }} active={false} onFinished={finished} />); });
+  const labels = renderer.root.findAllByProps({ testID: "gift-debug-label" });
+  expect(labels).toHaveLength(0);
+  expect(renderer.root.findAllByProps({ testID: "gift-debug-stage-border" })).toHaveLength(0);
+  expect(renderer.root.findAllByProps({ testID: "gift-debug-viewport-border" })).toHaveLength(0);
+  expect(renderer.root.findByType(Svga).props.active).toBe(false);
+  expect(finished).not.toHaveBeenCalled();
 });
 
 it("同地址的私聊新订单复用播放器，避免每次重新解析大素材", async () => {

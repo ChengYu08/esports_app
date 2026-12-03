@@ -734,10 +734,10 @@ it("已配置的 SVGA 下载失败时仍有轻动效兜底", async () => {
 });
 
 it.each([
-  ["LARGE", "100%"],
-  ["MEDIUM", "76%"],
-  ["SMALL", "51.5%"],
-] as const)("私聊礼物规格 %s 使用居中的 %s 热区", async (animationSize, region) => {
+  ["LARGE", 375, 636],
+  ["MEDIUM", 281.25, 477],
+  ["SMALL", 168.75, 286.2],
+] as const)("私聊礼物规格 %s 使用水平居中的 %s×%s 区域", async (animationSize, width, height) => {
   const { GiftAnimation } = await import("./GiftAnimation");
   const iconUrl = "https://example.test/gift.png";
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("下载失败")));
@@ -746,19 +746,21 @@ it.each([
   const viewport = renderer!.root.findAllByType("View" as unknown as ElementType).find(({ props }) => (
     props.pointerEvents === "none" && Array.isArray(props.style)
   ));
-  expect(viewport?.props.style).toContainEqual({ width: region, height: region });
+  const region = viewport?.props.style.at(-1);
+  expect(parseFloat(region.width) * 375 / 100).toBeCloseTo(width, 5);
+  expect(parseFloat(region.height) * 636 / 100).toBeCloseTo(height, 5);
   expect(viewport?.props.pointerEvents).toBe("none");
   expect(image.props.contentFit).toBe("contain");
 });
 
 it.each([
-  { scene: "voice-room", size: "MEDIUM", width: "82%", height: "76%", maxWidth: 288 },
-  { scene: "voice-room", size: "LARGE", width: "100%", height: "100%", maxWidth: undefined },
-  { scene: "voice-room", size: "SMALL", width: "56%", height: "48%", maxWidth: 176 },
-  { scene: "channel-room", size: "MEDIUM", width: "76%", height: `${484 / 636 * 100}%`, maxWidth: undefined },
-  { scene: "channel-room", size: "LARGE", width: "100%", height: "100%", maxWidth: undefined },
-  { scene: "private-chat", size: "MEDIUM", width: "76%", height: "76%", maxWidth: undefined },
-] as const)("$scene 的 $size 素材失败后，兜底图片及缺图图标继承规格画布", async ({ scene, size, width, height, maxWidth }) => {
+  { scene: "voice-room", size: "MEDIUM", width: "75%", height: "75%" },
+  { scene: "voice-room", size: "LARGE", width: "100%", height: "100%" },
+  { scene: "voice-room", size: "SMALL", width: "45%", height: "45%" },
+  { scene: "channel-room", size: "MEDIUM", width: "75%", height: "75%" },
+  { scene: "channel-room", size: "LARGE", width: "100%", height: "100%" },
+  { scene: "private-chat", size: "MEDIUM", width: "75%", height: "75%" },
+] as const)("$scene 的 $size 素材失败后，兜底图片及缺图图标继承规格画布", async ({ scene, size, width, height }) => {
   vi.useFakeTimers();
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("动效地址不可用")));
   const { GiftAnimation } = await import("./GiftAnimation");
@@ -774,7 +776,8 @@ it.each([
     props.pointerEvents === "none" && Array.isArray(props.style)
   ));
   expect(viewport?.props.style.at(-1)).toMatchObject({ width, height });
-  expect(viewport?.props.style.at(-1).maxWidth).toBe(maxWidth);
+  expect(viewport?.props.style.at(-1).maxWidth).toBeUndefined();
+  expect(viewport?.props.style.at(-1).maxHeight).toBeUndefined();
   expect(image.props.style).toEqual({ width: "100%", height: "100%" });
   expect(image.parent?.props.style).toContainEqual(expect.objectContaining({ width: "100%", height: "100%" }));
   expect(image.props.contentFit).toBe("contain");

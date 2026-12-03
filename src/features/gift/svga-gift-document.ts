@@ -14,9 +14,10 @@ export function createSvgaGiftDocument(data: string, sourceType: "base64" | "fil
   <style>
     html, body, #stage { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
     #stage {
-      --gift-edge-mask: linear-gradient(to right, transparent 0%, white 25%, white 75%, transparent 100%),
-        linear-gradient(to bottom, transparent 0%, white 25%, white 75%, transparent 100%);
-      --gift-mask-size: min(100vw, calc(100vh * var(--gift-aspect))) min(100vh, calc(100vw / var(--gift-aspect)));
+      /* 素材等比铺满后，沿实际可见区域四边渐隐，避免超出部分被裁切时形成硬边。 */
+      --gift-horizontal-mask: linear-gradient(to right, transparent 0%, white 25%, white 75%, transparent 100%);
+      --gift-vertical-mask: linear-gradient(to bottom, transparent 0%, white 25%, white 75%, transparent 100%);
+      --gift-edge-mask: var(--gift-horizontal-mask), var(--gift-vertical-mask);
       -webkit-mask-image: var(--gift-edge-mask);
       mask-image: var(--gift-edge-mask);
       -webkit-mask-composite: source-in;
@@ -25,18 +26,20 @@ export function createSvgaGiftDocument(data: string, sourceType: "base64" | "fil
       mask-position: center;
       -webkit-mask-repeat: no-repeat;
       mask-repeat: no-repeat;
-      -webkit-mask-size: var(--gift-mask-size, 100% 100%);
-      mask-size: var(--gift-mask-size, 100% 100%);
+      -webkit-mask-size: 100% 100%;
+      mask-size: 100% 100%;
     }
-    #stage.gift-fill {
-      --gift-mask-size: 100% 100%;
-      --gift-edge-mask: linear-gradient(to right, transparent 0%, white 6%, white 94%, transparent 100%),
-        linear-gradient(to bottom, transparent 0%, white 6%, white 94%, transparent 100%);
+    /* 只放大素材内容，底部对齐向上扩展；渐隐仍按外层舞台计算。 */
+    #content {
+      position: relative;
+      width: 100%; height: 100%;
+      transform: scale(var(--gift-content-scale, 1));
+      transform-origin: center bottom;
     }
   </style>
 </head>
 <body>
-  <div id="stage"></div>
+  <div id="stage"><div id="content"></div></div>
   <script>${zip.source}</script>
   <script>${player.source}</script>
   <script>
@@ -74,7 +77,7 @@ export function createSvgaGiftDocument(data: string, sourceType: "base64" | "fil
         report('invalid');
       });
       window.addEventListener?.('error', () => report('invalid'));
-      const player = new SVGA.Player('#stage');
+      const player = new SVGA.Player('#content');
       player.loops = 1;
       player.setContentMode('AspectFit');
       // 2.3.2 原准备器只识别一种 JPEG 文件头，且图片失败没有出口。
@@ -215,12 +218,6 @@ export function createSvgaGiftDocument(data: string, sourceType: "base64" | "fil
         }
       });
       new SVGA.Parser().load(${JSON.stringify(source).replace(/</g, "\\u003c")}, (video) => {
-        // 遮罩跟随等比适配后的素材边界，竖版素材两侧留白不参与渐隐。
-        const { width, height } = video.videoSize || {};
-        const aspect = width / height;
-        if (Number.isFinite(aspect) && aspect > 0) {
-          document.getElementById('stage').style.setProperty('--gift-aspect', String(aspect));
-        }
         sourceFps = Number.isFinite(video.FPS) && video.FPS > 0 ? video.FPS : 20;
         // SVGA 播放时钟用总帧数与 FPS 计算时长。加速时保留原帧序和音轨偏移。
         const playbackFps = Number.isFinite(video.frames)
@@ -243,9 +240,19 @@ export function createSvgaGiftDocument(data: string, sourceType: "base64" | "fil
         player.clear();
         // 选礼阶段只解析素材；实际赠送通过批次 ID 启动，连送复用同一个播放器。
         window.__giftPlayback = {
-          setPresentation(fillViewport) {
-            // 频道房及私聊中、大规格铺满各自画布，保留比例并居中裁切。
-            document.getElementById('stage').classList.toggle('gift-fill', Boolean(fillViewport));
+          setPresentation(fillViewport, edgeFadePercent = 25, horizontalEdgeFadePercent = edgeFadePercent, contentScale = 1) {
+            // 业务侧按目标区域等比放大铺满；四边渐隐覆盖可见区域，保留素材原有透明度。
+            // 横纵方向独立设置，大礼物只在上下渐隐，左右保留素材原有透明度。
+            const verticalFade = Number.isFinite(edgeFadePercent) ? Math.max(0, Math.min(50, edgeFadePercent)) : 25;
+            const horizontalFade = Number.isFinite(horizontalEdgeFadePercent) ? Math.max(0, Math.min(50, horizontalEdgeFadePercent)) : verticalFade;
+            const edgeMask = (direction, fade) => fade > 0
+              ? 'linear-gradient(to ' + direction + ', transparent 0%, white ' + fade + '%, white ' + (100 - fade) + '%, transparent 100%)'
+              : 'linear-gradient(white, white)';
+            const stage = document.getElementById('stage');
+            const scale = Number.isFinite(contentScale) ? Math.max(1, Math.min(2, contentScale)) : 1;
+            stage.style.setProperty('--gift-content-scale', String(scale));
+            stage.style.setProperty('--gift-horizontal-mask', edgeMask('right', horizontalFade));
+            stage.style.setProperty('--gift-vertical-mask', edgeMask('bottom', verticalFade));
             player.setContentMode(fillViewport ? 'AspectFill' : 'AspectFit');
           },
           play(id) {
