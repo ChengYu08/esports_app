@@ -1,3 +1,4 @@
+import { UserNickname } from "@/features/auth/UserNickname";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
@@ -148,7 +149,7 @@ function HighlightCard<T extends HomeHighlightClub | HomeHighlightPerson>({ imag
           return <Pressable key={slot} disabled={!item} onPress={() => item && onSelect(item)} style={[styles.person, { left: `${[7.77, 38.85, 69.52][slot]}%` }]}
             accessibilityRole={item ? "button" : undefined} accessibilityLabel={item ? `查看${item.name}` : "暂无推荐"}>
             <Avatar uri={item?.avatar ?? ""} name={item?.name ?? ""} person={persons} userId={persons ? item?.id : undefined} />
-            <Text numberOfLines={1} style={[styles.personName, { marginTop: 5 * scale, fontSize: 10 * scale, lineHeight: 14 * scale }]}>{displayName}</Text>
+            <UserNickname userId={persons ? item?.id : undefined} numberOfLines={1} style={[styles.personName, { marginTop: 5 * scale, fontSize: 10 * scale, lineHeight: 14 * scale }]}>{displayName}</UserNickname>
           </Pressable>;
         })}
       </View>

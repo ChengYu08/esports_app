@@ -55,7 +55,7 @@ export default function RankingScreen({
   const [filters, setFilters] = useState(initialFilters);
   const [rulesVisible, setRulesVisible] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const { top, games, myRank, lastWeek, user, isAuthenticated } = useRankingData(
+  const { top, games, myRank, lastWeek, user, isAuthenticated, ownProfile } = useRankingData(
     filters,
     active && focused,
   );
@@ -283,6 +283,7 @@ export default function RankingScreen({
         >
           <MyRankingCard
             rank={visibleMyRank}
+            wealthInvisible={filters.boardCode === "GOD" && ownProfile.data?.wealthInvisible === true}
             board={filters.boardCode}
             avatar={user?.headImage}
             nickname={user?.nickname}

@@ -55,6 +55,7 @@ export type ClientOssSts = {
 
 export type ClientImToken = { token: string };
 export type ClientUserProfile = {
+  wealthInvisible?: boolean;
   id: string;
   nickname: string;
   headImage: string;

@@ -1,3 +1,4 @@
+import { UserNickname } from "@/features/auth/UserNickname";
 import { useAuthStore } from "@esports/auth";
 import { getDDinProStyle, SYSTEM_FONT } from "@/shared/theme/typography";
 import { StyleSheet, Text, View } from "react-native";
@@ -10,11 +11,13 @@ export function MyRankingCard({
   board,
   avatar,
   nickname,
+  wealthInvisible = false,
 }: {
   rank: MyRanking;
   board: RankingBoard;
   avatar?: string;
   nickname?: string;
+  wealthInvisible?: boolean;
 }) {
   const userId = useAuthStore((state) => state.user?.id);
   return (
@@ -29,9 +32,10 @@ export function MyRankingCard({
       </View>
       <View style={styles.identity}>
         <RankingAvatar userId={userId} uri={avatar} size={32} />
-        <Text numberOfLines={1} style={styles.nickname}>
+        <UserNickname userId={userId} numberOfLines={1} style={styles.nickname}>
           {nickname || "我"}
-        </Text>
+        </UserNickname>
+        {wealthInvisible ? <Text numberOfLines={1} style={styles.privacyTag}>财富隐身权益开启中</Text> : null}
       </View>
       <Text
         numberOfLines={1}
@@ -101,6 +105,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: "#0D0D0F",
   },
+  privacyTag: { color: "#FFFFFF", backgroundColor: "#FE1F4C", borderRadius: 6, paddingHorizontal: 4, fontSize: 9, lineHeight: 16, overflow: "hidden", flexShrink: 0 },
   metric: {
     width: 64,
     fontSize: 16,

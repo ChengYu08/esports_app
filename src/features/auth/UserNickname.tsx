@@ -48,7 +48,7 @@ function queueNicknameProfile(id: string, token: string) {
 }
 
 /** 昵称特效统一从用户资料读取，不改变原有字号和截断规则。 */
-export function UserNickname({ userId, style, children, ...props }: TextProps & { userId?: string | number | null }) {
+export function UserNickname({ userId, effectCode, style, children, ...props }: TextProps & { userId?: string | number | null; effectCode?: string | null }) {
   const id = userId == null ? "" : String(userId);
   const token = useAuthStore((state) => state.accessToken);
   const effect = useUserProfileStore((state) => state.byId[id]?.nicknameEffectCode);
@@ -58,5 +58,5 @@ export function UserNickname({ userId, style, children, ...props }: TextProps & 
       return subscribeNickname(id);
     }
   }, [id, token]);
-  return <Text {...props} style={[style, effect === "brand-red-sweep" && { color: "#FF1F2E", fontWeight: "500" }]}>{children}</Text>;
+  return <Text {...props} style={[style, (effectCode === undefined ? effect : effectCode) === "brand-red-sweep" && { color: "#FF1F2E", fontWeight: "500" }]}>{children}</Text>;
 }

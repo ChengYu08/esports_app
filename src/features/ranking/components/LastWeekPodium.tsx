@@ -1,3 +1,4 @@
+import { UserNickname } from "@/features/auth/UserNickname";
 import { getDDinProStyle, SYSTEM_FONT } from "@/shared/theme/typography";
 import { useFonts } from "expo-font";
 import { Image } from "expo-image";
@@ -170,7 +171,9 @@ export function LastWeekPodium({
                   {avatar}
                 </Pressable>
               ) : avatar}
-              <Text
+              <UserNickname
+                userId={winner.userId}
+                effectCode={winner.nicknameEffectCode}
                 allowFontScaling={false}
                 numberOfLines={1}
                 style={[
@@ -179,7 +182,7 @@ export function LastWeekPodium({
                 ]}
               >
                 {winner.nickname}
-              </Text>
+              </UserNickname>
               <View style={[styles.metric, { marginTop: 7 * scale, rowGap: 3 * scale, maxWidth: METRIC_WIDTH * scale }]}>
                 <Text
                   allowFontScaling={false}
