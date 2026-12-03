@@ -71,6 +71,7 @@ export interface BackpackItem {
   validEndTime: string | null;
   /** 是否佩戴中 */
   wearing: boolean;
+  wearSort?: number | null;
 }
 
 export function toBackpackItem(entry: BackpackEntry): BackpackItem {
@@ -88,6 +89,7 @@ export function toBackpackItem(entry: BackpackEntry): BackpackItem {
     validStartTime: entry.validStartTime ?? null,
     validEndTime: entry.validEndTime ?? null,
     wearing: entry.wearStatus === 1,
+    ...(entry.wearSort == null ? {} : { wearSort: entry.wearSort }),
   };
 }
 

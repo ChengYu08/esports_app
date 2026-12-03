@@ -30,6 +30,8 @@ import { StarPaymentSheet } from "@/features/mine/components/StarPaymentSheet";
 import { useProfileDetail } from "@/features/mine/hooks/use-profile-data";
 import { GiftWallEntry } from "@/features/gift/components/GiftWallEntry";
 import { getCardImageUrl } from "@/features/auth/card-image-url";
+import { PropMaterialBackground } from "@/shared/ui/PropMaterialBackground";
+import { resolvePropMaterial } from "@/shared/prop-material";
 import { useCardDarkTheme } from "@/features/auth/use-card-theme";
 import {
   useToggleUserFollow,
@@ -107,6 +109,7 @@ export function VoiceRoomMemberSheet({
   );
   const profile = profileQuery.data;
   const cardUri = getCardImageUrl(profile?.appearance?.card?.coverUrl);
+  const cardMaterialKey = resolvePropMaterial(profile?.appearance?.card).key;
   const useDarkMemberCard = useCardDarkTheme(cardUri, visible);
   const styles = useDarkMemberCard ? darkStyles : lightStyles;
   const [loadedCardUri, setLoadedCardUri] = useState<string | null>(null);
@@ -326,7 +329,7 @@ export function VoiceRoomMemberSheet({
         }
       >
         <View style={[styles.sheetInner, { maxHeight: sheetMaxHeight }]}>
-          {cardUri ? <Image key={cardUri} pointerEvents="none" source={{ uri: cardUri }} contentFit="fill" style={StyleSheet.absoluteFill} onLoad={() => setLoadedCardUri(cardUri)} onError={() => setLoadedCardUri((current) => current === cardUri ? null : current)} /> : null}
+          <PropMaterialBackground key={cardMaterialKey} material={profile?.appearance?.card ? { ...profile.appearance.card, coverUrl: cardUri } : undefined} onLoaded={() => setLoadedCardUri(cardMaterialKey ?? null)} onError={() => setLoadedCardUri((current) => current === cardMaterialKey ? null : current)} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="关闭用户资料"
@@ -353,7 +356,7 @@ export function VoiceRoomMemberSheet({
                 <Pressable accessibilityRole="button" accessibilityLabel="聊天" style={styles.headerAction} onPress={() => { onClose(); router.push({ pathname: "/chat/[id]", params: { id: member.userId, title: nickname } }); }}><Chat20Regular color={useDarkMemberCard ? "#FFFFFF" : "#161823"} /></Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel={followed ? "取消关注" : "关注用户"} disabled={!token || busy || followQuery.isFetching} style={styles.headerAction} onPress={handleFollow}>{toggleFollow.isPending || followQuery.isFetching ? <ActivityIndicator size="small" /> : followed ? <Person20Regular color={useDarkMemberCard ? "#FFFFFF" : "#161823"} /> : <PersonAdd20Regular color={useDarkMemberCard ? "#FFFFFF" : "#161823"} />}</Pressable>
               </View> : null}
-              {!useDarkMemberCard && (loadedCardUri !== cardUri || !cardUri) ? <><LinearGradient
+              {!useDarkMemberCard && (loadedCardUri !== cardMaterialKey || !cardMaterialKey) ? <><LinearGradient
                 colors={["#FFEFF0", "#F5F4FF"]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0.17 }}

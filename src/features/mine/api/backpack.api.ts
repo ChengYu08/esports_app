@@ -47,6 +47,17 @@ export interface BackpackEntry {
   validEndTime?: string | null;
   /** 0 未佩戴 1 佩戴中 */
   wearStatus: 0 | 1;
+  wearSort?: number | null;
+}
+
+/** 按背包记录顺序保存当前已佩戴徽章。 */
+export async function saveBadgeWearOrder(backpackIds: string[], token?: string): Promise<void> {
+  const response = await apiClient<ApiEnvelope<unknown>>("/client/v1/propBackpack/badge/order", {
+    method: "POST", token, body: { backpackIds },
+  });
+  if (response.code !== "SUCCESS") {
+    throw new Error(response.info || "保存徽章顺序失败");
+  }
 }
 
 export async function fetchBackpackList(

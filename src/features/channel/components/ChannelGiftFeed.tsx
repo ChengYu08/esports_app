@@ -1,6 +1,10 @@
 import { Image } from "expo-image";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Animated, Easing, StyleSheet, Text, View, type LayoutRectangle } from "react-native";
+import { useAuthStore } from "@esports/auth";
+import { useQuery } from "@tanstack/react-query";
+import { clientAuthApi } from "@/features/auth/client-auth.api";
+import { PropMaterialBackground } from "@/shared/ui/PropMaterialBackground";
 
 import { GIFT_BUBBLE_MS, GIFT_COMBO_MS, type ChannelGiftCombo, type ChannelGiftNotice } from "../channel-gift-feedback";
 import { ChannelGiftComboBanner } from "./ChannelGiftComboBanner";
@@ -17,8 +21,17 @@ export function ChannelGiftNoticeCard({ notice }: { notice: ChannelGiftNotice })
 function GiftLine({ notice, variant }: { notice: ChannelGiftNotice; variant: "notice" | "bubble" }) {
   const recipients = notice.recipients.map(({ nickname }) => nickname).join("、");
   const { gift, quantity, sender } = notice;
+  const token = useAuthStore((state) => state.accessToken);
+  const profile = useQuery({
+    queryKey: ["gift-banner-profile", token, sender.userId],
+    queryFn: () => clientAuthApi.getUserProfile(token!, sender.userId),
+    enabled: Boolean(token && sender.userId && variant === "bubble"),
+    staleTime: 60_000,
+    retry: 0,
+  });
   return (
     <View style={[styles.line, variant === "notice" && styles.notice]}>
+      {variant === "bubble" ? <PropMaterialBackground material={profile.data?.appearance?.giftBanner} /> : null}
       <Image source={sender.avatar ? { uri: sender.avatar } : defaultAvatar} style={styles.avatar} />
       <Text numberOfLines={1} style={styles.sender}>{sender.nickname}</Text>
       {variant === "notice" ? <Text style={styles.label}>送礼</Text> : null}

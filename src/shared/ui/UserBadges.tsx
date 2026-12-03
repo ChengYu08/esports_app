@@ -3,6 +3,8 @@ import { useState } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 
 import type { UserBadge } from "@/types/user-badge";
+import { resolvePropMaterial } from "@/shared/prop-material";
+import { RNSvgaPlayer } from "rn-newarch-svga-player";
 
 type UserBadgesProps = {
   /** 用户已佩戴的徽章，按接口顺序展示，适用于本人和其他用户。 */
@@ -11,9 +13,11 @@ type UserBadgesProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-function BadgeImage({ uri, height }: { uri: string; height: number }) {
+function BadgeImage({ badge, height }: { badge: UserBadge; height: number }) {
+  const { coverUrl: uri, svgaUrl } = resolvePropMaterial(badge);
   const [ratio, setRatio] = useState(1);
   const [failed, setFailed] = useState(false);
+  const [failedAnimation, setFailedAnimation] = useState<string | null>(null);
 
   function handleLoad(event: ImageLoadEventData) {
     const { width, height: sourceHeight } = event.source;
@@ -22,21 +26,25 @@ function BadgeImage({ uri, height }: { uri: string; height: number }) {
     }
   }
 
-  if (failed) {
+  const showAnimation = Boolean(svgaUrl && failedAnimation !== svgaUrl);
+  if (!showAnimation && (!uri || failed)) {
     return null;
   }
-  return <Image source={{ uri }} cachePolicy="memory-disk" contentFit="contain" onLoad={handleLoad} onError={() => setFailed(true)} style={{ width: height * ratio, height }} />;
+  if (!showAnimation && uri) {
+    return <Image source={{ uri }} cachePolicy="memory-disk" contentFit="contain" onLoad={handleLoad} onError={() => setFailed(true)} style={{ width: height * ratio, height }} />;
+  }
+  return <View style={{ width: height * ratio, height }}>{uri && !failed ? <Image source={{ uri }} cachePolicy="memory-disk" contentFit="contain" onLoad={handleLoad} onError={() => setFailed(true)} style={[StyleSheet.absoluteFill, showAnimation && { opacity: 0 }]} /> : null}{showAnimation && svgaUrl ? <RNSvgaPlayer key={svgaUrl} source={svgaUrl} autoPlay loops={0} onError={() => setFailedAnimation(svgaUrl)} style={StyleSheet.absoluteFill} /> : null}</View>;
 }
 
 /** 展示最多四枚徽章；高度由调用方指定，宽度按图片比例自适应。 */
 export function UserBadges({ badges, height = 14, style }: UserBadgesProps) {
-  const visible = (badges ?? []).filter((badge) => typeof badge?.coverUrl === "string" && badge.coverUrl.trim()).slice(0, 4);
+  const visible = (badges ?? []).filter((badge) => Boolean(resolvePropMaterial(badge).key)).slice(0, 4);
   if (!visible.length || !Number.isFinite(height) || height <= 0) {
     return null;
   }
   return (
     <View accessibilityLabel="用户徽章" style={[styles.row, style]}>
-      {visible.map((badge, index) => <BadgeImage key={`${badge.propId ?? index}:${badge.coverUrl}`} uri={badge.coverUrl!.trim()} height={height} />)}
+      {visible.map((badge, index) => <BadgeImage key={`${badge.propId ?? index}:${resolvePropMaterial(badge).key}`} badge={badge} height={height} />)}
     </View>
   );
 }

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@esports/auth";
 import { invalidateAvatarFrameRefresh, refreshCurrentAvatarFrame, setCurrentAvatarFrame, setCurrentChatBubble } from "@/features/auth/avatar-frame-sync";
 
-import { changeBackpackWear, fetchBackpackList } from "../api/backpack.api";
+import { changeBackpackWear, fetchBackpackList, saveBadgeWearOrder } from "../api/backpack.api";
 import {
   applyBackpackWear,
   buildBadgeWearPlan,
@@ -153,6 +153,7 @@ export function useBadgeWearBatch() {
       for (const id of plan.wear) {
         await changeBackpackWear(id, 1, token ?? undefined);
       }
+      await saveBadgeWearOrder(variables.targetIds, token ?? undefined);
     },
     onSuccess: (_result, variables) => {
       const targetSet = new Set(variables.targetIds);
@@ -161,10 +162,10 @@ export function useBadgeWearBatch() {
           return items;
         }
         return items.map((item) => {
-          if (item.propType !== "BADGE" || item.wearing === targetSet.has(item.id)) {
+          if (item.propType !== "BADGE") {
             return item;
           }
-          return { ...item, wearing: targetSet.has(item.id) };
+          return { ...item, wearing: targetSet.has(item.id), wearSort: targetSet.has(item.id) ? variables.targetIds.indexOf(item.id) + 1 : null };
         });
       });
     },

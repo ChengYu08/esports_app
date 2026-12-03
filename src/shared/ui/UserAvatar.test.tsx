@@ -33,7 +33,7 @@ it("头像框不改变占位，切换账号后旧头像不显示新账号头像�
   expect(renderer!.root.findAll((node) => String(node.type) === "Image").map((image) => image.props.source)).toEqual([{ uri: "avatar" }, { uri: "frame-b" }]);
 });
 
-it("默认播放头像框动效，播放失败时回退到静态封面", async () => {
+it("默认播放头像框动效，播放失败时不显示头像框", async () => {
   useAuthStore.getState().setSession({
     accessToken: "a",
     user: { id: "1", avatarFrame: { coverUrl: "cover", animationUrl: "animation.svga", animationType: "SVGA" } },
@@ -45,7 +45,7 @@ it("默认播放头像框动效，播放失败时回退到静态封面", async (
   expect(player.props.loops).toBe(0);
   await act(async () => { player.props.onError(); });
   expect(renderer!.root.findAll((node) => String(node.type) === "Svga")).toHaveLength(0);
-  expect(renderer!.root.findAll((node) => String(node.type) === "Image").map((image) => image.props.source)).toEqual([{ uri: "avatar" }, { uri: "cover" }]);
+  expect(renderer!.root.findAll((node) => String(node.type) === "Image").map((image) => image.props.source)).toEqual([{ uri: "avatar" }]);
 });
 
 it("底层头像与登录状态无关，可直接展示其他用户的头像框", async () => {

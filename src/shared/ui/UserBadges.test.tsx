@@ -8,6 +8,7 @@ import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 vi.mock("@esports/auth", async () => import("../../../packages/auth/src/auth-store"));
 vi.mock("react-native", () => ({ View: "View", StyleSheet: { create: (styles: unknown) => styles } }));
 vi.mock("expo-image", () => ({ Image: "Image" }));
+vi.mock("rn-newarch-svga-player", () => ({ RNSvgaPlayer: "Svga" }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let renderer: ReactTestRenderer | undefined;
@@ -27,6 +28,15 @@ it("按接口顺序展示最多四枚，并按原图比例调整宽度", async (
   expect(images.map((image) => image.props.source.uri)).toEqual(["a", "b", "c", "d"]);
   await act(async () => { images[0].props.onLoad({ source: { width: 74, height: 28 } }); });
   expect(images[0].props.style).toEqual({ width: 37, height: 14 });
+});
+
+it("动态徽章固定高度并根据封面比例确定宽度", async () => {
+  await act(async () => { renderer = create(<UserBadges badges={[{ propId: "1", coverUrl: "cover", animationUrl: "badge.svga", animationType: "SVGA" }]} height={14} />); });
+  const cover = renderer!.root.find((node) => String(node.type) === "Image");
+  await act(async () => { cover.props.onLoad({ source: { width: 80, height: 20 } }); });
+  const player = renderer!.root.find((node) => String(node.type) === "Svga");
+  expect(player.props.source).toBe("badge.svga");
+  expect(player.parent?.props.style).toEqual({ width: 56, height: 14 });
 });
 
 it("数据变化后不保留上一枚徽章的尺寸或失败状态", async () => {

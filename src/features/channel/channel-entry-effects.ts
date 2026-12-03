@@ -1,4 +1,5 @@
 import type { ChannelMemberSnapshot } from "./api/channel.api";
+import { resolvePropMaterial } from "@/shared/prop-material";
 
 export type ChannelEntryEffect = { id: number; animationUrl: string; nickname?: string; gradeName?: string };
 export type ChannelMount = { id: string; sentAt: number; animationUrl?: string; pending: boolean };
@@ -34,14 +35,15 @@ export function createChannelEntryEffects(
     }
     const member = Array.isArray(members) ? members.find((entry) => entry && String(entry.userId) === item.userId) : undefined;
     const effect = member?.appearance?.entryEffect;
-    if (effect?.animationType !== "SVGA" || !effect.animationUrl) {
+    const animationUrl = resolvePropMaterial(effect).svgaUrl;
+    if (!animationUrl) {
       processing = false;
       next();
       return;
     }
     current = ++nextEffectId;
     hasLoaded = false;
-    show({ id: current, animationUrl: effect.animationUrl, nickname: member?.nickname?.trim() || `用户${item.userId}`, gradeName: member?.gradeName?.trim() || undefined });
+    show({ id: current, animationUrl, nickname: member?.nickname?.trim() || `用户${item.userId}`, gradeName: member?.gradeName?.trim() || undefined });
     // 原生播放器可能既不回调加载成功也不回调失败，不能因此卡住队列。
     later(() => finish(current, false), 10_000);
   }
@@ -82,7 +84,7 @@ export function createChannelEntryEffects(
         }
         mounts?.(reservations.map(({ userId, id, sentAt }) => {
           const mount = snapshot?.find((member) => String(member.userId) === userId)?.appearance?.mount;
-          return { id, sentAt, pending: false, animationUrl: mount?.animationType === "SVGA" ? mount.animationUrl ?? undefined : undefined };
+          return { id, sentAt, pending: false, animationUrl: resolvePropMaterial(mount).svgaUrl };
         }));
       });
       ids.forEach((userId) => queue.push({ userId, members }));

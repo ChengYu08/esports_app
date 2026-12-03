@@ -1,8 +1,7 @@
 import { UserNickname } from "@/features/auth/UserNickname";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
-import { chatBubblePadding, useChatBubble } from "@/features/auth/ChatBubbleBackground";
-import { NineSliceChatBubbleBackground } from "@/shared/ui/NineSliceChatBubbleBackground";
+import { chatBubblePadding, chatBubbleResourceKey, ChatBubbleDecoration, useChatBubbleResource } from "@/features/auth/ChatBubbleBackground";
 import type { UserAppearance } from "@/types/user-appearance";
 import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
 import { useChannelWindow } from "@/features/channel/channel-window";
@@ -1710,7 +1709,8 @@ const ChatBubble = memo(function ChatBubble({
   ) => void;
 }) {
   const bubbleRef = useRef<View | null>(null);
-  const bubbleUri = useChatBubble(item.isMine ? myUserId : peerUserId, item.isMine ? undefined : peerAppearance?.chatBubble);
+  const bubbleResource = useChatBubbleResource(item.isMine ? myUserId : peerUserId, item.isMine ? undefined : peerAppearance?.chatBubble);
+  const bubbleUri = chatBubbleResourceKey(bubbleResource);
   const [loadedBubbleUri, setLoadedBubbleUri] = useState<string | null>(null);
   const copyableText = item.kind === "text" ? item.text : "";
   // 长按文案消息：测出气泡窗口坐标交给父层浮层挂菜单。
@@ -1790,7 +1790,7 @@ const ChatBubble = memo(function ChatBubble({
           !isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri && loadedBubbleUri === bubbleUri ? styles.customBubbleBackground : undefined,
         ]}
       >
-        {!isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri ? <NineSliceChatBubbleBackground key={bubbleUri} uri={bubbleUri} onLoaded={setLoadedBubbleUri} onLoadError={(uri) => setLoadedBubbleUri((current) => current === uri ? null : current)} /> : null}
+        {!isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri && bubbleResource ? <ChatBubbleDecoration key={bubbleUri} bubble={bubbleResource} onLoaded={setLoadedBubbleUri} onLoadError={(uri) => setLoadedBubbleUri((current) => current === uri ? null : current)} /> : null}
         {!isPlatformNotification && item.kind !== "text" && item.kind !== "image" ? <SessionUserBadges userId={item.isMine ? myUserId : peerUserId} badges={item.isMine ? undefined : peerAppearance?.badges} height={10} style={styles.messageBadges} /> : null}
         {item.kind === "image" ? (
           <Pressable

@@ -6,5 +6,6 @@ export type UserAppearance = {
   avatarFrame?: AvatarFrame | null;
   card?: AvatarFrame | null;
   chatBubble?: AvatarFrame | null;
+  giftBanner?: AvatarFrame | null;
   badges?: UserBadge[] | null;
 };

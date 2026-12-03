@@ -7,7 +7,6 @@ import {
   buildBadgeWearPlan,
   MAX_BADGE_WEAR_COUNT,
   moveBackpackId,
-  sortBackpackByOrder,
   type BackpackItem,
   type BadgeWearPlan,
 } from "../backpack";
@@ -34,15 +33,13 @@ type BadgeDraft = {
  * 徽章编辑态（Figma「编辑徽章」）：
  * - 进入编辑时以当前佩戴为基线拷贝一份选择集，「取消」丢弃、「完成」与基线做差量后提交；
  * - 徽章最多佩戴 MAX_BADGE_WEAR_COUNT 枚，超出时提示并拒绝选中（同 PC 端）；
- * - 拖拽只调整选择集顺序：服务端列表不返回佩戴顺序、也没有排序接口，顺序仅在本次浏览内保留。
+ * - 完成时将佩戴变更与顺序保存到服务端。
  */
 export function useBadgeEditor(wornItems: readonly BackpackItem[]) {
   const batch = useBadgeWearBatch();
   const applying = batch.isPending;
 
-  /** 会话内的佩戴顺序，仅本地保留 */
-  const [orderOverride, setOrderOverride] = useState<string[] | null>(null);
-  const orderedWorn = sortBackpackByOrder(wornItems, orderOverride);
+  const orderedWorn = [...wornItems].sort((a, b) => (a.wearSort ?? Number.MAX_SAFE_INTEGER) - (b.wearSort ?? Number.MAX_SAFE_INTEGER));
   const wornIds = orderedWorn.map((item) => item.id);
   const wornKey = wornIds.join(",");
 
@@ -97,9 +94,7 @@ export function useBadgeEditor(wornItems: readonly BackpackItem[]) {
       return;
     }
     const plan = buildBadgeWearPlan(wornIds, selectedIds);
-    // 佩戴没有变化（仅调整过顺序）：无需请求，直接退出编辑
-    if (plan.unwear.length === 0 && plan.wear.length === 0) {
-      setOrderOverride(selectedIds);
+    if (plan.unwear.length === 0 && plan.wear.length === 0 && wornIds.join(",") === selectedIds.join(",")) {
       setDraft(null);
       return;
     }
@@ -107,9 +102,8 @@ export function useBadgeEditor(wornItems: readonly BackpackItem[]) {
       { currentIds: wornIds, targetIds: selectedIds },
       {
         onSuccess: () => {
-          setOrderOverride(selectedIds);
           setDraft(null);
-          showToast(getBatchResultMessage(plan));
+          showToast(plan.unwear.length === 0 && plan.wear.length === 0 ? "保存成功" : getBatchResultMessage(plan));
         },
         onError: (error) => {
           showToast(error instanceof Error ? error.message : "保存失败，请重试");
@@ -122,7 +116,7 @@ export function useBadgeEditor(wornItems: readonly BackpackItem[]) {
     editing,
     applying,
     selectedIds,
-    /** 已佩戴徽章（按会话内顺序排列） */
+    /** 已佩戴徽章（按服务端顺序排列） */
     wornItems: orderedWorn,
     startEdit,
     cancelEdit,

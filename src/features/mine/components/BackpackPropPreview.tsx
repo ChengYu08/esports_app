@@ -3,6 +3,7 @@ import { Image, type ImageStyle } from "expo-image";
 import { useState } from "react";
 import { StyleSheet, Text, View, type StyleProp } from "react-native";
 import { RNSvgaPlayer } from "rn-newarch-svga-player";
+import { resolvePropMaterial } from "@/shared/prop-material";
 
 import { getPropTypeName, type BackpackItem } from "../backpack";
 import { resolveBenefitIcon } from "./member-benefit-icons";
@@ -34,16 +35,17 @@ export function BackpackCoverImage({ uri, fallbackName, style }: BackpackCoverIm
 
 type BackpackSvgaAnimationProps = {
   uri: string;
+  coverUrl: string;
   /** 动画加载失败时回退为静态封面 */
   fallbackName: string;
   style: StyleProp<ImageStyle>;
 };
 
 /** SVGA 动效播放：加载失败或播放出错时回落静态封面，不阻塞道具展示 */
-function BackpackSvgaAnimation({ uri, fallbackName, style }: BackpackSvgaAnimationProps) {
+export function BackpackSvgaAnimation({ uri, fallbackName, coverUrl, style }: BackpackSvgaAnimationProps) {
   const [failed, setFailed] = useState(false);
   if (failed) {
-    return <BackpackCoverImage uri="" fallbackName={fallbackName} style={style} />;
+    return <BackpackCoverImage uri={coverUrl} fallbackName={fallbackName} style={style} />;
   }
   return (
     <RNSvgaPlayer
@@ -67,7 +69,7 @@ export function BackpackPropPreview({ item, kind }: BackpackPropPreviewProps) {
   const headImage = useAuthStore((state) => state.user?.headImage);
   const fallbackName = getPropTypeName(item.propType);
   // SVGA 动效优先播放；VAP 及无动效回落静态封面
-  const svgaUri = item.animationType === "SVGA" ? item.animationUrl : null;
+  const svgaUri = resolvePropMaterial(item).svgaUrl;
   const animationStyle = kind === "sheet" ? styles.coverOverlay : styles.cover;
 
   if (item.propType === "AVATAR_FRAME") {
@@ -82,7 +84,7 @@ export function BackpackPropPreview({ item, kind }: BackpackPropPreviewProps) {
           />
         ) : null}
         {svgaUri ? (
-          <BackpackSvgaAnimation uri={svgaUri} fallbackName={fallbackName} style={animationStyle} />
+          <BackpackSvgaAnimation uri={svgaUri} coverUrl={item.coverUrl} fallbackName={fallbackName} style={animationStyle} />
         ) : (
           <BackpackCoverImage
             uri={item.coverUrl}
@@ -99,7 +101,7 @@ export function BackpackPropPreview({ item, kind }: BackpackPropPreviewProps) {
       <View style={styles.preview}>
         <View style={styles.bubble}>
           {svgaUri ? (
-            <BackpackSvgaAnimation uri={svgaUri} fallbackName={fallbackName} style={StyleSheet.absoluteFill} />
+            <BackpackSvgaAnimation uri={svgaUri} coverUrl={item.coverUrl} fallbackName={fallbackName} style={StyleSheet.absoluteFill} />
           ) : (
             <BackpackCoverImage uri={item.coverUrl} fallbackName={fallbackName} style={StyleSheet.absoluteFill} />
           )}
@@ -112,7 +114,7 @@ export function BackpackPropPreview({ item, kind }: BackpackPropPreviewProps) {
   return (
     <View style={styles.preview}>
       {svgaUri ? (
-        <BackpackSvgaAnimation uri={svgaUri} fallbackName={fallbackName} style={styles.cover} />
+        <BackpackSvgaAnimation uri={svgaUri} coverUrl={item.coverUrl} fallbackName={fallbackName} style={styles.cover} />
       ) : (
         <BackpackCoverImage uri={item.coverUrl} fallbackName={fallbackName} style={styles.cover} />
       )}
