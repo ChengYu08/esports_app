@@ -15,10 +15,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  getRankingParams,
-  getRankingProfileParams,
-} from "../api/ranking.contract";
+import { getRankingProfileParams } from "../api/ranking.contract";
 import type { RankingBoard, RankingFilters, RankingItem } from "../api/ranking.types";
 import { MyRankingCard } from "../components/MyRankingCard";
 import { LastWeekPodium } from "../components/LastWeekPodium";
@@ -61,8 +58,6 @@ export default function RankingScreen({
   );
 
   const board = getRankingBoard(filters.boardCode);
-  const params = getRankingParams(filters);
-  const listKey = `${params.boardCode}-${params.rankType}-${params.gameId}`;
   const visibleMyRank =
     isAuthenticated && myRank.data?.visible === true ? myRank.data : undefined;
   const topItems = useMemo(() => withRankingGap(top.data ?? emptyRows), [top.data]);
@@ -78,11 +73,13 @@ export default function RankingScreen({
 
   const renderItem = useCallback(
     ({ item }: { item: RankingItem }) => (
-      <RankingCard
-        item={item}
-        board={filters.boardCode}
-        onViewProfile={viewProfile}
-      />
+      <View style={styles.listRow}>
+        <RankingCard
+          item={item}
+          board={filters.boardCode}
+          onViewProfile={viewProfile}
+        />
+      </View>
     ),
     [filters.boardCode, viewProfile],
   );
@@ -183,92 +180,104 @@ export default function RankingScreen({
       ]}
     >
       {embedded ? null : <RankingBackground />}
-      <View style={styles.boardTabsArea}>
-        <RankingBoardTabs value={filters.boardCode} onChange={changeBoard} />
-      </View>
-      <RankingTitle board={filters.boardCode} />
-      <LastWeekPodium data={lastWeek.data} board={filters.boardCode} loading={lastWeek.isPending} error={lastWeek.isError || lastWeek.fetchStatus === "paused"} onRetry={lastWeek.refetch} onViewProfile={viewProfile} />
-      <View style={styles.panel}>
-        <LinearGradient
-          colors={["rgba(255,255,255,0.6)", "#FFFFFF", "#FFFFFF"]}
-          locations={[0, 0.5, 1]}
-          start={{ x: 0.5, y: 0 }}
-          end={{ x: 0.5, y: 1 }}
-          style={styles.controls}
-        >
-          {board.hasGame ? (
-            <>
-              <RankingGameFilter
-                games={gameList}
-                value={filters.gameId}
-                onChange={selectGame}
+      {/* 头部与排名共用列表；切换筛选只更新内容，保持头部挂载，避免图片和尺寸重置闪动。 */}
+      <FlatList
+        data={topItems}
+        keyExtractor={rankItemKey}
+        renderItem={renderItem}
+        style={styles.list}
+        contentContainerStyle={styles.listContent}
+        showsVerticalScrollIndicator={false}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={refresh}
+            tintColor="#FE1F4C"
+            colors={["#FE1F4C"]}
+          />
+        }
+        ListHeaderComponent={
+          <>
+            <View style={styles.boardTabsArea}>
+              <RankingBoardTabs value={filters.boardCode} onChange={changeBoard} />
+            </View>
+            <RankingTitle board={filters.boardCode} />
+            <LastWeekPodium data={lastWeek.data} board={filters.boardCode} loading={lastWeek.isPending} error={lastWeek.isError || lastWeek.fetchStatus === "paused"} onRetry={lastWeek.refetch} onViewProfile={viewProfile} />
+            <View style={styles.panel}>
+              <LinearGradient
+                colors={["rgba(255,255,255,0.6)", "#FFFFFF", "#FFFFFF"]}
+                locations={[0, 0.5, 1]}
+                start={{ x: 0.5, y: 0 }}
+                end={{ x: 0.5, y: 1 }}
+                style={styles.controls}
+              >
+                {board.hasGame ? (
+                  <>
+                    <RankingGameFilter
+                      games={gameList}
+                      value={filters.gameId}
+                      onChange={selectGame}
+                    />
+                    {games.isError ? (
+                      <RetryNotice message="游戏筛选加载失败" onRetry={retryGames} />
+                    ) : games.data === undefined ? (
+                      <Text style={styles.gameStatus}>
+                        {games.fetchStatus === "paused"
+                          ? "网络未连接，暂无法加载游戏"
+                          : "游戏筛选加载中…"}
+                      </Text>
+                    ) : null}
+                  </>
+                ) : null}
+                <View style={styles.periodRow}>
+                  <RankingPeriodTabs
+                    value={filters.rankType}
+                    onChange={(rankType) =>
+                      setFilters((value) => ({ ...value, rankType }))
+                    }
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="查看榜单规则"
+                    onPress={openRules}
+                    style={styles.rulesButton}
+                  >
+                    <Info16Regular color="#656566" />
+                    <Text style={styles.rulesLabel}>榜单规则</Text>
+                  </Pressable>
+                </View>
+              </LinearGradient>
+              <RankingColumnHeader
+                nameLabel={board.nameColumnLabel}
+                metricLabel={board.metricLabel}
               />
-              {games.isError ? (
-                <RetryNotice message="游戏筛选加载失败" onRetry={retryGames} />
-              ) : games.data === undefined ? (
-                <Text style={styles.gameStatus}>
-                  {games.fetchStatus === "paused"
-                    ? "网络未连接，暂无法加载游戏"
-                    : "游戏筛选加载中…"}
-                </Text>
-              ) : null}
-            </>
-          ) : null}
-          <View style={styles.periodRow}>
-            <RankingPeriodTabs
-              value={filters.rankType}
-              onChange={(rankType) =>
-                setFilters((value) => ({ ...value, rankType }))
-              }
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="查看榜单规则"
-              onPress={openRules}
-              style={styles.rulesButton}
-            >
-              <Info16Regular color="#656566" />
-              <Text style={styles.rulesLabel}>榜单规则</Text>
-            </Pressable>
-          </View>
-        </LinearGradient>
-        <RankingColumnHeader
-          nameLabel={board.nameColumnLabel}
-          metricLabel={board.metricLabel}
-        />
-        <FlatList
-          key={listKey}
-          data={topItems}
-          keyExtractor={rankItemKey}
-          renderItem={renderItem}
-          style={styles.list}
-          contentContainerStyle={[
-            styles.listContent,
-            visibleMyRank && styles.listContentWithMyRank,
-          ]}
-          showsVerticalScrollIndicator={false}
-          initialNumToRender={8}
-          maxToRenderPerBatch={8}
-          windowSize={7}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={refresh}
-              tintColor="#FE1F4C"
-              colors={["#FE1F4C"]}
-            />
-          }
-          ListHeaderComponent={
-            top.data !== undefined && top.isError ? (
-              <RetryNotice
-                message="刷新失败，当前显示上次榜单"
-                onRetry={retryTop}
-              />
-            ) : null
-          }
-          ListEmptyComponent={emptyContent}
-        />
-      </View>
+              <View style={styles.listIntro}>
+                {top.data !== undefined && top.isError ? (
+                  <RetryNotice
+                    message="刷新失败，当前显示上次榜单"
+                    onRetry={retryTop}
+                  />
+                ) : null}
+              </View>
+            </View>
+          </>
+        }
+        ListEmptyComponent={
+          <View style={styles.listEmpty}>{emptyContent}</View>
+        }
+        ListFooterComponent={
+          <View
+            style={[
+              styles.listFooter,
+              visibleMyRank && styles.listContentWithMyRank,
+            ]}
+          />
+        }
+        ListFooterComponentStyle={topItems.length > 0 ? styles.listFooterFill : undefined}
+      />
       {isAuthenticated && myRank.isError ? (
         <View style={styles.myRankNotice}>
           <RetryNotice message="我的排名暂不可用" onRetry={retryMyRank} />
@@ -391,7 +400,6 @@ const styles = StyleSheet.create({
     height: 72,
   },
   panel: {
-    flex: 1,
     overflow: "hidden",
     borderTopLeftRadius: 12,
     borderTopRightRadius: 12,
@@ -447,12 +455,13 @@ const styles = StyleSheet.create({
   rankColumn: { width: 44, textAlign: "center" },
   nameColumn: { flex: 1, paddingLeft: 40 },
   metricColumn: { width: 64, textAlign: "right" },
-  list: { flex: 1, backgroundColor: "#FFFFFF" },
-  listContent: {
-    flexGrow: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 4,
-  },
+  list: { flex: 1 },
+  listContent: { flexGrow: 1 },
+  listRow: { paddingHorizontal: 16, backgroundColor: "#FFFFFF" },
+  listIntro: { paddingHorizontal: 16, paddingTop: 4, backgroundColor: "#FFFFFF" },
+  listEmpty: { flexGrow: 1, paddingHorizontal: 16, backgroundColor: "#FFFFFF" },
+  listFooter: { paddingBottom: 4, backgroundColor: "#FFFFFF" },
+  listFooterFill: { flexGrow: 1, backgroundColor: "#FFFFFF" },
   listContentWithMyRank: { paddingBottom: 92 },
   empty: { flexGrow: 1, alignItems: "center", justifyContent: "center" },
   // 兜底组件默认 flexGrow 撑满，这里收拢为内容高度，由外层 empty 统一居中

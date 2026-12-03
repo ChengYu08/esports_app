@@ -218,6 +218,22 @@ describe("钱包明细与 PC 的可用竹子口径一致", () => {
       body: { page: 1, pageSize: 20, action: { direction: "EXPENSE" } },
     });
   });
+
+  it.each(["DIAMOND", "BAMBOO"] as const)("%s 明细透传关联订单号，保留长单号和前导零", async (currency) => {
+    request.mockResolvedValue({ code: "SUCCESS", data: { total: 4, records: [
+      { relatedOrderNo: " DJ20261203153050019840 ", amount: "-9" },
+      { relatedOrderNo: "000123456789012345678901234567890", amount: "10" },
+      { relatedOrderNo: null, amount: "3" },
+      { relatedOrderNo: " ", amount: "-2" },
+    ] } });
+    const page = await fetchGiftWalletDetails("token", currency, "ALL", 1);
+    expect(page.records?.map((entry) => entry.orderNo)).toEqual([
+      "DJ20261203153050019840",
+      "000123456789012345678901234567890",
+      undefined,
+      undefined,
+    ]);
+  });
 });
 
 it("房间全失败保留离房错误码对应的用户，私聊不套用离房限制", async () => {

@@ -3,7 +3,8 @@
  *
  * Web 端（pzdj-pc）用 marked 渲染平台通知；移动端为控制包体积，
  * 只解析后端通知实际用到的语法：标题、有序/无序列表、加粗、斜体、
- * 删除线、行内代码与段落，纯文本是 markdown 子集因此天然兼容。
+ * 删除线、行内代码与段落，以及审核通知中的 strong/b/u 行内标签。
+ * 纯文本是 markdown 子集因此天然兼容。
  */
 
 export type MarkdownInline = {
@@ -12,6 +13,8 @@ export type MarkdownInline = {
   italic?: boolean;
   strike?: boolean;
   code?: boolean;
+  underline?: boolean;
+  underlineStyle?: "dashed";
 };
 
 export type MarkdownBlock =
@@ -19,24 +22,41 @@ export type MarkdownBlock =
   | { type: "paragraph"; inlines: MarkdownInline[] }
   | { type: "list"; ordered: boolean; items: { marker: string; inlines: MarkdownInline[] }[] };
 
-const INLINE_PATTERN = /(\*\*([^*]+)\*\*)|(\*([^*\n]+)\*)|(~~([^~]+)~~)|(`([^`\n]+)`)/g;
+const INLINE_PATTERN = /(\*\*([^*]+)\*\*)|(\*([^*\n]+)\*)|(~~([^~]+)~~)|(`([^`\n]+)`)|<(?<htmlTag>strong|b|u)\b(?<htmlAttrs>(?:[^>"']|"[^"]*"|'[^']*')*)>(?<htmlText>[\s\S]*?)<\/\k<htmlTag>\s*>/gi;
 
 export function parseMarkdownInline(text: string): MarkdownInline[] {
   const inlines: MarkdownInline[] = [];
   let cursor = 0;
-  INLINE_PATTERN.lastIndex = 0;
+  // 嵌套标签递归解析时各自保留游标，避免内层匹配重置外层进度。
+  const pattern = new RegExp(INLINE_PATTERN.source, INLINE_PATTERN.flags);
   let match: RegExpExecArray | null;
-  while ((match = INLINE_PATTERN.exec(text)) !== null) {
+  while ((match = pattern.exec(text)) !== null) {
     if (match.index > cursor) {
       inlines.push({ text: text.slice(cursor, match.index) });
     }
-    if (match[2] != null) inlines.push({ text: match[2], bold: true });
-    else if (match[4] != null) inlines.push({ text: match[4], italic: true });
-    else if (match[6] != null) inlines.push({ text: match[6], strike: true });
-    else if (match[8] != null) inlines.push({ text: match[8], code: true });
+    if (match[2] != null) {
+      inlines.push(...parseMarkdownInline(match[2]).map((inline) => ({ ...inline, bold: true })));
+    } else if (match[4] != null) {
+      inlines.push(...parseMarkdownInline(match[4]).map((inline) => ({ ...inline, italic: true })));
+    } else if (match[6] != null) {
+      inlines.push(...parseMarkdownInline(match[6]).map((inline) => ({ ...inline, strike: true })));
+    } else if (match[8] != null) {
+      inlines.push({ text: match[8], code: true });
+    } else if (match.groups?.htmlTag) {
+      const underline = match.groups.htmlTag.toLowerCase() === "u";
+      const emphasis: Omit<MarkdownInline, "text"> = underline
+        ? { underline: true }
+        : { bold: true };
+      if (underline && /text-decoration(?:-style)?\s*:\s*[^;"']*\bdashed\b/i.test(match.groups.htmlAttrs)) {
+        emphasis.underlineStyle = "dashed";
+      }
+      inlines.push(...parseMarkdownInline(match.groups.htmlText).map((inline) => ({ ...inline, ...emphasis })));
+    }
     cursor = match.index + match[0].length;
   }
-  if (cursor < text.length) inlines.push({ text: text.slice(cursor) });
+  if (cursor < text.length) {
+    inlines.push({ text: text.slice(cursor) });
+  }
   return inlines;
 }
 
