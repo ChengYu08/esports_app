@@ -6,9 +6,9 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Defs, FeColorMatrix, Filter, Image as SvgImage } from "react-native-svg";
 import { getDDinProStyle, SYSTEM_FONT } from "@/shared/theme/typography";
 import { CachedImage } from "@/shared/ui/CachedImage";
-import { canRechargeCard, cardTextColor, diamond } from "./panxiang-card";
+import { canRechargeCard, diamond } from "./panxiang-card";
 import type { PanxiangCard } from "./panxiang-card.api";
-import { FALLBACK_CARD_PRIMARY } from "./panxiang-card-color";
+import { FALLBACK_CARD_PRIMARY, resolveCardButtonColors } from "./panxiang-card-color";
 import { readCardBackgroundColor } from "./read-card-background-color";
 
 export const PANXIANG_TITLE_FONT = "AlimamaShuHeiTi-Bold";
@@ -65,7 +65,8 @@ export function PanxiangCardFace({
   const [cardSize, setCardSize] = useState({ width: 0, height: 0 });
   const sale = variant === "sale";
   const invalid = !sale && card.status === "INVALID";
-  const color = invalid ? "#FFFFFF" : cardTextColor(card.textColor);
+  const configuredTextColor = invalid ? null : (/^#[0-9a-f]{6}$/i.test(card.textColor ?? "") ? card.textColor! : null);
+  const color = configuredTextColor ?? "#FFFFFF";
   const imageUrl = card.bgUrl?.trim() ?? "";
   const imageSource = { uri: imageUrl, cacheKey: `panxiang-card-face:${imageUrl}` };
   const background = useQuery({
@@ -76,9 +77,16 @@ export function PanxiangCardFace({
     retry: false,
   });
 
-  const tint = background.data?.button ?? FALLBACK_CARD_PRIMARY;
+  const sampledButtonColor = background.data?.button;
+  const buttonColors = resolveCardButtonColors({
+    invalid,
+    configuredTextColor,
+    sampledButtonColor,
+  });
   const maskColor = background.data?.mask;
   const textStyle = { color };
+  // 卡片图片加载前的兜底底色（保留 tint 命名，避免 Fast Refresh 残留引用报错）
+  const tint = sampledButtonColor ?? FALLBACK_CARD_PRIMARY;
   const intro = card.intro?.trim();
   const amount = diamond(sale ? card.price : card.balance);
 
@@ -151,12 +159,12 @@ export function PanxiangCardFace({
         </View>
         <View style={styles.actions}>
           {sale ? (
-            <CardAction label="购买" color={color} tint={tint} styles={styles} disabled={purchaseDisabled} onPress={onPurchase} />
+            <CardAction label="购买" buttonBackground={buttonColors.background} buttonText={buttonColors.text} styles={styles} disabled={purchaseDisabled} onPress={onPurchase} />
           ) : (
             <>
-              <CardAction label="明细" color={color} tint={invalid ? "#000000" : tint} styles={styles} onPress={onRecords} />
-              {canRechargeCard(card) ? <CardAction label="充值" color={color} tint={tint} styles={styles} onPress={onRecharge} /> : null}
-              {showUse ? <CardAction label="使用" color={color} tint={tint} styles={styles} onPress={onUse} /> : null}
+              <CardAction label="明细" buttonBackground={buttonColors.background} buttonText={buttonColors.text} styles={styles} onPress={onRecords} />
+              {canRechargeCard(card) ? <CardAction label="充值" buttonBackground={buttonColors.background} buttonText={buttonColors.text} styles={styles} onPress={onRecharge} /> : null}
+              {showUse ? <CardAction label="使用" buttonBackground={buttonColors.background} buttonText={buttonColors.text} styles={styles} onPress={onUse} /> : null}
             </>
           )}
         </View>
@@ -165,10 +173,10 @@ export function PanxiangCardFace({
   );
 }
 
-function CardAction({ label, color, tint, styles, disabled = false, onPress }: {
+function CardAction({ label, buttonBackground, buttonText, styles, disabled = false, onPress }: {
   label: string;
-  color: string;
-  tint: string;
+  buttonBackground: string;
+  buttonText: string;
   styles: CardStyles;
   disabled?: boolean;
   onPress: () => void;
@@ -182,12 +190,12 @@ function CardAction({ label, color, tint, styles, disabled = false, onPress }: {
       hitSlop={{ top: 4, bottom: 4 }}
       style={({ pressed }) => [
         styles.action,
-        { backgroundColor: color },
+        { backgroundColor: buttonBackground },
         disabled && styles.disabled,
         pressed && styles.pressed,
       ]}
     >
-      <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={[styles.actionLabel, { color: tint }]}>{label}</Text>
+      <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={[styles.actionLabel, { color: buttonText }]}>{label}</Text>
     </Pressable>
   );
 }
