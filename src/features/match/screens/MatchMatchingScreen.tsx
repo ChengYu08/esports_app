@@ -413,7 +413,7 @@ export default function MatchMatchingScreen({
             entering={FadeIn.duration(220)}
             style={styles.navTitle}
           >
-            {hasCandidates ? "选择陪练" : "一键匹配"}
+            {hasCandidates ? "匹配完成 · 选择大神" : "圈内大神匹配中"}
           </Animated.Text>
           {hasCandidates ? (
             <View style={styles.navRight}>

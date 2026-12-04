@@ -1,62 +1,23 @@
-import type { ElementType } from "react";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import CircleHomeScreen from "@/features/expert-circle/CircleHomeScreen";
+import ExpandCirclesScreen from "@/features/expert-circle/ExpandCirclesScreen";
+import CircleFriendsScreen from "@/features/expert-circle/CircleFriendsScreen";
 
-require.extensions[".mp4"] = (module) => {
-  module.exports = 1;
-};
+vi.mock("@/features/expert-circle/CircleHomeScreen", () => ({ default: () => null }));
+vi.mock("@/features/expert-circle/ExpandCirclesScreen", () => ({ default: () => null }));
+vi.mock("@/features/expert-circle/CircleFriendsScreen", () => ({ default: () => null }));
 
-vi.mock("react-native", () => ({
-  Platform: { OS: "android" },
-  StyleSheet: {
-    absoluteFill: {},
-    create: <T,>(styles: T) => styles,
-  },
-  View: "View",
-}));
-vi.mock("@/features/home/components/home-house-transition", () => ({
-  HomeHouseTransition: "HomeHouseTransition",
-}));
-vi.mock("@/features/home/components/home-video-hotspots", () => ({
-  HomeVideoHotspots: "HomeVideoHotspots",
-}));
-vi.mock("@/features/home/hooks/use-home-background-video", () => ({
-  useHomeBackgroundVideo: vi.fn(),
-}));
-vi.mock("@/features/home/hooks/use-home-hotspot-navigation", () => ({
-  useHomeHotspotNavigation: () => ({
-    openGameClub: vi.fn(),
-    openPanzhiClub: vi.fn(),
-    openGameGod: vi.fn(),
-    openRanking: vi.fn(),
-    openQuickMatch: vi.fn(),
-    houseTransitionVisible: false,
-    finishHouseTransition: vi.fn(),
-  }),
-}));
-
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-
-const VideoViewHost = "VideoView" as unknown as ElementType;
-let renderer: ReactTestRenderer | undefined;
-
-afterEach(async () => {
-  if (renderer) {
-    await act(async () => renderer?.unmount());
-  }
-  renderer = undefined;
-});
-
-describe("首页视频点击层", () => {
-  it("Android 使用可与热区正常叠放的 TextureView", async () => {
-    const { default: HomeTabScreen } = await import("../../../app/(tabs)/index");
-
-    await act(async () => {
-      renderer = create(<HomeTabScreen />);
-    });
-
-    const videoView = renderer?.root.findByType(VideoViewHost);
-    expect(videoView?.props.surfaceType).toBe("texture");
-    expect(videoView?.props.pointerEvents).toBe("none");
+describe("游戏大神圈子主导航", () => {
+  it("首页进入发现圈子，不再使用旧的视频热区首页", async () => {
+    const route = await import("../../../app/(tabs)/index");
+    expect(route.default).toBe(CircleHomeScreen);
+  });
+  it("扩圈进入圈子列表", async () => {
+    const route = await import("../../../app/(tabs)/discover");
+    expect(route.default).toBe(ExpandCirclesScreen);
+  });
+  it("圈友进入关注列表并保留消息入口", async () => {
+    const route = await import("../../../app/(tabs)/message");
+    expect(route.default).toBe(CircleFriendsScreen);
   });
 });

@@ -1,5 +1,3 @@
-import MessageScreen from "@/features/message/screens/MessageScreen";
+import CircleFriendsScreen from "@/features/expert-circle/CircleFriendsScreen";
 
-export default function MessageRoute() {
-  return <MessageScreen />;
-}
+export default CircleFriendsScreen;

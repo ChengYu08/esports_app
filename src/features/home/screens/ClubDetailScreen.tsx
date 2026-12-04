@@ -1,3 +1,4 @@
+import { CircleFollowButton } from "@/features/expert-circle/CircleFollowButton";
 import {
     ClubDetailMemberSkeletonList,
     ClubDetailSkeleton,
@@ -878,6 +879,7 @@ export default function ClubDetailScreen() {
           <ChevronLeft24Regular color={COLORS.white} width={24} height={24} />
         </Pressable>
         <View style={styles.navActions}>
+          <CircleFollowButton clubId={club.id} />
           <Pressable
             accessibilityLabel="搜索"
             hitSlop={10}
