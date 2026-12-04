@@ -5,7 +5,7 @@ import {
   submitIapTransactions,
   type IapTransactionResultVO,
 } from "./apple-star.api";
-import { getPurchaseEnvironment, getTransactionJws } from "./apple-star-environment";
+import { getTransactionJws } from "./apple-star-environment";
 
 function checkTransactionResult(
   result: IapTransactionResultVO | undefined,
@@ -48,7 +48,7 @@ export async function confirmStarTransaction({
   if (!transactionId) {
     throw new Error("未获取到苹果交易号");
   }
-  const scope = { appCode, environment: getPurchaseEnvironment(purchase) };
+  const scope = { appCode };
   const [submitted] = await submitIapTransactions([getTransactionJws(purchase)], token, scope);
   if (!isActive()) {
     return null;

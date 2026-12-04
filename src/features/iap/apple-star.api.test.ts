@@ -11,7 +11,7 @@ import {
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("@/core/network/api-client", () => ({ apiClient: request }));
 
-const scope = { appCode: "pzdj.ios", environment: "SANDBOX" as const };
+const scope = { appCode: "pzdj.ios" };
 
 describe("多 App 苹果支付接口契约", () => {
   beforeEach(() => {
@@ -19,24 +19,24 @@ describe("多 App 苹果支付接口契约", () => {
     request.mockResolvedValue({ code: "SUCCESS", data: [] });
   });
 
-  it("通过 GET 按 App 和 Apple 环境读取商品目录", async () => {
+  it("通过 GET 按 App 读取商品目录，环境由服务端决定", async () => {
     await fetchIapProducts("token", scope);
     expect(request).toHaveBeenCalledWith(
-      "/client/v1/iap/apps/pzdj.ios/products?environment=SANDBOX",
+      "/client/v1/iap/apps/pzdj.ios/products",
       { method: "GET", token: "token" },
     );
   });
 
-  it("意图和 JWS 上报均明确 App 与环境，不提交客户端账本字段", async () => {
+  it("意图和 JWS 上报只指定 App，不提交环境或账本字段", async () => {
     const payload = { productId: "stars.60", clientRequestId: "request-1" };
     await createPurchaseIntent(payload, "token", scope);
     await submitIapTransactions(["signed-jws"], "token", scope);
     expect(request).toHaveBeenNthCalledWith(1,
-      "/client/v1/iap/apps/pzdj.ios/purchase-intents?environment=SANDBOX",
+      "/client/v1/iap/apps/pzdj.ios/purchase-intents",
       { method: "POST", token: "token", body: payload },
     );
     expect(request).toHaveBeenNthCalledWith(2,
-      "/client/v1/iap/apps/pzdj.ios/transactions?environment=SANDBOX",
+      "/client/v1/iap/apps/pzdj.ios/transactions",
       { method: "POST", token: "token", body: { transactions: [{ jws: "signed-jws" }] } },
     );
   });
@@ -47,7 +47,7 @@ describe("多 App 苹果支付接口契约", () => {
     request.mockResolvedValue({ code: "SUCCESS", data });
     expect(await fetchIapTransactionStatus(paymentId, "token", scope)).toEqual(data);
     expect(request).toHaveBeenCalledWith(
-      `/client/v1/iap/apps/pzdj.ios/transactions/${paymentId}?environment=SANDBOX`,
+      `/client/v1/iap/apps/pzdj.ios/transactions/${paymentId}`,
       { method: "GET", token: "token" },
     );
   });

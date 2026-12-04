@@ -18,10 +18,13 @@ import {
   createPurchaseIntent,
   fetchIapLedgerContext,
   fetchIapProducts,
-  type AppleIapEnvironment,
   type IapLedgerContextVO,
 } from "./apple-star.api";
-import { getPurchaseEnvironment, parseAppleIapEnvironment } from "./apple-star-environment";
+import {
+  getPurchaseAppAccountToken,
+  getPurchaseKey,
+  parseAppleIapEnvironment,
+} from "./apple-star-environment";
 import { confirmStarTransaction } from "./confirm-star-transaction";
 
 export type StarPackage = {
@@ -61,6 +64,56 @@ type UseStarIapResult = {
 
 const FREQUENCY_LIMIT_MESSAGE = "操作过于频繁";
 
+type PurchaseAttempt = {
+  productId: string;
+  appAccountToken: string | null;
+  phase: "purchasing" | "pending";
+};
+
+type StarIapSession = {
+  token: string | null;
+  active: boolean;
+  purchaseAttempt: PurchaseAttempt | null;
+  processing: Set<string>;
+  pending: Set<string>;
+  delivered: Map<string, Purchase>;
+  finishing: Set<string>;
+  finished: Set<string>;
+};
+
+function createSession(token: string | null): StarIapSession {
+  return {
+    token,
+    active: true,
+    purchaseAttempt: null,
+    processing: new Set(),
+    pending: new Set(),
+    delivered: new Map(),
+    finishing: new Set(),
+    finished: new Set(),
+  };
+}
+
+/** 当前购买和其他未完成交易的优先级高于任意一笔历史交易的成功回调。 */
+function getBusyStatus(session: StarIapSession): StarIapStatus | null {
+  if (session.purchaseAttempt) {
+    return session.purchaseAttempt.phase;
+  }
+  for (const key of session.processing) {
+    if (!session.delivered.has(key)) {
+      return "verifying";
+    }
+  }
+  if (session.pending.size > 0) {
+    return "pending";
+  }
+  return null;
+}
+
+function comparePackages(a: StarPackage, b: StarPackage): number {
+  return a.stars.length - b.stars.length || a.stars.localeCompare(b.stars);
+}
+
 function getPurchaseErrorMessage(error: unknown): string {
   if (error && typeof error === "object" && "code" in error) {
     const code = (error as { code?: ErrorCode }).code;
@@ -84,21 +137,16 @@ function useNativeStarIap({
   const [status, setStatus] = useState<StarIapStatus>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [packages, setPackages] = useState<StarPackage[]>([]);
-  const [environment, setEnvironment] = useState<AppleIapEnvironment | null>(null);
   const [ledgerContext, setLedgerContext] = useState<IapLedgerContextVO | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const processingTransactionsRef = useRef(new Set<string>());
-  const finishedTransactionsRef = useRef(new Set<string>());
-  const purchasingRef = useRef(false);
-  const sessionRef = useRef({ token, active: true });
+  const sessionRef = useRef(createSession(token));
   const catalogSessionRef = useRef<object | null>(null);
   const onDeliveredRef = useRef(onDelivered);
   const onPendingRef = useRef(onPending);
 
   useEffect(() => {
-    const session = { token, active: true };
+    const session = createSession(token);
     sessionRef.current = session;
-    purchasingRef.current = false;
     return () => {
       session.active = false;
     };
@@ -109,58 +157,104 @@ function useNativeStarIap({
     onPendingRef.current = onPending;
   }, [onDelivered, onPending]);
 
+  const isCurrentSession = useCallback((session: StarIapSession) => (
+    session.active && sessionRef.current === session
+  ), []);
+
+  const syncStatus = useCallback((session: StarIapSession, fallback: StarIapStatus) => {
+    if (isCurrentSession(session)) {
+      setStatus(getBusyStatus(session) ?? fallback);
+    }
+  }, [isCurrentSession]);
+
+  const finishDeliveredTransaction = useCallback(async (
+    session: StarIapSession,
+    transactionKey: string,
+    purchase: Purchase,
+  ) => {
+    if (!isCurrentSession(session) || session.finished.has(transactionKey) || session.finishing.has(transactionKey)) {
+      return;
+    }
+    session.finishing.add(transactionKey);
+    try {
+      await finishStoreTransaction({ purchase, isConsumable: true });
+      session.finished.add(transactionKey);
+    } catch {
+      // 到账已确认，结束原生交易失败只保留队列，回前台、查询或下次购买前重试。
+    } finally {
+      session.finishing.delete(transactionKey);
+    }
+  }, [isCurrentSession]);
+
   const handlePurchaseSuccess = useCallback(
     (purchase: Purchase) => {
       const session = sessionRef.current;
       if (!token || !session.active || session.token !== token) {
         return;
       }
+      const accountToken = getPurchaseAppAccountToken(purchase);
+      const matchesAttempt = accountToken != null && accountToken === session.purchaseAttempt?.appAccountToken;
       if (purchase.purchaseState === "pending") {
-        setStatus("pending");
+        const attempt = session.purchaseAttempt;
+        if (attempt && (matchesAttempt || (!accountToken && attempt.productId === purchase.productId))) {
+          attempt.phase = "pending";
+        } else {
+          session.pending.add(`store:${accountToken ?? purchase.productId}`);
+        }
+        syncStatus(session, "pending");
         return;
       }
 
       if (purchase.purchaseState !== "purchased") {
-        setStatus("error");
         setErrorMessage("苹果交易状态异常");
+        syncStatus(session, "error");
         return;
       }
 
       let transactionKey: string;
       try {
-        transactionKey = `${getPurchaseEnvironment(purchase)}:${purchase.transactionId || purchase.id}`;
+        transactionKey = getPurchaseKey(purchase);
       } catch (error) {
-        setStatus("error");
         setErrorMessage(getPurchaseErrorMessage(error));
+        syncStatus(session, "error");
         return;
       }
-      if (
-        processingTransactionsRef.current.has(transactionKey) ||
-        finishedTransactionsRef.current.has(transactionKey)
-      ) {
+      if (session.processing.has(transactionKey) || session.finished.has(transactionKey)) {
         return;
       }
-      processingTransactionsRef.current.add(transactionKey);
-      setStatus("verifying");
+      if (session.delivered.has(transactionKey)) {
+        finishDeliveredTransaction(session, transactionKey, purchase);
+        return;
+      }
+      // 只由同一意图的苹果回调结束等待；requestPurchase 的 Promise 完成不代表购买结束。
+      if (matchesAttempt) {
+        session.purchaseAttempt = null;
+      }
+      session.pending.delete(`store:${accountToken ?? purchase.productId}`);
+      session.pending.delete(`store:${purchase.productId}`);
+      session.pending.delete(transactionKey);
+      session.processing.add(transactionKey);
+      syncStatus(session, "verifying");
       setErrorMessage(null);
-      const isActive = () => session.active && sessionRef.current === session;
+      const isActive = () => isCurrentSession(session);
+      let fallback: StarIapStatus = "ready";
       confirmStarTransaction({ purchase, token, appCode: env.iapAppCode, isActive })
         .then(async (result) => {
           if (!result || !isActive()) {
             return;
           }
           if (result.status === "PENDING") {
-            setStatus("pending");
+            session.pending.add(transactionKey);
+            fallback = "pending";
             onPendingRef.current?.({ message: result.message });
             return;
           }
-          await finishStoreTransaction({ purchase, isConsumable: true });
-          finishedTransactionsRef.current.add(transactionKey);
-          if (!isActive()) {
-            return;
+          session.delivered.set(transactionKey, purchase);
+          fallback = "success";
+          syncStatus(session, "success");
+          if (!getBusyStatus(session)) {
+            onDeliveredRef.current?.();
           }
-          setStatus("success");
-          onDeliveredRef.current?.();
           fetchIapLedgerContext(token).then((context) => {
             if (isActive()) {
               setLedgerContext(context);
@@ -168,18 +262,20 @@ function useNativeStarIap({
           }).catch(() => {
             // 到账结果已确认，账本展示刷新失败时保留上次值。
           });
+          await finishDeliveredTransaction(session, transactionKey, purchase);
         })
         .catch((error: unknown) => {
-          if (isActive()) {
-            setStatus("error");
+          fallback = session.delivered.has(transactionKey) ? "success" : "error";
+          if (isActive() && fallback === "error" && !session.purchaseAttempt) {
             setErrorMessage(getPurchaseErrorMessage(error));
           }
         })
         .finally(() => {
-          processingTransactionsRef.current.delete(transactionKey);
+          session.processing.delete(transactionKey);
+          syncStatus(session, fallback);
         });
     },
-    [token],
+    [finishDeliveredTransaction, isCurrentSession, syncStatus, token],
   );
 
   const {
@@ -190,16 +286,25 @@ function useNativeStarIap({
   } = useIAP({
     onPurchaseSuccess: handlePurchaseSuccess,
     onPurchaseError: (error) => {
-      setStatus("error");
+      const session = sessionRef.current;
+      const attempt = session.purchaseAttempt;
+      if (!session.active || !attempt || (error.productId && error.productId !== attempt.productId)) {
+        return;
+      }
+      session.purchaseAttempt = null;
       setErrorMessage(getPurchaseErrorMessage(error));
+      syncStatus(session, "error");
     },
     onError: (error) => {
-      setStatus("error");
-      setErrorMessage(error.message);
+      const session = sessionRef.current;
+      if (session.active && !getBusyStatus(session)) {
+        setErrorMessage(error.message);
+        syncStatus(session, "error");
+      }
     },
   });
 
-  // Apple 环境来自 StoreKit，不使用业务 API 的测试/生产配置代替。
+  // 商品准入与账本由服务端确定，安装凭据不可读不能阻断目录加载。
   useEffect(() => {
     let active = true;
     const sessionChanged = catalogSessionRef.current !== sessionRef.current;
@@ -210,12 +315,15 @@ function useNativeStarIap({
           if (!token || !connected) {
             return "idle";
           }
+          const busyStatus = getBusyStatus(sessionRef.current);
+          if (busyStatus) {
+            return busyStatus;
+          }
           return sessionChanged || current === "idle" || current === "ready" || current === "error"
             ? "loading"
             : current;
         });
         setErrorMessage(null);
-        setEnvironment(null);
         setPackages([]);
         setLedgerContext(null);
       }
@@ -225,17 +333,14 @@ function useNativeStarIap({
         active = false;
       };
     }
-    Promise.all([getAppTransactionIOS(), fetchIapLedgerContext(token)])
-      .then(async ([appTransaction, context]) => {
-        const nextEnvironment = parseAppleIapEnvironment(appTransaction?.environment);
-        const list = await fetchIapProducts(token, {
-          appCode: env.iapAppCode,
-          environment: nextEnvironment,
-        });
+    Promise.all([
+      fetchIapProducts(token, { appCode: env.iapAppCode }),
+      fetchIapLedgerContext(token),
+    ])
+      .then(async ([list, context]) => {
         if (!active) {
           return;
         }
-        setEnvironment(nextEnvironment);
         setLedgerContext(context);
         const nextPackages = list
           .filter((item) => item.productType === "CONSUMABLE" && /^[1-9]\d*$/.test(item.starAmount))
@@ -243,7 +348,7 @@ function useNativeStarIap({
             productId: item.productId,
             stars: item.starAmount,
           }))
-          .sort((a, b) => a.stars.length - b.stars.length || a.stars.localeCompare(b.stars));
+          .sort(comparePackages);
         setPackages(nextPackages);
 
         const skus = nextPackages.map((item) => item.productId);
@@ -251,21 +356,23 @@ function useNativeStarIap({
           await fetchProducts({ skus, type: "in-app" });
         }
         if (active) {
-          setStatus((current) => current === "loading" || current === "idle" ? "ready" : current);
+          setStatus((current) => getBusyStatus(sessionRef.current) ?? (
+            current === "loading" || current === "idle" ? "ready" : current
+          ));
         }
       })
       .catch((error: unknown) => {
         if (!active) {
           return;
         }
-        setStatus("error");
+        syncStatus(sessionRef.current, "error");
         setErrorMessage(getPurchaseErrorMessage(error));
       });
 
     return () => {
       active = false;
     };
-  }, [connected, token, fetchProducts, reloadKey]);
+  }, [connected, token, fetchProducts, reloadKey, syncStatus]);
 
   useEffect(() => {
     if (Platform.OS !== "ios" || !connected || !token) {
@@ -316,23 +423,53 @@ function useNativeStarIap({
         return;
       }
 
-      if (!environment || purchasingRef.current) {
+      const session = sessionRef.current;
+      if (!isCurrentSession(session) || session.token !== token || getBusyStatus(session)) {
         return;
       }
-      const session = sessionRef.current;
-      const isActive = () => session.active && sessionRef.current === session;
-      purchasingRef.current = true;
+      const selectedPackage = packages.find((item) => item.productId === productId);
+      if (!selectedPackage) {
+        setErrorMessage("充值档位已变化，请刷新后重新选择");
+        syncStatus(session, "error");
+        return;
+      }
+      const isActive = () => isCurrentSession(session);
+      const attempt: PurchaseAttempt = { productId, appAccountToken: null, phase: "purchasing" };
+      session.purchaseAttempt = attempt;
       setErrorMessage(null);
       setStatus("purchasing");
 
       try {
+        // 先结束已经到账的遗留交易，避免同一消耗型商品仍在苹果队列时再次付款。
+        for (const [key, deliveredPurchase] of session.delivered) {
+          if (!session.finished.has(key)) {
+            await finishDeliveredTransaction(session, key, deliveredPurchase);
+            if (!isActive()) {
+              return;
+            }
+            if (!session.finished.has(key)) {
+              session.purchaseAttempt = null;
+              setErrorMessage("钻石已到账，苹果订单尚未同步完成，请稍后重试");
+              syncStatus(session, "success");
+              return;
+            }
+          }
+        }
+        let appTransaction;
+        try {
+          appTransaction = await getAppTransactionIOS();
+        } catch {
+          // 安装凭据仅用于识别明确的本地测试环境，读取失败不影响真实购买。
+        }
+        if (appTransaction?.environment?.toUpperCase() === "XCODE") {
+          throw new Error("Xcode 本地测试环境不能发起真实充值");
+        }
+        if (!isActive()) {
+          return;
+        }
         // 每次主动购买生成新请求号，仅同一次接口重试复用。
         const clientRequestId = Crypto.randomUUID();
-        const currentEnvironment = parseAppleIapEnvironment((await getAppTransactionIOS())?.environment);
-        if (currentEnvironment !== environment) {
-          throw new Error("苹果购买环境已变化，请刷新充值档位后重试");
-        }
-        const scope = { appCode: env.iapAppCode, environment };
+        const scope = { appCode: env.iapAppCode };
 
         let intent;
         try {
@@ -360,9 +497,20 @@ function useNativeStarIap({
         if (!isActive()) {
           return;
         }
-        if (intent.environment !== environment || intent.productId !== productId || intent.productType !== "CONSUMABLE") {
+        parseAppleIapEnvironment(intent.environment);
+        if (intent.productId !== productId || intent.productType !== "CONSUMABLE" || !intent.appAccountToken) {
           throw new Error("苹果购买信息已变化，请刷新后重试");
         }
+        if (!/^[1-9]\d*$/.test(intent.starAmount)) {
+          throw new Error("充值档位信息异常，请刷新后重试");
+        }
+        if (intent.starAmount !== selectedPackage.stars) {
+          setPackages((current) => current.map((item) => item.productId === productId
+            ? { ...item, stars: intent.starAmount }
+            : item).sort(comparePackages));
+          throw new Error("充值档位数量已更新，请重新确认后购买");
+        }
+        attempt.appAccountToken = intent.appAccountToken.toLowerCase();
         await requestPurchase({
           type: "in-app",
           request: {
@@ -370,17 +518,14 @@ function useNativeStarIap({
           },
         });
       } catch (error: unknown) {
-        if (isActive()) {
-          setStatus("error");
+        if (isActive() && session.purchaseAttempt === attempt) {
+          session.purchaseAttempt = null;
           setErrorMessage(getPurchaseErrorMessage(error));
-        }
-      } finally {
-        if (isActive()) {
-          purchasingRef.current = false;
+          syncStatus(session, "error");
         }
       }
     },
-    [connected, environment, requestPurchase, token],
+    [connected, finishDeliveredTransaction, isCurrentSession, packages, requestPurchase, syncStatus, token],
   );
 
   const reload = useCallback(() => {
@@ -389,8 +534,8 @@ function useNativeStarIap({
 
   const clearError = useCallback(() => {
     setErrorMessage(null);
-    setStatus(connected ? "ready" : "idle");
-  }, [connected]);
+    syncStatus(sessionRef.current, connected ? "ready" : "idle");
+  }, [connected, syncStatus]);
 
   return {
     connected,

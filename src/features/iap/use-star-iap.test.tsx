@@ -1,9 +1,10 @@
-import type { Purchase } from "expo-iap";
+import type { Purchase, PurchaseError } from "expo-iap";
 import { useEffect } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useStarIap } from "./use-star-iap";
+import type { IapTransactionResultVO } from "./apple-star.api";
 
 const mocks = vi.hoisted(() => ({
   appTransaction: vi.fn(),
@@ -16,7 +17,10 @@ const mocks = vi.hoisted(() => ({
   requestPurchase: vi.fn(),
   fetchProducts: vi.fn(),
   uuid: vi.fn(),
-  callbacks: { onPurchaseSuccess: null as null | ((purchase: Purchase) => void) },
+  callbacks: {
+    onPurchaseSuccess: null as null | ((purchase: Purchase) => void),
+    onPurchaseError: null as null | ((error: PurchaseError) => void),
+  },
   appState: { listener: null as null | ((state: string) => void) },
 }));
 
@@ -38,8 +42,12 @@ vi.mock("expo-iap", () => ({
   finishTransaction: mocks.finish,
   getAppTransactionIOS: mocks.appTransaction,
   getPendingTransactionsIOS: mocks.pendingTransactions,
-  useIAP: (options: { onPurchaseSuccess: (purchase: Purchase) => void }) => {
+  useIAP: (options: {
+    onPurchaseSuccess: (purchase: Purchase) => void;
+    onPurchaseError: (error: PurchaseError) => void;
+  }) => {
     mocks.callbacks.onPurchaseSuccess = options.onPurchaseSuccess;
+    mocks.callbacks.onPurchaseError = options.onPurchaseError;
     return {
       connected: true, products: [], fetchProducts: mocks.fetchProducts, requestPurchase: mocks.requestPurchase,
     };
@@ -67,9 +75,9 @@ function Harness({ token = "token", onDelivered = vi.fn(), onPending = vi.fn() }
   return null;
 }
 
-function purchase(id = "apple-1"): Purchase {
+function purchase(id = "apple-1", appAccountToken = "account-token"): Purchase {
   return {
-    id, transactionId: id, productId: "stars.60", purchaseToken: "jws", environmentIOS: "Sandbox", purchaseState: "purchased",
+    id, transactionId: id, productId: "stars.60", appAccountToken, purchaseToken: "jws", environmentIOS: "Sandbox", purchaseState: "purchased",
   } as Purchase;
 }
 
@@ -77,14 +85,15 @@ describe("苹果支付状态和购买生命周期", () => {
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     mocks.callbacks.onPurchaseSuccess = null;
+    mocks.callbacks.onPurchaseError = null;
     mocks.appState.listener = null;
     mocks.appTransaction.mockResolvedValue({ environment: "Sandbox" });
     mocks.pendingTransactions.mockResolvedValue([]);
     mocks.products.mockResolvedValue([{ productId: "stars.60", starAmount: "60", productType: "CONSUMABLE" }]);
     mocks.ledger.mockResolvedValue({ businessEnvironment: "SANDBOX", starBalance: "60", notice: "测试模式" });
-    mocks.intent.mockResolvedValue({ environment: "SANDBOX", productId: "stars.60", productType: "CONSUMABLE", appAccountToken: "account-token" });
+    mocks.intent.mockResolvedValue({ intentNo: "intent-1", environment: "SANDBOX", productId: "stars.60", productType: "CONSUMABLE", starAmount: "60", appAccountToken: "account-token" });
     mocks.confirm.mockResolvedValue({ status: "PENDING", paymentId: "1", message: "请联系客服核对" });
     mocks.finish.mockResolvedValue(undefined);
     mocks.requestPurchase.mockResolvedValue(undefined);
@@ -99,9 +108,9 @@ describe("苹果支付状态和购买生命周期", () => {
     renderer = undefined;
   });
 
-  it("按 StoreKit 环境查询商品并提供沙箱账本提示", async () => {
+  it("按 App 查询商品并使用服务端账本提示", async () => {
     await act(async () => { renderer = create(<Harness />); });
-    expect(mocks.products).toHaveBeenCalledWith("token", { appCode: "app-ios", environment: "SANDBOX" });
+    expect(mocks.products).toHaveBeenCalledWith("token", { appCode: "app-ios" });
     expect(latest.status).toBe("ready");
     expect(latest.ledgerContext?.notice).toBe("测试模式");
   });
@@ -181,12 +190,168 @@ describe("苹果支付状态和购买生命周期", () => {
     expect(latest.status).toBe("pending");
   });
 
-  it("Xcode 本地环境不能发起真实服务端购买", async () => {
+  it("明确的 Xcode 本地环境不能创建真实服务端购买意图", async () => {
     mocks.appTransaction.mockResolvedValueOnce({ environment: "Xcode" });
     await act(async () => { renderer = create(<Harness />); });
-    expect(latest.status).toBe("error");
-    expect(mocks.products).not.toHaveBeenCalled();
     await act(async () => { await latest.purchase("stars.60"); });
+    expect(latest.status).toBe("error");
     expect(mocks.intent).not.toHaveBeenCalled();
+  });
+
+  it.each([null, new Error("安装凭据暂不可读")])("安装环境不可读时仍可加载档位并购买 %#", async (appTransaction) => {
+    if (appTransaction instanceof Error) {
+      mocks.appTransaction.mockRejectedValue(appTransaction);
+    } else {
+      mocks.appTransaction.mockResolvedValue(appTransaction);
+    }
+    await act(async () => { renderer = create(<Harness />); });
+    expect(latest.status).toBe("ready");
+    await act(async () => { await latest.purchase("stars.60"); });
+    expect(mocks.requestPurchase).toHaveBeenCalledTimes(1);
+    expect(latest.status).toBe("purchasing");
+  });
+
+  it("后端意图环境与安装环境不同仍按服务端意图发起购买", async () => {
+    mocks.intent.mockResolvedValue({ intentNo: "intent-1", environment: "PRODUCTION", productId: "stars.60", productType: "CONSUMABLE", starAmount: "60", appAccountToken: "account-token" });
+    await act(async () => { renderer = create(<Harness />); });
+    await act(async () => { await latest.purchase("stars.60"); });
+    expect(mocks.requestPurchase).toHaveBeenCalledTimes(1);
+  });
+
+  it("意图发钻数量改变时更新档位，重新确认前不拉起支付", async () => {
+    mocks.intent.mockResolvedValue({ intentNo: "intent-1", environment: "SANDBOX", productId: "stars.60", productType: "CONSUMABLE", starAmount: "30", appAccountToken: "account-token" });
+    await act(async () => { renderer = create(<Harness />); });
+    await act(async () => { await latest.purchase("stars.60"); });
+    expect(mocks.requestPurchase).not.toHaveBeenCalled();
+    expect(latest.errorMessage).toContain("重新确认");
+    expect(latest.packages[0].stars).toBe("30");
+    await act(async () => { await latest.purchase("stars.60"); });
+    expect(mocks.requestPurchase).toHaveBeenCalledTimes(1);
+  });
+
+  it("服务端已到账但结束原生交易失败时仍显示成功并刷新余额", async () => {
+    mocks.confirm.mockResolvedValue({ status: "DELIVERED", paymentId: "1", appleTransactionId: "apple-1" });
+    mocks.finish.mockRejectedValueOnce(new Error("结束原生交易失败"));
+    const onDelivered = vi.fn();
+    await act(async () => { renderer = create(<Harness onDelivered={onDelivered} />); });
+    await act(async () => { mocks.callbacks.onPurchaseSuccess?.(purchase()); });
+    expect(latest.status).toBe("success");
+    expect(onDelivered).toHaveBeenCalledTimes(1);
+    expect(mocks.ledger).toHaveBeenCalledTimes(2);
+
+    mocks.pendingTransactions.mockResolvedValueOnce([purchase()]);
+    await act(async () => {
+      mocks.appState.listener?.("background");
+      mocks.appState.listener?.("active");
+    });
+    expect(mocks.finish).toHaveBeenCalledTimes(2);
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
+    expect(onDelivered).toHaveBeenCalledTimes(1);
+    expect(latest.status).toBe("success");
+  });
+
+  it("已到账交易尚未清理时再次购买只重试清理，不创建新意图", async () => {
+    mocks.confirm.mockResolvedValue({ status: "DELIVERED", paymentId: "1", appleTransactionId: "apple-1" });
+    mocks.finish.mockRejectedValue(new Error("苹果服务暂不可用"));
+    await act(async () => { renderer = create(<Harness />); });
+    await act(async () => { mocks.callbacks.onPurchaseSuccess?.(purchase()); });
+    await act(async () => { await latest.purchase("stars.60"); });
+    expect(latest.status).toBe("success");
+    expect(latest.errorMessage).toContain("已到账");
+    expect(mocks.intent).not.toHaveBeenCalled();
+    expect(mocks.requestPurchase).not.toHaveBeenCalled();
+
+    mocks.finish.mockResolvedValue(undefined);
+    await act(async () => { await latest.purchase("stars.60"); });
+    expect(mocks.intent).toHaveBeenCalledTimes(1);
+    expect(mocks.requestPurchase).toHaveBeenCalledTimes(1);
+  });
+
+  it("多笔补单中仍有一笔处理中时，另一笔到账不能解锁购买", async () => {
+    mocks.confirm.mockResolvedValueOnce({ status: "PENDING", paymentId: "1", message: "处理中" });
+    mocks.confirm.mockResolvedValueOnce({ status: "DELIVERED", paymentId: "2", appleTransactionId: "old-apple" });
+    await act(async () => { renderer = create(<Harness />); });
+    await act(async () => { mocks.callbacks.onPurchaseSuccess?.(purchase()); });
+    await act(async () => { mocks.callbacks.onPurchaseSuccess?.(purchase("old-apple", "old-token")); });
+    expect(latest.status).toBe("pending");
+    await act(async () => { await latest.purchase("stars.60"); });
+    expect(mocks.requestPurchase).not.toHaveBeenCalled();
+  });
+
+  it("尚未收到苹果结果时重复点击不能创建第二笔购买", async () => {
+    await act(async () => { renderer = create(<Harness />); });
+    await act(async () => { await latest.purchase("stars.60"); });
+    await act(async () => { await latest.purchase("stars.60"); });
+    expect(mocks.intent).toHaveBeenCalledTimes(1);
+    expect(mocks.requestPurchase).toHaveBeenCalledTimes(1);
+  });
+
+  it("旧交易到账不能解锁正在等待苹果结果的新购买", async () => {
+    mocks.confirm.mockResolvedValue({ status: "DELIVERED", paymentId: "1", appleTransactionId: "old-apple" });
+    await act(async () => { renderer = create(<Harness />); });
+    await act(async () => { await latest.purchase("stars.60"); });
+    await act(async () => { mocks.callbacks.onPurchaseSuccess?.(purchase("old-apple", "old-token")); });
+    expect(latest.status).toBe("purchasing");
+    await act(async () => { await latest.purchase("stars.60"); });
+    expect(mocks.requestPurchase).toHaveBeenCalledTimes(1);
+  });
+
+  it("旧交易到账不能解锁正在验单的新购买", async () => {
+    let resolveCurrent: (result: IapTransactionResultVO) => void = () => {};
+    mocks.confirm.mockImplementationOnce(() => new Promise((resolve) => { resolveCurrent = resolve; }));
+    mocks.confirm.mockResolvedValue({ status: "DELIVERED", paymentId: "2", appleTransactionId: "old-apple" });
+    await act(async () => { renderer = create(<Harness />); });
+    await act(async () => { await latest.purchase("stars.60"); });
+    await act(async () => { mocks.callbacks.onPurchaseSuccess?.(purchase()); });
+    await act(async () => { mocks.callbacks.onPurchaseSuccess?.(purchase("old-apple", "old-token")); });
+    expect(latest.status).toBe("verifying");
+    await act(async () => { await latest.purchase("stars.60"); });
+    expect(mocks.requestPurchase).toHaveBeenCalledTimes(1);
+    await act(async () => { resolveCurrent({ status: "DELIVERED", paymentId: "1", appleTransactionId: "apple-1" }); });
+    expect(latest.status).toBe("success");
+  });
+
+  it("用户取消购买后可以重新购买", async () => {
+    await act(async () => { renderer = create(<Harness />); });
+    await act(async () => { await latest.purchase("stars.60"); });
+    await act(async () => { mocks.callbacks.onPurchaseError?.({ code: "user-cancelled", message: "已取消", productId: "stars.60" } as PurchaseError); });
+    await act(async () => { await latest.purchase("stars.60"); });
+    expect(mocks.requestPurchase).toHaveBeenCalledTimes(2);
+  });
+
+  it("等待批准回调缺少 Token 时仍保留购买锁，批准到账后恢复", async () => {
+    mocks.confirm.mockResolvedValue({ status: "DELIVERED", paymentId: "1", appleTransactionId: "apple-1" });
+    await act(async () => { renderer = create(<Harness />); });
+    await act(async () => { await latest.purchase("stars.60"); });
+    const awaitingApproval = { ...purchase(), appAccountToken: undefined, purchaseToken: undefined, purchaseState: "pending" } as Purchase;
+    await act(async () => { mocks.callbacks.onPurchaseSuccess?.(awaitingApproval); });
+    expect(latest.status).toBe("pending");
+    await act(async () => { await latest.purchase("stars.60"); });
+    expect(mocks.requestPurchase).toHaveBeenCalledTimes(1);
+    await act(async () => { mocks.callbacks.onPurchaseSuccess?.(purchase()); });
+    expect(latest.status).toBe("success");
+    await act(async () => { await latest.purchase("stars.60"); });
+    expect(mocks.requestPurchase).toHaveBeenCalledTimes(2);
+  });
+
+  it("历史等待批准回调缺少 Token 时，后续完整交易能清除等待状态", async () => {
+    mocks.confirm.mockResolvedValue({ status: "DELIVERED", paymentId: "1", appleTransactionId: "apple-1" });
+    await act(async () => { renderer = create(<Harness />); });
+    const awaitingApproval = { ...purchase(), appAccountToken: undefined, purchaseToken: undefined, purchaseState: "pending" } as Purchase;
+    await act(async () => { mocks.callbacks.onPurchaseSuccess?.(awaitingApproval); });
+    expect(latest.status).toBe("pending");
+    await act(async () => { mocks.callbacks.onPurchaseSuccess?.(purchase()); });
+    expect(latest.status).toBe("success");
+  });
+
+  it("原生缺少环境和账号字段时从 JWS 匹配本次意图并继续验单", async () => {
+    const payload = Buffer.from(JSON.stringify({ appAccountToken: "account-token" })).toString("base64url");
+    const nativePurchase = { ...purchase(), appAccountToken: undefined, environmentIOS: undefined, purchaseToken: `header.${payload}.signature` } as Purchase;
+    mocks.confirm.mockResolvedValue({ status: "DELIVERED", paymentId: "1", appleTransactionId: "apple-1" });
+    await act(async () => { renderer = create(<Harness />); });
+    await act(async () => { await latest.purchase("stars.60"); });
+    await act(async () => { mocks.callbacks.onPurchaseSuccess?.(nativePurchase); });
+    expect(latest.status).toBe("success");
+    expect(mocks.finish).toHaveBeenCalledTimes(1);
   });
 });

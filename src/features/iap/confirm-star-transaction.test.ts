@@ -25,13 +25,20 @@ describe("苹果到账确认", () => {
     vi.useRealTimers();
   });
 
-  it("沙箱旧交易按自身环境上报，到账后返回成功", async () => {
+  it("历史交易按 App 上报，环境交由服务端验签，到账后返回成功", async () => {
     query.mockResolvedValueOnce(delivered);
     const task = confirmStarTransaction(options);
     await vi.runAllTimersAsync();
     expect(await task).toEqual(delivered);
-    expect(submit).toHaveBeenCalledWith(["jws"], "token", { appCode: "app-ios", environment: "SANDBOX" });
-    expect(query).toHaveBeenCalledWith("9007199254740993", "token", { appCode: "app-ios", environment: "SANDBOX" });
+    expect(submit).toHaveBeenCalledWith(["jws"], "token", { appCode: "app-ios" });
+    expect(query).toHaveBeenCalledWith("9007199254740993", "token", { appCode: "app-ios" });
+  });
+
+  it("缺少客户端环境提示仍原样上报 JWS", async () => {
+    submit.mockResolvedValueOnce([delivered]);
+    const withoutEnvironment = { ...purchase, environmentIOS: undefined } as Purchase;
+    expect(await confirmStarTransaction({ ...options, purchase: withoutEnvironment })).toEqual(delivered);
+    expect(submit).toHaveBeenCalledWith(["jws"], "token", { appCode: "app-ios" });
   });
 
   it("已到账的上报响应无需额外查单", async () => {
