@@ -84,6 +84,8 @@ export type ProfileReview = {
   buyerNickname: string;
   buyerUserId?: string | number;
   buyerAvatar?: string;
+  buyerAppearance?: UserAppearance | null;
+  buyerNicknameEffectCode?: string | null;
   anonymous: boolean;
   rating: number;
   content: string;

@@ -8,6 +8,7 @@ import { VoicePlayButton } from "@/shared/audio/VoicePlayButton";
 import { getDDinProStyle } from "@/shared/theme/typography";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { UserAvatar as PlainUserAvatar } from "@/shared/ui/UserAvatar";
 import { FadeInImage } from "@/shared/ui/FadeInImage";
 
 const blurAvailable = requireOptionalNativeModule("ExpoBlur") != null;
@@ -22,6 +23,7 @@ export type CompanionCardProps = {
   nickname: string;
   avatar: string;
   userId?: string | number;
+  showAvatarFrame?: boolean;
   badgeContent?: ReactNode;
   sex: number;
   age: number | null;
@@ -51,6 +53,7 @@ export const CompanionCard = memo(function CompanionCard({
   nickname,
   avatar,
   userId,
+  showAvatarFrame = true,
   badgeContent,
   sex,
   age,
@@ -91,7 +94,11 @@ export const CompanionCard = memo(function CompanionCard({
       <View style={styles.cardLeft}>
         <AvatarTarget ref={blurTargetRef} style={styles.avatar}>
           {/* 头像走原生渐入：网络图加载完成后在 UI 线程渐入，避免长列表滑动时大量头像突兀弹出 */}
-          <UserAvatar userId={userId} source={avatar ? { uri: avatar } : emptyAvatar} size={100} imageStyle={styles.avatar} fadeIn />
+          {showAvatarFrame ? (
+            <UserAvatar userId={userId} source={avatar ? { uri: avatar } : emptyAvatar} size={100} imageStyle={styles.avatar} fadeIn />
+          ) : (
+            <PlainUserAvatar source={avatar ? { uri: avatar } : emptyAvatar} size={100} imageStyle={styles.avatar} fadeIn />
+          )}
         </AvatarTarget>
         {voiceUrl && (blurAvailable ? (
           <BlurView

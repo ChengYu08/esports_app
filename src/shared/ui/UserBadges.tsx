@@ -1,5 +1,5 @@
 import { Image, type ImageLoadEventData } from "expo-image";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 
 import type { UserBadge } from "@/types/user-badge";
@@ -11,9 +11,12 @@ type UserBadgesProps = {
   badges?: readonly UserBadge[] | null;
   height?: number;
   style?: StyleProp<ViewStyle>;
+  square?: boolean;
+  animated?: boolean;
+  fallback?: ReactNode;
 };
 
-function BadgeImage({ badge, height }: { badge: UserBadge; height: number }) {
+function BadgeImage({ badge, height, square, animated, fallback }: { badge: UserBadge; height: number; square: boolean; animated: boolean; fallback?: ReactNode }) {
   const { coverUrl: uri, svgaUrl } = resolvePropMaterial(badge);
   const [ratio, setRatio] = useState(1);
   const [failed, setFailed] = useState(false);
@@ -26,25 +29,26 @@ function BadgeImage({ badge, height }: { badge: UserBadge; height: number }) {
     }
   }
 
-  const showAnimation = Boolean(svgaUrl && failedAnimation !== svgaUrl);
+  const showAnimation = Boolean(animated && svgaUrl && failedAnimation !== svgaUrl);
+  const width = square ? height : height * ratio;
   if (!showAnimation && (!uri || failed)) {
-    return null;
+    return fallback ?? null;
   }
   if (!showAnimation && uri) {
-    return <Image source={{ uri }} cachePolicy="memory-disk" contentFit="contain" onLoad={handleLoad} onError={() => setFailed(true)} style={{ width: height * ratio, height }} />;
+    return <Image source={{ uri }} cachePolicy="memory-disk" contentFit="contain" onLoad={handleLoad} onError={() => setFailed(true)} style={{ width, height }} />;
   }
-  return <View style={{ width: height * ratio, height }}>{uri && !failed ? <Image source={{ uri }} cachePolicy="memory-disk" contentFit="contain" onLoad={handleLoad} onError={() => setFailed(true)} style={[StyleSheet.absoluteFill, showAnimation && { opacity: 0 }]} /> : null}{showAnimation && svgaUrl ? <RNSvgaPlayer key={svgaUrl} source={svgaUrl} autoPlay loops={0} onError={() => setFailedAnimation(svgaUrl)} style={StyleSheet.absoluteFill} /> : null}</View>;
+  return <View style={{ width, height }}>{uri && !failed ? <Image source={{ uri }} cachePolicy="memory-disk" contentFit="contain" onLoad={handleLoad} onError={() => setFailed(true)} style={[StyleSheet.absoluteFill, showAnimation && { opacity: 0 }]} /> : null}{showAnimation && svgaUrl ? <RNSvgaPlayer key={svgaUrl} source={svgaUrl} autoPlay loops={0} onError={() => setFailedAnimation(svgaUrl)} style={StyleSheet.absoluteFill} /> : null}</View>;
 }
 
 /** 展示最多四枚徽章；高度由调用方指定，宽度按图片比例自适应。 */
-export function UserBadges({ badges, height = 14, style }: UserBadgesProps) {
-  const visible = (badges ?? []).filter((badge) => Boolean(resolvePropMaterial(badge).key)).slice(0, 4);
+export function UserBadges({ badges, height = 14, style, square = false, animated = true, fallback }: UserBadgesProps) {
+  const visible = (badges ?? []).filter((badge) => Boolean(resolvePropMaterial(badge).key) || Boolean(fallback)).slice(0, 4);
   if (!visible.length || !Number.isFinite(height) || height <= 0) {
     return null;
   }
   return (
     <View accessibilityLabel="用户徽章" style={[styles.row, style]}>
-      {visible.map((badge, index) => <BadgeImage key={`${badge.propId ?? index}:${resolvePropMaterial(badge).key}`} badge={badge} height={height} />)}
+      {visible.map((badge, index) => <BadgeImage key={`${badge.propId ?? index}:${resolvePropMaterial(badge).key}`} badge={badge} height={height} square={square} animated={animated} fallback={fallback} />)}
     </View>
   );
 }

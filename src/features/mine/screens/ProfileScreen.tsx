@@ -1,6 +1,8 @@
 import { UserPrettyNumber } from "@/shared/ui/UserPrettyNumber";
 import { UserNickname } from "@/features/auth/UserNickname";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { UserAvatar as ReviewUserAvatar } from "@/shared/ui/UserAvatar";
+import { UserBadges } from "@/shared/ui/UserBadges";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { JoinClubEntry } from "@/features/mine/components/JoinClubEntry";
 import { ProfileGiftWall } from "@/features/gift/components/ProfileGiftWall";
@@ -1976,10 +1978,13 @@ const ReviewCard = memo(function ReviewCard({
 }) {
   return (
     <View style={styles.reviewCard}>
-      <UserAvatar userId={review.buyerUserId} source={review.buyerAvatar ? { uri: review.buyerAvatar } : fallbackAvatar} size={32} imageStyle={styles.reviewAvatar} />
+      <ReviewUserAvatar frame={review.buyerAppearance?.avatarFrame} source={review.buyerAvatar ? { uri: review.buyerAvatar } : fallbackAvatar} size={32} imageStyle={styles.reviewAvatar} />
       <View style={styles.reviewBody}>
         <View style={styles.reviewTopLine}>
-          <UserNickname userId={review.buyerUserId} numberOfLines={1} style={styles.reviewer}>{review.buyerNickname}</UserNickname>
+          <View style={styles.reviewerIdentity}>
+            <UserNickname effectCode={review.buyerNicknameEffectCode ?? null} numberOfLines={1} style={styles.reviewer}>{review.buyerNickname}</UserNickname>
+            <UserBadges badges={review.buyerAppearance?.badges} />
+          </View>
           <View style={styles.starsRow}>
             {[1, 2, 3, 4, 5].map((star) =>
               star <= review.rating ? (
@@ -3143,8 +3148,9 @@ const styles = StyleSheet.create({
   },
   reviewBody: { flex: 1, minWidth: 0, gap: 4 },
   reviewTopLine: { flexDirection: "row", alignItems: "center", gap: 4 },
+  reviewerIdentity: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4 },
   reviewer: {
-    flex: 1,
+    flexShrink: 1,
     color: "#999",
     fontSize: 12,
     lineHeight: 18,

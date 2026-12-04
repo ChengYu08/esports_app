@@ -148,7 +148,7 @@ function AnimatedGrabCard({
         pressRetentionOffset={8}
         style={[styles.card, selected && styles.cardSelected]}
       >
-        <UserAvatar userId={item.companionUserId} source={item.headImage ? { uri: item.headImage } : defaultAvatar} size={36} imageStyle={styles.avatar} />
+        <UserAvatar userId={item.companionUserId} frame={profile?.appearance?.avatarFrame} source={item.headImage ? { uri: item.headImage } : defaultAvatar} size={36} imageStyle={styles.avatar} />
         <View style={styles.meta}>
           <View style={styles.nameRow}>
             <Text style={styles.name} numberOfLines={1}>

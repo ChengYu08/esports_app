@@ -123,6 +123,8 @@ test("loads reviews for the selected companion game", async () => {
             orderNo: "DJ20260929153050019840",
             buyerNickname: "直接猛攻- -",
             buyerAvatar: "avatar.jpg",
+            buyerAppearance: { avatarFrame: { propId: "1" }, badges: [{ propId: "2" }] },
+            buyerNicknameEffectCode: "brand-red-sweep",
             anonymous: false,
             rating: 5,
             content: "少啊等阿萨德阿萨德按时大打算",
@@ -138,6 +140,8 @@ test("loads reviews for the selected companion game", async () => {
 
   assert.equal(result.items.length, 1);
   assert.equal(result.items[0].buyerNickname, "直接猛攻- -");
+  assert.equal(result.items[0].buyerNicknameEffectCode, "brand-red-sweep");
+  assert.equal(result.items[0].buyerAppearance.badges[0].propId, "2");
   assert.deepEqual(result.items[0].imageUrls, ["review-a.png", "review-b.png"]);
   assert.equal(result.hasMore, false);
   assert.deepEqual(requests, [{

@@ -23,8 +23,8 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MAX_BADGE_WEAR_COUNT, type BackpackItem } from "../backpack";
-import { BackpackCoverImage, BackpackSvgaAnimation } from "./BackpackPropPreview";
-import { resolvePropMaterial } from "@/shared/prop-material";
+import { BackpackCoverImage } from "./BackpackPropPreview";
+import { UserBadges } from "@/shared/ui/UserBadges";
 import { BackpackGrid } from "./BackpackPropCard";
 import { backpackColors, backpackSizes } from "./backpack-theme";
 
@@ -36,6 +36,10 @@ const SLOT_COUNT = MAX_BADGE_WEAR_COUNT;
 const LONG_PRESS_MS = 350;
 const SLOT_ANIMATION_MS = 170;
 const SLOT_EASING = Easing.bezier(0.2, 0.7, 0.2, 1);
+
+function BackpackBadge({ item, animated = true }: { item: BackpackItem; animated?: boolean }) {
+  return <UserBadges badges={[item]} height={backpackSizes.badge} square animated={animated} fallback={<BackpackCoverImage uri="" fallbackName="徽章" style={styles.wornCover} />} />;
+}
 
 type SlotBadgeProps = {
   item: BackpackItem;
@@ -142,7 +146,7 @@ function SlotBadge({
         accessibilityLabel={`取消佩戴${item.name}`}
         style={[styles.slotItem, dragging && styles.slotItemDragging, animatedStyle]}
       >
-        {resolvePropMaterial(item).svgaUrl ? <BackpackSvgaAnimation uri={resolvePropMaterial(item).svgaUrl!} coverUrl={item.coverUrl} fallbackName="徽章" style={styles.wornCover} /> : <BackpackCoverImage uri={item.coverUrl} fallbackName="徽章" style={styles.wornCover} />}
+        <BackpackBadge item={item} />
         {/* 右上角移除标识：热层 16×16 贴徽章右上角，圆点约 12.5 居中 */}
         <View pointerEvents="none" style={styles.removeBadge}>
           <DismissCircle16Filled color="rgba(0, 0, 0, 0.54)" width={12.5} height={12.5} />
@@ -211,7 +215,7 @@ function WornCard({
               onTouchChange={onTouchChange}
             />
           ) : (
-            resolvePropMaterial(item).svgaUrl ? <BackpackSvgaAnimation uri={resolvePropMaterial(item).svgaUrl!} coverUrl={item.coverUrl} fallbackName="徽章" style={styles.wornCover} /> : <BackpackCoverImage uri={item.coverUrl} fallbackName="徽章" style={styles.wornCover} />
+            <BackpackBadge item={item} />
           )
         ) : (
           <Image source={emptySlotImage} contentFit="contain" style={styles.wornCover} />
@@ -262,7 +266,7 @@ function BadgeCard({ item, editing, selected, disabled, onPress }: BadgeCardProp
       style={({ pressed }) => [styles.badgeCard, !disabled && pressed && styles.pressed]}
     >
       <View style={styles.badgePreview}>
-          {resolvePropMaterial(item).svgaUrl ? <BackpackSvgaAnimation uri={resolvePropMaterial(item).svgaUrl!} coverUrl={item.coverUrl} fallbackName="徽章" style={styles.badgeCover} /> : <BackpackCoverImage uri={item.coverUrl} fallbackName="徽章" style={styles.badgeCover} />}
+          <BackpackBadge item={item} />
       </View>
       <Text style={styles.badgeName} numberOfLines={1}>
         {item.name}
@@ -436,7 +440,7 @@ export function BackpackBadgeSection({
           )}
         />
       </View>
-      {ghost ? <View pointerEvents="none" style={[styles.dragGhost, { left: ghost.x - backpackSizes.badge / 2, top: ghost.y - backpackSizes.badge / 2 }]}><BackpackCoverImage uri={items.find((item) => item.id === ghost.id)?.coverUrl ?? ""} fallbackName="徽章" style={styles.wornCover} /></View> : null}
+      {ghost && items.find((item) => item.id === ghost.id) ? <View pointerEvents="none" style={[styles.dragGhost, { left: ghost.x - backpackSizes.badge / 2, top: ghost.y - backpackSizes.badge / 2 }]}><BackpackBadge item={items.find((item) => item.id === ghost.id)!} animated={false} /></View> : null}
     </View>
   );
 }

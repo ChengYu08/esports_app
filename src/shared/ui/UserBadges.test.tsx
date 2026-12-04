@@ -1,4 +1,5 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { View } from "react-native";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { useAuthStore } from "../../../packages/auth/src/auth-store";
@@ -37,6 +38,16 @@ it("动态徽章固定高度并根据封面比例确定宽度", async () => {
   const player = renderer!.root.find((node) => String(node.type) === "Svga");
   expect(player.props.source).toBe("badge.svga");
   expect(player.parent?.props.style).toEqual({ width: 56, height: 14 });
+});
+
+it("背包预览保持方形并在素材失败时展示兜底", async () => {
+  await act(async () => { renderer = create(<UserBadges badges={[{ coverUrl: "cover", animationUrl: "badge.svga", animationType: "SVGA" }]} height={72} square fallback={<View testID="fallback" />} />); });
+  const cover = renderer!.root.find((node) => String(node.type) === "Image");
+  await act(async () => { cover.props.onLoad({ source: { width: 120, height: 60 } }); });
+  const player = renderer!.root.find((node) => String(node.type) === "Svga");
+  expect(player.parent?.props.style).toEqual({ width: 72, height: 72 });
+  await act(async () => { player.props.onError(); cover.props.onError(); });
+  expect(renderer!.root.findAllByProps({ testID: "fallback" })).toHaveLength(1);
 });
 
 it("数据变化后不保留上一枚徽章的尺寸或失败状态", async () => {

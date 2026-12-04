@@ -4,6 +4,7 @@ import { useState } from "react";
 import { StyleSheet, Text, View, type StyleProp } from "react-native";
 import { RNSvgaPlayer } from "rn-newarch-svga-player";
 import { resolvePropMaterial } from "@/shared/prop-material";
+import { UserBadges } from "@/shared/ui/UserBadges";
 
 import { getPropTypeName, type BackpackItem } from "../backpack";
 import { resolveBenefitIcon } from "./member-benefit-icons";
@@ -71,6 +72,14 @@ export function BackpackPropPreview({ item, kind }: BackpackPropPreviewProps) {
   // SVGA 动效优先播放；VAP 及无动效回落静态封面
   const svgaUri = resolvePropMaterial(item).svgaUrl;
   const animationStyle = kind === "sheet" ? styles.coverOverlay : styles.cover;
+
+  if (item.propType === "BADGE") {
+    return (
+      <View style={styles.preview}>
+        <UserBadges badges={[item]} height={backpackSizes.cover} square fallback={<BackpackCoverImage uri="" fallbackName="徽章" style={styles.cover} />} />
+      </View>
+    );
+  }
 
   if (item.propType === "AVATAR_FRAME") {
     return (

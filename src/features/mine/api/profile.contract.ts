@@ -93,6 +93,8 @@ type ApiProfileReview = {
   buyerNickname?: string;
   buyerUserId?: string | number;
   buyerAvatar?: string;
+  buyerAppearance?: UserAppearance | null;
+  buyerNicknameEffectCode?: string | null;
   anonymous?: boolean;
   rating?: number;
   content?: string;
@@ -205,6 +207,8 @@ function mapReviews(data: ApiProfileReviewPage): ProfileReviewPage {
       buyerNickname: review.anonymous ? "匿名" : review.buyerNickname || "匿名",
       buyerUserId: review.anonymous ? undefined : review.buyerUserId,
       buyerAvatar: review.anonymous ? undefined : review.buyerAvatar,
+      buyerAppearance: review.anonymous ? null : review.buyerAppearance,
+      buyerNicknameEffectCode: review.anonymous ? null : review.buyerNicknameEffectCode,
       anonymous: review.anonymous ?? false,
       rating: Math.max(0, Math.min(5, review.rating ?? 0)),
       content: review.content || "",
