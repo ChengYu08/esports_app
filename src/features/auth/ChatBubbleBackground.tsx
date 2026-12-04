@@ -1,7 +1,7 @@
 import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from "react-native";
+import { Animated, StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from "react-native";
 import { RNSvgaPlayer } from "rn-newarch-svga-player";
 
 import type { AvatarFrame } from "@/types/avatar";
@@ -21,12 +21,18 @@ export function useChatBubble(userId?: string | number | null, bubble?: AvatarFr
 }
 
 export const chatBubblePadding = { paddingHorizontal: 22, paddingVertical: 10 };
+const BUBBLE_FADE_DURATION = 150;
 
 export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError, onTheme, backgroundDark = false }: { bubble: AvatarFrame; onLoaded: (uri: string) => void; onLoadError: (uri: string) => void; onTheme?: (uri: string, dark: boolean) => void; backgroundDark?: boolean }) {
-  const { coverUrl: cover, svgaUrl: animation, key: resourceKey } = resolvePropMaterial(bubble);
+  const { coverUrl: cover, svgaUrl: animation, key: resourceKey } = resolvePropMaterial(bubble, { imageOptimization: {} });
+  const originalCover = resolvePropMaterial(bubble).coverUrl;
   const key = resourceKey || "";
   const [failedAnimation, setFailedAnimation] = useState<string | null>(null);
+  const [failedOptimizedCover, setFailedOptimizedCover] = useState<string | null>(null);
+  const displayedCover = failedOptimizedCover === cover ? originalCover : cover;
   const viewRef = useRef<View>(null);
+  const [opacity] = useState(() => new Animated.Value(0));
+  const shownResource = useRef<string | undefined>(undefined);
   const sizeRef = useRef({ width: 0, height: 0 });
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sampleVersion = useRef(0);
@@ -35,12 +41,19 @@ export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError, onTheme, b
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      opacity.stopAnimation();
       if (timerRef.current) {
         clearTimeout(timerRef.current);
       }
     };
-  }, []);
+  }, [opacity]);
   const handleLoaded = () => {
+    const loadedResource = animation && failedAnimation !== animation ? animation : displayedCover;
+    if (shownResource.current !== loadedResource) {
+      shownResource.current = loadedResource;
+      opacity.setValue(0);
+      Animated.timing(opacity, { toValue: 1, duration: BUBBLE_FADE_DURATION, useNativeDriver: true }).start();
+    }
     onLoaded(key);
     if (!onTheme) {
       return;
@@ -54,7 +67,7 @@ export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError, onTheme, b
       if (!viewRef.current || sizeRef.current.width <= 0 || sizeRef.current.height <= 0) {
         return;
       }
-      sampleChatBubbleTheme(viewRef.current, `${key}:${animation && failedAnimation !== animation ? animation : cover}`, backgroundDark, sizeRef.current).then((dark) => {
+      sampleChatBubbleTheme(viewRef.current, `${key}:${animation && failedAnimation !== animation ? animation : displayedCover}`, backgroundDark, sizeRef.current).then((dark) => {
         if (mountedRef.current && sampleVersion.current === version) {
           onTheme(key, dark);
         }
@@ -62,6 +75,9 @@ export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError, onTheme, b
     }, 350);
   };
   const handleError = () => {
+    opacity.stopAnimation();
+    opacity.setValue(0);
+    shownResource.current = undefined;
     sampleVersion.current += 1;
     if (timerRef.current) {
       clearTimeout(timerRef.current);
@@ -74,13 +90,24 @@ export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError, onTheme, b
   };
   if (animation && failedAnimation !== animation) {
     return <View ref={viewRef} onLayout={handleLayout} collapsable={false} pointerEvents="none" style={[styles.decoration, styles.clip]}>
-      <RNSvgaPlayer key={animation} source={animation} autoPlay loops={0} align="nineSlice" style={StyleSheet.absoluteFill} onLoaded={handleLoaded} onError={() => { setFailedAnimation(animation); handleError(); }} />
+      <Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>
+        <RNSvgaPlayer key={animation} source={animation} autoPlay loops={0} align="nineSlice" style={StyleSheet.absoluteFill} onLoaded={handleLoaded} onError={() => { setFailedAnimation(animation); handleError(); }} />
+      </Animated.View>
     </View>;
   }
-  if (!cover) {
+  if (!displayedCover) {
     return null;
   }
-  return <View ref={viewRef} onLayout={handleLayout} collapsable={false} pointerEvents="none" style={[styles.decoration, styles.clip]}><NineSliceChatBubbleBackground fill uri={cover} onLoaded={handleLoaded} onLoadError={handleError} /></View>;
+  return <View ref={viewRef} onLayout={handleLayout} collapsable={false} pointerEvents="none" style={[styles.decoration, styles.clip]}><Animated.View style={[StyleSheet.absoluteFill, { opacity }]}><NineSliceChatBubbleBackground key={displayedCover} fill uri={displayedCover} onLoaded={handleLoaded} onLoadError={() => {
+    if (displayedCover !== originalCover && cover && originalCover) {
+      if (shownResource.current) {
+        handleError();
+      }
+      setFailedOptimizedCover(cover);
+    } else {
+      handleError();
+    }
+  }} /></Animated.View></View>;
 }
 
 export function chatBubbleResourceKey(bubble?: AvatarFrame | null) {
@@ -89,11 +116,21 @@ export function chatBubbleResourceKey(bubble?: AvatarFrame | null) {
 
 export function ChatBubbleBackground({ userId, bubble, onLoaded, onLoadError }: { userId?: string | number | null; bubble?: AvatarFrame | null; onLoaded?: (uri: string) => void; onLoadError?: (uri: string) => void }) {
   const uri = useChatBubble(userId, bubble);
+  const optimizedUri = resolvePropMaterial({ coverUrl: uri }, { imageOptimization: {} }).coverUrl;
   const [failed, setFailed] = useState<string | null>(null);
+  const [failedOptimized, setFailedOptimized] = useState<string | null>(null);
   if (!uri || failed === uri) {
     return null;
   }
-  return <Image pointerEvents="none" source={{ uri }} contentFit="fill" onLoad={() => onLoaded?.(uri)} onError={() => { setFailed(uri); onLoadError?.(uri); }} style={StyleSheet.absoluteFill} />;
+  const displayedUri = failedOptimized === optimizedUri ? uri : optimizedUri;
+  return <Image pointerEvents="none" source={{ uri: displayedUri }} contentFit="fill" transition={BUBBLE_FADE_DURATION} onLoad={() => onLoaded?.(uri)} onError={() => {
+    if (displayedUri !== uri && optimizedUri) {
+      setFailedOptimized(optimizedUri);
+    } else {
+      setFailed(uri);
+      onLoadError?.(uri);
+    }
+  }} style={StyleSheet.absoluteFill} />;
 }
 
 export function ChatBubbleSurface({ userId, bubble, style, children, enabled = true, insetDecoration = false, backgroundDark = false }: { userId?: string | number | null; bubble?: AvatarFrame | null; style?: StyleProp<ViewStyle>; children: ReactNode | ((color?: string) => ReactNode); enabled?: boolean; insetDecoration?: boolean; backgroundDark?: boolean }) {
