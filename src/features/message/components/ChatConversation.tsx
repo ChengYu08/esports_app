@@ -1793,10 +1793,10 @@ const ChatBubble = memo(function ChatBubble({
           isPlatformNotification && item.kind !== "image" && styles.platformNotificationBubble,
           !isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri ? chatBubblePadding : undefined,
           !isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri && loadedBubbleUri === bubbleUri ? styles.customBubbleBackground : undefined,
+          !isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri && loadedBubbleUri === bubbleUri ? styles.customBubbleInset : undefined,
         ]}
       >
         {!isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri && bubbleResource ? <ChatBubbleDecoration key={bubbleUri} bubble={bubbleResource} onTheme={item.kind === "text" ? (uri, dark) => setBubbleTheme({ uri, dark }) : undefined} onLoaded={setLoadedBubbleUri} onLoadError={(uri) => { setLoadedBubbleUri((current) => current === uri ? null : current); setBubbleTheme((current) => current?.uri === uri ? null : current); }} /> : null}
-        {!isPlatformNotification && item.kind !== "text" && item.kind !== "image" ? <SessionUserBadges userId={item.isMine ? myUserId : peerUserId} badges={item.isMine ? undefined : peerAppearance?.badges} height={10} style={styles.messageBadges} /> : null}
         {item.kind === "image" ? (
           <Pressable
             accessibilityLabel="预览聊天图片"
@@ -1977,7 +1977,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   customBubbleBackground: { backgroundColor: "transparent" },
-  messageBadges: { marginBottom: 2, maxWidth: "100%" },
+  // 抵消装饰层向两侧超出的距离，使气泡边缘与功能卡片对齐。
+  customBubbleInset: { marginHorizontal: 10 },
   headerAvatar: {
     width: 32,
     height: 32,
