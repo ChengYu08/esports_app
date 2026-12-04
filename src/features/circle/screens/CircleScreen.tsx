@@ -338,7 +338,7 @@ export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
           bottomInset={bottomInset}
           failed={feedQuery.isFetchNextPageError}
           hasMore={feedQuery.hasNextPage}
-          pageCount={feedQuery.data?.pages.length ?? 1}
+          isAtEnd={feedQuery.isSuccess && !feedQuery.isPlaceholderData && visibleActiveIndex === posts.length - 1}
           onRetry={() => {
             void feedQuery.fetchNextPage();
           }}

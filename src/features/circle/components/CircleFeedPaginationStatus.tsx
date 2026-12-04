@@ -6,7 +6,7 @@ type CircleFeedPaginationStatusProps = {
   bottomInset: number;
   failed: boolean;
   hasMore: boolean;
-  pageCount: number;
+  isAtEnd: boolean;
   onRetry: () => void;
 };
 
@@ -14,7 +14,7 @@ export function CircleFeedPaginationStatus({
   bottomInset,
   failed,
   hasMore,
-  pageCount,
+  isAtEnd,
   onRetry,
 }: CircleFeedPaginationStatusProps) {
   const positionStyle = { bottom: bottomInset + TAB_CONTENT_HEIGHT + 12 };
@@ -31,7 +31,7 @@ export function CircleFeedPaginationStatus({
     );
   }
 
-  if (!hasMore && pageCount > 1) {
+  if (!hasMore && isAtEnd) {
     return (
       <View pointerEvents="none" style={[styles.notice, positionStyle]}>
         <Text style={styles.text}>暂时刷到底了</Text>

@@ -15,6 +15,7 @@ const pagination = vi.hoisted(() => ({
   failed: false,
   hasMore: false,
   pageCount: 1,
+  postCount: 1,
   fetchNextPage: vi.fn(),
 }));
 const scrollToOffset = vi.hoisted(() => vi.fn());
@@ -74,7 +75,12 @@ vi.mock("@tanstack/react-query", () => ({
       data: shownKind
         ? {
             pages: Array.from({ length: pagination.pageCount }, (_, index) => ({
-              list: index === 0 ? [{ id: `${shownKind}-video`, authorId: "author" }] : [],
+              list: index === 0
+                ? Array.from({ length: pagination.postCount }, (_, postIndex) => ({
+                    id: postIndex === 0 ? `${shownKind}-video` : `${shownKind}-video-${postIndex}`,
+                    authorId: "author",
+                  }))
+                : [],
             })),
           }
         : undefined,
@@ -318,5 +324,31 @@ describe("CircleScreen pagination feedback", () => {
     await act(async () => renderer?.unmount());
 
     pagination.hasMore = false;
+  });
+
+  it("仅在最后一条视频显示刷到底提示，回滑后隐藏", async () => {
+    pagination.hasMore = false;
+    pagination.pageCount = 1;
+    pagination.postCount = 3;
+    let renderer: ReactTestRenderer | undefined;
+    try {
+      await act(async () => { renderer = create(<CircleScreen active bottomInset={0} />); });
+      await act(async () => {
+        renderer?.root.findAllByType(ViewHost)[0].props.onLayout({ nativeEvent: { layout: { height: 800 } } });
+      });
+      const notice = () => renderer!.root.findAllByProps({ children: "暂时刷到底了" });
+      expect(notice()).toHaveLength(0);
+      await act(async () => {
+        renderer?.root.findByType(FlashListHost).props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { y: 1600 } } });
+      });
+      expect(notice()).toHaveLength(1);
+      await act(async () => {
+        renderer?.root.findByType(FlashListHost).props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { y: 800 } } });
+      });
+      expect(notice()).toHaveLength(0);
+    } finally {
+      await act(async () => renderer?.unmount());
+      pagination.postCount = 1;
+    }
   });
 });
