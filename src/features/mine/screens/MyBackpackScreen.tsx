@@ -57,10 +57,7 @@ export default function MyBackpackScreen() {
     // 在数据首次加载后固定目标页签，后续刷新不重置用户选择
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setCategory(matchedCategory);
-    if (!categoryFound) {
-      showToast("无法确定道具分类，请在背包中查看");
-    }
-  }, [propName, selectedCategory, list.fetching, list.status, matchedCategory, categoryFound]);
+  }, [propName, selectedCategory, list.fetching, list.status, matchedCategory]);
   const [activeItem, setActiveItem] = useState<BackpackItem | null>(null);
   // 弹层开合单独用状态控制：关闭后退场动画期间继续保留 activeItem，避免内容闪空
   const [sheetOpen, setSheetOpen] = useState(false);

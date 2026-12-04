@@ -4,7 +4,6 @@ import { useState } from "react";
 import { StyleSheet, Text, View, type StyleProp } from "react-native";
 import { RNSvgaPlayer } from "rn-newarch-svga-player";
 import { resolvePropMaterial } from "@/shared/prop-material";
-import { UserBadges } from "@/shared/ui/UserBadges";
 
 import { getPropTypeName, type BackpackItem } from "../backpack";
 import { resolveBenefitIcon } from "./member-benefit-icons";
@@ -17,20 +16,54 @@ type BackpackCoverImageProps = {
   /** 封面不可用时用于回退的分类图标名 */
   fallbackName: string;
   style: StyleProp<ImageStyle>;
+  avatar?: boolean;
 };
 
-/** 道具封面：地址为空或加载失败时回退为分类图标（同 PC 端 failedUrl 兜底） */
-export function BackpackCoverImage({ uri, fallbackName, style }: BackpackCoverImageProps) {
+/** 自有 OSS 静态图片按展示区域等比缩小，其他地址保持原样。 */
+function optimizedUrl(uri: string, width: number, height: number) {
+  try {
+    const url = new URL(uri);
+    if (url.protocol === "https:" && url.hostname === "oss.yingbowl.com" && !url.search && !url.hash && /\.(png|jpe?g|webp)$/i.test(url.pathname)) {
+      return `${uri}?x-oss-process=image/resize,m_lfit,w_${Math.ceil(width * 2)},h_${Math.ceil(height * 2)},limit_1/format,webp/quality,Q_85`;
+    }
+  } catch {
+    return uri;
+  }
+  return uri;
+}
+
+/** 道具封面加载时显示提示，压缩地址失败后尝试原图。 */
+export function BackpackCoverImage({ uri, fallbackName, style, avatar = false }: BackpackCoverImageProps) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [originalUri, setOriginalUri] = useState("");
   const [failedUri, setFailedUri] = useState("");
+  const [loadedUri, setLoadedUri] = useState("");
   const showFallback = !uri || failedUri === uri;
+  const sourceUri = size.width && size.height ? (originalUri === uri ? uri : optimizedUrl(uri, size.width, size.height)) : "";
   return (
-    <Image
-      source={showFallback ? resolveBenefitIcon(fallbackName) : { uri }}
-      contentFit="contain"
-      tintColor={showFallback ? backpackColors.textTertiary : undefined}
-      onError={() => setFailedUri(uri)}
-      style={style}
-    />
+    <View style={style} onLayout={(event) => {
+      const { width, height } = event.nativeEvent.layout;
+      if (width !== size.width || height !== size.height) {
+        setSize({ width, height });
+      }
+    }}>
+      {!showFallback && loadedUri !== sourceUri ? <View pointerEvents="none" style={styles.loading}><Text style={styles.loadingText}>加载中</Text></View> : null}
+      {showFallback || sourceUri ? <Image
+        source={showFallback ? (avatar ? defaultAvatar : resolveBenefitIcon(fallbackName)) : { uri: sourceUri }}
+        contentFit={avatar ? "cover" : "contain"}
+        cachePolicy="memory-disk"
+        tintColor={showFallback && !avatar ? backpackColors.textTertiary : undefined}
+        onLoad={() => setLoadedUri(sourceUri)}
+        onError={() => {
+          if (sourceUri && sourceUri !== uri) {
+            setOriginalUri(uri);
+          } else {
+            setFailedUri(uri);
+          }
+        }}
+        style={[StyleSheet.absoluteFill, avatar && { borderRadius: backpackSizes.avatar / 2 }]}
+      /> : null}
+    </View>
   );
 }
 
@@ -44,18 +77,23 @@ type BackpackSvgaAnimationProps = {
 
 /** SVGA 动效播放：加载失败或播放出错时回落静态封面，不阻塞道具展示 */
 export function BackpackSvgaAnimation({ uri, fallbackName, coverUrl, style }: BackpackSvgaAnimationProps) {
-  const [failed, setFailed] = useState(false);
-  if (failed) {
+  const [failedUri, setFailedUri] = useState("");
+  const [loadedUri, setLoadedUri] = useState("");
+  if (failedUri === uri) {
     return <BackpackCoverImage uri={coverUrl} fallbackName={fallbackName} style={style} />;
   }
   return (
-    <RNSvgaPlayer
-      source={uri}
-      autoPlay
-      loops={0}
-      onError={() => setFailed(true)}
-      style={style}
-    />
+    <View style={[style, styles.animationClip]}>
+      {loadedUri !== uri ? <View pointerEvents="none" style={styles.loading}><Text style={styles.loadingText}>加载中</Text></View> : null}
+      <RNSvgaPlayer
+        source={uri}
+        autoPlay
+        loops={0}
+        onLoaded={() => setLoadedUri(uri)}
+        onError={() => setFailedUri(uri)}
+        style={StyleSheet.absoluteFill}
+      />
+    </View>
   );
 }
 
@@ -76,7 +114,7 @@ export function BackpackPropPreview({ item, kind }: BackpackPropPreviewProps) {
   if (item.propType === "BADGE") {
     return (
       <View style={styles.preview}>
-        <UserBadges badges={[item]} height={backpackSizes.cover} square fallback={<BackpackCoverImage uri="" fallbackName="徽章" style={styles.cover} />} />
+        {svgaUri ? <BackpackSvgaAnimation uri={svgaUri} coverUrl={item.coverUrl} fallbackName="徽章" style={styles.cover} /> : <BackpackCoverImage uri={item.coverUrl} fallbackName="徽章" style={styles.cover} />}
       </View>
     );
   }
@@ -86,11 +124,7 @@ export function BackpackPropPreview({ item, kind }: BackpackPropPreviewProps) {
       <View style={styles.preview}>
         {kind === "sheet" ? (
           // 弹窗里把头像框叠在本人头像上预览佩戴效果，没有头像时用默认头像
-          <Image
-            source={headImage ? { uri: headImage } : defaultAvatar}
-            contentFit="cover"
-            style={styles.avatar}
-          />
+          <BackpackCoverImage uri={headImage ?? ""} fallbackName="头像" avatar style={styles.avatar} />
         ) : null}
         {svgaUri ? (
           <BackpackSvgaAnimation uri={svgaUri} coverUrl={item.coverUrl} fallbackName={fallbackName} style={animationStyle} />
@@ -134,6 +168,9 @@ export function BackpackPropPreview({ item, kind }: BackpackPropPreviewProps) {
 const { preview, cover, avatar, bubbleWidth, bubbleHeight } = backpackSizes;
 
 const styles = StyleSheet.create({
+  animationClip: { overflow: "hidden" },
+  loading: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, alignItems: "center", justifyContent: "center" },
+  loadingText: { color: "#CACACC", fontSize: 12 },
   preview: {
     width: preview,
     height: preview,

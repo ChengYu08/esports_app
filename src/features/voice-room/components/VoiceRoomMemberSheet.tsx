@@ -112,7 +112,6 @@ export function VoiceRoomMemberSheet({
   const cardMaterialKey = resolvePropMaterial(profile?.appearance?.card).key;
   const useDarkMemberCard = useCardDarkTheme(cardUri, visible);
   const styles = useDarkMemberCard ? darkStyles : lightStyles;
-  const [loadedCardUri, setLoadedCardUri] = useState<string | null>(null);
   const games = profile?.games ?? [];
   const clubId = profile?.clubId;
   const memberUserId = member?.userId;
@@ -293,7 +292,7 @@ export function VoiceRoomMemberSheet({
           pendingOrderTargetRef.current = null;
           setOrderTarget(pending);
         }}
-        contentStyle={styles.sheet}
+        contentStyle={[styles.sheet, profile?.appearance?.card ? { backgroundColor: "transparent" } : undefined]}
         backdropStyle={styles.backdrop}
         overlay={
           <AppPrompt
@@ -329,7 +328,7 @@ export function VoiceRoomMemberSheet({
         }
       >
         <View style={[styles.sheetInner, { maxHeight: sheetMaxHeight }]}>
-          <PropMaterialBackground key={cardMaterialKey} material={profile?.appearance?.card ? { ...profile.appearance.card, coverUrl: cardUri } : undefined} onLoaded={() => setLoadedCardUri(cardMaterialKey ?? null)} onError={() => setLoadedCardUri((current) => current === cardMaterialKey ? null : current)} />
+          <PropMaterialBackground key={cardMaterialKey} material={profile?.appearance?.card ? { ...profile.appearance.card, coverUrl: cardUri } : undefined} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="关闭用户资料"
@@ -356,7 +355,7 @@ export function VoiceRoomMemberSheet({
                 <Pressable accessibilityRole="button" accessibilityLabel="聊天" style={styles.headerAction} onPress={() => { onClose(); router.push({ pathname: "/chat/[id]", params: { id: member.userId, title: nickname } }); }}><Chat20Regular color={useDarkMemberCard ? "#FFFFFF" : "#161823"} /></Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel={followed ? "取消关注" : "关注用户"} disabled={!token || busy || followQuery.isFetching} style={styles.headerAction} onPress={handleFollow}>{toggleFollow.isPending || followQuery.isFetching ? <ActivityIndicator size="small" /> : followed ? <Person20Regular color={useDarkMemberCard ? "#FFFFFF" : "#161823"} /> : <PersonAdd20Regular color={useDarkMemberCard ? "#FFFFFF" : "#161823"} />}</Pressable>
               </View> : null}
-              {!useDarkMemberCard && (loadedCardUri !== cardMaterialKey || !cardMaterialKey) ? <><LinearGradient
+              {!useDarkMemberCard && !profile?.appearance?.card ? <><LinearGradient
                 colors={["#FFEFF0", "#F5F4FF"]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0.17 }}
@@ -756,7 +755,7 @@ const lightStyles = StyleSheet.create({
     minHeight: 67,
     padding: 12,
     borderRadius: 8,
-    backgroundColor: "#F7F7F7",
+    backgroundColor: "rgba(0,0,0,0.05)",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -870,7 +869,7 @@ const darkStyles = StyleSheet.create({
   headerActions: { position: "absolute", top: 12, right: 48, flexDirection: "row", gap: 8, zIndex: 3 },
   headerAction: { width: 40, height: 40, borderRadius: 20, backgroundColor: "#333333", alignItems: "center", justifyContent: "center" },
   wallRow: { paddingHorizontal: 16, paddingTop: 16 },
-  serviceCard: { ...lightStyles.serviceCard, width: 260, backgroundColor: "#1A1A1A", borderRadius: 16 },
+  serviceCard: { ...lightStyles.serviceCard, width: 260, backgroundColor: "rgba(255,255,255,0.05)", borderRadius: 16 },
   serviceGameTitle: { ...lightStyles.serviceGameTitle, color: "#FFFFFF" },
   serviceName: { ...lightStyles.serviceName, color: "rgba(255,255,255,0.54)" },
   actions: { ...lightStyles.actions, backgroundColor: "transparent" },

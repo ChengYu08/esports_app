@@ -375,7 +375,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
           <Pressable accessibilityLabel="关闭成员信息" style={StyleSheet.absoluteFill} onPress={onClose} />
           {/* 底部对齐（设计稿 3308-142922：卡片底边贴房间底部操作栏上方）：bottom 间距 = 安全区 + 操作栏高（12 顶距 + 36 按钮） */}
           <View style={[styles.centerWrap, { paddingBottom: insets.bottom + 48 }]} pointerEvents="box-none">
-            <Animated.View style={[styles.card, styles.cardWidth, showAdminRow && styles.cardWithAdminRow, { opacity: cardEntrance, transform: [{ translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
+            <Animated.View style={[styles.card, styles.cardWidth, showAdminRow && styles.cardWithAdminRow, detail?.appearance?.card && { backgroundColor: "transparent" }, { opacity: cardEntrance, transform: [{ translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
               <PropMaterialBackground key={detail?.appearance?.card?.animationUrl ?? cardUri} material={detail?.appearance?.card ? { ...detail.appearance.card, coverUrl: cardUri } : undefined} style={{ borderRadius: useDarkMemberCard ? 32 : 12 }} />
               {/* 头部：头像/昵称/性别年龄/ID/签名，右上角悬浮聊天+关注 */}
               <View style={styles.header}>
@@ -632,7 +632,7 @@ const lightStyles = StyleSheet.create({
     gap: 8,
   },
   serviceCard: {
-    backgroundColor: "#F5F6F7",
+    backgroundColor: "rgba(0,0,0,0.05)",
     borderRadius: 8,
     paddingVertical: 8,
     paddingHorizontal: 12,
@@ -754,7 +754,7 @@ const darkStyles = StyleSheet.create({
   metaDivider: { ...lightStyles.metaDivider, backgroundColor: "rgba(255,255,255,0.15)" },
   miniButton: { ...lightStyles.miniButton, width: 40, height: 40, borderRadius: 20, paddingHorizontal: 0, backgroundColor: "#333333", borderColor: "#333333" },
   miniButtonText: { ...lightStyles.miniButtonText, color: "#FFFFFF" },
-  serviceCard: { ...lightStyles.serviceCard, backgroundColor: "#1A1A1A", borderRadius: 16 },
+  serviceCard: { ...lightStyles.serviceCard, backgroundColor: "rgba(255,255,255,0.05)", borderRadius: 16 },
   serviceGameName: { ...lightStyles.serviceGameName, color: "#FFFFFF" },
   serviceLabel: { ...lightStyles.serviceLabel, color: "rgba(255,255,255,0.54)" },
   homeButton: { ...lightStyles.homeButton, backgroundColor: "#333333", borderColor: "#333333" },

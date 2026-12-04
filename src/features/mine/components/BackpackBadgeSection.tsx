@@ -23,8 +23,8 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MAX_BADGE_WEAR_COUNT, type BackpackItem } from "../backpack";
-import { BackpackCoverImage } from "./BackpackPropPreview";
-import { UserBadges } from "@/shared/ui/UserBadges";
+import { BackpackCoverImage, BackpackSvgaAnimation } from "./BackpackPropPreview";
+import { resolvePropMaterial } from "@/shared/prop-material";
 import { BackpackGrid } from "./BackpackPropCard";
 import { backpackColors, backpackSizes } from "./backpack-theme";
 
@@ -38,7 +38,8 @@ const SLOT_ANIMATION_MS = 170;
 const SLOT_EASING = Easing.bezier(0.2, 0.7, 0.2, 1);
 
 function BackpackBadge({ item, animated = true }: { item: BackpackItem; animated?: boolean }) {
-  return <UserBadges badges={[item]} height={backpackSizes.badge} square animated={animated} fallback={<BackpackCoverImage uri="" fallbackName="徽章" style={styles.wornCover} />} />;
+  const svgaUri = animated ? resolvePropMaterial(item).svgaUrl : undefined;
+  return svgaUri ? <BackpackSvgaAnimation uri={svgaUri} coverUrl={item.coverUrl} fallbackName="徽章" style={styles.wornCover} /> : <BackpackCoverImage uri={item.coverUrl} fallbackName="徽章" style={styles.wornCover} />;
 }
 
 type SlotBadgeProps = {

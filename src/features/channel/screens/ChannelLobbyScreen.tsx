@@ -81,6 +81,12 @@ const callReceptionCallingIcon = require("../../../../assets/svgs/channel/capsul
 const navSettingsIcon = require("../../../../assets/svgs/channel/nav-settings.svg");
 type ChannelFeedItem = VoiceRoomMessage | { id: string; sentAt: number; giftNotice: ChannelGiftNotice };
 
+/** 进场横幅昵称最多展示 8 个字符。 */
+function formatEntryNickname(nickname?: string) {
+  const characters = Array.from(nickname ?? "");
+  return characters.length > 8 ? `${characters.slice(0, 8).join("")}…` : characters.join("");
+}
+
 /** 底部胶囊按钮（设计稿 3308:141752：16 图标 + 12 Medium 白色文案，白 30% 描边圆角）；
     muted：呼叫中态（设计稿 4108-228380，描边/文字白 25% 弱化、图标换灰色切图、不可点）。
     两个图标都预挂载、用透明度切换（expo-image 首次解码新源是异步的，按需挂载会慢一拍） */
@@ -966,7 +972,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
         <>
           <View style={styles.seatsContainer}>
             <ScrollView style={styles.seatsScroll} contentContainerStyle={styles.seatsContent}>{mic ? <ChannelSeats state={mic} members={members} speaking={speaking} musicByUser={musicByUser} onSeatPress={pressSeat} onMemberPress={(member) => setProfileMember({ ...member, avatar: member.headImage })} onAvatarRef={giftRoomKey ? registerGiftSeat : undefined} /> : error ? <Pressable onPress={retry}><Text style={styles.retry}>麦位加载失败，点击重试</Text></Pressable> : <ActivityIndicator color="#fff" />}</ScrollView>
-            {entryEffect && !blockedEffects?.entryEffect ? <View pointerEvents="none" style={styles.entryEffect}><RNSvgaPlayer key={entryEffect.id} source={entryEffect.animationUrl} align="center" autoPlay loops={1} onLoaded={() => entryEffectLoaded(entryEffect.id)} onFinished={() => entryEffectFinished(entryEffect.id)} onError={() => entryEffectFailed(entryEffect.id)} style={styles.entryEffectPlayer} /><Text numberOfLines={1} style={styles.entryEffectText}>{entryEffect.gradeName ? `${entryEffect.gradeName}${entryEffect.gradeName.endsWith("会员") ? "" : "会员"} ` : ""}<Text style={styles.entryEffectNickname}>@{entryEffect.nickname}</Text> 进入了房间</Text></View> : null}
+            {entryEffect && !blockedEffects?.entryEffect ? <View pointerEvents="none" style={styles.entryEffect}><RNSvgaPlayer key={entryEffect.id} source={entryEffect.animationUrl} align="center" autoPlay loops={1} onLoaded={() => entryEffectLoaded(entryEffect.id)} onFinished={() => entryEffectFinished(entryEffect.id)} onError={() => entryEffectFailed(entryEffect.id)} style={styles.entryEffectPlayer} /><View style={styles.entryEffectTextRow}>{entryEffect.gradeName ? <Text numberOfLines={1} style={[styles.entryEffectText, styles.entryEffectGrade]}>{`${entryEffect.gradeName}${entryEffect.gradeName.endsWith("会员") ? "" : "会员"} `}</Text> : null}<Text numberOfLines={1} ellipsizeMode="tail" style={[styles.entryEffectText, styles.entryEffectNickname]}>@{formatEntryNickname(entryEffect.nickname)}</Text><Text style={styles.entryEffectText}> 进入了房间</Text></View></View> : null}
           </View>
           <View style={styles.tabs}>
             <Pressable onLayout={(event) => onTabLayout("chat", event)} onPress={() => { setTab("chat"); tabPagerRef.current?.setPage(0); }} style={styles.tab}><Text style={[styles.tabText, tab === "chat" && styles.selected]}>消息</Text></Pressable>
@@ -1235,7 +1241,8 @@ const styles = StyleSheet.create({
   seatsContainer: { maxHeight: 260, zIndex: 2 }, seatsScroll: { flexGrow: 0, maxHeight: 260 }, seatsContent: { paddingTop: 16, paddingBottom: 16 },
   // 播放区域中心对齐第一排麦位头像中心：上边距 16 + 头像容器高度 48 / 2。
   entryEffect: { position: "absolute", top: -40, left: 0, right: 0, height: 160, alignItems: "center", justifyContent: "center", zIndex: 1 }, entryEffectPlayer: { position: "absolute", width: "100%", aspectRatio: 1, alignSelf: "center" },
-  entryEffectText: { color: "#FFFFFF", fontSize: 14, lineHeight: 22, textAlign: "center", paddingHorizontal: 24 }, entryEffectNickname: { color: "#FE1F4C", fontWeight: "600" },
+  entryEffectTextRow: { flexDirection: "row", alignItems: "center", maxWidth: "100%", paddingHorizontal: 24 },
+  entryEffectText: { color: "#FFFFFF", fontSize: 14, lineHeight: 22 }, entryEffectGrade: { flexShrink: 1 }, entryEffectNickname: { color: "#FE1F4C", fontWeight: "600", flexShrink: 1 },
   feed: { flex: 1 },
   giftFeedRow: { paddingVertical: 3, gap: 3 },
   giftLayer: { zIndex: 20 },

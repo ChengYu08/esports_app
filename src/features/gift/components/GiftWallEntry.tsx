@@ -55,10 +55,10 @@ export function GiftWallEntry({ userId, active, onPress, dark = false }: {
 }
 
 const styles = StyleSheet.create({
-  darkEntry: { backgroundColor: "#1A1A1A", borderRadius: 16 },
+  darkEntry: { backgroundColor: "rgba(255,255,255,0.05)", borderRadius: 16 },
   darkTitle: { color: "#FFFFFF" },
   darkSummary: { color: "rgba(255,255,255,0.54)" },
-  entry: { flexDirection: "row", alignItems: "center", gap: 4, padding: 12, borderRadius: 8, backgroundColor: "#F5F6F7" },
+  entry: { flexDirection: "row", alignItems: "center", gap: 4, padding: 12, borderRadius: 8, backgroundColor: "rgba(0,0,0,0.05)" },
   icon: { width: 40, height: 40, borderRadius: 8, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   giftImage: { width: 40, height: 40 },
   copy: { flex: 1, minWidth: 0 },
