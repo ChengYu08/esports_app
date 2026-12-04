@@ -17,22 +17,19 @@ const defaultGiftAvatar = require("../../../assets/images/avatar_default.webp");
 
 /**
  * 图片消息渲染（Figma 551:126993 / 组件 51:16950「种类=图片」）：
- * 灰底胶囊（rgba(255,255,255,0.08)、圆角 8、内边距 4/8），
  * 名字与图片同行垂直居中、间距 4，紧挨不换行；图片 80×73 圆角 8、描边 #49494A。
  */
 function ImageMessage({
   message,
   memberRole,
   name,
-  bubble,
 }: {
   message: VoiceRoomMessage;
   memberRole?: VoiceRoomMemberRole;
   name: string;
-  bubble?: AvatarFrame | null;
 }) {
   return (
-    <ChatBubbleSurface style={styles.imageBubble} userId={message.userId} bubble={bubble} insetDecoration>
+    <View style={styles.imageBubble}>
       <View style={styles.imageInline}>
         <MessageRoleTag role={memberRole} />
         <SessionUserBadges userId={message.userId} height={10} />
@@ -58,7 +55,7 @@ function ImageMessage({
           />
         </Pressable>
       </View>
-    </ChatBubbleSurface>
+    </View>
   );
 }
 
@@ -138,12 +135,11 @@ export function displayMessage(
         message={message}
         memberRole={memberRole}
         name={name}
-        bubble={bubble}
       />
     );
   }
   return (
-    <ChatBubbleSurface style={styles.chatBubble} userId={message.userId} bubble={bubble} insetDecoration backgroundDark>
+    <ChatBubbleSurface style={styles.chatBubble} userId={message.userId} bubble={bubble} insetDecoration>
       {(color) => <View style={styles.chatInline}>
         <MessageRoleTag role={memberRole} />
         <SessionUserBadges userId={message.userId} height={10} />
@@ -217,14 +213,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 4,
   },
-  /** Figma 51:16950「种类=图片」：灰底胶囊内边距 4/8、圆角 8 */
   imageBubble: {
     alignSelf: "flex-start",
     maxWidth: "100%",
-    backgroundColor: "rgba(255,255,255,0.08)",
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
   },
   /** 名字与图片同行顶部对齐、间距 4，紧挨不换行 */
   imageInline: {

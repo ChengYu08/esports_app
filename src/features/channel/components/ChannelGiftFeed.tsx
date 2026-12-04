@@ -5,6 +5,8 @@ import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
 import { clientAuthApi } from "@/features/auth/client-auth.api";
 import { PropMaterialBackground } from "@/shared/ui/PropMaterialBackground";
+import { SessionUserAvatar } from "@/shared/ui/SessionUserAvatar";
+import type { AvatarFrame } from "@/types/avatar";
 
 import { GIFT_BUBBLE_MS, GIFT_COMBO_MS, type ChannelGiftCombo, type ChannelGiftNotice } from "../channel-gift-feedback";
 import { ChannelGiftComboBanner } from "./ChannelGiftComboBanner";
@@ -14,26 +16,31 @@ const BUBBLE_HEIGHT = 40;
 const BUBBLE_TOP = 4;
 const BUBBLE_ROW_OFFSET = 3;
 
-export function ChannelGiftNoticeCard({ notice }: { notice: ChannelGiftNotice }) {
-  return <GiftLine notice={notice} variant="notice" />;
+function limitName(name: string) {
+  const chars = Array.from(name);
+  return chars.length > 8 ? `${chars.slice(0, 8).join("")}…` : name;
 }
 
-function GiftLine({ notice, variant }: { notice: ChannelGiftNotice; variant: "notice" | "bubble" }) {
-  const recipients = notice.recipients.map(({ nickname }) => nickname).join("、");
+export function ChannelGiftNoticeCard({ notice, frame }: { notice: ChannelGiftNotice; frame?: AvatarFrame | null }) {
+  return <GiftLine notice={notice} variant="notice" frame={frame} />;
+}
+
+function GiftLine({ notice, variant, frame }: { notice: ChannelGiftNotice; variant: "notice" | "bubble"; frame?: AvatarFrame | null }) {
+  const recipients = notice.recipients.map(({ nickname }) => limitName(nickname)).join("、");
   const { gift, quantity, sender } = notice;
   const token = useAuthStore((state) => state.accessToken);
+  const ownId = useAuthStore((state) => state.user?.id);
   const profile = useQuery({
     queryKey: ["gift-banner-profile", token, sender.userId],
     queryFn: () => clientAuthApi.getUserProfile(token!, sender.userId),
-    enabled: Boolean(token && sender.userId && variant === "bubble"),
+    enabled: Boolean(variant === "notice" && frame === undefined && token && sender.userId && String(ownId) !== String(sender.userId)),
     staleTime: 60_000,
     retry: 0,
   });
   return (
     <View style={[styles.line, variant === "notice" && styles.notice]}>
-      {variant === "bubble" ? <PropMaterialBackground material={profile.data?.appearance?.giftBanner} /> : null}
-      <Image source={sender.avatar ? { uri: sender.avatar } : defaultAvatar} style={styles.avatar} />
-      <Text numberOfLines={1} style={styles.sender}>{sender.nickname}</Text>
+      {variant === "notice" ? <SessionUserAvatar userId={sender.userId} frame={frame === undefined ? profile.data?.appearance?.avatarFrame : frame} source={sender.avatar ? { uri: sender.avatar } : defaultAvatar} size={20} /> : <Image source={sender.avatar ? { uri: sender.avatar } : defaultAvatar} style={styles.avatar} />}
+      <Text numberOfLines={1} style={styles.sender}>{limitName(sender.nickname)}</Text>
       {variant === "notice" ? <Text style={styles.label}>送礼</Text> : null}
       <Text style={styles.verb}>送给</Text>
       <Text numberOfLines={1} style={styles.recipient}>{recipients}</Text>
@@ -106,6 +113,17 @@ function ScrollingGiftBubble({ notice, row, viewportWidth, onFinished }: {
   notice: ChannelGiftNotice; row: number; viewportWidth: number; onFinished: (id: string) => void;
 }) {
   const [bubbleWidth, setBubbleWidth] = useState(0);
+  const [loadedBanner, setLoadedBanner] = useState<string | null>(null);
+  const token = useAuthStore((state) => state.accessToken);
+  const profile = useQuery({
+    queryKey: ["gift-banner-profile", token, notice.sender.userId],
+    queryFn: () => clientAuthApi.getUserProfile(token!, notice.sender.userId),
+    enabled: Boolean(token && notice.sender.userId),
+    staleTime: 60_000,
+    retry: 0,
+  });
+  const banner = profile.data?.appearance?.giftBanner;
+  const bannerKey = banner?.animationUrl || banner?.coverUrl || "";
   const [progress] = useState(() => new Animated.Value(0));
   const ready = viewportWidth > 0 && bubbleWidth > 0;
   const finish = useEffectEvent(() => onFinished(notice.id));
@@ -130,9 +148,11 @@ function ScrollingGiftBubble({ notice, row, viewportWidth, onFinished }: {
       top: BUBBLE_TOP + row * BUBBLE_ROW_OFFSET,
       maxWidth: Math.max(0, viewportWidth - 32),
       opacity: ready ? 1 : 0,
+      backgroundColor: bannerKey && loadedBanner === bannerKey ? "transparent" : "#38343BF5",
       // 气泡右缘贴着跑道左缘入场，左缘越过跑道右缘后离场，不增加屏外空跑。
       transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [-bubbleWidth, viewportWidth] }) }],
     }]}>
+      {bannerKey ? <PropMaterialBackground key={bannerKey} material={banner} nineSlice onLoaded={() => setLoadedBanner(bannerKey)} onError={() => setLoadedBanner(null)} /> : null}
       <GiftLine notice={notice} variant="bubble" />
     </Animated.View>
   );
@@ -152,6 +172,6 @@ const styles = StyleSheet.create({
   stack: { position: "absolute", left: 0, right: 0 },
   stackTop: { top: 0 },
   stackBottom: { bottom: 4 },
-  scrolling: { position: "absolute", left: 0, minHeight: BUBBLE_HEIGHT, justifyContent: "center", backgroundColor: "#38343BF5", borderRadius: 8, paddingHorizontal: 8 },
+  scrolling: { position: "absolute", left: 0, minHeight: BUBBLE_HEIGHT, justifyContent: "center", borderRadius: 8, paddingHorizontal: 8 },
   combos: { marginHorizontal: 16, gap: 5 },
 });

@@ -4,4 +4,5 @@ export type AvatarFrame = {
   coverUrl?: string | null;
   animationUrl?: string | null;
   animationType?: string | null;
+  fontColor?: string | null;
 };

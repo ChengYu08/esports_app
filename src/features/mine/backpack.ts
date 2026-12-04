@@ -9,7 +9,7 @@ import type {
 /** 状态角标色调：使用中为品牌色，已过期 / 已回收为置灰 */
 export type BackpackTagTone = "active" | "disabled";
 
-/** 背包页签分类：移动端展示 5 类，顺序同设计稿页签 */
+/** 背包页签分类 */
 export interface BackpackCategory {
   propType: BackpackPropType;
   name: string;
@@ -21,9 +21,11 @@ export const BACKPACK_CATEGORIES: readonly BackpackCategory[] = [
   { propType: "AVATAR_FRAME", name: "头像框" },
   { propType: "BADGE", name: "徽章" },
   { propType: "ENTRY_EFFECT", name: "进场特效" },
+  { propType: "MOUNT", name: "专属坐骑" },
+  { propType: "GIFT_BANNER", name: "送礼横幅" },
 ];
 
-/** 全量装扮类型名：坐骑、送礼横幅移动端没有页签，但会出现在道具明细里 */
+/** 全量装扮类型名 */
 const PROP_TYPE_NAME: Record<string, string> = {
   AVATAR_FRAME: "头像框",
   CARD: "名片框",

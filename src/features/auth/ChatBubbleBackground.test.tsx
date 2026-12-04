@@ -8,7 +8,6 @@ vi.mock("@esports/auth", async () => import("../../../packages/auth/src/auth-sto
 vi.mock("expo-image", () => ({ Image: "Image" }));
 vi.mock("rn-newarch-svga-player", () => ({ RNSvgaPlayer: "Svga" }));
 vi.mock("@/shared/ui/NineSliceChatBubbleBackground", () => ({ NineSliceChatBubbleBackground: "NineSlice" }));
-vi.mock("./chat-bubble-theme", () => ({ getCachedChatBubbleTheme: vi.fn(), sampleChatBubbleTheme: vi.fn().mockResolvedValue(true) }));
 vi.mock("./chat-bubble-preload", () => ({ getPrefetchedBubbleSvga: vi.fn(), getDecodedBubbleImage: vi.fn(), forgetPrefetchedBubbleSvga: vi.fn(), isPrefetchedBubbleImage: vi.fn(() => false) }));
 vi.mock("react-native", () => ({ View: "View", Animated: { View: "AnimatedView", Value: class { setValue = vi.fn(); stopAnimation = vi.fn(); }, timing: vi.fn(() => ({ start: vi.fn() })) }, Platform: { OS: "android" }, StyleSheet: { absoluteFill: { position: "absolute" }, create: (styles: unknown) => styles } }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -67,15 +66,23 @@ it("静态气泡优化地址失败时回退原图，仍保留原始资源标识"
   expect(failed).toHaveBeenCalledWith(uri);
 });
 
-it("气泡主题只在素材加载完成后影响文字，失败后恢复默认颜色", async () => {
-  await act(async () => { renderer = create(<ChatBubbleSurface userId="2" bubble={{ coverUrl: "cover" }}>{(color) => <>{color ?? "default"}</>}</ChatBubbleSurface>); });
+it("气泡加载成功后使用配置颜色，失败后恢复默认颜色", async () => {
+  await act(async () => { renderer = create(<ChatBubbleSurface userId="2" bubble={{ coverUrl: "cover", fontColor: "#FF1234" }}>{(color) => <>{color ?? "default"}</>}</ChatBubbleSurface>); });
   expect(JSON.stringify(renderer!.toJSON())).toContain("default");
   const decoration = renderer!.root.findByType(ChatBubbleDecoration);
-  await act(async () => { decoration.props.onLoaded("cover"); decoration.props.onTheme("cover", true); });
-  expect(JSON.stringify(renderer!.toJSON())).toContain("#FFFFFF");
-  await act(async () => { decoration.props.onTheme("cover", false); });
-  expect(JSON.stringify(renderer!.toJSON())).toContain("#0A0A0A");
+  await act(async () => { decoration.props.onLoaded("cover"); });
+  expect(JSON.stringify(renderer!.toJSON())).toContain("#FF1234");
   await act(async () => { decoration.props.onLoadError("cover"); });
+  expect(JSON.stringify(renderer!.toJSON())).toContain("default");
+});
+
+it("本人使用实时装备的颜色，未配置时使用默认颜色", async () => {
+  useAuthStore.getState().setSession({ accessToken: "a", user: { id: "1", chatBubble: { coverUrl: "own", fontColor: "#123456" } } });
+  await act(async () => { renderer = create(<ChatBubbleSurface userId="1" bubble={{ coverUrl: "other", fontColor: "#FFFFFF" }}>{(color) => <>{color ?? "default"}</>}</ChatBubbleSurface>); });
+  const decoration = renderer!.root.findByType(ChatBubbleDecoration);
+  await act(async () => { decoration.props.onLoaded("own"); });
+  expect(JSON.stringify(renderer!.toJSON())).toContain("#123456");
+  await act(async () => { useAuthStore.setState((state) => ({ user: { ...state.user!, chatBubble: { coverUrl: "own" } } })); });
   expect(JSON.stringify(renderer!.toJSON())).toContain("default");
 });
 

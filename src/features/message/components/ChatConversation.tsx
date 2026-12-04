@@ -1505,9 +1505,10 @@ const ChatComposer = memo(function ChatComposer({
   ) : null;
 
   if (useCompactComposer) {
+    // 底部操作区规范：安全区之外再留 16pt 正常间距，输入条不贴屏幕底
     const composerPaddingBottom = emojiPickerOpen || keyboardVisible
       ? 12
-      : bottomInset;
+      : bottomInset + 16;
     return (
       <View
         style={[
@@ -1715,8 +1716,7 @@ const ChatBubble = memo(function ChatBubble({
   const bubbleResource = useChatBubbleResource(item.isMine ? myUserId : peerUserId, item.isMine ? undefined : peerAppearance?.chatBubble);
   const bubbleUri = chatBubbleResourceKey(bubbleResource);
   const [loadedBubbleUri, setLoadedBubbleUri] = useState<string | null>(null);
-  const [bubbleTheme, setBubbleTheme] = useState<{ uri: string; dark: boolean } | null>(null);
-  const bubbleTextColor = loadedBubbleUri === bubbleUri && bubbleUri && bubbleTheme?.uri === bubbleUri ? (bubbleTheme.dark ? "#FFFFFF" : "#0A0A0A") : undefined;
+  const bubbleTextColor = loadedBubbleUri === bubbleUri && bubbleUri ? bubbleResource?.fontColor?.trim() || undefined : undefined;
   const copyableText = item.kind === "text" ? item.text : "";
   // 长按文案消息：测出气泡窗口坐标交给父层浮层挂菜单。
   // 浮层不抢输入框焦点，软键盘保持弹起，坐标直接测直接用，无需先收键盘
@@ -1791,12 +1791,12 @@ const ChatBubble = memo(function ChatBubble({
             maxWidth: Math.round(windowWidth * 0.68),
           },
           isPlatformNotification && item.kind !== "image" && styles.platformNotificationBubble,
-          !isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri ? chatBubblePadding : undefined,
-          !isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri && loadedBubbleUri === bubbleUri ? styles.customBubbleBackground : undefined,
-          !isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri && loadedBubbleUri === bubbleUri ? styles.customBubbleInset : undefined,
+          !isPlatformNotification && item.kind === "text" && bubbleUri ? chatBubblePadding : undefined,
+          !isPlatformNotification && item.kind === "text" && bubbleUri && loadedBubbleUri === bubbleUri ? styles.customBubbleBackground : undefined,
+          !isPlatformNotification && item.kind === "text" && bubbleUri && loadedBubbleUri === bubbleUri ? styles.customBubbleInset : undefined,
         ]}
       >
-        {!isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri && bubbleResource ? <ChatBubbleDecoration key={bubbleUri} bubble={bubbleResource} onTheme={item.kind === "text" ? (uri, dark) => setBubbleTheme({ uri, dark }) : undefined} onLoaded={setLoadedBubbleUri} onLoadError={(uri) => { setLoadedBubbleUri((current) => current === uri ? null : current); setBubbleTheme((current) => current?.uri === uri ? null : current); }} /> : null}
+        {!isPlatformNotification && item.kind === "text" && bubbleUri && bubbleResource ? <ChatBubbleDecoration key={bubbleUri} bubble={bubbleResource} onLoaded={setLoadedBubbleUri} onLoadError={(uri) => { setLoadedBubbleUri((current) => current === uri ? null : current); }} /> : null}
         {item.kind === "image" ? (
           <Pressable
             accessibilityLabel="预览聊天图片"

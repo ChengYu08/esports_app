@@ -173,7 +173,11 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
     staleTime: 30_000,
   });
   const detail: ProfileDetail | undefined = detailQuery.data;
-  const cardUri = getCardImageUrl(detail?.appearance?.card?.coverUrl);
+  const [cardSize, setCardSize] = useState({ width: 0, height: 0 });
+  const [failedCardUri, setFailedCardUri] = useState<string | null>(null);
+  const originalCardUri = detail?.appearance?.card?.coverUrl?.trim();
+  const optimizedCardUri = cardSize.width > 0 && cardSize.height > 0 ? getCardImageUrl(originalCardUri, cardSize) : undefined;
+  const cardUri = failedCardUri === optimizedCardUri ? originalCardUri : optimizedCardUri;
   const useDarkMemberCard = useCardDarkTheme(cardUri, active);
   const styles = useDarkMemberCard ? darkStyles : lightStyles;
 
@@ -375,8 +379,8 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
           <Pressable accessibilityLabel="关闭成员信息" style={StyleSheet.absoluteFill} onPress={onClose} />
           {/* 底部对齐（设计稿 3308-142922：卡片底边贴房间底部操作栏上方）：bottom 间距 = 安全区 + 操作栏高（12 顶距 + 36 按钮） */}
           <View style={[styles.centerWrap, { paddingBottom: insets.bottom + 48 }]} pointerEvents="box-none">
-            <Animated.View style={[styles.card, styles.cardWidth, showAdminRow && styles.cardWithAdminRow, detail?.appearance?.card && { backgroundColor: "transparent" }, { opacity: cardEntrance, transform: [{ translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
-              <PropMaterialBackground key={detail?.appearance?.card?.animationUrl ?? cardUri} material={detail?.appearance?.card ? { ...detail.appearance.card, coverUrl: cardUri } : undefined} style={{ borderRadius: useDarkMemberCard ? 32 : 12 }} />
+            <Animated.View onLayout={({ nativeEvent }) => { const { width, height } = nativeEvent.layout; setCardSize((previous) => previous.width === width && previous.height === height ? previous : { width, height }); }} style={[styles.card, styles.cardWidth, showAdminRow && styles.cardWithAdminRow, detail?.appearance?.card && { backgroundColor: "transparent" }, { opacity: cardEntrance, transform: [{ translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
+              <PropMaterialBackground key={`${detail?.appearance?.card?.animationUrl ?? ""}:${cardUri ?? ""}`} material={detail?.appearance?.card ? { ...detail.appearance.card, coverUrl: cardUri } : undefined} onError={() => { if (optimizedCardUri && optimizedCardUri !== originalCardUri) { setFailedCardUri(optimizedCardUri); } }} style={{ borderRadius: useDarkMemberCard ? 32 : 12 }} />
               {/* 头部：头像/昵称/性别年龄/ID/签名，右上角悬浮聊天+关注 */}
               <View style={styles.header}>
                 <View style={styles.hoverRow}>

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { ChatBubbleDecoration } from "@/features/auth/ChatBubbleBackground";
-import { getCachedChatBubbleTheme } from "@/features/auth/chat-bubble-theme";
 import { resolvePropMaterial } from "@/shared/prop-material";
 import type { AvatarFrame } from "@/types/avatar";
 
@@ -26,7 +25,7 @@ export function ChatBubbleThemePreloader({ bubbles }: { bubbles: (AvatarFrame | 
     }
     return [...unique.entries()];
   }, [bubbles]);
-  const next = candidates.find(([key]) => !finished.has(key) && getCachedChatBubbleTheme(key, false) === undefined);
+  const next = candidates.find(([key]) => !finished.has(key));
   const currentKey = next?.[0];
   const finish = (key: string) => {
     if (!mounted.current) {
@@ -52,12 +51,12 @@ export function ChatBubbleThemePreloader({ bubbles }: { bubbles: (AvatarFrame | 
     return null;
   }
   return <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.preview}>
-    <ChatBubbleDecoration key={currentKey} bubble={next[1]} onLoaded={() => {}} onLoadError={() => {
+    <ChatBubbleDecoration key={currentKey} bubble={next[1]} onLoaded={() => finish(next[0])} onLoadError={() => {
       const { svgaUrl, coverUrl } = resolvePropMaterial(next[1]);
       if (!svgaUrl || !coverUrl) {
         finish(next[0]);
       }
-    }} onTheme={() => finish(next[0])} />
+    }} />
   </View>;
 }
 
