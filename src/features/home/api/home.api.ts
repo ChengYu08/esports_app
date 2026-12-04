@@ -154,6 +154,7 @@ type ApiGame = {
   gameName?: string;
   iconUrl?: string;
   backgroundUrl?: string;
+  backgroundColor?: string | null;
   gameCategory?: number;
   gameCategoryId?: number | string;
 };
@@ -444,6 +445,7 @@ export async function fetchGames(signal?: AbortSignal): Promise<Game[]> {
     name: game.gameName || "未命名游戏",
     iconUrl: game.iconUrl,
     backgroundUrl: game.backgroundUrl,
+    backgroundColor: game.backgroundColor,
     category: game.gameCategory,
     gameCategoryId:
       game.gameCategoryId == null ? undefined : String(game.gameCategoryId),

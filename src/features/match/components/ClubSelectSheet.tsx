@@ -17,6 +17,8 @@ type ClubSelectSheetProps = {
   clubs: MatchClub[];
   selectedClubId: string | null;
   loading?: boolean;
+  title?: string;
+  searchPlaceholder?: string;
   onClose: () => void;
   onConfirm: (club: MatchClub) => void;
 };
@@ -26,6 +28,8 @@ export function ClubSelectSheet({
   clubs,
   selectedClubId,
   loading = false,
+  title = "选择俱乐部",
+  searchPlaceholder = "搜索俱乐部名称",
   onClose,
   onConfirm,
 }: ClubSelectSheetProps) {
@@ -67,7 +71,7 @@ export function ClubSelectSheet({
     >
       <View style={styles.body}>
         <View style={styles.header}>
-          <Text style={styles.title}>选择俱乐部</Text>
+          <Text style={styles.title}>{title}</Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="关闭"
@@ -85,7 +89,7 @@ export function ClubSelectSheet({
             <TextInput
               value={keyword}
               onChangeText={setKeyword}
-              placeholder="搜索俱乐部名称"
+              placeholder={searchPlaceholder}
               placeholderTextColor="#CCCCCC"
               style={styles.searchInput}
               returnKeyType="search"
@@ -130,6 +134,7 @@ export function ClubSelectSheet({
             return (
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={item.name}
                 accessibilityState={{ selected }}
                 onPress={() => setTempSelectedId(item.id)}
                 style={[

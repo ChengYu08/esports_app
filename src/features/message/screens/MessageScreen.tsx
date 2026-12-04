@@ -90,7 +90,13 @@ const messagePromptIllustration = (
   />
 );
 
-export default function MessageScreen() {
+export default function MessageScreen({
+  embedded = false,
+  showShortcuts = true,
+}: {
+  embedded?: boolean;
+  showShortcuts?: boolean;
+} = {}) {
   const insets = useSafeAreaInsets();
   const accessToken = useAuthStore((state) => state.accessToken);
   const userId = useAuthStore((state) => state.user?.id);
@@ -278,12 +284,13 @@ export default function MessageScreen() {
   return (
     <View style={styles.screen}>
       <StatusBar style="dark" />
-      <MotionSection style={[styles.navbar, { paddingTop: insets.top }]}>
+      {!embedded ? <MotionSection style={[styles.navbar, { paddingTop: insets.top }]}>
         <MessageHeader />
-      </MotionSection>
+      </MotionSection> : null}
       <MotionSection delay={60}>
         <MessageOverview
           shortcuts={shortcutItems}
+          showShortcuts={showShortcuts}
           onSearch={handleSearchPress}
           onShortcutPress={handleMessagePress}
         />

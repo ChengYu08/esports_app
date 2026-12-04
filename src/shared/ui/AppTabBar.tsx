@@ -1,21 +1,24 @@
+import { useMatchTabAction } from "@/features/expert-circle/match-tab-action";
+import { MatchTabButton } from "@/features/expert-circle/MatchTabButton";
 import { MotionBadge } from "@/shared/motion/MotionBadge";
 import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, {
   ReduceMotion,
+  cancelAnimation,
   interpolate,
   interpolateColor,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { preloadMatchIntroVideo } from "@/features/match/match-intro-player";
 import { useMessageStore } from "@/features/message/message-store";
 import {
   formatUnreadCount,
@@ -56,14 +59,14 @@ const items = [
   },
   {
     route: "discover",
-    label: "俱乐部",
-    // 内容为原首页：沿用盼友圈图标作为发现入口视觉。
+    label: "扩圈",
+    // 扩圈入口沿用现有社区图标。
     icon: require("../../../assets/svgs/tab-community.svg"),
     selectedIcon: require("../../../assets/svgs/tab-community-selected.svg"),
   },
   {
     route: "message",
-    label: "消息",
+    label: "圈友",
     icon: require("../../../assets/svgs/tab-message.svg"),
     selectedIcon: require("../../../assets/svgs/tab-message-selected.svg"),
   },
@@ -75,10 +78,6 @@ const items = [
   },
 ] as const;
 
-const MAIN_BUTTON_IMAGE_WIDTH = 71;
-const MAIN_BUTTON_IMAGE_HEIGHT = 60;
-const mainButtonSource = require("../../../assets/svgs/tab-main.svg");
-
 function AppTabVisual({
   item,
   selected,
@@ -89,6 +88,26 @@ function AppTabVisual({
   unreadLabel: string;
 }) {
   const progress = useSharedValue(selected ? 1 : 0);
+  const flip = useSharedValue(1);
+  const wasSelected = useRef(selected);
+  const reducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    const newlySelected = selected && !wasSelected.current;
+    wasSelected.current = selected;
+    cancelAnimation(flip);
+    if (newlySelected && !reducedMotion) {
+      flip.set(0);
+      flip.set(withTiming(1, {
+        duration: 420,
+        easing: motionEasing.out,
+        reduceMotion: ReduceMotion.System,
+      }));
+    } else {
+      flip.set(1);
+    }
+    return () => cancelAnimation(flip);
+  }, [selected, reducedMotion, flip]);
 
   useEffect(() => {
     progress.set(
@@ -103,6 +122,8 @@ function AppTabVisual({
   const iconStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.get(), [0, 1], [0.82, 1]),
     transform: [
+      { perspective: 320 },
+      { rotateY: `${flip.get() * 360}deg` },
       { translateY: interpolate(progress.get(), [0, 1], [0, -2]) },
       { scale: interpolate(progress.get(), [0, 1], [1, 1.08]) },
     ],
@@ -114,11 +135,13 @@ function AppTabVisual({
 
   return (
     <View style={styles.bottomItem}>
-      <Animated.View style={[styles.iconContainer, iconStyle]}>
-        <Image
-          source={selected ? item.selectedIcon : item.icon}
-          style={styles.bottomIcon}
-        />
+      <View style={styles.iconContainer}>
+        <Animated.View style={iconStyle}>
+          <Image
+            source={selected ? item.selectedIcon : item.icon}
+            style={styles.bottomIcon}
+          />
+        </Animated.View>
         {item.route === "message" ? (
           <MotionBadge
             label={unreadLabel}
@@ -126,7 +149,7 @@ function AppTabVisual({
             textStyle={styles.badgeText}
           />
         ) : null}
-      </Animated.View>
+      </View>
       <Animated.Text
         style={[
           styles.bottomLabel,
@@ -140,24 +163,8 @@ function AppTabVisual({
   );
 }
 
-function TabBarCenterButton({ onPress }: { onPress: () => void }) {
-  return (
-    <View style={styles.centerButtonSlot} pointerEvents="box-none">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="快速下单"
-        feedback="button"
-        haptic="selection"
-        style={styles.centerButtonHit}
-        onPress={onPress}
-      >
-        <Image source={mainButtonSource} style={styles.centerButtonImage} />
-      </Pressable>
-    </View>
-  );
-}
-
 export function AppTabBar({ state, navigation }: AppTabBarProps) {
+  const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const isAuthenticated = useAuthStore((authState) =>
     Boolean(authState.accessToken && authState.user),
@@ -172,6 +179,7 @@ export function AppTabBar({ state, navigation }: AppTabBarProps) {
   );
   const unreadLabel = formatUnreadCount(unreadCount);
   const activeRoute = state.routes[state.index]?.name;
+  const matchAction = useMatchTabAction((state) => state.action);
   const compensatedCount = useMessageStore(
     (messageState) => messageState.compensatedCount,
   );
@@ -180,15 +188,6 @@ export function AppTabBar({ state, navigation }: AppTabBarProps) {
     count: 0,
     windowStartAt: 0,
   });
-  const openingQuickMatch = useRef(false);
-
-  useEffect(() => {
-    if (!isAuthenticated) {
-      return;
-    }
-    void preloadMatchIntroVideo().catch(() => undefined);
-  }, [isAuthenticated]);
-
   const handleTabPress = (tab: AppTab) => {
     if (tab === "message") {
       const tapAt = nowMs();
@@ -215,24 +214,14 @@ export function AppTabBar({ state, navigation }: AppTabBarProps) {
     navigation.navigate(action.tab);
   };
 
-  const handleMainButtonPress = async () => {
+  const handleMainButtonPress = () => {
     setDiagnosticTaps({ count: 0, windowStartAt: 0 });
     const action = getProtectedNavigationAction("match", isAuthenticated);
     if (action.type === "login") {
       router.replace("/login");
       return;
     }
-    if (openingQuickMatch.current) {
-      return;
-    }
-
-    openingQuickMatch.current = true;
-    try {
-      await preloadMatchIntroVideo().catch(() => undefined);
-      router.push("/match");
-    } finally {
-      openingQuickMatch.current = false;
-    }
+    navigation.navigate("quick-match");
   };
 
   const renderTabItem = (item: (typeof items)[number]) => {
@@ -266,7 +255,23 @@ export function AppTabBar({ state, navigation }: AppTabBarProps) {
     if (item.route === "message") {
       return (
         <Fragment key={`${item.route}-with-main`}>
-          <TabBarCenterButton onPress={handleMainButtonPress} />
+          <MatchTabButton
+            onPress={
+              activeRoute === "quick-match" && matchAction
+                ? matchAction.onPress
+                : handleMainButtonPress
+            }
+            label={
+              activeRoute === "quick-match"
+                ? matchAction?.label ?? "开始匹配"
+                : "匹配"
+            }
+            disabled={
+              activeRoute === "quick-match" && Boolean(matchAction?.disabled)
+            }
+            busy={activeRoute === "quick-match" && Boolean(matchAction?.busy)}
+            idle={focused && activeRoute === "quick-match"}
+          />
           {renderTabItem(item)}
         </Fragment>
       );
@@ -331,23 +336,6 @@ const styles = StyleSheet.create({
     height: TAB_ITEM_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
-  },
-  centerButtonSlot: {
-    flex: 1,
-    height: TAB_CONTENT_HEIGHT,
-    alignItems: "center",
-    justifyContent: "flex-end",
-  },
-  centerButtonHit: {
-    width: MAIN_BUTTON_IMAGE_WIDTH,
-    height: MAIN_BUTTON_IMAGE_HEIGHT,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  centerButtonImage: {
-    width: MAIN_BUTTON_IMAGE_WIDTH,
-    height: MAIN_BUTTON_IMAGE_HEIGHT,
-    transform: [{ translateY: 2 }],
   },
   bottomItem: {
     width: 46,

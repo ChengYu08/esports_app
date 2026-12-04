@@ -6,6 +6,7 @@ export type Game = {
   name: string;
   iconUrl?: string;
   backgroundUrl?: string;
+  backgroundColor?: string | null;
   category?: number;
   gameCategoryId?: string;
 };

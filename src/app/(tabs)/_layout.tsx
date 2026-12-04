@@ -38,6 +38,7 @@ export default function TabsLayout() {
         <Tabs.Screen name="index" />
         <Tabs.Screen name="discover" />
         <Tabs.Protected guard={isAuthenticated}>
+          <Tabs.Screen name="quick-match" />
           <Tabs.Screen name="message" />
           <Tabs.Screen name="mine" />
         </Tabs.Protected>

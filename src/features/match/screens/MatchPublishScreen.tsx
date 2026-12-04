@@ -1,69 +1,62 @@
+import { CircleMatchSteps } from "@/features/expert-circle/CircleMatchSteps";
+import { useMatchTabAction } from "@/features/expert-circle/match-tab-action";
+import { CircleMatchHero } from "@/features/expert-circle/CircleMatchHero";
+import { useCircleMatchWizard } from "@/features/expert-circle/match-wizard";
+import { layout } from "@/shared/theme/tokens";
 import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { MotionFocus } from "@/shared/motion/MotionFocus";
+import { MotionActivityRing } from "@/shared/motion/MotionActivityRing";
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
 import { ChevronLeft24Regular } from "@fluentui/react-native-icons";
-import { Image } from "expo-image";
-import { Stack, router } from "expo-router";
+import { Stack, router, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-    ActivityIndicator,
-    Keyboard,
-    KeyboardAvoidingView,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
+  ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
-    fetchActiveQuickMatch,
-    publishQuickMatch,
+  fetchActiveQuickMatch,
+  publishQuickMatch,
 } from "@/features/match/api/match.api";
 import { isQuickMatchActive } from "@/features/match/api/match.types";
 import { ClubSelectSheet } from "@/features/match/components/ClubSelectSheet";
-import { FieldLabel } from "@/features/match/components/FieldLabel";
-import { MatchClubSelectChip } from "@/features/match/components/MatchClubSelectChip";
-import { MatchGameOptionChip } from "@/features/match/components/MatchGameOptionChip";
 import { MatchLinearGradient } from "@/features/match/components/MatchLinearGradient";
-import { MatchOptionChip } from "@/features/match/components/MatchOptionChip";
-import { MatchStepper } from "@/features/match/components/MatchStepper";
 import { openAuditionRoom } from "@/features/match/enter-audition-room";
 import { isExistingDispatchConflictMessage } from "@/features/match/existing-dispatch-hint";
 import {
-    MATCH_COMPANION_PREFERENCE_OPTIONS,
-    MATCH_GENDER_OPTIONS,
-    MATCH_REMARK_MAX,
-    MATCH_VOICE_OPTIONS,
-    useMatchForm,
+  MATCH_REMARK_MAX,
+  useMatchForm,
 } from "@/features/match/hooks/use-match-form";
 import { useRestoreActiveMatch } from "@/features/match/hooks/use-quick-match-session";
 import { preloadMatchFindingVideo } from "@/features/match/match-finding-player";
 import {
-    ensureRealNameBeforeVoiceRoomEnter,
-    promptSelfRealNameIfNeeded,
+  ensureRealNameBeforeVoiceRoomEnter,
+  promptSelfRealNameIfNeeded,
 } from "@/features/voice-room/ensure-real-name-before-enter";
 import { exitOccupiedVoiceRoom } from "@/features/voice-room/exit-voice-room";
 import { getOccupiedVoiceRoom } from "@/features/voice-room/voice-room-device";
 import { resolveVoiceRoomId } from "@/features/voice-room/voice-room.api";
 import type { VoiceRoomDetail } from "@/features/voice-room/voice-room.types";
-import { getDDinProStyle } from "@/shared/theme/typography";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
-
-const bgPublishDark = require("../../../../assets/images/bg_publish_dark.webp");
 
 const PUBLISH_GRADIENT = ["#FF1F2E", "#FF1F69"] as const;
 const FOOTER_CONTENT_BOTTOM = 22;
 const REMARK_KEYBOARD_GAP = 12;
 
-function HintText({ text }: { text: string }) {
-  return <Text style={styles.hintText}>{text}</Text>;
-}
-
-export default function MatchPublishScreen() {
+export default function MatchPublishScreen({
+  embedded = false,
+}: { embedded?: boolean } = {}) {
+  const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView>(null);
   const scrollAreaRef = useRef<View>(null);
@@ -79,7 +72,12 @@ export default function MatchPublishScreen() {
   const checkingJoinedRoomRef = useRef(false);
 
   const user = useAuthStore((state) => state.user);
-  const form = useMatchForm();
+  const form = useMatchForm({
+    enabled: focused,
+    resetOnDisable: false,
+    autoSelectFirstGame: false,
+  });
+  const wizard = useCircleMatchWizard(form);
   const { restoring } = useRestoreActiveMatch();
 
   useEffect(() => {
@@ -278,9 +276,13 @@ export default function MatchPublishScreen() {
     } finally {
       setSubmitting(false);
     }
-  }, [form, goMatching, submitting, user?.id]);
+  }, [form, goMatching, submitting, user]);
 
   const handlePublish = useCallback(async () => {
+    if (!wizard.ready) {
+      showToast("请先逐步完成匹配偏好并确认");
+      return;
+    }
     // 先完成表单必填校验，再查组队房，避免未选俱乐部等就弹退房提示
     if (!form.token) {
       showToast("请先登录");
@@ -328,18 +330,42 @@ export default function MatchPublishScreen() {
     } finally {
       checkingJoinedRoomRef.current = false;
     }
-  }, [form, runPublish, submitting]);
+  }, [form, runPublish, submitting, wizard.ready]);
+
+  useEffect(() => {
+    if (wizard.step !== "remark") {
+      Keyboard.dismiss();
+    }
+  }, [wizard.step]);
+
+  const setTabAction = useMatchTabAction((state) => state.setAction);
+  useEffect(() => {
+    if (!embedded || !focused) {
+      return;
+    }
+    setTabAction({
+      label: submitting ? "匹配中" : "开始匹配",
+      busy: submitting,
+      disabled:
+        restoring || submitting || form.remarkOverLimit || !wizard.ready,
+      onPress: handlePublish,
+    });
+    return () => setTabAction(null);
+  }, [
+    embedded,
+    focused,
+    submitting,
+    restoring,
+    form.remarkOverLimit,
+    wizard.ready,
+    handlePublish,
+    setTabAction,
+  ]);
 
   return (
-    <View style={styles.root}>
-      <StatusBar style="light" />
-      <Stack.Screen options={{ headerShown: false }} />
-      <Image
-        source={bgPublishDark}
-        style={styles.background}
-        contentFit="fill"
-        pointerEvents="none"
-      />
+    <MotionFocus active={focused} style={styles.root}>
+      {focused ? <StatusBar style="dark" /> : null}
+      {!embedded ? <Stack.Screen options={{ headerShown: false }} /> : null}
       <KeyboardAvoidingView
         style={styles.content}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -347,21 +373,25 @@ export default function MatchPublishScreen() {
       >
         <View style={[styles.nav, { paddingTop: insets.top }]}>
           <View style={styles.navBar}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="返回"
-              hitSlop={12}
-              onPress={goBack}
-              style={styles.backButton}
-            >
-              <ChevronLeft24Regular
-                color="white"
-                width={24}
-                height={24}
-                style={styles.backIcon}
-              />
-            </Pressable>
-            <Text style={styles.navTitle}>一键匹配</Text>
+            {!embedded ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="返回"
+                hitSlop={12}
+                onPress={goBack}
+                style={styles.backButton}
+              >
+                <ChevronLeft24Regular
+                  color="#343A49"
+                  width={24}
+                  height={24}
+                  style={styles.backIcon}
+                />
+              </Pressable>
+            ) : (
+              <View style={styles.navRight} />
+            )}
+            <Text style={styles.navTitle}>圈内大神匹配</Text>
             <View style={styles.navRight} />
           </View>
         </View>
@@ -378,6 +408,11 @@ export default function MatchPublishScreen() {
                 style={styles.scrollFlex}
                 contentContainerStyle={[
                   styles.scrollContent,
+                  {
+                    paddingBottom: embedded
+                      ? layout.tabBarHeight + insets.bottom + 24
+                      : 24,
+                  },
                   keyboardVisible && { paddingBottom: 48 },
                 ]}
                 keyboardShouldPersistTaps="handled"
@@ -388,218 +423,40 @@ export default function MatchPublishScreen() {
                 }}
                 scrollEventThrottle={16}
               >
-                <View style={styles.field}>
-                  <FieldLabel label="游戏" required />
-                  <View style={styles.gameOptions}>
-                    {form.gamesLoading ? (
-                      <ActivityIndicator color="#FE4267" />
-                    ) : form.games.length === 0 ? (
-                      <HintText
-                        text={form.token ? "暂无可选游戏" : "请先登录"}
-                      />
-                    ) : (
-                      form.games.map((game) => (
-                        <MatchGameOptionChip
-                          key={game.id}
-                          label={game.name}
-                          icon={
-                            game.iconUrl ? { uri: game.iconUrl } : undefined
-                          }
-                          iconFallback
-                          selected={form.gameId === game.id}
-                          onPress={() => form.selectGame(game.id)}
-                        />
-                      ))
-                    )}
-                  </View>
-                </View>
-
-                <View style={styles.field}>
-                  <FieldLabel label="俱乐部" required />
-                  <View style={styles.options}>
-                    {form.clubsLoading && !form.club ? (
-                      <ActivityIndicator color="#FE4267" />
-                    ) : (
-                      <MatchClubSelectChip
-                        label={form.club?.name ?? "请选择俱乐部"}
-                        selected={Boolean(form.club)}
-                        onPress={() => {
-                          if (!form.gameId) {
-                            showToast("请先选择游戏");
-                            return;
-                          }
-                          setClubSheetVisible(true);
-                        }}
-                      />
-                    )}
-                  </View>
-                </View>
-
-                {form.club ? (
-                  <View style={styles.field}>
-                    <FieldLabel label="模式" required />
-                    <View style={styles.options}>
-                      {form.modesLoading ? (
-                        <ActivityIndicator color="#FE4267" />
-                      ) : form.modes.length === 0 ? (
-                        <HintText text="该俱乐部暂无可用模式" />
-                      ) : (
-                        form.modes.map((mode) => (
-                          <MatchOptionChip
-                            key={mode.id}
-                            label={mode.name}
-                            selected={form.modeId === mode.id}
-                            onPress={() => form.selectMode(mode.id)}
-                          />
-                        ))
-                      )}
-                    </View>
-                  </View>
-                ) : null}
-
-                {form.modeId ? (
-                  <View style={styles.field}>
-                    <FieldLabel label="等级" required />
-                    <View style={styles.options}>
-                      {form.levelsLoading ? (
-                        <ActivityIndicator color="#FE4267" />
-                      ) : form.levels.length === 0 ? (
-                        <HintText text="暂无可用等级" />
-                      ) : (
-                        form.levels.map((level) => (
-                          <MatchOptionChip
-                            key={level.id}
-                            label={level.name}
-                            selected={form.levelId === level.id}
-                            onPress={() => form.selectLevel(level.id)}
-                          />
-                        ))
-                      )}
-                    </View>
-                  </View>
-                ) : null}
-
-                {form.levelId ? (
-                  <View style={styles.field}>
-                    <FieldLabel label="服务" required />
-                    <View style={styles.options}>
-                      {form.servicesLoading ? (
-                        <ActivityIndicator color="#FE4267" />
-                      ) : form.services.length === 0 ? (
-                        <HintText text="暂无可用服务" />
-                      ) : (
-                        form.services.map((service) => (
-                          <MatchOptionChip
-                            key={service.id}
-                            label={service.name}
-                            selected={form.serviceId === service.id}
-                            onPress={() => form.selectService(service.id)}
-                          />
-                        ))
-                      )}
-                    </View>
-                  </View>
-                ) : null}
-
-                {form.serviceId ? (
-                  <View style={styles.field}>
-                    <FieldLabel label="性别" required />
-                    <View style={styles.options}>
-                      {MATCH_GENDER_OPTIONS.map((option) => (
-                        <MatchOptionChip
-                          key={option.value}
-                          label={option.label}
-                          selected={form.gender === option.value}
-                          onPress={() => form.setGender(option.value)}
-                        />
-                      ))}
-                    </View>
-                  </View>
-                ) : null}
-
-                {form.showCompanionPreference ? (
-                  <View style={styles.field}>
-                    <FieldLabel label="大神人数" required />
-                    <View style={styles.options}>
-                      {MATCH_COMPANION_PREFERENCE_OPTIONS.map((option) => (
-                        <MatchOptionChip
-                          key={option.value}
-                          label={option.label}
-                          selected={form.companionPreference === option.value}
-                          onPress={() =>
-                            form.setCompanionPreference(option.value)
-                          }
-                        />
-                      ))}
-                    </View>
-                  </View>
-                ) : null}
-
-                <View style={[styles.field, styles.fieldCenter]}>
-                  <FieldLabel label="数量" required />
-                  <MatchStepper
-                    value={form.quantity}
-                    onChange={form.setQuantity}
+                <View style={styles.hero}>
+                  <CircleMatchHero
+                    active={focused}
+                    submitting={submitting}
+                    stepNumber={wizard.stepNumber}
+                    total={wizard.total}
+                    ready={wizard.ready}
+                    game={form.games.find((game) => game.id === form.gameId)}
                   />
                 </View>
-
-                <View style={styles.field}>
-                  <FieldLabel label="试音" required />
-                  <View style={styles.options}>
-                    {MATCH_VOICE_OPTIONS.map((option) => (
-                      <MatchOptionChip
-                        key={option}
-                        label={option}
-                        selected={form.voice === option}
-                        onPress={() => form.setVoice(option)}
-                      />
-                    ))}
-                  </View>
-                </View>
-
-                <View
-                  ref={remarkFieldRef}
-                  style={[styles.field, styles.fieldCenter]}
-                  collapsable={false}
-                >
-                  <FieldLabel label="备注" />
-                  <View style={styles.remarkBox}>
-                    <TextInput
-                      value={form.remark}
-                      onChangeText={form.setRemark}
-                      placeholder="填写要求"
-                      placeholderTextColor="rgba(255,255,255,0.3)"
-                      style={styles.remarkInput}
-                      maxLength={MATCH_REMARK_MAX + 1}
-                      onFocus={() => {
-                        remarkFocusedRef.current = true;
-                      }}
-                      onBlur={() => {
-                        remarkFocusedRef.current = false;
-                      }}
-                      cursorColor="#FE1F4C"
-                    />
-                  </View>
-                </View>
-                {form.remarkOverLimit ? (
-                  <Text style={styles.remarkError}>
-                    备注最多{MATCH_REMARK_MAX}字
-                  </Text>
-                ) : null}
-
-                <View style={[styles.field, styles.fieldCenter]}>
-                  <FieldLabel label="预估价格" required />
-                  <View style={styles.priceRow}>
-                    <Text style={styles.priceText}>
-                      {form.estimatedPriceText}
-                    </Text>
-                    <Text style={styles.diamondUnit}>钻石</Text>
-                  </View>
+                <View ref={remarkFieldRef} collapsable={false}>
+                  <CircleMatchSteps
+                    form={form}
+                    wizard={wizard}
+                    disabled={submitting}
+                    onOpenClubs={() => setClubSheetVisible(true)}
+                    onChooseClub={(club) => {
+                      if (form.club?.id !== club.id) {
+                        form.selectClub(club);
+                      }
+                      wizard.complete("club", club.id);
+                    }}
+                    onRemarkFocus={() => {
+                      remarkFocusedRef.current = true;
+                    }}
+                    onRemarkBlur={() => {
+                      remarkFocusedRef.current = false;
+                    }}
+                  />
                 </View>
               </ScrollView>
             </View>
 
-            {keyboardVisible ? null : (
+            {keyboardVisible || embedded ? null : (
               <View
                 style={[
                   styles.footer,
@@ -608,8 +465,9 @@ export default function MatchPublishScreen() {
               >
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="立即发布，匹配大神"
-                  disabled={submitting || form.remarkOverLimit}
+                  accessibilityLabel="开始匹配圈内大神"
+                  accessibilityState={{ busy: submitting, disabled: submitting || form.remarkOverLimit || !wizard.ready }}
+                  disabled={submitting || form.remarkOverLimit || !wizard.ready}
                   onPress={handlePublish}
                   style={({ pressed }) => [
                     styles.publishWrap,
@@ -622,12 +480,21 @@ export default function MatchPublishScreen() {
                     end={{ x: 1, y: 1 }}
                     style={[
                       styles.publishButton,
-                      (submitting || form.remarkOverLimit) &&
+                      (submitting || form.remarkOverLimit || !wizard.ready) &&
                         styles.publishDisabled,
                     ]}
                   >
+                    {submitting ? (
+                      <View style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center" }}>
+                        <MotionActivityRing active={focused && submitting} size={20} />
+                      </View>
+                    ) : null}
                     <Text style={styles.publishText}>
-                      {submitting ? "发布中..." : "立即发布，匹配大神"}
+                      {submitting
+                        ? "正在发起匹配…"
+                        : wizard.ready
+                          ? "开始匹配"
+                          : "完善偏好后开始匹配"}
                     </Text>
                   </MatchLinearGradient>
                 </Pressable>
@@ -638,13 +505,18 @@ export default function MatchPublishScreen() {
       </KeyboardAvoidingView>
 
       <ClubSelectSheet
+        title="选择游戏圈"
+        searchPlaceholder="搜索游戏圈名称"
         visible={clubSheetVisible}
         clubs={form.clubs}
         selectedClubId={form.club?.id ?? null}
         loading={form.clubsLoading}
         onClose={() => setClubSheetVisible(false)}
         onConfirm={(nextClub) => {
-          form.selectClub(nextClub);
+          if (form.club?.id !== nextClub.id) {
+            form.selectClub(nextClub);
+          }
+          wizard.complete("club", nextClub.id);
           setClubSheetVisible(false);
         }}
       />
@@ -667,159 +539,45 @@ export default function MatchPublishScreen() {
           if (task) void task();
         }}
       />
-    </View>
+    </MotionFocus>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: "#0C0C2E",
-  },
-  background: {
-    ...StyleSheet.absoluteFill,
-  },
-  content: {
-    flex: 1,
-  },
-  nav: {
-    width: "100%",
-  },
-  navBar: {
-    height: 44,
-    flexDirection: "row",
-    alignItems: "center",
-  },
+  hero: { marginHorizontal: -16 },
+  root: { flex: 1, backgroundColor: "#FFFFFF" },
+  content: { flex: 1 },
+  nav: { width: "100%" },
+  navBar: { height: 44, flexDirection: "row", alignItems: "center" },
   backButton: {
     width: 56,
     height: 44,
     alignItems: "center",
     justifyContent: "center",
   },
-  backIcon: {
-    width: 24,
-    height: 24,
-  },
+  backIcon: { width: 24, height: 24 },
   navTitle: {
     flex: 1,
     fontSize: 16,
     lineHeight: 24,
     fontWeight: "600",
-    color: "#FFFFFF",
+    color: "#343A49",
     textAlign: "center",
   },
-  navRight: {
-    width: 56,
-  },
-  restoring: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  scroll: {
-    flex: 1,
-  },
-  scrollFlex: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingTop: 24,
-    paddingBottom: 24,
-    paddingHorizontal: 16,
-    gap: 24,
-  },
-  field: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-  },
-  fieldCenter: {
-    alignItems: "center",
-  },
-  options: {
-    flex: 1,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    alignItems: "center",
-  },
-  gameOptions: {
-    flex: 1,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    alignItems: "center",
-  },
-  hintText: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: "rgba(255,255,255,0.4)",
-  },
-  remarkBox: {
-    flex: 1,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: "rgba(255,255,255,0.1)",
-    paddingHorizontal: 12,
-    justifyContent: "center",
-  },
-  remarkInput: {
-    fontSize: 12,
-    lineHeight: 18,
-    height: 32,
-    color: "#FFFFFF",
-    padding: 0,
-    textAlignVertical: "center",
-  },
-  remarkError: {
-    marginLeft: 56,
-    marginTop: -16,
-    fontSize: 11,
-    lineHeight: 16,
-    color: "#FE4267",
-  },
-  priceRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  priceText: {
-    fontSize: 18,
-    lineHeight: 22,
-    color: "#FFFFFF",
-    ...getDDinProStyle(600),
-  },
-  diamondUnit: {
-    fontSize: 11,
-    fontWeight: "400",
-    color: "#979799",
-    lineHeight: 16,
-    marginLeft: 2,
-  },
-  footer: {
-    paddingTop: 8,
-    paddingHorizontal: 16,
-    gap: 12,
-  },
-  publishWrap: {
-    width: "100%",
-  },
-  publishButton: {
-    height: 42,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  publishDisabled: {
-    opacity: 0.5,
-  },
+  navRight: { width: 56 },
+  restoring: { flex: 1, alignItems: "center", justifyContent: "center" },
+  scroll: { flex: 1 },
+  scrollFlex: { flex: 1 },
+  scrollContent: { paddingHorizontal: 16, gap: 16 },
+  footer: { paddingHorizontal: 16, paddingTop: 8 },
+  publishWrap: { borderRadius: 8, overflow: "hidden" },
+  publishButton: { height: 44, flexDirection: "row", gap: 8, justifyContent: "center", alignItems: "center" },
+  publishDisabled: { opacity: 0.45 },
   publishText: {
     fontSize: 14,
     lineHeight: 22,
-    fontWeight: "500",
+    fontWeight: "600",
     color: "#FFFFFF",
   },
-  pressed: {
-    opacity: 0.85,
-  },
+  pressed: { opacity: 0.85 },
 });

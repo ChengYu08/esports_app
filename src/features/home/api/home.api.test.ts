@@ -227,7 +227,7 @@ describe("首页品类筛选与店铺标签", () => {
       })
       .mockResolvedValueOnce({
         code: "SUCCESS",
-        data: [{ id: 11, gameName: "三角洲行动手游", gameCategoryId: 2 }],
+        data: [{ id: 11, gameName: "三角洲行动手游", gameCategoryId: 2, backgroundColor: "#00B970" }],
       });
 
     expect(await fetchGameCategories()).toEqual([
@@ -245,7 +245,7 @@ describe("首页品类筛选与店铺标签", () => {
       },
     ]);
     expect(await fetchGames()).toEqual([
-      expect.objectContaining({ id: 11, gameCategoryId: "2" }),
+      expect.objectContaining({ id: 11, gameCategoryId: "2", backgroundColor: "#00B970" }),
     ]);
   });
 

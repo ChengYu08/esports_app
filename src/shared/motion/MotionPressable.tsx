@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useState } from "react";
+import { forwardRef, useCallback, useState, type ComponentProps } from "react";
 import {
   Pressable,
   type GestureResponderEvent,
@@ -20,6 +20,7 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 export type MotionPressableFeedback = "button" | "card" | "icon" | "row" | "none";
 
 export type MotionPressableProps = PressableProps & {
+  animatedStyle?: ComponentProps<typeof Animated.View>["style"];
   feedback?: MotionPressableFeedback;
   haptic?: MotionHaptic;
 };
@@ -49,6 +50,7 @@ export const MotionPressable = forwardRef<View, MotionPressableProps>(
       onPressIn,
       onPressOut,
       style,
+      animatedStyle: externalAnimatedStyle,
       ...props
     },
     ref,
@@ -125,7 +127,7 @@ export const MotionPressable = forwardRef<View, MotionPressableProps>(
         onPress={handlePress}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
-        style={[resolvedStyle, animatedStyle] as never}
+        style={[resolvedStyle, externalAnimatedStyle, animatedStyle] as never}
       />
     );
   },

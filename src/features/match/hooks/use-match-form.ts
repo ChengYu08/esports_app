@@ -66,6 +66,10 @@ function formatPriceRange(first: number, second: number): string {
 export type UseMatchFormOptions = {
   /** 为 false 时不发起级联查询（弹层关闭时避免后台请求） */
   enabled?: boolean;
+  /** 常驻分页失焦时暂停查询，但保留用户已选择的内容。 */
+  resetOnDisable?: boolean;
+  /** 渐进式选择需由用户确认游戏，其他入口沿用默认首项。 */
+  autoSelectFirstGame?: boolean;
   /**
    * 俱乐部主页场景：固定俱乐部，不拉俱乐部列表；
    * 切换游戏时保持该俱乐部（无需出现在 getQuickMatchClubList 中）。
@@ -80,6 +84,8 @@ export type UseMatchFormOptions = {
 
 export function useMatchForm(options: UseMatchFormOptions = {}) {
   const enabled = options.enabled !== false;
+  const resetOnDisable = options.resetOnDisable !== false;
+  const autoSelectFirstGame = options.autoSelectFirstGame !== false;
   const lockedClub = options.lockedClub ?? null;
   const clubLockedMode = Boolean(lockedClub);
   const providedGames = options.providedGames ?? null;
@@ -100,7 +106,9 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
 
   // 弹层关闭时清空选择，避免下次打开带着旧 gameId 先打一枪再被 bootstrap 改掉（双请求）
   useEffect(() => {
-    if (enabled) return;
+    if (enabled || !resetOnDisable) {
+      return;
+    }
     setGameId(null);
     setSelectedClub(null);
     setModeId(null);
@@ -111,7 +119,7 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
     setQuantity(1);
     setVoice("不试音");
     setRemark("");
-  }, [enabled]);
+  }, [enabled, resetOnDisable]);
 
   // 俱乐部锁定场景直接使用外部俱乐部，避免 state 先清空再由 effect 恢复。
   const club = lockedClub ?? selectedClub;
@@ -167,11 +175,13 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
 
   // 游戏列表加载后默认选中第一项
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !autoSelectFirstGame) {
+      return;
+    }
     if (!gameId && games.length > 0) {
       setGameId(games[0].id);
     }
-  }, [enabled, gameId, games]);
+  }, [autoSelectFirstGame, enabled, gameId, games]);
 
   // 俱乐部列表变化时，若当前俱乐部不在列表中则清空（平台选俱乐部模式）
   useEffect(() => {
@@ -325,6 +335,16 @@ export function useMatchForm(options: UseMatchFormOptions = {}) {
     modesLoading: modesQuery.isLoading || modesQuery.isFetching,
     levelsLoading: levelsQuery.isLoading || levelsQuery.isFetching,
     servicesLoading: servicesQuery.isLoading || servicesQuery.isFetching,
+    gamesError: gamesQuery.isError,
+    clubsError: clubsQuery.isError,
+    modesError: modesQuery.isError,
+    levelsError: levelsQuery.isError,
+    servicesError: servicesQuery.isError,
+    retryGames: gamesQuery.refetch,
+    retryClubs: clubsQuery.refetch,
+    retryModes: modesQuery.refetch,
+    retryLevels: levelsQuery.refetch,
+    retryServices: servicesQuery.refetch,
     selectGame,
     selectClub,
     selectMode,

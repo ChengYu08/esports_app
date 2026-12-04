@@ -12,24 +12,20 @@ type MessageOverviewProps = {
   shortcuts: readonly [MessageListItemModel, MessageListItemModel];
   onSearch: () => void;
   onShortcutPress: (item: MessageListItemModel) => void;
+  showShortcuts?: boolean;
 };
 
 export const MessageOverview = memo(function MessageOverview({
   shortcuts,
   onSearch,
   onShortcutPress,
+  showShortcuts = true,
 }: MessageOverviewProps) {
   return (
     <View style={styles.overview}>
-      <View style={styles.shortcuts}>
-        {shortcuts.map((item) => (
-          <MessageShortcut
-            key={item.id}
-            item={item}
-            onPress={onShortcutPress}
-          />
-        ))}
-      </View>
+      {showShortcuts ? (
+        <MessageShortcuts shortcuts={shortcuts} onShortcutPress={onShortcutPress} />
+      ) : null}
       <Pressable
         accessibilityLabel="搜索聊天用户"
         accessibilityRole="button"
@@ -39,9 +35,22 @@ export const MessageOverview = memo(function MessageOverview({
           pressed && styles.searchPressed,
         ]}
       >
-        <Search20Regular color="#999999" width={20} height={20} />
+        <Search20Regular color="#717887" width={18} height={18} />
         <Text style={styles.searchText}>搜索聊天用户</Text>
       </Pressable>
+    </View>
+  );
+});
+
+export const MessageShortcuts = memo(function MessageShortcuts({
+  shortcuts,
+  onShortcutPress,
+}: Pick<MessageOverviewProps, "shortcuts" | "onShortcutPress">) {
+  return (
+    <View style={styles.shortcuts}>
+      {shortcuts.map((item) => (
+        <MessageShortcut key={item.id} item={item} onPress={onShortcutPress} />
+      ))}
     </View>
   );
 });
@@ -90,7 +99,7 @@ const MessageShortcut = memo(function MessageShortcut({
 
 const styles = StyleSheet.create({
   overview: {
-    backgroundColor: "#F7F7F7",
+    backgroundColor: "#F6F7F9",
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 12,
@@ -108,7 +117,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
     paddingHorizontal: 12,
-    borderRadius: 8,
+    borderRadius: 14,
     backgroundColor: "#FFFFFF",
   },
   shortcutPressed: { opacity: 0.7 },
@@ -161,17 +170,17 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   search: {
-    height: 36,
+    height: 38,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: "#FFFFFF",
+    borderRadius: 19,
+    backgroundColor: "#E9EDF3",
   },
   searchPressed: { opacity: 0.7 },
   searchText: {
-    color: "#999999",
+    color: "#717887",
     fontSize: 14,
     lineHeight: 22,
   },
