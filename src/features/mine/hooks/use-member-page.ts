@@ -169,7 +169,7 @@ export function useMemberPage(): {
         queryFn: () => loadBenefits(index),
         staleTime: STALE_TIME,
       });
-      if (index <= currentIndex) {
+      if (index >= currentIndex) {
         const target = index === currentIndex ? grades[index + 1] : grades[index];
         if (target) {
           queryClient.prefetchQuery({
@@ -196,12 +196,12 @@ export function useMemberPage(): {
     retry: 1,
   });
 
-  // 进度：仅选中为已拥有等级且存在目标等级时请求（同 PC 端 targetId 规则）
+  // 当前等级查询下一等级进度；未解锁等级查询所选等级的解锁进度。
   const progressEnabled =
     hasAuth &&
     selectedIndex >= 0 &&
     currentIndex >= 0 &&
-    selectedIndex <= currentIndex &&
+    selectedIndex >= currentIndex &&
     Boolean(targetGrade);
   const progressQuery = useQuery({
     queryKey: ["member-grade-progress", userId, targetGrade ? String(targetGrade.id) : ""],

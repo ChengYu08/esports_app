@@ -49,7 +49,6 @@ const NEUTRAL_BG = "#F5F6F7";
 
 /** 头部文案区的展示状态（由页面数据推导，头部组件只按设计坐标渲染） */
 type HeroCopy =
-  | { kind: "locked"; amount: string }
   | { kind: "max"; amount: string }
   | { kind: "loading" }
   | { kind: "empty"; text: string }
@@ -62,6 +61,7 @@ type HeroCopy =
       total: string;
       required: string;
       percent: number | null;
+      locked: boolean;
     };
 
 type MemberHeroProps = {
@@ -166,14 +166,6 @@ function MemberHero({
 
   const renderCopy = () => {
     switch (copy.kind) {
-      case "locked":
-        return (
-          <Text allowFontScaling={false} style={[styles.heroText, copyAt(168), { color: theme.heroLabelColor }]}>
-            {"未解锁，消费需达到"}
-            <Text style={getDDinProStyle(400)}>{copy.amount}</Text>
-            {"钻石"}
-          </Text>
-        );
       case "max":
         return (
           <>
@@ -227,9 +219,9 @@ function MemberHero({
                 `已达到${copy.targetName}`
               ) : (
                 <>
-                  {"还需消费"}
+                  {"还差 "}
                   <Text style={getDDinProStyle(400)}>{copy.remaining}</Text>
-                  {`钻石进阶到${copy.targetName}`}
+                  {copy.locked ? " 元可解锁该等级" : ` 元进阶到${copy.targetName}`}
                 </>
               )}
             </Text>
@@ -276,9 +268,7 @@ function MemberHero({
       {reflection && theme.reflectionAboveMedal ? (
         <Image source={reflection.source} contentFit="fill" style={art(reflection)} />
       ) : null}
-      <Text allowFontScaling={false} style={[styles.heroText, copyAt(96), { color: theme.heroLabelColor }]}>
-        {label}
-      </Text>
+      {label ? <Text allowFontScaling={false} style={[styles.heroText, copyAt(96), { color: theme.heroLabelColor }]}>{label}</Text> : null}
       {hasTitleArt ? (
         <Image source={theme.title.source} contentFit="fill" style={art(theme.title)} />
       ) : (
@@ -339,11 +329,11 @@ export default function MyMemberScreen() {
     ? "未解锁"
     : selectedIsCurrent
       ? "当前等级"
-      : "浏览等级";
+      : "";
 
   const heroCopy: HeroCopy = (() => {
-    if (page.selectedIsLocked) {
-      return { kind: "locked", amount: formatMemberPoints(page.selectedGrade?.minWealth ?? "0") };
+    if (page.selectedIndex < page.currentIndex) {
+      return { kind: "empty", text: "你已超越该等级" };
     }
     if (!page.targetGrade) {
       // 选中为已拥有等级却取不到进度目标：满级展示累计消费，否则提示目录异常
@@ -362,6 +352,7 @@ export default function MyMemberScreen() {
     }
     return {
       kind: "progress",
+      locked: page.selectedIsLocked,
       reached: progress.reached,
       remaining: formatMemberPoints(progress.remainingWealth),
       targetName: progress.targetGrade.gradeName,

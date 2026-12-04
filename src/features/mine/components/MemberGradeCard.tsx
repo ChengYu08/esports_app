@@ -65,7 +65,7 @@ const DIAGONAL_98: { bgStart: GradientPoint; bgEnd: GradientPoint } = {
 };
 
 // 主题表口径同 PC 端 membership.vue：按 gradeName 匹配，另兜底 gradeCode；
-// 白银会员（目录首级）按设计不展示卡片；后续服务端新增等级而设计未出图时返回 null 不展示。
+// 白银用户使用黄金卡片作为入口；未知等级暂不展示。
 const THEMES: MemberCardTheme[] = [
   {
     key: "gold",
@@ -192,19 +192,22 @@ function formatWealth(value: string): string {
 export function MemberGradeCard() {
   const { status, info, progress, unlockedCount, totalCount } = useMemberCard();
 
-  // 白银会员 / 未登录 / 未建档 / 接口异常 / 加载中：不渲染。
+  // 未登录 / 未建档 / 接口异常 / 加载中：不渲染。
   // 加载期不占位，依赖启动期预热（prefetchMemberCard）保证进入页面时数据已就绪。
   if (status !== "ready" || !info) {
     return null;
   }
-  const theme = resolveTheme(info.currentGrade);
+  const isBaseGrade = String(info.currentGrade.id) === String(info.grades[0]?.id);
+  const goldGrade = info.grades.find((grade) => grade.gradeCode === "L2" || grade.gradeName === "黄金会员");
+  const theme = isBaseGrade ? THEMES[0] : resolveTheme(info.currentGrade);
   // 服务端新增等级且设计未出图时暂不展示，待补充切图
   if (!theme) {
     return null;
   }
 
-  const total = Number(progress?.totalWealth ?? "0");
-  const required = Number(progress?.requiredWealth ?? "0");
+  const total = Number(isBaseGrade ? progress?.totalWealth ?? info.totalWealth ?? "0" : progress?.totalWealth ?? "0");
+  const required = Number(isBaseGrade ? progress?.requiredWealth ?? goldGrade?.minWealth ?? "0" : progress?.requiredWealth ?? "0");
+  const remaining = Math.max(0, Number(progress?.remainingWealth ?? required - total));
   const fillRatio =
     required > 0 ? Math.min(Math.max(total / required, 0), 1) : 0;
 
@@ -238,7 +241,7 @@ export function MemberGradeCard() {
               },
             ]}
           />
-          <Image
+          {!isBaseGrade ? <Image
             source={theme.medal}
             contentFit="fill"
             style={[
@@ -250,12 +253,17 @@ export function MemberGradeCard() {
                 height: theme.medalLayout.height,
               },
             ]}
-          />
+          /> : null}
         </View>
         {/* 标题 + 已解锁权益行 */}
         <View style={[styles.textBlock, { left: TEXT_LEFT, top: TEXT_TOP }]}>
           <Image source={theme.title} contentFit="fill" style={styles.title} />
-          {theme.key === "black" ? (
+          {isBaseGrade ? (
+            <View style={styles.unlockRow}>
+              <Text style={[styles.unlockText, { color: theme.textColor }]}>{`还差 ${formatWealth(String(remaining))} 元可解锁该等级`}</Text>
+              <ChevronRight16Regular color={theme.textColor} width={16} height={16} />
+            </View>
+          ) : theme.key === "black" ? (
             <View style={styles.unlockRow}>
               <Image source={unlockedAllImage} contentFit="fill" style={styles.unlockedAll} />
               <ChevronRight16Regular color="#F8DFBA" width={16} height={16} />
@@ -265,7 +273,7 @@ export function MemberGradeCard() {
               <View style={styles.unlockTexts}>
                 <Text style={[styles.unlockText, { color: theme.textColor }]}>已解锁</Text>
                 <Text style={[styles.unlockNumber, { color: theme.textColor }]}>
-                  {unlockedCount}
+                  {isBaseGrade ? 0 : unlockedCount}
                 </Text>
                 <Text style={[styles.unlockNumber, { color: theme.textColorDim }]}>
                   /{totalCount}
@@ -325,7 +333,7 @@ export function MemberGradeCard() {
               ) : null}
             </View>
             <Text style={[styles.progressLabel, { color: theme.textColor }, getDDinProStyle(400)]}>
-              {`${formatWealth(progress?.totalWealth ?? "0")} / ${formatWealth(progress?.requiredWealth ?? "0")}`}
+              {`${formatWealth(String(total))} / ${formatWealth(String(required))}`}
             </Text>
           </View>
         ) : null}

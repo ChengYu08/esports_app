@@ -20,7 +20,7 @@ const STALE_TIME = 5 * 60_000;
 
 /**
  * 从会员目录推导卡片所需的等级目标。
- * 口径同 PC 端：目录第一级固定为白银会员，仅用于计算当前等级，不展示卡片。
+ * 目录第一级为白银，卡片以黄金样式展示零进度。
  */
 function resolveCardTargets(info: MemberInfo): {
   isBaseGrade: boolean;
@@ -48,7 +48,7 @@ function resolveCardTargets(info: MemberInfo): {
  * 「我的」页面会员等级卡片的数据源。
  * 接口调用口径与 PC 端 useMemberPage 一致：
  * - getMemberInfo 拿当前等级 + 总财富 + 全量等级目录；
- * - 白银会员（目录首级）不展示卡片；满级（maxWealth 缺省）不请求进度与权益数量；
+ * - 白银用户展示黄金卡片的零进度；满级（maxWealth 缺省）不请求进度与权益数量；
  * - 其余等级并发请求下一等级 gradeProgress 与当前等级 benefits（仅取数量），
  *   权益缓存与会员页共用。
  */
@@ -79,14 +79,11 @@ export function useMemberCard(): {
         isMaxGrade: false,
         nextGrade: undefined,
       };
-  // 黑钻（满级）与白银卡片没有附属数据展示，不需要额外请求
-  const needsExtras = Boolean(info && !isBaseGrade && !isMaxGrade);
-
   const progressQuery = useQuery({
     queryKey: ["member-grade-progress", userId, nextGrade ? String(nextGrade.id) : ""],
     queryFn: ({ signal }) =>
       fetchGradeProgress(String(nextGrade?.id), token ?? undefined, signal),
-    enabled: Boolean(nextGrade && needsExtras && hasAuth),
+    enabled: Boolean(nextGrade && !isMaxGrade && hasAuth),
     staleTime: STALE_TIME,
     retry: 1,
   });
@@ -95,18 +92,18 @@ export function useMemberCard(): {
   const currentBenefitsQuery = useQuery({
     queryKey: memberBenefitsQueryKey(userId, currentGradeId),
     queryFn: ({ signal }) => fetchGradeBenefits(currentGradeId, token ?? undefined, signal),
-    enabled: needsExtras && hasAuth,
+    enabled: Boolean(info && !isMaxGrade && hasAuth),
     staleTime: STALE_TIME,
     retry: 1,
   });
 
-  // hidden：未登录 / 未建档 / 白银 / 接口异常 / 加载中——一律不渲染卡片；
+  // hidden：未登录 / 未建档 / 接口异常 / 加载中——不渲染卡片；
   // ready：数据完整就绪后一次性呈现。加载期间不占位，依赖启动期预热保证
   // 登录用户进入「我的」页时数据已就绪，避免内容跳动。
   let status: MemberCardStatus = "hidden";
   if (info && !infoQuery.isError) {
     if (isBaseGrade) {
-      status = "hidden";
+      status = "ready";
     } else if (isMaxGrade) {
       status = "ready";
     } else if (!nextGrade) {
