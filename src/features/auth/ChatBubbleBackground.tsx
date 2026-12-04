@@ -8,7 +8,7 @@ import type { AvatarFrame } from "@/types/avatar";
 import { NineSliceChatBubbleBackground } from "@/shared/ui/NineSliceChatBubbleBackground";
 import { resolvePropMaterial } from "@/shared/prop-material";
 import { getCachedChatBubbleTheme, sampleChatBubbleTheme } from "./chat-bubble-theme";
-import { forgetPrefetchedBubbleSvga, getPrefetchedBubbleSvga, isPrefetchedBubbleImage } from "./chat-bubble-preload";
+import { forgetPrefetchedBubbleSvga, getDecodedBubbleImage, getPrefetchedBubbleSvga, isPrefetchedBubbleImage } from "./chat-bubble-preload";
 
 /** 不占布局空间；加载失败时显示原有气泡背景。 */
 export function useChatBubbleResource(userId?: string | number | null, bubble?: AvatarFrame | null) {
@@ -133,7 +133,7 @@ export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError, onTheme, b
   if (!displayedCover) {
     return null;
   }
-  return <View ref={viewRef} onLayout={handleLayout} collapsable={false} pointerEvents="none" style={[styles.decoration, styles.clip]}><Animated.View style={[StyleSheet.absoluteFill, { opacity }]}><NineSliceChatBubbleBackground key={displayedCover} fill uri={displayedCover} onLoaded={handleLoaded} onLoadError={() => {
+  return <View ref={viewRef} onLayout={handleLayout} collapsable={false} pointerEvents="none" style={[styles.decoration, styles.clip]}><Animated.View style={[StyleSheet.absoluteFill, { opacity }]}><NineSliceChatBubbleBackground key={displayedCover} fill uri={displayedCover} imageRef={getDecodedBubbleImage(displayedCover)} onLoaded={handleLoaded} onLoadError={() => {
     if (!mountedRef.current) {
       return;
     }
@@ -166,7 +166,7 @@ export function ChatBubbleBackground({ userId, bubble, onLoaded, onLoadError }: 
     return null;
   }
   const displayedUri = failedOptimized === optimizedUri ? uri : optimizedUri;
-  return <Image pointerEvents="none" source={{ uri: displayedUri }} contentFit="fill" transition={BUBBLE_FADE_DURATION} onLoad={() => {
+  return <Image pointerEvents="none" source={getDecodedBubbleImage(displayedUri) ?? { uri: displayedUri }} contentFit="fill" transition={BUBBLE_FADE_DURATION} onLoad={() => {
     if (mounted.current) {
       onLoaded?.(uri);
     }

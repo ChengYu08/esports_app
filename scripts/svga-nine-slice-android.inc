@@ -1,3 +1,5 @@
+  var sourceGeneration: Int = 0
+
   var nineSliceEnabled: Boolean = false
     set(value) {
       field = value

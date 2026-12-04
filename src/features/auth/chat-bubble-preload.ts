@@ -1,6 +1,7 @@
-import { Image } from "expo-image";
+import { Image, type ImageRef } from "expo-image";
 import { Directory, File, Paths } from "expo-file-system";
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
+import { Platform } from "react-native";
 
 import { resolvePropMaterial, type PropMaterial } from "@/shared/prop-material";
 
@@ -10,10 +11,12 @@ const MAX_BYTES = 96 * 1024 * 1024;
 const MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 const DOWNLOAD_TIMEOUT_MS = 45000;
 const MAX_READY_IMAGES = 256;
+const MAX_DECODED_IMAGES = 4;
 const queue: (() => Promise<void>)[] = [];
 const pending = new Map<string, { signals: Set<AbortSignal>; keepAlive: boolean }>();
 const svgaFiles = new Map<string, string>();
 const readyImages = new Set<string>();
+const decodedImages = new Map<string, ImageRef>();
 let running = 0;
 
 function drain() {
@@ -133,6 +136,18 @@ export function preloadChatBubble(material?: PropMaterial | null, signal?: Abort
             readyImages.delete(oldest);
           }
         }
+        if (Platform.OS === "android") {
+          const image = await Image.loadAsync(coverUrl, { maxWidth: 2048, maxHeight: 2048 });
+          if (!image.isAnimated) {
+            decodedImages.set(coverUrl, image);
+            if (decodedImages.size > MAX_DECODED_IMAGES) {
+              const oldest = decodedImages.keys().next().value;
+              if (oldest) {
+                decodedImages.delete(oldest);
+              }
+            }
+          }
+        }
       }
     }, signal);
   }
@@ -166,4 +181,8 @@ export function forgetPrefetchedBubbleSvga(url: string) {
 
 export function isPrefetchedBubbleImage(url?: string) {
   return Boolean(url && readyImages.has(url));
+}
+
+export function getDecodedBubbleImage(url?: string) {
+  return url ? decodedImages.get(url) : undefined;
 }

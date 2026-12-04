@@ -24,9 +24,12 @@ patch("SvgaPlayer.tsx", [["align?: 'top' | 'bottom' | 'center';", "align?: 'top'
 patch("src/specs/SvgaPlayerNativeComponent.ts", [["WithDefault<'top' | 'bottom' | 'center', 'center'>", "WithDefault<'top' | 'bottom' | 'center' | 'nineSlice', 'center'>"]]);
 const methods = fs.readFileSync(path.join(__dirname, "svga-nine-slice-methods.inc"), "utf8");
 const androidMethods = fs.readFileSync(path.join(__dirname, "svga-nine-slice-android.inc"), "utf8");
+const androidSourceMethods = fs.readFileSync(path.join(__dirname, "svga-nine-slice-android-source.inc"), "utf8");
 const androidFile = path.join(root, "android/src/main/java/com/svgaplayer/RNSvgaPlayer.kt");
 let androidSource = fs.readFileSync(androidFile, "utf8");
-const androidStart = androidSource.indexOf("  var nineSliceEnabled: Boolean = false");
+const androidStart = androidSource.includes("  var sourceGeneration: Int = 0")
+  ? androidSource.indexOf("  var sourceGeneration: Int = 0")
+  : androidSource.indexOf("  var nineSliceEnabled: Boolean = false");
 if (androidStart >= 0) {
   const androidEnd = androidSource.indexOf("  var currentState: String? = null", androidStart);
   if (androidEnd < 0) {
@@ -40,8 +43,29 @@ patch("android/src/main/java/com/svgaplayer/RNSvgaPlayer.kt", [
   ["  var currentState: String? = null", androidMethods + "  var currentState: String? = null"],
 ]);
 patch("android/src/main/java/com/svgaplayer/RNSvgaPlayerManager.kt", [
-  ["    val scaleType = when (align) {", "    view.nineSliceEnabled = align == \"nineSlice\"\n    val scaleType = when (align) {"],
+  ["    view.clearsAfterDetached = clearsAfterStop", "    view.clearsAfterDetached = if (view.nineSliceEnabled) false else clearsAfterStop"],
 ]);
+const managerFile = path.join(root, "android/src/main/java/com/svgaplayer/RNSvgaPlayerManager.kt");
+let managerSource = fs.readFileSync(managerFile, "utf8");
+const oldAlign = '    view.nineSliceEnabled = align == "nineSlice"\n    val scaleType = when (align) {';
+const plainAlign = '    val scaleType = when (align) {';
+const newAlign = '    val useNineSlice = align == "nineSlice"\n    if (view.nineSliceEnabled && !useNineSlice) {\n      view.stopAnimation(false)\n      view.setVideoItem(null)\n    }\n    view.nineSliceEnabled = useNineSlice\n    view.clearsAfterDetached = if (useNineSlice) false else view.clearsAfterStop\n    val scaleType = when (align) {';
+if (!managerSource.includes(newAlign)) {
+  const previous = managerSource.includes(oldAlign) ? oldAlign : plainAlign;
+  if (!managerSource.includes(previous)) {
+    throw new Error("SVGA Android 对齐设置未找到");
+  }
+  managerSource = managerSource.replace(previous, newAlign);
+}
+const sourceStart = managerSource.includes("  // 已解析的气泡素材按地址缓存")
+  ? managerSource.indexOf("  // 已解析的气泡素材按地址缓存")
+  : managerSource.indexOf('  @ReactProp(name = "source")');
+const sourceEnd = managerSource.indexOf('  @ReactProp(name = "loops"', sourceStart);
+if (sourceStart < 0 || sourceEnd < 0) {
+  throw new Error("SVGA Android 素材加载流程未找到");
+}
+managerSource = managerSource.slice(0, sourceStart) + androidSourceMethods + managerSource.slice(sourceEnd);
+fs.writeFileSync(managerFile, managerSource);
 patch("ios/RCTSvgaPlayer.mm", [
   ["    SVGAVideoEntity * _currentVideoItem;", "    SVGAVideoEntity * _currentVideoItem;\n    UIView *_nineContainer;\n    NSMutableArray<CALayer *> *_nineLayers;\n    BOOL _nineSliceEnabled;"],
   ["    self.contentView = _svgaPlayer;", "    _nineContainer = [[UIView alloc] init];\n    _nineContainer.clipsToBounds = YES;\n    [_nineContainer addSubview:_svgaPlayer];\n    _nineLayers = [NSMutableArray array];\n    for (int i = 0; i < 9; i++) { CALayer *layer = [CALayer layer]; layer.hidden = YES; [_nineContainer.layer addSublayer:layer]; [_nineLayers addObject:layer]; }\n    self.contentView = _nineContainer;"],

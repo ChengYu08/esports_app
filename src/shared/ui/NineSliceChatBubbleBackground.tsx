@@ -1,4 +1,4 @@
-import { Image } from "expo-image";
+import { Image, type ImageRef } from "expo-image";
 import { useRef, useState } from "react";
 import { PixelRatio, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 
@@ -7,6 +7,7 @@ type Props = {
   onLoaded: (uri: string) => void;
   onLoadError: (uri: string) => void;
   fill?: boolean;
+  imageRef?: ImageRef;
 };
 
 // 与 PC 端的素材切分比例和边框宽度保持一致。
@@ -19,7 +20,7 @@ function edges(length: number, start: number, end: number) {
 }
 
 /** 将素材分为九块，只延展边缘和中心，避免整张图片随文本放大。 */
-export function NineSliceChatBubbleBackground({ uri, onLoaded, onLoadError, fill = false }: Props) {
+export function NineSliceChatBubbleBackground({ uri, imageRef, onLoaded, onLoadError, fill = false }: Props) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [failed, setFailed] = useState(false);
   const failedRef = useRef(false);
@@ -48,7 +49,7 @@ export function NineSliceChatBubbleBackground({ uri, onLoaded, onLoadError, fill
           return (
             <View key={`${row}-${column}`} style={{ position: "absolute", overflow: "hidden", left: x[column], top: y[row], width, height }}>
               <Image
-                source={{ uri }}
+                source={imageRef ?? { uri }}
                 contentFit="fill"
                 style={{ position: "absolute", width: imageWidth, height: imageHeight, left: -sourceLeft * imageWidth, top: -sourceTop * imageHeight }}
                 onLoad={row === 1 && column === 1 ? () => {

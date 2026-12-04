@@ -9,7 +9,7 @@ vi.mock("expo-image", () => ({ Image: "Image" }));
 vi.mock("rn-newarch-svga-player", () => ({ RNSvgaPlayer: "Svga" }));
 vi.mock("@/shared/ui/NineSliceChatBubbleBackground", () => ({ NineSliceChatBubbleBackground: "NineSlice" }));
 vi.mock("./chat-bubble-theme", () => ({ getCachedChatBubbleTheme: vi.fn(), sampleChatBubbleTheme: vi.fn().mockResolvedValue(true) }));
-vi.mock("./chat-bubble-preload", () => ({ getPrefetchedBubbleSvga: vi.fn(), forgetPrefetchedBubbleSvga: vi.fn(), isPrefetchedBubbleImage: vi.fn(() => false) }));
+vi.mock("./chat-bubble-preload", () => ({ getPrefetchedBubbleSvga: vi.fn(), getDecodedBubbleImage: vi.fn(), forgetPrefetchedBubbleSvga: vi.fn(), isPrefetchedBubbleImage: vi.fn(() => false) }));
 vi.mock("react-native", () => ({ View: "View", Animated: { View: "AnimatedView", Value: class { setValue = vi.fn(); stopAnimation = vi.fn(); }, timing: vi.fn(() => ({ start: vi.fn() })) }, Platform: { OS: "android" }, StyleSheet: { absoluteFill: { position: "absolute" }, create: (styles: unknown) => styles } }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let renderer: ReactTestRenderer | undefined;
