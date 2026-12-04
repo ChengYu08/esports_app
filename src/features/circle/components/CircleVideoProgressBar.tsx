@@ -14,6 +14,7 @@ const PROGRESS_EASE = Easing.linear;
 type CircleVideoProgressBarProps = {
   player: VideoPlayer;
   slot: CirclePoolSlot;
+  feedId: string;
   postId: string;
   videoUrl: string;
   active: boolean;
@@ -38,6 +39,7 @@ function formatTime(value: number) {
 export function CircleVideoProgressBar({
   player,
   slot,
+  feedId,
   postId,
   videoUrl,
   active,
@@ -129,10 +131,10 @@ export function CircleVideoProgressBar({
       scrubbingValue.set(true);
       setScrubbing(true);
       onScrubbingChange(true);
-      player.pause();
+      circlePlayerPool.setPlaying(slot, feedId, postId, false);
       updatePreview(x);
     },
-    [active, durationValue, onScrubbingChange, player, postId, scrubbingValue, slot, updatePreview],
+    [active, durationValue, feedId, onScrubbingChange, postId, scrubbingValue, slot, updatePreview],
   );
 
   const finishScrubbing = useCallback(
@@ -152,10 +154,10 @@ export function CircleVideoProgressBar({
       setScrubbing(false);
       onScrubbingChange(false);
       if (active && playing && circlePlayerPool.holdsSource(slot, postId)) {
-        player.play();
+        circlePlayerPool.setPlaying(slot, feedId, postId, true);
       }
     },
-    [active, durationValue, onScrubbingChange, player, playing, positionValue, postId, previewValue, progress, scrubbingValue, slot],
+    [active, durationValue, feedId, onScrubbingChange, player, playing, positionValue, postId, previewValue, progress, scrubbingValue, slot],
   );
 
   const gesture = useMemo(
