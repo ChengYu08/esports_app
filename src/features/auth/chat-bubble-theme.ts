@@ -5,7 +5,9 @@ import * as UPNG from "upng-js";
 
 import { isDarkCardPixels } from "./use-card-theme";
 
-const cache = new Map<string, Promise<boolean>>();
+type BubbleThemes = { dark: boolean; light: boolean };
+const cache = new Map<string, Promise<BubbleThemes>>();
+const resolved = new Map<string, BubbleThemes>();
 const SAMPLE_SIZE = 32;
 type BubbleSize = { width: number; height: number };
 
@@ -34,12 +36,17 @@ export function isDarkBubblePixels(pixels: Uint8Array, backgroundDark: boolean, 
   return isDarkCardPixels(new Uint8Array(center), backgroundDark ? 37 : 255);
 }
 
-/** 同一素材及背景只采样一次，避免消息列表重复截图和解码。 */
+/** 取色结果供会话列表预热和聊天页面同步读取。 */
+export function getCachedChatBubbleTheme(key: string, backgroundDark: boolean) {
+  const themes = resolved.get(key);
+  return themes ? (backgroundDark ? themes.dark : themes.light) : undefined;
+}
+
+/** 同一素材只截图一次，分别计算透明区域处于深浅底色时的结果。 */
 export function sampleChatBubbleTheme(view: View, key: string, backgroundDark: boolean, size: BubbleSize) {
-  const cacheKey = `${backgroundDark ? "dark" : "light"}:${key}`;
-  const cached = cache.get(cacheKey);
+  const cached = cache.get(key);
   if (cached) {
-    return cached;
+    return cached.then((themes) => backgroundDark ? themes.dark : themes.light);
   }
   const task = (async () => {
     const uri = await captureRef(view, { format: "png", result: "tmpfile", width: SAMPLE_SIZE, height: SAMPLE_SIZE });
@@ -49,22 +56,37 @@ export function sampleChatBubbleTheme(view: View, key: string, backgroundDark: b
       if (!decoded.width || !decoded.height) {
         throw new Error("气泡采样尺寸为空");
       }
-      return isDarkBubblePixels(new Uint8Array(UPNG.toRGBA8(decoded)[0]), backgroundDark, decoded.width, decoded.height, size);
+      const pixels = new Uint8Array(UPNG.toRGBA8(decoded)[0]);
+      const themes = {
+        dark: isDarkBubblePixels(pixels, true, decoded.width, decoded.height, size),
+        light: isDarkBubblePixels(pixels, false, decoded.width, decoded.height, size),
+      };
+      return themes;
     } finally {
-      releaseCapture(uri);
+      try {
+        releaseCapture(uri);
+      } catch {
+        // 临时截图可能已被系统清理，不能影响颜色结果。
+      }
     }
   })();
-  cache.set(cacheKey, task);
+  cache.set(key, task);
   if (cache.size > 128) {
     const oldest = cache.keys().next().value;
     if (oldest) {
       cache.delete(oldest);
+      resolved.delete(oldest);
     }
   }
-  task.catch(() => {
-    if (cache.get(cacheKey) === task) {
-      cache.delete(cacheKey);
+  task.then((themes) => {
+    if (cache.get(key) === task) {
+      resolved.set(key, themes);
+    }
+  }).catch(() => {
+    if (cache.get(key) === task) {
+      cache.delete(key);
+      resolved.delete(key);
     }
   });
-  return task;
+  return task.then((themes) => backgroundDark ? themes.dark : themes.light);
 }

@@ -24,6 +24,17 @@ patch("SvgaPlayer.tsx", [["align?: 'top' | 'bottom' | 'center';", "align?: 'top'
 patch("src/specs/SvgaPlayerNativeComponent.ts", [["WithDefault<'top' | 'bottom' | 'center', 'center'>", "WithDefault<'top' | 'bottom' | 'center' | 'nineSlice', 'center'>"]]);
 const methods = fs.readFileSync(path.join(__dirname, "svga-nine-slice-methods.inc"), "utf8");
 const androidMethods = fs.readFileSync(path.join(__dirname, "svga-nine-slice-android.inc"), "utf8");
+const androidFile = path.join(root, "android/src/main/java/com/svgaplayer/RNSvgaPlayer.kt");
+let androidSource = fs.readFileSync(androidFile, "utf8");
+const androidStart = androidSource.indexOf("  var nineSliceEnabled: Boolean = false");
+if (androidStart >= 0) {
+  const androidEnd = androidSource.indexOf("  var currentState: String? = null", androidStart);
+  if (androidEnd < 0) {
+    throw new Error("SVGA Android 九宫格补丁结束位置未找到");
+  }
+  androidSource = androidSource.slice(0, androidStart) + androidMethods + androidSource.slice(androidEnd);
+  fs.writeFileSync(androidFile, androidSource);
+}
 patch("android/src/main/java/com/svgaplayer/RNSvgaPlayer.kt", [
   ["import android.content.Context", "import android.content.Context\nimport android.graphics.Bitmap\nimport android.graphics.Canvas\nimport android.graphics.Color\nimport android.graphics.Paint\nimport android.graphics.Rect\nimport android.graphics.RectF\nimport kotlin.math.roundToInt\nimport com.opensource.svgaplayer.SVGADrawable"],
   ["  var currentState: String? = null", androidMethods + "  var currentState: String? = null"],
@@ -39,8 +50,37 @@ patch("ios/RCTSvgaPlayer.mm", [
   ["-(void) svgaPlayerDidAnimatedToFrame:(NSInteger)frame{", methods + "-(void) svgaPlayerDidAnimatedToFrame:(NSInteger)frame{\n    [self renderNineSliceFrame];"],
   ["    _currentVideoItem = nil;\n    _currentSource = nil;", "    _currentVideoItem = nil;\n    _currentSource = nil;\n    for (CALayer *layer in _nineLayers) { layer.contents = nil; }"],
 ]);
+patch("ios/RCTSvgaPlayer.mm", [
+  ["    BOOL _nineSliceEnabled;", "    BOOL _nineSliceEnabled;\n    NSUInteger _loadGeneration;"],
+  ["    SVGAParser *parser = [[SVGAParser alloc] init];", "    _loadGeneration += 1;\n    SVGAParser *parser = [[SVGAParser alloc] init];"],
+  ["- (void)cleanup\n{\n", "- (void)cleanup\n{\n    _loadGeneration += 1;\n"],
+  ["    // 停止动画并清理所有资源\n    if (_svgaPlayer) {\n        [_svgaPlayer stopAnimation];", "    // 停止动画并清理所有资源\n    if (_svgaPlayer) {\n        _svgaPlayer.delegate = nil;\n        [_svgaPlayer stopAnimation];"],
+  ["        // 注意：不设置 delegate = nil，这样动画完成事件仍能正常回调\n        // delegate 只在 finalCleanup (dealloc) 时设置为 nil", "        // 下次素材加载成功时重新设置 delegate。"],
+]);
 const iosFile = path.join(root, "ios/RCTSvgaPlayer.mm");
 let iosSource = fs.readFileSync(iosFile, "utf8");
+const iosLoadMethods = [
+  ["- (void)loadSVGAFromURL:", "- (void)loadSVGAFromFileURL:"],
+  ["- (void)loadSVGAFromFileURL:", "- (void)loadSVGAFromBundle:"],
+  ["- (void)loadSVGAFromBundle:", "// Command methods"],
+];
+for (const [startMarker, endMarker] of iosLoadMethods) {
+  const start = iosSource.indexOf(startMarker);
+  const end = iosSource.indexOf(endMarker, start + startMarker.length);
+  if (start < 0 || end < 0) {
+    throw new Error(`SVGA 异步加载方法未找到：${startMarker}`);
+  }
+  let method = iosSource.slice(start, end);
+  if (!method.includes("NSUInteger loadGeneration = _loadGeneration;")) {
+    const dispatch = "dispatch_async(dispatch_get_main_queue(), ^{";
+    if (!method.includes(dispatch)) {
+      throw new Error(`SVGA 异步加载回调未找到：${startMarker}`);
+    }
+    method = method.replace("\n{\n", "\n{\n    NSUInteger loadGeneration = _loadGeneration;\n");
+    method = method.replaceAll(dispatch, dispatch + "\n            if (self->_loadGeneration != loadGeneration) { return; }");
+    iosSource = iosSource.slice(0, start) + method + iosSource.slice(end);
+  }
+}
 const itemAssignment = "[self->_svgaPlayer setVideoItem:videoItem];";
 const itemAssignmentPatched = itemAssignment + "\n                [self setNeedsLayout];\n                [self layoutIfNeeded];";
 if (!iosSource.includes(itemAssignmentPatched)) {
@@ -48,6 +88,6 @@ if (!iosSource.includes(itemAssignmentPatched)) {
     throw new Error("SVGA 播放器加载流程已变更");
   }
   iosSource = iosSource.replaceAll(itemAssignment, itemAssignmentPatched);
-  fs.writeFileSync(iosFile, iosSource);
 }
+fs.writeFileSync(iosFile, iosSource);
 console.log("已应用 iOS 和 Android SVGA 动态九宫格补丁。");

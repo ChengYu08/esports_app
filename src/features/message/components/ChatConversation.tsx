@@ -250,6 +250,8 @@ export function ChatConversation({
   const listRef = useRef<FlatList<ChatListRow>>(null);
   const isNearBottom = useRef(true);
   const scrollFrame = useRef<number | null>(null);
+  const lastNewestMessage = useRef<{ conversationId: string; id?: string } | null>(null);
+  const [draggedConversationId, setDraggedConversationId] = useState<string | null>(null);
   const conversationId = normalizeSystemConversationId(String(rawConversationId || ""));
   const isPlatformNotification = isPlatformNotificationConversationId(conversationId);
   const isSelfConversation = isSelfConversationId(conversationId, userId);
@@ -424,6 +426,14 @@ export function ChatConversation({
       scrollFrame.current = null;
     });
   }, []);
+  const newestMessageId = visibleMessages[visibleMessages.length - 1]?.id;
+  useEffect(() => {
+    const previous = lastNewestMessage.current;
+    lastNewestMessage.current = { conversationId, id: newestMessageId };
+    if (previous?.conversationId === conversationId && previous.id && newestMessageId && previous.id !== newestMessageId && isNearBottom.current) {
+      scrollToLatest();
+    }
+  }, [conversationId, newestMessageId, scrollToLatest]);
   const handleGiftSent = useCallback((gift?: ManagedGiftMessage) => {
     if (gift && useAuthStore.getState().accessToken === accessToken) {
       rememberSentGift(gift);
@@ -840,17 +850,14 @@ export function ChatConversation({
 
   const handleScrollBeginDrag = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      setDraggedConversationId(conversationId);
       if (scrollFrame.current !== null)
         cancelAnimationFrame(scrollFrame.current);
       scrollFrame.current = null;
       isNearBottom.current = event.nativeEvent.contentOffset.y <= 48;
     },
-    [],
+    [conversationId],
   );
-
-  const keepLatestVisible = useCallback(() => {
-    if (isNearBottom.current) scrollToLatest();
-  }, [scrollToLatest]);
 
   // iOS：设置弹窗的原生 Modal 退场完成前立刻挂备注弹窗会触发原生呈现竞争导致页面卡死，
   // 先收设置弹窗，等 BottomSheet 的 onExited 下一帧再挂备注
@@ -1030,12 +1037,7 @@ export function ChatConversation({
           initialNumToRender={8}
           maxToRenderPerBatch={6}
           windowSize={7}
-          onContentSizeChange={keepLatestVisible}
-          onLayout={keepLatestVisible}
-          maintainVisibleContentPosition={{
-            minIndexForVisible: 0,
-            autoscrollToTopThreshold: 48,
-          }}
+          maintainVisibleContentPosition={draggedConversationId === conversationId ? { minIndexForVisible: 0 } : undefined}
           onEndReached={handleLoadOlder}
           onEndReachedThreshold={0.2}
           onScroll={handleScroll}

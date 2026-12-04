@@ -52,7 +52,7 @@
   }
 
   private fun releaseNineSliceBitmap() {
-    nineSliceBitmap?.recycle()
+    // 硬件渲染线程可能仍持有上一帧，交由系统回收避免提前释放。
     nineSliceBitmap = null
   }
 
