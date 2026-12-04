@@ -1588,7 +1588,8 @@ const ChatComposer = memo(function ChatComposer({
       <View
         style={[
           styles.composer,
-          { paddingBottom: emojiPickerOpen ? 12 : Math.max(bottomInset, 16) },
+          // 底部操作区规范：安全区之外再留 16pt 正常间距，输入框不贴屏幕底
+          { paddingBottom: emojiPickerOpen ? 12 : bottomInset + 16 },
         ]}
       >
         <View style={styles.inputWrapPage}>
@@ -1712,6 +1713,8 @@ const ChatBubble = memo(function ChatBubble({
   const bubbleResource = useChatBubbleResource(item.isMine ? myUserId : peerUserId, item.isMine ? undefined : peerAppearance?.chatBubble);
   const bubbleUri = chatBubbleResourceKey(bubbleResource);
   const [loadedBubbleUri, setLoadedBubbleUri] = useState<string | null>(null);
+  const [bubbleTheme, setBubbleTheme] = useState<{ uri: string; dark: boolean } | null>(null);
+  const bubbleTextColor = loadedBubbleUri === bubbleUri && bubbleUri && bubbleTheme?.uri === bubbleUri ? (bubbleTheme.dark ? "#FFFFFF" : "#0A0A0A") : undefined;
   const copyableText = item.kind === "text" ? item.text : "";
   // 长按文案消息：测出气泡窗口坐标交给父层浮层挂菜单。
   // 浮层不抢输入框焦点，软键盘保持弹起，坐标直接测直接用，无需先收键盘
@@ -1790,7 +1793,7 @@ const ChatBubble = memo(function ChatBubble({
           !isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri && loadedBubbleUri === bubbleUri ? styles.customBubbleBackground : undefined,
         ]}
       >
-        {!isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri && bubbleResource ? <ChatBubbleDecoration key={bubbleUri} bubble={bubbleResource} onLoaded={setLoadedBubbleUri} onLoadError={(uri) => setLoadedBubbleUri((current) => current === uri ? null : current)} /> : null}
+        {!isPlatformNotification && (item.kind === "text" || item.kind === "image") && bubbleUri && bubbleResource ? <ChatBubbleDecoration key={bubbleUri} bubble={bubbleResource} onTheme={item.kind === "text" ? (uri, dark) => setBubbleTheme({ uri, dark }) : undefined} onLoaded={setLoadedBubbleUri} onLoadError={(uri) => { setLoadedBubbleUri((current) => current === uri ? null : current); setBubbleTheme((current) => current?.uri === uri ? null : current); }} /> : null}
         {!isPlatformNotification && item.kind !== "text" && item.kind !== "image" ? <SessionUserBadges userId={item.isMine ? myUserId : peerUserId} badges={item.isMine ? undefined : peerAppearance?.badges} height={10} style={styles.messageBadges} /> : null}
         {item.kind === "image" ? (
           <Pressable
@@ -1905,7 +1908,7 @@ const ChatBubble = memo(function ChatBubble({
             onLongPress={openCopyMenu}
             style={styles.bubbleTextPressable}
           >
-            <Text style={styles.bubbleText}>{item.text}</Text>
+            <Text style={[styles.bubbleText, bubbleTextColor ? { color: bubbleTextColor } : undefined]}>{item.text}</Text>
           </Pressable>
         )}
       </View>

@@ -143,15 +143,15 @@ export function displayMessage(
     );
   }
   return (
-    <ChatBubbleSurface style={styles.chatBubble} userId={message.userId} bubble={bubble} insetDecoration>
-      <View style={styles.chatInline}>
+    <ChatBubbleSurface style={styles.chatBubble} userId={message.userId} bubble={bubble} insetDecoration backgroundDark>
+      {(color) => <View style={styles.chatInline}>
         <MessageRoleTag role={memberRole} />
         <SessionUserBadges userId={message.userId} height={10} />
         <Text style={styles.chatCombined}>
           <UserNickname userId={message.userId} style={styles.chatName}>{`${name}：`}</UserNickname>
-          <Text style={styles.chatBody}>{message.text}</Text>
+          <Text style={[styles.chatBody, color ? { color } : undefined]}>{message.text}</Text>
         </Text>
-      </View>
+      </View>}
     </ChatBubbleSurface>
   );
 }

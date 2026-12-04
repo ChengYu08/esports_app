@@ -1,0 +1,63 @@
+  var nineSliceEnabled: Boolean = false
+    set(value) {
+      field = value
+      if (!value) {
+        releaseNineSliceBitmap()
+      }
+      invalidate()
+    }
+
+  private var nineSliceBitmap: Bitmap? = null
+  private val nineSlicePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+  override fun onDraw(canvas: Canvas) {
+    val svga = drawable as? SVGADrawable
+    if (!nineSliceEnabled || svga == null || width <= 0 || height <= 0) {
+      super.onDraw(canvas)
+      return
+    }
+    val videoSize = svga.videoItem.videoSize
+    if (videoSize.width <= 0 || videoSize.height <= 0) {
+      super.onDraw(canvas)
+      return
+    }
+    val scale = minOf(1.0, 512.0 / maxOf(videoSize.width, videoSize.height))
+    val sourceWidth = maxOf(1, (videoSize.width * scale).roundToInt())
+    val sourceHeight = maxOf(1, (videoSize.height * scale).roundToInt())
+    var bitmap = nineSliceBitmap
+    if (bitmap == null || bitmap.width != sourceWidth || bitmap.height != sourceHeight) {
+      releaseNineSliceBitmap()
+      bitmap = Bitmap.createBitmap(sourceWidth, sourceHeight, Bitmap.Config.ARGB_8888)
+      nineSliceBitmap = bitmap
+    }
+    bitmap.eraseColor(Color.TRANSPARENT)
+    svga.draw(Canvas(bitmap))
+
+    val density = resources.displayMetrics.density
+    val horizontalScale = minOf(1f, width / (56f * density))
+    val verticalScale = minOf(1f, height / (48f * density))
+    val xs = floatArrayOf(0f, 29f * density * horizontalScale, width - 27f * density * horizontalScale, width.toFloat())
+    val ys = floatArrayOf(0f, 25f * density * verticalScale, height - 23f * density * verticalScale, height.toFloat())
+    val sourceXs = intArrayOf(0, (sourceWidth * .41f).roundToInt(), (sourceWidth * .62f).roundToInt(), sourceWidth)
+    val sourceYs = intArrayOf(0, (sourceHeight * .42f).roundToInt(), (sourceHeight * .625f).roundToInt(), sourceHeight)
+    for (row in 0..2) {
+      for (column in 0..2) {
+        val source = Rect(sourceXs[column], sourceYs[row], sourceXs[column + 1], sourceYs[row + 1])
+        val destination = RectF(xs[column], ys[row], xs[column + 1], ys[row + 1])
+        if (!source.isEmpty && !destination.isEmpty) {
+          canvas.drawBitmap(bitmap, source, destination, nineSlicePaint)
+        }
+      }
+    }
+  }
+
+  private fun releaseNineSliceBitmap() {
+    nineSliceBitmap?.recycle()
+    nineSliceBitmap = null
+  }
+
+  override fun onDetachedFromWindow() {
+    releaseNineSliceBitmap()
+    super.onDetachedFromWindow()
+  }
+

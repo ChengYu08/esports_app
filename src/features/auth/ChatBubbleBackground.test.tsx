@@ -1,16 +1,30 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
+import { Platform } from "react-native";
 import { useAuthStore } from "../../../packages/auth/src/auth-store";
-import { ChatBubbleBackground, ChatBubbleDecoration } from "./ChatBubbleBackground";
+import { ChatBubbleBackground, ChatBubbleDecoration, ChatBubbleSurface } from "./ChatBubbleBackground";
 
 vi.mock("@esports/auth", async () => import("../../../packages/auth/src/auth-store"));
 vi.mock("expo-image", () => ({ Image: "Image" }));
 vi.mock("rn-newarch-svga-player", () => ({ RNSvgaPlayer: "Svga" }));
 vi.mock("@/shared/ui/NineSliceChatBubbleBackground", () => ({ NineSliceChatBubbleBackground: "NineSlice" }));
-vi.mock("react-native", () => ({ View: "View", StyleSheet: { absoluteFill: { position: "absolute" }, create: (styles: unknown) => styles } }));
+vi.mock("./chat-bubble-theme", () => ({ sampleChatBubbleTheme: vi.fn().mockResolvedValue(true) }));
+vi.mock("react-native", () => ({ View: "View", Platform: { OS: "android" }, StyleSheet: { absoluteFill: { position: "absolute" }, create: (styles: unknown) => styles } }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let renderer: ReactTestRenderer | undefined;
 afterEach(() => { if (renderer) { act(() => renderer?.unmount()); } renderer = undefined; useAuthStore.getState().clearSession(); });
+
+it("iOS 动态气泡使用原生九宫格模式", async () => {
+  Object.assign(Platform, { OS: "ios" });
+  try {
+    await act(async () => { renderer = create(<ChatBubbleDecoration bubble={{ animationUrl: "effect.svga", animationType: "SVGA" }} onLoaded={vi.fn()} onLoadError={vi.fn()} />); });
+    const player = renderer!.root.find((node) => String(node.type) === "Svga");
+    expect(player.props.align).toBe("nineSlice");
+    expect(player.props.style).toEqual({ position: "absolute" });
+  } finally {
+    Object.assign(Platform, { OS: "android" });
+  }
+});
 
 it("动态气泡优先播放 SVGA，失败时回退静态素材", async () => {
   const loaded = vi.fn();
@@ -18,14 +32,23 @@ it("动态气泡优先播放 SVGA，失败时回退静态素材", async () => {
   await act(async () => { renderer = create(<ChatBubbleDecoration bubble={{ coverUrl: "cover", animationUrl: "effect.svga", animationType: "SVGA" }} onLoaded={loaded} onLoadError={failed} />); });
   const player = renderer!.root.find((node) => String(node.type) === "Svga");
   expect(player.props.source).toBe("effect.svga");
-  await act(async () => {
-    renderer!.root.find((node) => String(node.type) === "View").props.onLayout({ nativeEvent: { layout: { width: 240, height: 60 } } });
-    renderer!.root.find((node) => String(node.type) === "Image").props.onLoad({ source: { width: 100, height: 100 } });
-  });
-  expect(player.props.style[1].transform).toEqual([{ scaleX: 4 }, { scaleY: 1 }]);
+  expect(player.props.align).toBe("nineSlice");
+  expect(player.props.style).toEqual({ position: "absolute" });
   await act(async () => { player.props.onError(); });
   expect(failed).toHaveBeenCalledWith("effect.svga");
   expect(renderer!.root.find((node) => String(node.type) === "NineSlice").props.uri).toBe("cover");
+});
+
+it("气泡主题只在素材加载完成后影响文字，失败后恢复默认颜色", async () => {
+  await act(async () => { renderer = create(<ChatBubbleSurface userId="2" bubble={{ coverUrl: "cover" }}>{(color) => <>{color ?? "default"}</>}</ChatBubbleSurface>); });
+  expect(JSON.stringify(renderer!.toJSON())).toContain("default");
+  const decoration = renderer!.root.findByType(ChatBubbleDecoration);
+  await act(async () => { decoration.props.onLoaded("cover"); decoration.props.onTheme("cover", true); });
+  expect(JSON.stringify(renderer!.toJSON())).toContain("#FFFFFF");
+  await act(async () => { decoration.props.onTheme("cover", false); });
+  expect(JSON.stringify(renderer!.toJSON())).toContain("#0A0A0A");
+  await act(async () => { decoration.props.onLoadError("cover"); });
+  expect(JSON.stringify(renderer!.toJSON())).toContain("default");
 });
 
 it("本人实时装备优先，其他用户使用其资料，加载失败后回退", async () => {
