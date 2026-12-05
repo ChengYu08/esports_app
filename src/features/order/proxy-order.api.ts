@@ -17,6 +17,7 @@ export type ProxyOrderItem = {
   unitName?: string | null;
   unitPrice?: number | string | null;
   itemTotal?: number | string | null;
+  surchargeAmount?: number | string | null;
 };
 
 export type ProxyOrderRecord = {

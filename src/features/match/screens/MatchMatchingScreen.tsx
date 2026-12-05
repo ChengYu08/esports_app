@@ -52,6 +52,7 @@ import {
   restoreNoGrabLobbyShown,
   shouldShowNoGrabLobby,
 } from "@/features/match/no-grab-lobby-reminder";
+import { canRaiseMatchPrice, matchSurchargeEstimate } from "@/features/match/match-surcharge";
 import { filterSurchargeInput, isValidSurcharge } from "@/features/order/surcharge";
 import { afterOrderPaidOpenChat, afterProxyMatchPaidInviteChannel, afterQuickMatchPaidOpenRoom } from "@/features/order/notify-order-paid";
 import { parseServerDateTime } from "@/shared/time/server-date";
@@ -65,6 +66,7 @@ type SurchargeDialog = {
   previousReminder: SurchargeReminder | undefined;
   reminderChecked: boolean;
   idempotencyKey: string;
+  submittedAmount?: number;
 };
 
 // 按用户和派单记录本次运行的提醒状态，离开匹配页再返回仍然有效。
@@ -199,12 +201,14 @@ export default function MatchMatchingScreen({
   const hasCandidates = session.candidates.length > 0;
   const canRaisePrice = canRaisePriceFor(session.detail);
   const currentSurcharge = session.detail?.surchargeAmount ?? 0;
+  const estimatedPrice = session.detail?.publishType === "RECEPTION" && !isActivityQuickMatch(session.detail)
+    ? matchSurchargeEstimate(session.detail, session.candidates.filter((grab) => session.selectedGrabIds.includes(grab.id)))
+    : null;
   const reminderChecked = surchargeDialog?.reminderChecked ?? false;
 
   function canRaisePriceFor(detail: QuickMatchRequestDetail | null): boolean {
-    return Boolean(token && userId && detail?.requestNo === requestNo && detail.buyerUserId === String(userId)
-      && isQuickMatchActive(detail) && detail.publishType !== "RECEPTION" && detail.publishSource !== "ACTIVITY"
-      && !detail.activityCode && !session.orderPending);
+    return Boolean(token && detail?.requestNo === requestNo
+      && !session.orderPending && canRaiseMatchPrice(detail, userId, Date.now()));
   }
 
   const closeSurcharge = useCallback(() => {
@@ -216,7 +220,7 @@ export default function MatchMatchingScreen({
 
   function openSurcharge(detail: QuickMatchRequestDetail | null, auto: boolean) {
     const scope = noGrabScope.current;
-    if (auto && (hasShownNoGrabLobby(String(userId || ""), requestNo) || scope.lobbyVisible
+    if (auto && (detail?.publishType === "RECEPTION" || hasShownNoGrabLobby(String(userId || ""), requestNo) || scope.lobbyVisible
       || scope.payVisible || scope.cancelPromptVisible || scope.submitting || scope.orderPending)) {
       return;
     }
@@ -370,10 +374,15 @@ export default function MatchMatchingScreen({
       return;
     }
     surchargeBusyRef.current = true;
+    const amount = surchargeDialog.submittedAmount ?? Number(surchargeDraft);
+    setSurchargeDialog({ ...surchargeDialog, submittedAmount: amount });
     setSurchargeError("");
     setRaisingPrice(true);
     try {
-      const detail = await raiseQuickMatchPrice(requestNo, Number(surchargeDraft), surchargeDialog.idempotencyKey, token);
+      const detail = await raiseQuickMatchPrice(requestNo, amount, surchargeDialog.idempotencyKey, token);
+      if (useAuthStore.getState().accessToken !== token) {
+        return;
+      }
       session.updateDetail(detail);
       if (surchargeReminders.get(reminderKey) !== "disabled") {
         surchargeReminders.set(reminderKey, Date.now() + SURCHARGE_REMINDER_DELAY_MS);
@@ -430,7 +439,7 @@ export default function MatchMatchingScreen({
     if (!token) {
       return;
     }
-    if (session.submitting) {
+    if (session.submitting || surchargeBusyRef.current || surchargeDialog) {
       return;
     }
     if (!session.selectedGrabIds.length) {
@@ -503,7 +512,7 @@ export default function MatchMatchingScreen({
     } finally {
       session.setSubmitting(false);
     }
-  }, [requestNo, session, token, userId, leaveMatchFlow]);
+  }, [requestNo, session, surchargeDialog, token, userId, leaveMatchFlow]);
 
   /** 支付弹窗关闭：未建单回匹配继续选人；已建单提示去订单中心补付 */
   const handlePaySheetClose = useCallback(
@@ -633,6 +642,9 @@ export default function MatchMatchingScreen({
           </Pressable>
         </View>
       ) : null}
+      {estimatedPrice !== null ? (
+        <Text style={styles.surchargeEstimate}>价格预估 {estimatedPrice} 钻石</Text>
+      ) : null}
       <View style={styles.body}>
         {hasCandidates ? (
           <MatchingGrabListView
@@ -697,7 +709,7 @@ export default function MatchMatchingScreen({
             <TextInput
               accessibilityLabel="加价金额"
               keyboardType="decimal-pad"
-              editable={!raisingPrice}
+              editable={!raisingPrice && surchargeDialog?.submittedAmount == null}
               value={surchargeDraft}
               onChangeText={(value) => {
                 setSurchargeDraft(filterSurchargeInput(value));
@@ -709,7 +721,7 @@ export default function MatchMatchingScreen({
             />
             <Text style={styles.dialogHint}>加价金额按每位陪玩分别计算，最多两位小数</Text>
             {surchargeError ? <Text accessibilityRole="alert" style={styles.surchargeError}>{surchargeError}</Text> : null}
-            <Pressable
+            {session.detail?.publishType !== "RECEPTION" ? <Pressable
               accessibilityRole="checkbox"
               accessibilityState={{ checked: reminderChecked, disabled: raisingPrice }}
               disabled={raisingPrice}
@@ -720,7 +732,7 @@ export default function MatchMatchingScreen({
                 {reminderChecked ? <Checkmark16Regular color="#FFFFFF" width={14} height={14} /> : null}
               </View>
               <Text style={styles.reminderLabel}>不再提示</Text>
-            </Pressable>
+            </Pressable> : null}
             <View style={styles.dialogActions}>
               <Pressable disabled={raisingPrice} onPress={closeSurcharge} style={styles.dialogAction}><Text>取消</Text></Pressable>
               <Pressable disabled={raisingPrice} onPress={confirmSurcharge} style={[styles.dialogAction, styles.dialogConfirm]}><Text style={styles.surchargeButtonText}>{raisingPrice ? "加价中..." : "确认加价"}</Text></Pressable>
@@ -803,6 +815,7 @@ const styles = StyleSheet.create({
   },
   surchargeBar: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12, padding: 10 },
   surchargeText: { color: "#FFFFFF", fontSize: 12 },
+  surchargeEstimate: { color: "#FFFFFF", fontSize: 12, textAlign: "center", marginBottom: 8 },
   surchargeButton: { backgroundColor: "#FE4267", borderRadius: 16, paddingHorizontal: 14, paddingVertical: 6 },
   surchargeButtonText: { color: "#FFFFFF", fontSize: 14 },
   modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", paddingHorizontal: 28 },

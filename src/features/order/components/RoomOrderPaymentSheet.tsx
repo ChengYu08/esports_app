@@ -198,6 +198,7 @@ export function RoomOrderPaymentSheet({ inviteId, onClose }: { inviteId: string 
             <View style={styles.amountColumn}>
               <Text style={styles.itemLabel}>价格</Text>
               <Text style={styles.itemValue} numberOfLines={1}>{item.itemTotal}</Text>
+              {Number(item.surchargeAmount) > 0 ? <Text style={styles.itemLabel}>含加价 {item.surchargeAmount}</Text> : null}
             </View>
           </View>
         </View>)}

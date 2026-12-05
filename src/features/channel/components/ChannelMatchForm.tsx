@@ -17,13 +17,13 @@ export type ChannelMatchValue = {
   companionPreference?: 1 | 2;
 };
 
-type Props = { clubId: string; gameId: string; token: string; disabled?: boolean; onChange: (value: ChannelMatchValue | null) => void };
+type Props = { clubId: string; gameId: string; token: string; disabled?: boolean; onChange: (value: ChannelMatchValue | null) => void; surchargeField: React.ReactNode };
 
 type SheetStep = "mode" | "level" | "service";
 const STEP_TITLES: Record<SheetStep, string> = { mode: "选择模式", level: "选择等级", service: "选择服务" };
 
 /** 频道内非指定派单：模式/等级/服务为内联下拉行并逐级展示（选了上级才出现下级，对齐设计稿 3308-144369），游戏变化时由父组件重新挂载。 */
-export function ChannelMatchForm({ clubId, gameId, token, disabled, onChange }: Props) {
+export function ChannelMatchForm({ clubId, gameId, token, disabled, onChange, surchargeField }: Props) {
   const insets = useSafeAreaInsets();
   const [sheet, setSheet] = useState<SheetStep | null>(null);
   const [mode, setMode] = useState("");
@@ -76,11 +76,14 @@ export function ChannelMatchForm({ clubId, gameId, token, disabled, onChange }: 
       <View style={styles.tagList}>{([1, 2] as const).map((n) => <Pressable key={n} disabled={disabled} onPress={() => setPreference(n)} style={[styles.tag, preference === n && styles.tagActive]}><Text style={preference === n ? styles.tagActiveText : styles.tagText}>{n} 人</Text></Pressable>)}</View>
     </View> : null}
     <View style={styles.fieldCenter}>
-      <View style={styles.fieldTitleCenter}><Text style={styles.label}>数量</Text><Text style={styles.required}>*</Text></View>
-      <View style={styles.stepperRow}>
-        <DispatchStepper value={quantity} max={24} disabled={disabled} onChange={setQuantity} />
-        <Text style={styles.unit}>{selected?.billingUnitName || "小时"}</Text>
+      <View style={styles.quantityColumn}>
+        <View style={styles.fieldTitleCenter}><Text style={styles.label}>数量</Text><Text style={styles.required}>*</Text></View>
+        <View style={styles.stepperRow}>
+          <DispatchStepper value={quantity} max={24} disabled={disabled} onChange={setQuantity} />
+          <Text style={styles.unit}>{selected?.billingUnitName || "小时"}</Text>
+        </View>
       </View>
+      <View style={styles.quantityColumn}>{surchargeField}</View>
     </View>
     <ChannelSheet visible={!!sheet} onClose={() => setSheet(null)} contentStyle={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
       <View style={styles.sheetHeader}><Text style={styles.title}>{sheet ? STEP_TITLES[sheet] : ""}</Text><Pressable accessibilityLabel="关闭" hitSlop={8} onPress={() => setSheet(null)}><Dismiss24Regular width={24} height={24} color="#656566" /></Pressable></View>
@@ -105,8 +108,9 @@ function MatchSelect({ label, value, placeholder, disabled, onPress }: { label: 
 
 const styles = StyleSheet.create({
   field: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  // 数量行与 28 高步进器垂直居中，标题不用 paddingTop
-  fieldCenter: { flexDirection: "row", alignItems: "center", gap: 12 },
+  // 数量与加价共用一行，标题和控件分别对齐。
+  fieldCenter: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  quantityColumn: { flex: 1, minWidth: 0, gap: 6 },
   fieldTitleCenter: { width: 65, flexDirection: "row", alignItems: "center", gap: 2 },
   fieldTitle: { width: 65, flexDirection: "row", alignItems: "center", gap: 2, paddingTop: 7 },
   label: { fontSize: 12, lineHeight: 18, fontWeight: "500", color: "#656566" },
@@ -119,7 +123,7 @@ const styles = StyleSheet.create({
   tagActive: { backgroundColor: "#FFF5F7", borderWidth: 0.5, borderColor: "#FE4267" },
   tagText: { fontSize: 12, lineHeight: 18, color: "#0D0D0F" },
   tagActiveText: { fontSize: 12, lineHeight: 18, fontWeight: "500", color: "#FE1F4C" },
-  stepperRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
+  stepperRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 },
   unit: { fontSize: 12, lineHeight: 18, color: "#0A0A0A" },
   sheet: { padding: 16, borderTopLeftRadius: 12, borderTopRightRadius: 12 },
   sheetHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },

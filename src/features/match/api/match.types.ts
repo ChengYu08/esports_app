@@ -77,6 +77,7 @@ export type QuickMatchGrabItem = {
   requestNo?: string;
   companionUserId?: string;
   companionServiceId?: string;
+  unitPrice?: number;
   nickname: string;
   headImage?: string;
   /** 0未知 1男 2女 */
@@ -106,6 +107,8 @@ export type QuickMatchRequestDetail = {
   billingUnitName?: string;
   genderRequirement?: number;
   quantity?: number;
+  maleUnitPrice?: number;
+  femaleUnitPrice?: number;
   needVoice?: boolean;
   companionPreference?: 1 | 2 | null;
   roomId?: string | null;
