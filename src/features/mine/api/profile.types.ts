@@ -35,6 +35,7 @@ export type ProfileDetail = {
   clubName: string;
   logoUrl?: string;
   orderCount: number;
+  goodRate?: number | null;
   onlineStatus: number;
   gameStatus: number;
   /** 陪玩大神标签（如“明星打手”），空表示不展示 */

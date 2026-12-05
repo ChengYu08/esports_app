@@ -1,3 +1,4 @@
+import { EyeOff16Regular } from "@fluentui/react-native-icons";
 import { UserNickname } from "@/features/auth/UserNickname";
 import { useAuthStore } from "@esports/auth";
 import { getDDinProStyle, SYSTEM_FONT } from "@/shared/theme/typography";
@@ -35,7 +36,7 @@ export function MyRankingCard({
         <UserNickname userId={userId} numberOfLines={1} style={styles.nickname}>
           {nickname || "我"}
         </UserNickname>
-        {wealthInvisible ? <Text numberOfLines={1} style={styles.privacyTag}>财富隐身权益开启中</Text> : null}
+        {wealthInvisible ? <View accessible accessibilityLabel="财富隐身权益已开启"><EyeOff16Regular color="#979799" width={16} height={16} /></View> : null}
       </View>
       <Text
         numberOfLines={1}
@@ -99,13 +100,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   nickname: {
-    flex: 1,
+    flexShrink: 1,
     fontFamily: SYSTEM_FONT,
     fontSize: 12,
     lineHeight: 18,
     color: "#0D0D0F",
   },
-  privacyTag: { color: "#FFFFFF", backgroundColor: "#FE1F4C", borderRadius: 6, paddingHorizontal: 4, fontSize: 9, lineHeight: 16, overflow: "hidden", flexShrink: 0 },
   metric: {
     width: 64,
     fontSize: 16,

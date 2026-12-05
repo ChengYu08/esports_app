@@ -47,12 +47,12 @@ export const RankingCard = memo(function RankingCard({
           {String(item.rankNo).padStart(2, "0")}
         </Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={`查看${anonymous ? "匿名用户" : item.nickname}的主页`} disabled={!canViewProfile} onPress={openProfile}>
-        <RankingAvatar userId={anonymous ? undefined : item.userId} uri={anonymous ? undefined : item.avatar} size={32} />
+      <Pressable accessibilityRole="button" accessibilityLabel={`查看${anonymous ? "财富隐身权益会员" : item.nickname}的主页`} disabled={!canViewProfile} onPress={openProfile}>
+        <RankingAvatar userId={anonymous ? undefined : item.userId} uri={anonymous ? undefined : item.avatar} size={32} anonymous={anonymous} />
       </Pressable>
       <View style={styles.identity}>
         <UserNickname userId={anonymous ? undefined : item.userId} effectCode={anonymous ? null : item.nicknameEffectCode} numberOfLines={1} style={styles.name}>
-          {anonymous ? "匿名用户" : item.nickname}
+          {anonymous ? "财富隐身权益会员" : item.nickname}
         </UserNickname>
         {gapLabel ? (
           <Text numberOfLines={1} style={styles.gap}>

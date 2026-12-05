@@ -331,7 +331,7 @@ export function VoiceRoomMemberSheet({
         }
       >
         <View style={[styles.sheetInner, { maxHeight: sheetMaxHeight }]}>
-          <PropMaterialBackground key={cardMaterialKey} material={profile?.appearance?.card ? { ...profile.appearance.card, coverUrl: cardUri } : undefined} onError={() => { if (optimizedCardUri && optimizedCardUri !== originalCardUri) { setFailedCardUri(optimizedCardUri); } }} />
+          <PropMaterialBackground fill key={cardMaterialKey} material={profile?.appearance?.card ? { ...profile.appearance.card, coverUrl: cardUri } : undefined} onError={() => { if (optimizedCardUri && optimizedCardUri !== originalCardUri) { setFailedCardUri(optimizedCardUri); } }} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="关闭用户资料"

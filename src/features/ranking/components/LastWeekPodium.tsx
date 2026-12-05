@@ -146,7 +146,8 @@ export function LastWeekPodium({
           const digits = score.replace(/[,.]/g, "").length;
           const scoreWidth = digits * 0.93 + (score.length - digits) * 0.3;
           const scoreSize = Math.min(rank === 1 ? 16 : 14, (METRIC_WIDTH - 4) / scoreWidth) * scale;
-          const avatar = <RankingAvatar userId={winner.userId} uri={winner.avatar} size={place.diameter * scale} />;
+          const anonymous = board === "GOD" && winner.wealthInvisible === true;
+          const avatar = <RankingAvatar userId={anonymous ? undefined : winner.userId} uri={anonymous ? undefined : winner.avatar} size={place.diameter * scale} anonymous={anonymous} />;
 
           return (
             <View
@@ -160,7 +161,7 @@ export function LastWeekPodium({
                 },
               ]}
             >
-              {getRankingProfileParams(winner) ? (
+              {!anonymous && getRankingProfileParams(winner) ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`查看${winner.nickname}的主页`}
@@ -170,8 +171,8 @@ export function LastWeekPodium({
                 </Pressable>
               ) : avatar}
               <UserNickname
-                userId={winner.userId}
-                effectCode={winner.nicknameEffectCode}
+                userId={anonymous ? undefined : winner.userId}
+                effectCode={anonymous ? null : winner.nicknameEffectCode}
                 allowFontScaling={false}
                 numberOfLines={1}
                 style={[
@@ -179,7 +180,7 @@ export function LastWeekPodium({
                   { fontSize: nameSize, lineHeight: nameSize * 1.2, marginTop: 8 * scale, maxWidth: 100 * scale },
                 ]}
               >
-                {winner.nickname}
+                {anonymous ? "财富隐身权益会员" : winner.nickname}
               </UserNickname>
               <View style={[styles.metric, { marginTop: 7 * scale, rowGap: 3 * scale, maxWidth: METRIC_WIDTH * scale }]}>
                 <Text

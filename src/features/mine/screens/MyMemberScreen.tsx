@@ -5,7 +5,7 @@ import {
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -17,7 +17,8 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useWindowDimensions } from "react-native";
-import Animated, { FadeIn, useReducedMotion } from "react-native-reanimated";
+import { useReducedMotion } from "react-native-reanimated";
+import PagerView from "react-native-pager-view";
 
 import type { MemberBenefitItem } from "../member-benefits";
 import { formatMemberPoints, memberProgressPercent } from "../member-benefits";
@@ -290,12 +291,12 @@ function MemberHero({
   );
 }
 
-export default function MyMemberScreen() {
+function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelectGrade: (id: string) => void }) {
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const { width: windowWidth } = useWindowDimensions();
   const [canvasWidth, setCanvasWidth] = useState(windowWidth);
-  const page = useMemberPage();
+  const page = useMemberPage(gradeId);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [carousel, setCarousel] = useState<{ items: MemberBenefitItem[]; index: number } | null>(null);
   const openBenefit = (items: MemberBenefitItem[], benefit: MemberBenefitItem) => {
@@ -321,7 +322,7 @@ export default function MyMemberScreen() {
   const goOffset = (offset: number) => {
     const next = page.visibleGrades[selectedVisibleIndex + offset];
     if (next) {
-      page.selectGrade(String(next.id));
+      onSelectGrade(String(next.id));
     }
   };
 
@@ -449,8 +450,6 @@ export default function MyMemberScreen() {
   // 档案就绪即可渲染头部；权益加载态只在权益区局部展示
   const pageReady = page.status === "ready";
 
-  const navTitleColor = themeReady ? theme.navTitleColor : "#0A0A0A";
-
   return (
     <View
       style={styles.screen}
@@ -477,7 +476,7 @@ export default function MyMemberScreen() {
           ) : null}
           {pageReady ? (
             <>
-              <Animated.View key={`hero-${page.selectedGrade?.id}`} entering={reducedMotion ? undefined : FadeIn.duration(250)}>
+              <View>
                 <MemberHero
                   theme={theme}
                   scale={scale}
@@ -492,16 +491,16 @@ export default function MyMemberScreen() {
                   onNext={() => goOffset(1)}
                   onRetry={page.reloadSelection}
                 />
-              </Animated.View>
+              </View>
               <MemberGradeNav
                 visibleGrades={page.visibleGrades}
                 selectedIndex={selectedVisibleIndex}
                 currentIndex={page.currentIndex - 1}
                 theme={theme}
                 width={canvasWidth}
-                onSelect={page.selectGrade}
+                onSelect={onSelectGrade}
               />
-              <Animated.View key={`benefits-${page.selectedGrade?.id}`} entering={reducedMotion ? undefined : FadeIn.duration(250)} style={styles.content}>{renderBenefits()}</Animated.View>
+              <View style={styles.content}>{renderBenefits()}</View>
             </>
           ) : (
             <View style={styles.stage}>
@@ -517,6 +516,52 @@ export default function MyMemberScreen() {
           )}
         </View>
       </ScrollView>
+      <MemberSettingsSheet visible={settingsVisible} onClose={() => setSettingsVisible(false)} themeKey={theme.key} />
+      {carousel ? (
+        <MemberBenefitCarousel items={carousel.items} initialIndex={carousel.index} onClose={() => setCarousel(null)} />
+      ) : null}
+    </View>
+  );
+}
+
+export default function MyMemberScreen() {
+  const insets = useSafeAreaInsets();
+  const page = useMemberPage();
+  const pagerRef = useRef<PagerView>(null);
+  const theme = page.selectedGrade ? resolveMemberPageTheme(page.selectedGrade) ?? MEMBER_PAGE_THEMES[0] : MEMBER_PAGE_THEMES[0];
+  const themeReady = page.selectedGrade !== null;
+  const navTitleColor = themeReady ? theme.navTitleColor : "#0A0A0A";
+
+  const selectGrade = (id: string) => {
+    const index = page.visibleGrades.findIndex((grade) => String(grade.id) === id);
+    if (index >= 0) {
+      pagerRef.current?.setPage(index);
+    }
+  };
+
+  return (
+    <View style={styles.screen}>
+      {page.status === "ready" && page.visibleGrades.length > 0 ? (
+        <PagerView
+          ref={pagerRef}
+          style={styles.screen}
+          initialPage={Math.max(0, page.selectedIndex - 1)}
+          onPageSelected={(event) => {
+            const grade = page.visibleGrades[event.nativeEvent.position];
+            if (grade) {
+              page.selectGrade(String(grade.id));
+            }
+          }}
+        >
+          {page.visibleGrades.map((grade) => (
+            <View key={String(grade.id)} style={styles.screen} collapsable={false}>
+              <MemberGradePage gradeId={String(grade.id)} onSelectGrade={selectGrade} />
+            </View>
+          ))}
+        </PagerView>
+      ) : (
+        <MemberGradePage onSelectGrade={selectGrade} />
+      )}
       {/* 透明导航浮层 */}
       <View pointerEvents="box-none" style={styles.headerOverlay}>
         <ScreenHeader
@@ -535,10 +580,6 @@ export default function MyMemberScreen() {
           }
         />
       </View>
-      <MemberSettingsSheet visible={settingsVisible} onClose={() => setSettingsVisible(false)} themeKey={theme.key} />
-      {carousel ? (
-        <MemberBenefitCarousel items={carousel.items} initialIndex={carousel.index} onClose={() => setCarousel(null)} />
-      ) : null}
     </View>
   );
 }

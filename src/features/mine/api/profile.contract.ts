@@ -43,6 +43,7 @@ type ApiProfileDetail = {
   clubName?: string;
   logoUrl?: string;
   orderCount?: number;
+  goodRate?: number | string | null;
   onlineStatus?: number;
   gameStatus?: number;
   tagId?: number;
@@ -140,6 +141,7 @@ function mapProfileDetail(data: ApiProfileDetail): ProfileDetail {
     clubName: data.clubName || "未命名俱乐部",
     logoUrl: data.logoUrl,
     orderCount: data.orderCount ?? 0,
+    goodRate: data.goodRate == null || !Number.isFinite(Number(data.goodRate)) ? null : Number(data.goodRate),
     onlineStatus: data.onlineStatus ?? 0,
     gameStatus: data.gameStatus ?? 0,
     tagName: data.tagName || "",

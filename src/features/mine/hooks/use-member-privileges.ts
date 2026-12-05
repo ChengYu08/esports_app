@@ -24,6 +24,9 @@ export function useMemberPrivileges(visible: boolean) {
         return;
       }
       client.setQueryData<MemberPrivilege[]>(key, (previous) => previous?.map((entry) => entry.privilegeCode === item.privilegeCode ? item : entry));
+      if (item.privilegeCode === "WEALTH_INVISIBLE") {
+        client.invalidateQueries({ queryKey: ["ranking"], refetchType: "none" });
+      }
       if (item.privilegeCode === "NICKNAME_COLOR" && userId != null) {
         const id = String(userId);
         useUserProfileStore.getState().setNicknameEffect(id, item.enabled ? "brand-red-sweep" : null);

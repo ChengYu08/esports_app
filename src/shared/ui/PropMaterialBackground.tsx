@@ -5,7 +5,7 @@ import { RNSvgaPlayer } from "rn-newarch-svga-player";
 import { resolvePropMaterial, type PropMaterial } from "@/shared/prop-material";
 import { invalidatePropResource, usePropResource } from "@/shared/prop-resource-cache";
 
-export function PropMaterialBackground({ material, style, onLoaded, onError, nineSlice = false }: { material?: PropMaterial | null; style?: { borderRadius?: number }; onLoaded?: () => void; onError?: () => void; nineSlice?: boolean }) {
+export function PropMaterialBackground({ material, style, onLoaded, onError, nineSlice = false, fill = false }: { material?: PropMaterial | null; style?: { borderRadius?: number }; onLoaded?: () => void; onError?: () => void; nineSlice?: boolean; fill?: boolean }) {
   const { coverUrl, svgaUrl } = resolvePropMaterial(material);
   const cachedAnimation = usePropResource(svgaUrl);
   const cachedCover = usePropResource(coverUrl);
@@ -17,6 +17,6 @@ export function PropMaterialBackground({ material, style, onLoaded, onError, nin
   }
   return <>
     {cachedCover && (!showAnimation || loadedAnimation !== cachedAnimation) ? <Image pointerEvents="none" source={{ uri: cachedCover }} contentFit="fill" style={[StyleSheet.absoluteFill, style]} onLoad={onLoaded} onError={() => { if (coverUrl) { invalidatePropResource(coverUrl).catch(() => {}); } onError?.(); }} /> : null}
-    {showAnimation && svgaUrl && cachedAnimation ? <RNSvgaPlayer pointerEvents="none" source={cachedAnimation} autoPlay loops={0} align={nineSlice ? "nineSlice" : "center"} style={[StyleSheet.absoluteFill, style]} onLoaded={() => { setLoadedAnimation(cachedAnimation); onLoaded?.(); }} onError={() => { invalidatePropResource(svgaUrl).catch(() => {}); setFailed(svgaUrl); if (!coverUrl) { onError?.(); } }} /> : null}
+    {showAnimation && svgaUrl && cachedAnimation ? <RNSvgaPlayer pointerEvents="none" source={cachedAnimation} autoPlay loops={0} align={nineSlice ? "nineSlice" : fill ? "fill" : "center"} style={[StyleSheet.absoluteFill, style]} onLoaded={() => { setLoadedAnimation(cachedAnimation); onLoaded?.(); }} onError={() => { invalidatePropResource(svgaUrl).catch(() => {}); setFailed(svgaUrl); if (!coverUrl) { onError?.(); } }} /> : null}
   </>;
 }

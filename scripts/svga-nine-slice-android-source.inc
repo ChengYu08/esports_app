@@ -1,5 +1,6 @@
   // 已解析的气泡素材按地址缓存，预热与聊天展示可共用同一份解码结果。
-  private val bubbleVideos = android.util.LruCache<String, SVGAVideoEntity>(4)
+  // 容量按同屏最多气泡数量放宽，避免被其他会话素材挤出后重复解析。
+  private val bubbleVideos = android.util.LruCache<String, SVGAVideoEntity>(12)
   private val bubbleLoading = mutableMapOf<String, MutableList<(SVGAVideoEntity?) -> Unit>>()
 
   private fun bubbleCacheKey(source: String): String {

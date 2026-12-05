@@ -42,14 +42,16 @@ it("iOS 动态气泡使用原生九宫格模式", async () => {
   }
 });
 
-it("气泡素材加载成功后短暂淡入，重复加载回调不重新播放", async () => {
+it("气泡素材加载成功后主层淡入并淡出封面，重复加载回调不重新播放", async () => {
   vi.mocked(Animated.timing).mockClear();
   await act(async () => { renderer = create(<ChatBubbleDecoration bubble={{ animationUrl: "effect.svga", animationType: "SVGA" }} onLoaded={vi.fn()} onLoadError={vi.fn()} />); });
   const player = renderer!.root.find((node) => String(node.type) === "Svga");
   expect(Animated.timing).not.toHaveBeenCalled();
   await act(async () => { player.props.onLoaded(); player.props.onLoaded(); });
-  expect(Animated.timing).toHaveBeenCalledTimes(1);
+  // 主层淡入（首帧素材加载）与封面淡出（动画就绪）各一次，重复回调不再触发
+  expect(Animated.timing).toHaveBeenCalledTimes(2);
   expect(Animated.timing).toHaveBeenCalledWith(expect.anything(), { toValue: 1, duration: 150, useNativeDriver: true });
+  expect(Animated.timing).toHaveBeenCalledWith(expect.anything(), { toValue: 0, duration: 150, useNativeDriver: true });
 });
 
 it("动态气泡优先播放 SVGA，失败时回退静态素材", async () => {

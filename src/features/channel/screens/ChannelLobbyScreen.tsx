@@ -1149,6 +1149,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
         </View>
       ) : null}
       <MemberProfileCard
+        blurTarget={giftBlurTarget}
         member={profileMember ? { ...profileMember, avatarFrame: memberById.get(String(profileMember.userId))?.avatarFrame !== undefined ? memberById.get(String(profileMember.userId))?.avatarFrame : profileMember.avatarFrame } : null}
         clubId={clubId}
         roomId={room?.id ? String(room.id) : undefined}

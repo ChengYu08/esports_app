@@ -42,7 +42,7 @@ function defaultSelectedId(info: MemberInfo): string {
  * - MEMBER_NOT_INITIALIZED → needsRelogin，引导重新登录建档。
  * 各处的权益请求共用 memberBenefitsQueryKey 缓存，同一等级只请求一次。
  */
-export function useMemberPage(): {
+export function useMemberPage(gradeId?: string): {
   status: MemberPageStatus;
   info: MemberInfo | null;
   visibleGrades: MemberGrade[];
@@ -88,7 +88,7 @@ export function useMemberPage(): {
   if (selection.currentKey !== currentGradeKey) {
     setSelection({ currentKey: currentGradeKey, selectedId: info ? defaultSelectedId(info) : "" });
   }
-  const selectedId = selection.selectedId;
+  const selectedId = gradeId ?? selection.selectedId;
 
   const grades = useMemo(() => info?.grades ?? [], [info]);
   // 白银不展示：可见等级 = 目录去掉首级（同 PC 端 visibleGrades）
@@ -156,7 +156,7 @@ export function useMemberPage(): {
   }, [grades, currentIndex, fetchBenefitsCached]);
 
   useEffect(() => {
-    if (!hasAuth || selectedIndex < 0 || currentIndex < 0) {
+    if (gradeId || !hasAuth || selectedIndex < 0 || currentIndex < 0) {
       return;
     }
     for (let index = Math.max(1, selectedIndex - 2); index <= Math.min(grades.length - 1, selectedIndex + 2); index += 1) {
@@ -180,7 +180,7 @@ export function useMemberPage(): {
         }
       }
     }
-  }, [hasAuth, selectedIndex, currentIndex, grades, queryClient, userId, currentGradeKey, loadBenefits, token]);
+  }, [gradeId, hasAuth, selectedIndex, currentIndex, grades, queryClient, userId, currentGradeKey, loadBenefits, token]);
 
   const benefitsQuery = useQuery({
     // 聚合结果与「当前等级」相关（锁定分组的参照），当前等级变化时一并失效

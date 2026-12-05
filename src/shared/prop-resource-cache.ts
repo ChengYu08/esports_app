@@ -1,8 +1,9 @@
-import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
+import { randomUUID } from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
 import { useEffect, useState } from "react";
 import { createPropResourceManager } from "./prop-resource-manager";
 import { optimizePropImage, type PropImageOptimization } from "./prop-material";
+import { sha256Hex } from "./sha256";
 
 let cacheGeneration = 0;
 let checkedTemporaryFiles = false;
@@ -66,7 +67,7 @@ const manager = createPropResourceManager({
         // 清理中断的旧下载失败时不影响当前资源加载。
       }
     }
-    const hash = await digestStringAsync(CryptoDigestAlgorithm.SHA256, url);
+    const hash = sha256Hex(url);
     if (signal.aborted) {
       throw new Error("道具资源请求已取消");
     }
@@ -113,11 +114,7 @@ export async function getPropResource(url: string, signal?: AbortSignal, optimiz
     throw Object.assign(new Error("道具资源请求已取消"), { name: "AbortError" });
   }
   if (/^https?:\/\//i.test(url)) {
-    const hash = await digestStringAsync(CryptoDigestAlgorithm.SHA256, url);
-    if (signal?.aborted) {
-      throw Object.assign(new Error("道具资源请求已取消"), { name: "AbortError" });
-    }
-    const file = cacheFile(url, hash);
+    const file = cacheFile(url, sha256Hex(url));
     if (file.exists && file.size > 0) {
       rememberResource(url, file.uri);
       return file.uri;
@@ -134,8 +131,7 @@ export async function getPropResource(url: string, signal?: AbortSignal, optimiz
 /** 播放器或图片解码失败时移除损坏资源，后续请求可重新下载。 */
 export async function invalidatePropResource(url: string) {
   resolvedResources.delete(url);
-  const hash = await digestStringAsync(CryptoDigestAlgorithm.SHA256, url);
-  removeFile(cacheFile(url, hash));
+  removeFile(cacheFile(url, sha256Hex(url)));
 }
 
 /** 清理用户主动删除的道具缓存，同时阻止正在下载的旧任务重新写入。 */
@@ -158,11 +154,40 @@ export function getOptimizedPropUrl(url: string, options?: PropImageOptimization
   return optimizePropImage(url, options) ?? url;
 }
 
+/** 同步探测已缓存的本地文件：缓存文件名按 URL 摘要确定性命名，无需等待任何异步操作。
+ *  让气泡等素材在挂载首帧就能拿到 file:// 地址，避免「默认底色→图片」延迟交换。 */
+export function peekPropResource(value?: string | null, optimization?: PropImageOptimization) {
+  if (!value) {
+    return undefined;
+  }
+  const url = getOptimizedPropUrl(value, optimization);
+  const remembered = resolvedResources.get(url);
+  if (remembered) {
+    try {
+      if (new File(remembered).exists) {
+        return remembered;
+      }
+    } catch {
+      // 内存记录失效时继续按确定性路径探测。
+    }
+    resolvedResources.delete(url);
+  }
+  if (!/^https?:\/\//i.test(url)) {
+    return undefined;
+  }
+  const file = cacheFile(url, sha256Hex(url));
+  if (file.exists && file.size > 0) {
+    rememberResource(url, file.uri);
+    return file.uri;
+  }
+  return undefined;
+}
+
 /** 请求变更或组件卸载后忽略旧请求结果。 */
 export function usePropResource(value?: string | null, optimization?: PropImageOptimization) {
   const url = value ? getOptimizedPropUrl(value, optimization) : undefined;
   const [result, setResult] = useState<{ url: string; uri: string } | null>(() => {
-    const uri = url ? resolvedResources.get(url) : undefined;
+    const uri = peekPropResource(value, optimization);
     return url && uri ? { url, uri } : null;
   });
   useEffect(() => {

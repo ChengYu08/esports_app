@@ -20,8 +20,14 @@ function patch(file, changes) {
   }
   fs.writeFileSync(full, source);
 }
-patch("SvgaPlayer.tsx", [["align?: 'top' | 'bottom' | 'center';", "align?: 'top' | 'bottom' | 'center' | 'nineSlice';"]]);
-patch("src/specs/SvgaPlayerNativeComponent.ts", [["WithDefault<'top' | 'bottom' | 'center', 'center'>", "WithDefault<'top' | 'bottom' | 'center' | 'nineSlice', 'center'>"]]);
+if (!fs.readFileSync(path.join(root, "SvgaPlayer.tsx"), "utf8").includes("'nineSlice' | 'fill'")) {
+  patch("SvgaPlayer.tsx", [["align?: 'top' | 'bottom' | 'center';", "align?: 'top' | 'bottom' | 'center' | 'nineSlice';"]]);
+  patch("SvgaPlayer.tsx", [["align?: 'top' | 'bottom' | 'center' | 'nineSlice';", "align?: 'top' | 'bottom' | 'center' | 'nineSlice' | 'fill';"]]);
+}
+if (!fs.readFileSync(path.join(root, "src/specs/SvgaPlayerNativeComponent.ts"), "utf8").includes("'nineSlice' | 'fill'")) {
+  patch("src/specs/SvgaPlayerNativeComponent.ts", [["WithDefault<'top' | 'bottom' | 'center', 'center'>", "WithDefault<'top' | 'bottom' | 'center' | 'nineSlice', 'center'>"]]);
+  patch("src/specs/SvgaPlayerNativeComponent.ts", [["WithDefault<'top' | 'bottom' | 'center' | 'nineSlice', 'center'>", "WithDefault<'top' | 'bottom' | 'center' | 'nineSlice' | 'fill', 'center'>"]]);
+}
 const methods = fs.readFileSync(path.join(__dirname, "svga-nine-slice-methods.inc"), "utf8");
 const androidMethods = fs.readFileSync(path.join(__dirname, "svga-nine-slice-android.inc"), "utf8");
 const androidSourceMethods = fs.readFileSync(path.join(__dirname, "svga-nine-slice-android-source.inc"), "utf8");
@@ -114,4 +120,6 @@ if (!iosSource.includes(itemAssignmentPatched)) {
   iosSource = iosSource.replaceAll(itemAssignment, itemAssignmentPatched);
 }
 fs.writeFileSync(iosFile, iosSource);
+patch("android/src/main/java/com/svgaplayer/RNSvgaPlayerManager.kt", [["      \"center\" -> ImageView.ScaleType.FIT_CENTER", "      \"fill\" -> ImageView.ScaleType.FIT_XY\n      \"center\" -> ImageView.ScaleType.FIT_CENTER"]]);
+patch("ios/RCTSvgaPlayer.mm", [["    } else if (align == RNSvgaPlayerAlign::Bottom) {\n        contentMode = UIViewContentModeBottom;", "    } else if (align == RNSvgaPlayerAlign::Bottom) {\n        contentMode = UIViewContentModeBottom;\n    } else if (align == RNSvgaPlayerAlign::Fill) {\n        contentMode = UIViewContentModeScaleToFill;"]]);
 console.log("已应用 iOS 和 Android SVGA 动态九宫格补丁。");

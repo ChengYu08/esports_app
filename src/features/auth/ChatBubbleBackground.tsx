@@ -41,7 +41,8 @@ export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError }: { bubble
   const displayedCover = selectedCover === cover ? managedCover : originalSource;
   const playingAnimation = Boolean(animation && animationSource && failedAnimation !== animation);
   const [opacity] = useState(() => new Animated.Value(0));
-  const [animationVisible, setAnimationVisible] = useState(false);
+  // 动画就绪后封面淡出而非瞬间隐藏：SVGA 首帧渲染晚于 onLoaded 回调，硬切会闪一下
+  const [coverOpacity] = useState(() => new Animated.Value(1));
   const shownResource = useRef<string | undefined>(undefined);
   const animationReady = useRef(false);
   const coverReady = useRef<string | undefined>(undefined);
@@ -51,8 +52,9 @@ export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError }: { bubble
     return () => {
       mountedRef.current = false;
       opacity.stopAnimation();
+      coverOpacity.stopAnimation();
     };
-  }, [opacity]);
+  }, [coverOpacity, opacity]);
   const handleLoaded = (kind: "animation" | "cover") => {
     if (!mountedRef.current) {
       return;
@@ -64,9 +66,9 @@ export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError }: { bubble
     if (kind === "cover") {
       coverReady.current = displayedCover;
     }
-    if (kind === "animation") {
+    if (kind === "animation" && !animationReady.current) {
       animationReady.current = true;
-      setAnimationVisible(true);
+      Animated.timing(coverOpacity, { toValue: 0, duration: BUBBLE_FADE_DURATION, useNativeDriver: true }).start();
     }
     if (kind === "animation" && animation && failedCachedAnimation === animation && animationSource === animation) {
       invalidatePropResource(animation).catch(() => {});
@@ -96,7 +98,7 @@ export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError }: { bubble
   if (!displayedCover && !playingAnimation) {
     return null;
   }
-  return <View pointerEvents="none" style={[styles.decoration, styles.clip]}><Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>{displayedCover ? <View style={[StyleSheet.absoluteFill, animationVisible && { opacity: 0 }]}><NineSliceChatBubbleBackground key={displayedCover} fill uri={displayedCover} imageRef={getDecodedBubbleImage(selectedCover)} onLoaded={() => handleLoaded("cover")} onLoadError={() => {
+  return <View pointerEvents="none" style={[styles.decoration, styles.clip]}><Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>{displayedCover ? <Animated.View style={[StyleSheet.absoluteFill, { opacity: coverOpacity }]}><NineSliceChatBubbleBackground key={displayedCover} fill uri={displayedCover} imageRef={getDecodedBubbleImage(selectedCover)} onLoaded={() => handleLoaded("cover")} onLoadError={() => {
     if (!mountedRef.current) {
       return;
     }
@@ -110,12 +112,14 @@ export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError }: { bubble
     } else if (!playingAnimation) {
       handleError();
     }
-  }} /></View> : null}{playingAnimation && animation && animationSource ? <RNSvgaPlayer key={animationSource} source={animationSource} autoPlay loops={0} align="nineSlice" style={StyleSheet.absoluteFill} onLoaded={() => handleLoaded("animation")} onError={() => {
+  }} /></Animated.View> : null}{playingAnimation && animation && animationSource ? <RNSvgaPlayer key={animationSource} source={animationSource} autoPlay loops={0} align="nineSlice" style={StyleSheet.absoluteFill} onLoaded={() => handleLoaded("animation")} onError={() => {
     if (!mountedRef.current) {
       return;
     }
     animationReady.current = false;
-    setAnimationVisible(false);
+    // 动画失败立即恢复封面，气泡背景不能留空
+    coverOpacity.stopAnimation();
+    coverOpacity.setValue(1);
     forgetPrefetchedBubbleSvga(animation);
     if (animationSource.startsWith("file://") && failedCachedAnimation !== animation) {
       setFailedCachedAnimation(animation);
