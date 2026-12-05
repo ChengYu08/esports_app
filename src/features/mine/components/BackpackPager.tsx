@@ -40,7 +40,7 @@ export function BackpackPager<T extends string>({ options, value, onChange, rend
           onChange(option.key);
         }
       }}>
-        {options.map((option) => <View key={option.key} style={{ flex: 1 }} collapsable={false}>{renderPage(option.key)}</View>)}
+        {options.map((option) => <View key={option.key} style={{ flex: 1 }} collapsable={false}>{option.key === value ? renderPage(option.key) : null}</View>)}
       </AnimatedPager>
     </>
   );

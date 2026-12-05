@@ -1,7 +1,8 @@
-import { File, Paths } from "expo-file-system";
+import { File } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { useEffect, useState } from "react";
 import * as UPNG from "upng-js";
+import { getPropResource } from "@/shared/prop-resource-cache";
 
 /** 以缩略图像素的亮度中位数判断主题，透明区域按默认深色底合成。 */
 export function isDarkCardPixels(pixels: Uint8Array, backgroundBrightness = 37) {
@@ -18,15 +19,13 @@ export function isDarkCardPixels(pixels: Uint8Array, backgroundBrightness = 37) 
   return brightness[Math.floor(brightness.length / 2)] < 128;
 }
 
-async function sampleCard(uri: string) {
-  let downloaded: File | undefined;
+async function sampleCard(uri: string, signal: AbortSignal) {
   let thumbnail: File | undefined;
   let context: ReturnType<typeof ImageManipulator.manipulate> | undefined;
   let image: Awaited<ReturnType<NonNullable<typeof context>["renderAsync"]>> | undefined;
   try {
-    const target = new File(Paths.cache, `card-theme-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-    downloaded = await File.downloadFileAsync(uri, target);
-    context = ImageManipulator.manipulate(downloaded.uri);
+    const localUri = await getPropResource(uri, signal);
+    context = ImageManipulator.manipulate(localUri);
     context.resize({ width: 32, height: 32 });
     image = await context.renderAsync();
     const result = await image.saveAsync({ format: SaveFormat.PNG });
@@ -37,7 +36,6 @@ async function sampleCard(uri: string) {
   } finally {
     image?.release();
     context?.release();
-    try { downloaded?.delete(); } catch { /* 临时文件已被清理 */ }
     try { thumbnail?.delete(); } catch { /* 临时文件已被清理 */ }
   }
 }
@@ -49,17 +47,17 @@ export function useCardDarkTheme(uri?: string | null, active = true) {
     if (!uri || !active) {
       return;
     }
-    let cancelled = false;
-    sampleCard(uri).then((dark) => {
-      if (!cancelled) {
+    const controller = new AbortController();
+    sampleCard(uri, controller.signal).then((dark) => {
+      if (!controller.signal.aborted) {
         setResult({ uri, dark });
       }
     }).catch(() => {
-      if (!cancelled) {
+      if (!controller.signal.aborted) {
         setResult({ uri, dark: true });
       }
     });
-    return () => { cancelled = true; };
+    return () => { controller.abort(); };
   }, [uri, active]);
   return uri && active && result?.uri === uri ? result.dark : true;
 }

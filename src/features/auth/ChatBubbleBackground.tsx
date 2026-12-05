@@ -7,7 +7,8 @@ import { RNSvgaPlayer } from "rn-newarch-svga-player";
 import type { AvatarFrame } from "@/types/avatar";
 import { NineSliceChatBubbleBackground } from "@/shared/ui/NineSliceChatBubbleBackground";
 import { resolvePropMaterial } from "@/shared/prop-material";
-import { forgetPrefetchedBubbleSvga, getDecodedBubbleImage, getPrefetchedBubbleSvga, isPrefetchedBubbleImage } from "./chat-bubble-preload";
+import { invalidatePropResource, usePropResource } from "@/shared/prop-resource-cache";
+import { forgetPrefetchedBubbleImage, forgetPrefetchedBubbleSvga, getDecodedBubbleImage, getPrefetchedBubbleSvga, isPrefetchedBubbleImage } from "./chat-bubble-preload";
 
 /** 不占布局空间；加载失败时显示原有气泡背景。 */
 export function useChatBubbleResource(userId?: string | number | null, bubble?: AvatarFrame | null) {
@@ -26,16 +27,24 @@ const BUBBLE_FADE_DURATION = 150;
 export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError }: { bubble: AvatarFrame; onLoaded: (uri: string) => void; onLoadError: (uri: string) => void }) {
   const { coverUrl: cover, svgaUrl: animation, key: resourceKey } = resolvePropMaterial(bubble, { imageOptimization: {} });
   const originalCover = resolvePropMaterial(bubble).coverUrl;
+  const managedAnimation = usePropResource(animation);
+  const managedCover = usePropResource(cover);
   const key = resourceKey || "";
   const [failedAnimation, setFailedAnimation] = useState<string | null>(null);
-  const [prefetchedAnimation] = useState(() => animation ? { url: animation, uri: getPrefetchedBubbleSvga(animation) } : undefined);
   const [failedCachedAnimation, setFailedCachedAnimation] = useState<string | null>(null);
-  const cachedAnimation = animation && prefetchedAnimation?.url === animation && failedCachedAnimation !== animation ? prefetchedAnimation.uri : undefined;
-  const animationSource = cachedAnimation || animation;
+  const [prefetchedAnimation] = useState(() => animation ? { url: animation, uri: getPrefetchedBubbleSvga(animation) } : undefined);
+  const cachedAnimation = animation && prefetchedAnimation?.url === animation ? prefetchedAnimation.uri : undefined;
+  const animationSource = failedCachedAnimation === animation ? animation : managedAnimation || cachedAnimation;
   const [failedOptimizedCover, setFailedOptimizedCover] = useState<string | null>(null);
-  const displayedCover = failedOptimizedCover === cover ? originalCover : cover;
+  const selectedCover = failedOptimizedCover === cover ? originalCover : cover;
+  const originalSource = usePropResource(selectedCover !== cover ? originalCover : undefined);
+  const displayedCover = selectedCover === cover ? managedCover : originalSource;
+  const playingAnimation = Boolean(animation && animationSource && failedAnimation !== animation);
   const [opacity] = useState(() => new Animated.Value(0));
+  const [animationVisible, setAnimationVisible] = useState(false);
   const shownResource = useRef<string | undefined>(undefined);
+  const animationReady = useRef(false);
+  const coverReady = useRef<string | undefined>(undefined);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -44,14 +53,29 @@ export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError }: { bubble
       opacity.stopAnimation();
     };
   }, [opacity]);
-  const handleLoaded = () => {
+  const handleLoaded = (kind: "animation" | "cover") => {
     if (!mountedRef.current) {
       return;
     }
-    const loadedResource = animation && failedAnimation !== animation ? animation : displayedCover;
+    if (kind === "cover" && animationReady.current) {
+      coverReady.current = displayedCover;
+      return;
+    }
+    if (kind === "cover") {
+      coverReady.current = displayedCover;
+    }
+    if (kind === "animation") {
+      animationReady.current = true;
+      setAnimationVisible(true);
+    }
+    if (kind === "animation" && animation && failedCachedAnimation === animation && animationSource === animation) {
+      invalidatePropResource(animation).catch(() => {});
+    }
+    const loadedResource = kind === "animation" ? animation : selectedCover;
     if (shownResource.current !== loadedResource) {
+      const alreadyShown = Boolean(shownResource.current);
       shownResource.current = loadedResource;
-      if (animation && failedAnimation !== animation ? Boolean(cachedAnimation) : isPrefetchedBubbleImage(displayedCover)) {
+      if (alreadyShown || (kind === "animation" ? Boolean(animationSource?.startsWith("file://")) : Boolean(displayedCover?.startsWith("file://")) || isPrefetchedBubbleImage(selectedCover))) {
         opacity.setValue(1);
       } else {
         opacity.setValue(0);
@@ -69,43 +93,41 @@ export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError }: { bubble
     shownResource.current = undefined;
     onLoadError(key);
   };
-  if (animation && failedAnimation !== animation) {
-    return <View pointerEvents="none" style={[styles.decoration, styles.clip]}>
-      <Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>
-        <RNSvgaPlayer key={animationSource} source={animationSource!} autoPlay loops={0} align="nineSlice" style={StyleSheet.absoluteFill} onLoaded={handleLoaded} onError={() => {
-          if (!mountedRef.current) {
-            return;
-          }
-          if (cachedAnimation) {
-            forgetPrefetchedBubbleSvga(animation);
-            setFailedCachedAnimation(animation);
-            if (shownResource.current) {
-              handleError();
-            }
-          } else {
-            setFailedAnimation(animation);
-            handleError();
-          }
-        }} />
-      </Animated.View>
-    </View>;
-  }
-  if (!displayedCover) {
+  if (!displayedCover && !playingAnimation) {
     return null;
   }
-  return <View pointerEvents="none" style={[styles.decoration, styles.clip]}><Animated.View style={[StyleSheet.absoluteFill, { opacity }]}><NineSliceChatBubbleBackground key={displayedCover} fill uri={displayedCover} imageRef={getDecodedBubbleImage(displayedCover)} onLoaded={handleLoaded} onLoadError={() => {
+  return <View pointerEvents="none" style={[styles.decoration, styles.clip]}><Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>{displayedCover ? <View style={[StyleSheet.absoluteFill, animationVisible && { opacity: 0 }]}><NineSliceChatBubbleBackground key={displayedCover} fill uri={displayedCover} imageRef={getDecodedBubbleImage(selectedCover)} onLoaded={() => handleLoaded("cover")} onLoadError={() => {
     if (!mountedRef.current) {
       return;
     }
-    if (displayedCover !== originalCover && cover && originalCover) {
-      if (shownResource.current) {
+    coverReady.current = undefined;
+    if (selectedCover) { forgetPrefetchedBubbleImage(selectedCover); invalidatePropResource(selectedCover).catch(() => {}); }
+    if (selectedCover !== originalCover && cover && originalCover) {
+      if (shownResource.current && !animationReady.current) {
         handleError();
       }
       setFailedOptimizedCover(cover);
+    } else if (!playingAnimation) {
+      handleError();
+    }
+  }} /></View> : null}{playingAnimation && animation && animationSource ? <RNSvgaPlayer key={animationSource} source={animationSource} autoPlay loops={0} align="nineSlice" style={StyleSheet.absoluteFill} onLoaded={() => handleLoaded("animation")} onError={() => {
+    if (!mountedRef.current) {
+      return;
+    }
+    animationReady.current = false;
+    setAnimationVisible(false);
+    forgetPrefetchedBubbleSvga(animation);
+    if (animationSource.startsWith("file://") && failedCachedAnimation !== animation) {
+      setFailedCachedAnimation(animation);
+    } else {
+      setFailedAnimation(animation);
+    }
+    if (displayedCover && coverReady.current === displayedCover) {
+      shownResource.current = selectedCover;
     } else {
       handleError();
     }
-  }} /></Animated.View></View>;
+  }} /> : null}</Animated.View></View>;
 }
 
 export function chatBubbleResourceKey(bubble?: AvatarFrame | null) {
@@ -117,16 +139,17 @@ export function ChatBubbleBackground({ userId, bubble, onLoaded, onLoadError }: 
   const optimizedUri = resolvePropMaterial({ coverUrl: uri }, { imageOptimization: {} }).coverUrl;
   const [failed, setFailed] = useState<string | null>(null);
   const [failedOptimized, setFailedOptimized] = useState<string | null>(null);
+  const displayedUri = failedOptimized === optimizedUri ? uri : optimizedUri;
+  const cachedUri = usePropResource(displayedUri);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  if (!uri || failed === uri) {
+  if (!uri || failed === uri || !cachedUri) {
     return null;
   }
-  const displayedUri = failedOptimized === optimizedUri ? uri : optimizedUri;
-  return <Image pointerEvents="none" source={getDecodedBubbleImage(displayedUri) ?? { uri: displayedUri }} contentFit="fill" transition={BUBBLE_FADE_DURATION} onLoad={() => {
+  return <Image pointerEvents="none" source={getDecodedBubbleImage(displayedUri) ?? { uri: cachedUri }} contentFit="fill" transition={BUBBLE_FADE_DURATION} onLoad={() => {
     if (mounted.current) {
       onLoaded?.(uri);
     }
@@ -134,6 +157,7 @@ export function ChatBubbleBackground({ userId, bubble, onLoaded, onLoadError }: 
     if (!mounted.current) {
       return;
     }
+    if (displayedUri) { forgetPrefetchedBubbleImage(displayedUri); invalidatePropResource(displayedUri).catch(() => {}); }
     if (displayedUri !== uri && optimizedUri) {
       setFailedOptimized(optimizedUri);
     } else {

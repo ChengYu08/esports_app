@@ -5,12 +5,15 @@ export type PropMaterial = {
   animationType?: string | null;
 };
 
-export type PropMaterialOptions = {
-  imageOptimization?: { shortSide?: number; quality?: number };
-};
+export type PropImageOptimization =
+  | { kind?: "short-side"; shortSide?: number; quality?: number }
+  | { kind: "card"; width?: number; height?: number }
+  | { kind: "backpack"; width: number; height: number };
+
+export type PropMaterialOptions = { imageOptimization?: PropImageOptimization };
 
 /** 自有 OSS 图片按短边等比缩小，保留透明度；签名和外部地址不作改动。 */
-function optimizePropImage(uri: string | undefined, options?: PropMaterialOptions["imageOptimization"]) {
+export function optimizePropImage(uri: string | undefined, options?: PropImageOptimization) {
   if (!uri || !options) {
     return uri;
   }
@@ -18,6 +21,15 @@ function optimizePropImage(uri: string | undefined, options?: PropMaterialOption
     const url = new URL(uri);
     if (url.protocol !== "https:" || url.hostname !== "oss.yingbowl.com" || url.search || url.hash || !/\.(png|jpe?g|webp)$/i.test(url.pathname)) {
       return uri;
+    }
+    if (options.kind === "card") {
+      if (options.width && options.height && options.width > 0 && options.height > 0) {
+        return `${uri}?x-oss-process=image/resize,m_lfit,w_${Math.ceil(options.width * 2.5)},h_${Math.ceil(options.height * 2.5)},limit_1/format,webp/quality,Q_90`;
+      }
+      return `${uri}?x-oss-process=image/resize,w_1440/format,webp`;
+    }
+    if (options.kind === "backpack") {
+      return `${uri}?x-oss-process=image/resize,m_lfit,w_${Math.ceil(options.width * 2)},h_${Math.ceil(options.height * 2)},limit_1/format,webp/quality,Q_85`;
     }
     const shortSide = Number.isFinite(options.shortSide) ? Math.max(300, Math.min(16384, Math.round(options.shortSide!))) : 600;
     const quality = Number.isFinite(options.quality) ? Math.max(1, Math.min(100, Math.round(options.quality!))) : 90;

@@ -3,7 +3,8 @@ import { Image, type ImageStyle } from "expo-image";
 import { useState } from "react";
 import { StyleSheet, Text, View, type StyleProp } from "react-native";
 import { RNSvgaPlayer } from "rn-newarch-svga-player";
-import { resolvePropMaterial } from "@/shared/prop-material";
+import { optimizePropImage, resolvePropMaterial } from "@/shared/prop-material";
+import { invalidatePropResource, usePropResource } from "@/shared/prop-resource-cache";
 
 import { getPropTypeName, type BackpackItem } from "../backpack";
 import { resolveBenefitIcon } from "./member-benefit-icons";
@@ -19,19 +20,6 @@ type BackpackCoverImageProps = {
   avatar?: boolean;
 };
 
-/** 自有 OSS 静态图片按展示区域等比缩小，其他地址保持原样。 */
-function optimizedUrl(uri: string, width: number, height: number) {
-  try {
-    const url = new URL(uri);
-    if (url.protocol === "https:" && url.hostname === "oss.yingbowl.com" && !url.search && !url.hash && /\.(png|jpe?g|webp)$/i.test(url.pathname)) {
-      return `${uri}?x-oss-process=image/resize,m_lfit,w_${Math.ceil(width * 2)},h_${Math.ceil(height * 2)},limit_1/format,webp/quality,Q_85`;
-    }
-  } catch {
-    return uri;
-  }
-  return uri;
-}
-
 /** 道具封面加载时显示提示，压缩地址失败后尝试原图。 */
 export function BackpackCoverImage({ uri, fallbackName, style, avatar = false }: BackpackCoverImageProps) {
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -39,7 +27,8 @@ export function BackpackCoverImage({ uri, fallbackName, style, avatar = false }:
   const [failedUri, setFailedUri] = useState("");
   const [loadedUri, setLoadedUri] = useState("");
   const showFallback = !uri || failedUri === uri;
-  const sourceUri = size.width && size.height ? (originalUri === uri ? uri : optimizedUrl(uri, size.width, size.height)) : "";
+  const sourceUri = size.width && size.height ? (originalUri === uri ? uri : optimizePropImage(uri, { kind: "backpack", width: size.width, height: size.height }) ?? uri) : "";
+  const cachedSource = usePropResource(sourceUri);
   return (
     <View style={style} onLayout={(event) => {
       const { width, height } = event.nativeEvent.layout;
@@ -48,13 +37,14 @@ export function BackpackCoverImage({ uri, fallbackName, style, avatar = false }:
       }
     }}>
       {!showFallback && loadedUri !== sourceUri ? <View pointerEvents="none" style={styles.loading}><Text style={styles.loadingText}>加载中</Text></View> : null}
-      {showFallback || sourceUri ? <Image
-        source={showFallback ? (avatar ? defaultAvatar : resolveBenefitIcon(fallbackName)) : { uri: sourceUri }}
+      {showFallback || cachedSource ? <Image
+        source={showFallback ? (avatar ? defaultAvatar : resolveBenefitIcon(fallbackName)) : { uri: cachedSource }}
         contentFit={avatar ? "cover" : "contain"}
         cachePolicy="memory-disk"
         tintColor={showFallback && !avatar ? backpackColors.textTertiary : undefined}
         onLoad={() => setLoadedUri(sourceUri)}
         onError={() => {
+          if (!showFallback && sourceUri) { invalidatePropResource(sourceUri).catch(() => {}); }
           if (sourceUri && sourceUri !== uri) {
             setOriginalUri(uri);
           } else {
@@ -79,20 +69,21 @@ type BackpackSvgaAnimationProps = {
 export function BackpackSvgaAnimation({ uri, fallbackName, coverUrl, style }: BackpackSvgaAnimationProps) {
   const [failedUri, setFailedUri] = useState("");
   const [loadedUri, setLoadedUri] = useState("");
+  const cachedSource = usePropResource(uri);
   if (failedUri === uri) {
     return <BackpackCoverImage uri={coverUrl} fallbackName={fallbackName} style={style} />;
   }
   return (
     <View style={[style, styles.animationClip]}>
-      {loadedUri !== uri ? <View pointerEvents="none" style={styles.loading}><Text style={styles.loadingText}>加载中</Text></View> : null}
-      <RNSvgaPlayer
-        source={uri}
+      {loadedUri !== uri ? <BackpackCoverImage uri={coverUrl} fallbackName={fallbackName} style={StyleSheet.absoluteFill} /> : null}
+      {cachedSource ? <RNSvgaPlayer
+        source={cachedSource}
         autoPlay
         loops={0}
         onLoaded={() => setLoadedUri(uri)}
-        onError={() => setFailedUri(uri)}
+        onError={() => { invalidatePropResource(uri).catch(() => {}); setFailedUri(uri); }}
         style={StyleSheet.absoluteFill}
-      />
+      /> : null}
     </View>
   );
 }

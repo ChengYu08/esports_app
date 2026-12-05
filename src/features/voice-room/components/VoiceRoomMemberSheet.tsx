@@ -108,7 +108,10 @@ export function VoiceRoomMemberSheet({
     visible,
   );
   const profile = profileQuery.data;
-  const cardUri = getCardImageUrl(profile?.appearance?.card?.coverUrl);
+  const [failedCardUri, setFailedCardUri] = useState<string | null>(null);
+  const originalCardUri = profile?.appearance?.card?.coverUrl?.trim();
+  const optimizedCardUri = getCardImageUrl(originalCardUri);
+  const cardUri = failedCardUri === optimizedCardUri ? originalCardUri : optimizedCardUri;
   const cardMaterialKey = resolvePropMaterial(profile?.appearance?.card).key;
   const useDarkMemberCard = useCardDarkTheme(cardUri, visible);
   const styles = useDarkMemberCard ? darkStyles : lightStyles;
@@ -328,7 +331,7 @@ export function VoiceRoomMemberSheet({
         }
       >
         <View style={[styles.sheetInner, { maxHeight: sheetMaxHeight }]}>
-          <PropMaterialBackground key={cardMaterialKey} material={profile?.appearance?.card ? { ...profile.appearance.card, coverUrl: cardUri } : undefined} />
+          <PropMaterialBackground key={cardMaterialKey} material={profile?.appearance?.card ? { ...profile.appearance.card, coverUrl: cardUri } : undefined} onError={() => { if (optimizedCardUri && optimizedCardUri !== originalCardUri) { setFailedCardUri(optimizedCardUri); } }} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="关闭用户资料"

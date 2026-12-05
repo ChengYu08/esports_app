@@ -3,16 +3,32 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Animated, Platform } from "react-native";
 import { useAuthStore } from "../../../packages/auth/src/auth-store";
 import { ChatBubbleBackground, ChatBubbleDecoration, ChatBubbleSurface } from "./ChatBubbleBackground";
+import { invalidatePropResource, usePropResource } from "@/shared/prop-resource-cache";
 
 vi.mock("@esports/auth", async () => import("../../../packages/auth/src/auth-store"));
 vi.mock("expo-image", () => ({ Image: "Image" }));
 vi.mock("rn-newarch-svga-player", () => ({ RNSvgaPlayer: "Svga" }));
 vi.mock("@/shared/ui/NineSliceChatBubbleBackground", () => ({ NineSliceChatBubbleBackground: "NineSlice" }));
-vi.mock("./chat-bubble-preload", () => ({ getPrefetchedBubbleSvga: vi.fn(), getDecodedBubbleImage: vi.fn(), forgetPrefetchedBubbleSvga: vi.fn(), isPrefetchedBubbleImage: vi.fn(() => false) }));
+vi.mock("./chat-bubble-preload", () => ({ getPrefetchedBubbleSvga: vi.fn(), getDecodedBubbleImage: vi.fn(), forgetPrefetchedBubbleSvga: vi.fn(), forgetPrefetchedBubbleImage: vi.fn(), isPrefetchedBubbleImage: vi.fn(() => false) }));
+vi.mock("@/shared/prop-resource-cache", () => ({ usePropResource: vi.fn((url?: string) => url), invalidatePropResource: vi.fn(async () => {}) }));
 vi.mock("react-native", () => ({ View: "View", Animated: { View: "AnimatedView", Value: class { setValue = vi.fn(); stopAnimation = vi.fn(); }, timing: vi.fn(() => ({ start: vi.fn() })) }, Platform: { OS: "android" }, StyleSheet: { absoluteFill: { position: "absolute" }, create: (styles: unknown) => styles } }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let renderer: ReactTestRenderer | undefined;
-afterEach(() => { if (renderer) { act(() => renderer?.unmount()); } renderer = undefined; useAuthStore.getState().clearSession(); });
+afterEach(() => { if (renderer) { act(() => renderer?.unmount()); } renderer = undefined; useAuthStore.getState().clearSession(); vi.mocked(usePropResource).mockImplementation((url) => url ?? undefined); vi.mocked(invalidatePropResource).mockClear(); });
+
+it("本地动画读取失败时先回退原地址，成功后才移除失效缓存", async () => {
+  const url = "https://example.com/effect.svga";
+  vi.mocked(usePropResource).mockImplementation((value) => value === url ? "file:///cached.svga" : value ?? undefined);
+  await act(async () => { renderer = create(<ChatBubbleDecoration bubble={{ animationUrl: url, animationType: "SVGA" }} onLoaded={vi.fn()} onLoadError={vi.fn()} />); });
+  let player = renderer!.root.find((node) => String(node.type) === "Svga");
+  expect(player.props.source).toBe("file:///cached.svga");
+  await act(async () => { player.props.onError(); });
+  expect(invalidatePropResource).not.toHaveBeenCalled();
+  player = renderer!.root.find((node) => String(node.type) === "Svga");
+  expect(player.props.source).toBe(url);
+  await act(async () => { player.props.onLoaded(); });
+  expect(invalidatePropResource).toHaveBeenCalledWith(url);
+});
 
 it("iOS 动态气泡使用原生九宫格模式", async () => {
   Object.assign(Platform, { OS: "ios" });
@@ -46,6 +62,19 @@ it("动态气泡优先播放 SVGA，失败时回退静态素材", async () => {
   expect(player.props.style).toEqual({ position: "absolute" });
   await act(async () => { player.props.onError(); });
   expect(failed).toHaveBeenCalledWith("effect.svga");
+  expect(renderer!.root.find((node) => String(node.type) === "NineSlice").props.uri).toBe("cover");
+});
+
+it("动画解码时保留已加载封面，动画失败不会重新显示默认气泡", async () => {
+  const loaded = vi.fn();
+  const failed = vi.fn();
+  await act(async () => { renderer = create(<ChatBubbleDecoration bubble={{ coverUrl: "cover", animationUrl: "effect.svga", animationType: "SVGA" }} onLoaded={loaded} onLoadError={failed} />); });
+  const cover = renderer!.root.find((node) => String(node.type) === "NineSlice");
+  const player = renderer!.root.find((node) => String(node.type) === "Svga");
+  await act(async () => { cover.props.onLoaded(); });
+  expect(loaded).toHaveBeenCalledWith("effect.svga");
+  await act(async () => { player.props.onError(); });
+  expect(failed).not.toHaveBeenCalled();
   expect(renderer!.root.find((node) => String(node.type) === "NineSlice").props.uri).toBe("cover");
 });
 

@@ -1793,7 +1793,7 @@ const ChatBubble = memo(function ChatBubble({
           isPlatformNotification && item.kind !== "image" && styles.platformNotificationBubble,
           !isPlatformNotification && item.kind === "text" && bubbleUri ? chatBubblePadding : undefined,
           !isPlatformNotification && item.kind === "text" && bubbleUri && loadedBubbleUri === bubbleUri ? styles.customBubbleBackground : undefined,
-          !isPlatformNotification && item.kind === "text" && bubbleUri && loadedBubbleUri === bubbleUri ? styles.customBubbleInset : undefined,
+          !isPlatformNotification && item.kind === "text" && bubbleUri ? styles.customBubbleInset : undefined,
         ]}
       >
         {!isPlatformNotification && item.kind === "text" && bubbleUri && bubbleResource ? <ChatBubbleDecoration key={bubbleUri} bubble={bubbleResource} onLoaded={setLoadedBubbleUri} onLoadError={(uri) => { setLoadedBubbleUri((current) => current === uri ? null : current); }} /> : null}

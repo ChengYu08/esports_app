@@ -241,7 +241,7 @@ export function MemberGradeCard() {
               },
             ]}
           />
-          {!isBaseGrade ? <Image
+          <Image
             source={theme.medal}
             contentFit="fill"
             style={[
@@ -253,7 +253,7 @@ export function MemberGradeCard() {
                 height: theme.medalLayout.height,
               },
             ]}
-          /> : null}
+          />
         </View>
         {/* 标题 + 已解锁权益行 */}
         <View style={[styles.textBlock, { left: TEXT_LEFT, top: TEXT_TOP }]}>
