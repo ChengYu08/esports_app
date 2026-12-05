@@ -1,7 +1,7 @@
 import { useAuthStore } from "@esports/auth";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { showOverlayToast } from "@/shared/ui/app-toast";
-import { fetchMemberPrivileges, saveMemberPrivilege, type MemberPrivilege, type MemberPrivilegeCode } from "../api/member.api";
+import { fetchMemberPrivileges, fetchMemberPrivilegeSettings, saveMemberPrivilege, type MemberPrivilege, type MemberPrivilegeCode } from "../api/member.api";
 import { useUserProfileStore } from "@/features/auth/user-profile-store";
 
 export function useMemberPrivileges(visible: boolean) {
@@ -12,6 +12,13 @@ export function useMemberPrivileges(visible: boolean) {
   const query = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => fetchMemberPrivileges(token!, signal),
+    enabled: Boolean(visible && token && userId),
+    staleTime: 0,
+    retry: 1,
+  });
+  const services = useQuery({
+    queryKey: ["member-service-details", userId],
+    queryFn: ({ signal }) => fetchMemberPrivilegeSettings(token!, signal),
     enabled: Boolean(visible && token && userId),
     staleTime: 0,
     retry: 1,
@@ -34,5 +41,5 @@ export function useMemberPrivileges(visible: boolean) {
     },
     onError: (error) => { showOverlayToast(error instanceof Error ? error.message : "权益设置保存失败"); },
   });
-  return { query, mutation };
+  return { query, services, mutation };
 }

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchMemberPrivileges, saveMemberPrivilege } from "./member.api";
+import { fetchMemberPrivileges, fetchMemberPrivilegeSettings, saveMemberPrivilege } from "./member.api";
 
 const mocks = vi.hoisted(() => ({ apiClient: vi.fn() }));
 vi.mock("@/core/network/api-client", () => ({ apiClient: mocks.apiClient }));
@@ -11,6 +11,14 @@ describe("会员特权设置", () => {
     mocks.apiClient.mockResolvedValue({ code: "SUCCESS", data: { privileges: [{ privilegeCode: "NICKNAME_COLOR", enabled: true }] } });
     await expect(fetchMemberPrivileges("token")).resolves.toEqual([{ privilegeCode: "NICKNAME_COLOR", enabled: true }]);
     expect(mocks.apiClient).toHaveBeenCalledWith("/client/v1/member/getPrivileges", { token: "token", signal: undefined });
+  });
+
+  it("读取当前等级的服务及其二维码，未下发时返回空列表", async () => {
+    const serviceDetails = [{ exclusiveServiceMethod: "PRETTY_NUMBER", qrImageUrl: "https://example.com/qr.png" }, { exclusiveServiceMethod: "WECOM", qrImageUrl: "https://example.com/service.png" }];
+    mocks.apiClient.mockResolvedValueOnce({ code: "SUCCESS", data: { privileges: [], serviceDetails } });
+    await expect(fetchMemberPrivilegeSettings("token")).resolves.toEqual({ privileges: [], serviceDetails });
+    mocks.apiClient.mockResolvedValueOnce({ code: "SUCCESS", data: { privileges: [] } });
+    await expect(fetchMemberPrivilegeSettings("token")).resolves.toEqual({ privileges: [], serviceDetails: [] });
   });
 
   it.each(["NICKNAME_COLOR", "WEALTH_INVISIBLE"] as const)("提交 %s 开关并使用服务端结果", async (code) => {

@@ -7,6 +7,7 @@ import { type BackpackPropType } from "../api/backpack.api";
 import {
   BACKPACK_CATEGORIES,
   filterBackpackByType,
+  resolveGrantedPropCategory,
   type BackpackItem,
 } from "../backpack";
 import {
@@ -40,24 +41,30 @@ const DEFAULT_CATEGORY: BackpackPropType = "CARD";
  */
 export default function MyBackpackScreen() {
   const insets = useSafeAreaInsets();
-  const { propName } = useLocalSearchParams<{ propName?: string }>();
+  const { propName, grantRequest } = useLocalSearchParams<{ propName?: string; grantRequest?: string }>();
   const list = useBackpackList();
   const wear = useBackpackWear();
-  const [selectedCategory, setCategory] = useState<BackpackPropType | null>(null);
-  const matches = typeof propName === "string" ? list.items.filter((item) => item.name === propName) : [];
-  const types = [...new Set(matches.map((item) => item.propType))];
-  const categoryFound = types.length === 1 && CATEGORY_TABS.some((tab) => tab.key === types[0]);
-  const matchedCategory = categoryFound ? types[0] : DEFAULT_CATEGORY;
-  const category = selectedCategory ?? matchedCategory;
-  const resolvingCategory = Boolean(propName) && selectedCategory === null && (list.status === "loading" || list.fetching);
+  const requestKey = typeof propName === "string" && propName ? `${propName}:${grantRequest ?? ""}` : "";
+  const [selection, setSelection] = useState<{ requestKey: string; category: BackpackPropType }>({ requestKey: "", category: DEFAULT_CATEGORY });
+  const needsRelogin = list.status === "relogin";
+  const resolvingCategory = Boolean(requestKey) && selection.requestKey !== requestKey && !needsRelogin;
+  const category = selection.requestKey === requestKey ? selection.category : DEFAULT_CATEGORY;
+  const reload = list.reload;
+
   useEffect(() => {
-    if (typeof propName !== "string" || selectedCategory !== null || list.fetching || list.status !== "ready") {
+    if (!requestKey || typeof propName !== "string" || needsRelogin) {
       return;
     }
-    // 在数据首次加载后固定目标页签，后续刷新不重置用户选择
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setCategory(matchedCategory);
-  }, [propName, selectedCategory, list.fetching, list.status, matchedCategory]);
+    let cancelled = false;
+    reload().then((items) => {
+      if (!cancelled) {
+        setSelection({ requestKey, category: resolveGrantedPropCategory(items ?? [], propName) ?? DEFAULT_CATEGORY });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [requestKey, propName, reload, needsRelogin]);
   const [activeItem, setActiveItem] = useState<BackpackItem | null>(null);
   // 弹层开合单独用状态控制：关闭后退场动画期间继续保留 activeItem，避免内容闪空
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -100,7 +107,7 @@ export default function MyBackpackScreen() {
       return;
     }
     cancelEdit();
-    setCategory(next);
+    setSelection({ requestKey, category: next });
   };
 
   const openWearSheet = (item: BackpackItem) => {

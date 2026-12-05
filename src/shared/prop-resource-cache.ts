@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createPropResourceManager } from "./prop-resource-manager";
 import { optimizePropImage, type PropImageOptimization } from "./prop-material";
 import { sha256Hex } from "./sha256";
+import { parseVapResource } from "./vap-resource";
 
 let cacheGeneration = 0;
 let checkedTemporaryFiles = false;
@@ -29,7 +30,7 @@ function cacheDirectory() {
 }
 
 function cacheFile(url: string, hash: string) {
-  const extension = /\.svga(?:[?#]|$)/i.test(url) ? "svga" : "image";
+  const extension = /\.svga(?:[?#]|$)/i.test(url) ? "svga" : /\.mp4(?:[?#]|$)/i.test(url) ? "mp4" : /\.json(?:[?#]|$)/i.test(url) ? "json" : "image";
   return new File(cacheDirectory(), `${hash}.${extension}`);
 }
 
@@ -126,6 +127,33 @@ export async function getPropResource(url: string, signal?: AbortSignal, optimiz
     rememberResource(url, uri);
   }
   return uri;
+}
+
+/** 使用统一资源管理器下载 VAP 的配置和视频，两个地址分别参与去重和缓存。 */
+export async function getVapPropResource(value: string, signal?: AbortSignal) {
+  const resource = parseVapResource(value);
+  if (!resource) {
+    throw new Error("VAP 素材配置无效");
+  }
+  const [configUri, videoUri] = await Promise.all([
+    getPropResource(resource.configUrl, signal),
+    getPropResource(resource.videoUrl, signal),
+  ]);
+  let config: unknown;
+  try {
+    config = JSON.parse(await new File(configUri).text());
+  } catch {
+    await invalidatePropResource(resource.configUrl);
+    throw new Error("VAP 素材配置文件无效");
+  }
+  if (signal?.aborted) {
+    throw Object.assign(new Error("道具资源请求已取消"), { name: "AbortError" });
+  }
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    await invalidatePropResource(resource.configUrl);
+    throw new Error("VAP 素材配置文件无效");
+  }
+  return { ...resource, config, videoUri };
 }
 
 /** 播放器或图片解码失败时移除损坏资源，后续请求可重新下载。 */

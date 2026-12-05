@@ -1,13 +1,13 @@
 import { Dismiss24Regular, Phone24Regular, Scan24Regular } from "@fluentui/react-native-icons";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import QRCode from "react-native-qrcode-svg";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { MemberPageTheme } from "./member-page-theme";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
+import { showOverlayToast } from "@/shared/ui/app-toast";
 import { useMemberPrivileges } from "../hooks/use-member-privileges";
 import type { MemberPrivilegeCode } from "../api/member.api";
 
@@ -28,18 +28,68 @@ export function MemberSettingsSheet({ visible, onClose, themeKey }: {
 }) {
   const insets = useSafeAreaInsets();
   const contactTheme = CONTACT_THEMES[themeKey];
-  const { query, mutation } = useMemberPrivileges(visible);
-  const [contact, setContact] = useState<ContactKind | null>(null);
+  const { query, services, mutation } = useMemberPrivileges(visible);
+  const [contact, setContact] = useState<{ kind: ContactKind; qrUrl: string } | null>(null);
+  const [qrFailed, setQrFailed] = useState(false);
+  const [qrLoaded, setQrLoaded] = useState(false);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (toastTimer.current) {
+      clearTimeout(toastTimer.current);
+    }
+  }, []);
+  const showHint = (message: string) => {
+    if (toastTimer.current) {
+      return;
+    }
+    showOverlayToast(message);
+    toastTimer.current = setTimeout(() => {
+      toastTimer.current = null;
+    }, 2000);
+  };
   const openContact = (kind: ContactKind) => {
-    setContact(kind);
+    if (services.isFetching || services.isPending) {
+      showHint("正在加载权益设置，请稍候");
+      return;
+    }
+    if (services.isError || !services.data) {
+      showHint("权益设置加载失败，正在重试");
+      services.refetch();
+      return;
+    }
+    const method = kind === "number" ? "PRETTY_NUMBER" : "WECOM";
+    const details = services.data.serviceDetails.filter((item) => item?.exclusiveServiceMethod === method);
+    if (details.length === 0) {
+      showHint("当前会员等级未开通该权益");
+      return;
+    }
+    const qrUrl = details.find((item) => typeof item.qrImageUrl === "string" && item.qrImageUrl.trim())?.qrImageUrl?.trim();
+    if (!qrUrl) {
+      showHint("客服二维码暂未配置，请稍后再试");
+      return;
+    }
+    setQrFailed(false);
+    setQrLoaded(false);
+    setContact({ kind, qrUrl });
+  };
+  const closeSettings = () => {
+    setContact(null);
+    onClose();
   };
 
   const switchRow = (title: string, description: string, code: MemberPrivilegeCode) => {
     const item = query.data?.find((entry) => entry.privilegeCode === code);
     const enabled = item?.enabled === true;
-    const disabled = !item || query.isFetching || mutation.isPending;
+    const disabled = query.isFetching || mutation.isPending || !query.isSuccess;
+    const locked = query.isSuccess && !item;
     return (
-    <Pressable accessibilityRole="switch" accessibilityLabel={title} accessibilityState={{ checked: enabled, disabled }} disabled={disabled} onPress={() => mutation.mutate({ code, enabled: !enabled })} style={[styles.row, disabled && styles.disabled]}>
+    <Pressable accessibilityRole="switch" accessibilityLabel={title} accessibilityState={{ checked: enabled, disabled }} disabled={disabled} onPress={() => {
+      if (!item) {
+        showHint(`当前会员等级未开通${title}权益`);
+        return;
+      }
+      mutation.mutate({ code, enabled: !enabled });
+    }} style={[styles.row, (disabled || locked) && styles.disabled]}>
       <View style={styles.copy}><Text style={styles.name}>{title}</Text><Text style={styles.description}>{description}</Text></View>
       <View style={[styles.switch, enabled && styles.switchOn]}><View style={[styles.knob, enabled && styles.knobOn]} /></View>
     </Pressable>
@@ -52,17 +102,23 @@ export function MemberSettingsSheet({ visible, onClose, themeKey }: {
   );
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} onRequestClose={() => contact ? setContact(null) : onClose()} contentStyle={styles.sheet} overlay={contact ? (
+    <BottomSheet visible={visible} onClose={closeSettings} onRequestClose={() => contact ? setContact(null) : closeSettings()} contentStyle={styles.sheet} overlay={contact ? (
       <View style={styles.overlay}>
         <Pressable style={StyleSheet.absoluteFill} onPress={() => setContact(null)} accessibilityLabel="关闭二维码" />
         <LinearGradient colors={contactTheme.colors} style={styles.qrCard}>
           <Image source={contactTheme.pattern} contentFit="fill" style={themeKey === "black" ? styles.blackBackground : styles.pattern} />
           <Image source={contactTheme.logo} contentFit="contain" style={styles.logo} />
-          <Text style={[styles.qrTitle, { color: contactTheme.hint }]}>{contact === "number" ? "尊享会员专属靓号" : "您的专属管家 1V1 在线服务"}</Text>
+          <Text style={[styles.qrTitle, { color: contactTheme.hint }]}>{contact.kind === "number" ? "尊享会员专属靓号" : "您的专属管家 1V1 在线服务"}</Text>
           <View style={[styles.qrPanel, { backgroundColor: contactTheme.panel }]}>
-            <Text style={[styles.qrCaption, { color: contactTheme.text }]}>{contact === "number" ? "获取盼之专属靓号" : "获取盼之专属服务"}{"\n请添加客服企微"}</Text>
-            <View style={styles.qrImage}><QRCode value="https://example.com" size={151} /></View>
-            <Text style={[styles.exampleLabel, { color: contactTheme.text }]}>示例二维码</Text>
+            <Text style={[styles.qrCaption, { color: contactTheme.text }]}>{contact.kind === "number" ? "获取盼之专属靓号" : "获取盼之专属服务"}{"\n请添加客服企微"}</Text>
+            <View style={styles.qrImage}>
+              {qrFailed ? <Text style={styles.qrError}>二维码加载失败</Text> : (
+                <>
+                  {!qrLoaded ? <Text style={styles.qrLoading}>加载中…</Text> : null}
+                  <Image source={{ uri: contact.qrUrl }} contentFit="contain" cachePolicy="none" style={styles.qrCode} onLoad={() => setQrLoaded(true)} onError={() => setQrFailed(true)} accessibilityLabel="客服二维码" />
+                </>
+              )}
+            </View>
           </View>
           <View style={styles.steps}>
             <View style={styles.step}><Phone24Regular color={contactTheme.hint} width={24} height={24} /><Text style={[styles.stepText, { color: contactTheme.hint }]}>手机截屏{"\n"}保存到相册</Text></View>
@@ -73,7 +129,7 @@ export function MemberSettingsSheet({ visible, onClose, themeKey }: {
         <Pressable onPress={() => setContact(null)} accessibilityRole="button" accessibilityLabel="关闭二维码" style={styles.closeCircle}><Dismiss24Regular color="#FFFFFF" /></Pressable>
       </View>
     ) : undefined}>
-      <View style={styles.header}><Text style={styles.title}>权益设置</Text><Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="关闭" hitSlop={8}><Dismiss24Regular color="#7F7F80" /></Pressable></View>
+      <View style={styles.header}><Text style={styles.title}>权益设置</Text><Pressable onPress={closeSettings} accessibilityRole="button" accessibilityLabel="关闭" hitSlop={8}><Dismiss24Regular color="#7F7F80" /></Pressable></View>
       {query.isError ? <Pressable accessibilityRole="button" onPress={() => { query.refetch(); }} style={styles.row}><Text style={styles.description}>权益设置加载失败，点击重试</Text></Pressable> : null}
       {switchRow("昵称变色", query.isSuccess && !query.data?.some((item) => item.privilegeCode === "NICKNAME_COLOR") ? "当前等级未开通该特权" : "关闭后昵称变为普通模式", "NICKNAME_COLOR")}
       {switchRow("财富隐身", query.isSuccess && !query.data?.some((item) => item.privilegeCode === "WEALTH_INVISIBLE") ? "当前等级未开通该特权" : "开启后将在神豪榜匿名展示", "WEALTH_INVISIBLE")}
@@ -108,7 +164,9 @@ const styles = StyleSheet.create({
   qrPanel: { position: "absolute", top: 112, width: 223, height: 247, borderRadius: 12, alignItems: "center", borderWidth: 0.5, borderColor: "rgba(255,255,255,0.15)" },
   qrCaption: { position: "absolute", top: 16, fontSize: 11, lineHeight: 16, fontWeight: "500", textAlign: "center" },
   qrImage: { position: "absolute", top: 64, width: 159, height: 159, borderRadius: 4, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  exampleLabel: { position: "absolute", bottom: 3, fontSize: 9, lineHeight: 14 },
+  qrCode: { width: 151, height: 151 },
+  qrError: { color: "#979799", fontSize: 12 },
+  qrLoading: { position: "absolute", color: "#979799", fontSize: 12 },
   steps: { position: "absolute", top: 375, left: 54, right: 54, flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" },
   step: { alignItems: "center", gap: 4 },
   stepText: { fontSize: 9, lineHeight: 14, fontWeight: "600", textAlign: "center" },

@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@esports/auth";
 import { invalidateAvatarFrameRefresh, refreshCurrentAvatarFrame, setCurrentAvatarFrame, setCurrentChatBubble } from "@/features/auth/avatar-frame-sync";
@@ -27,7 +28,7 @@ export function useBackpackList(): {
   fetching: boolean;
   items: BackpackItem[];
   error: string;
-  reload: () => void;
+  reload: () => Promise<BackpackItem[] | undefined>;
 } {
   const token = useAuthStore((state) => state.accessToken);
   const userId = useAuthStore((state) => state.user?.id);
@@ -51,9 +52,11 @@ export function useBackpackList(): {
     status = "ready";
   }
 
-  const reload = async () => {
-    await query.refetch();
-  };
+  const refetch = query.refetch;
+  const reload = useCallback(async () => {
+    const result = await refetch();
+    return result.isError ? undefined : result.data;
+  }, [refetch]);
 
   return {
     status,

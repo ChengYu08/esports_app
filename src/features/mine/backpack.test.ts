@@ -11,6 +11,7 @@ import {
   getBackpackValidityText,
   MAX_BADGE_WEAR_COUNT,
   moveBackpackId,
+  resolveGrantedPropCategory,
   sortBackpackByOrder,
   toBackpackItem,
   toBackpackRecord,
@@ -283,5 +284,20 @@ describe("道具明细", () => {
     expect(filterBackpackRecords(records, "all").map((record) => record.id)).toEqual(["1", "3", "2"]);
     expect(filterBackpackRecords(records, "expired").map((record) => record.id)).toEqual(["3"]);
     expect(filterBackpackRecords(records, "reclaimed").map((record) => record.id)).toEqual(["2"]);
+  });
+});
+
+
+describe("道具发放通知分类", () => {
+  it("使用最新背包数据定位对应类型", () => {
+    const items = [item({ propName: "新坐骑", propType: "MOUNT" }), item({ propName: "新徽章", propType: "BADGE" })];
+    expect(resolveGrantedPropCategory(items, "新坐骑")).toBe("MOUNT");
+    expect(resolveGrantedPropCategory(items, "新徽章")).toBe("BADGE");
+  });
+
+  it("未找到或同名跨分类时无法确认分类", () => {
+    const items = [item({ propName: "同名", propType: "BADGE" }), item({ propName: "同名", propType: "CARD" })];
+    expect(resolveGrantedPropCategory(items, "不存在")).toBeNull();
+    expect(resolveGrantedPropCategory(items, "同名")).toBeNull();
   });
 });

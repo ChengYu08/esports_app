@@ -77,13 +77,20 @@ function requireSuccess<T>(response: ApiEnvelope<T>, fallback: string): T {
 export type MemberPrivilegeCode = "NICKNAME_COLOR" | "WEALTH_INVISIBLE";
 export type MemberPrivilege = { privilegeCode: string; enabled: boolean };
 
-export async function fetchMemberPrivileges(token: string, signal?: AbortSignal): Promise<MemberPrivilege[]> {
-  const response = await apiClient<ApiEnvelope<{ privileges: MemberPrivilege[] }>>("/client/v1/member/getPrivileges", { token, signal });
+export type MemberServiceDetail = { exclusiveServiceMethod: string; qrImageUrl?: string | null };
+export type MemberPrivilegeSettings = { privileges: MemberPrivilege[]; serviceDetails: MemberServiceDetail[] };
+
+export async function fetchMemberPrivilegeSettings(token: string, signal?: AbortSignal): Promise<MemberPrivilegeSettings> {
+  const response = await apiClient<ApiEnvelope<MemberPrivilegeSettings>>("/client/v1/member/getPrivileges", { token, signal });
   const data = requireSuccess(response, "权益设置加载失败");
   if (!data || !Array.isArray(data.privileges) || data.privileges.some((item) => typeof item.privilegeCode !== "string" || typeof item.enabled !== "boolean")) {
     throw new Error("权益设置数据不完整");
   }
-  return data.privileges;
+  return { privileges: data.privileges, serviceDetails: Array.isArray(data.serviceDetails) ? data.serviceDetails : [] };
+}
+
+export async function fetchMemberPrivileges(token: string, signal?: AbortSignal): Promise<MemberPrivilege[]> {
+  return (await fetchMemberPrivilegeSettings(token, signal)).privileges;
 }
 
 export async function saveMemberPrivilege(token: string, privilegeCode: MemberPrivilegeCode, enabled: boolean): Promise<MemberPrivilege> {

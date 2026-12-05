@@ -76,6 +76,15 @@ export interface BackpackItem {
   wearSort?: number | null;
 }
 
+/** 根据发放通知中的名称定位唯一的可展示分类。 */
+export function resolveGrantedPropCategory(items: readonly BackpackItem[], name: string): BackpackPropType | null {
+  const types = [...new Set(items.filter((item) => item.name === name).map((item) => item.propType))];
+  if (types.length !== 1 || !BACKPACK_CATEGORIES.some((category) => category.propType === types[0])) {
+    return null;
+  }
+  return types[0];
+}
+
 export function toBackpackItem(entry: BackpackEntry): BackpackItem {
   const channelName = entry.channelName?.trim() ?? "";
   return {

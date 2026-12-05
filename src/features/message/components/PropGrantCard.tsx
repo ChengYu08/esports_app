@@ -5,8 +5,11 @@ import type { parsePropGrantNotification } from "../prop-grant-notification";
 
 type Grant = NonNullable<ReturnType<typeof parsePropGrantNotification>>;
 
+let grantRequestSequence = 0;
+
 export function openGrantedProp(propName: string) {
-  router.push({ pathname: "/my-backpack", params: { propName } });
+  grantRequestSequence += 1;
+  router.push({ pathname: "/my-backpack", params: { propName, grantRequest: `${Date.now()}-${grantRequestSequence}` } });
 }
 
 export function PropGrantCard({ grant }: { grant: Grant }) {
