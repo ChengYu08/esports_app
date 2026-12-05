@@ -18,6 +18,7 @@ import Animated, { interpolate, useAnimatedStyle, useEvent, useSharedValue } fro
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import PagerView from "react-native-pager-view";
+import { VapPropPlayer } from "@/shared/ui/VapPropPlayer";
 import { RNSvgaPlayer } from "rn-newarch-svga-player";
 import { invalidatePropResource, usePropResource } from "@/shared/prop-resource-cache";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -186,7 +187,8 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
   const blockedEffects = blockedChannelEffects(effectBlocking.settings);
   const roomShareId = windowParams ? undefined : routeParams.roomShareId;
   const { room, mic, members, messages, orders, orderError, onlineCount, speaking, busy, error, permissions, permissionsReady, operate, rejectAllMic, refreshMic, refreshRoom, micOpen, setMicOpen, leave, switchRoom, sendMessage, sendImage, mounts, finishMount, entryEffect, entryEffectLoaded, entryEffectFinished, entryEffectFailed, submitPassword, retry, targetRoomId, passwordBlockedRoom } = useChannelLobby(clubId, channelId, roomId);
-  const entryEffectSource = usePropResource(entryEffect?.animationUrl);
+  const entryEffectIsVap = entryEffect?.animationType === "VAP";
+  const entryEffectSource = usePropResource(entryEffectIsVap || blockedEffects?.entryEffect ? undefined : entryEffect?.animationUrl);
   useEffect(() => {
     if (blockedEffects?.entryEffect && entryEffect) {
       entryEffectFailed(entryEffect.id);
@@ -974,7 +976,47 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
         <>
           <View style={styles.seatsContainer}>
             <ScrollView style={styles.seatsScroll} contentContainerStyle={styles.seatsContent}>{mic ? <ChannelSeats state={mic} members={members} speaking={speaking} musicByUser={musicByUser} onSeatPress={pressSeat} onMemberPress={(member) => setProfileMember({ ...member, avatar: member.headImage })} onAvatarRef={giftRoomKey ? registerGiftSeat : undefined} /> : error ? <Pressable onPress={retry}><Text style={styles.retry}>麦位加载失败，点击重试</Text></Pressable> : <ActivityIndicator color="#fff" />}</ScrollView>
-            {entryEffect && entryEffectSource && !blockedEffects?.entryEffect ? <View pointerEvents="none" style={styles.entryEffect}><RNSvgaPlayer key={entryEffect.id} source={entryEffectSource} align="center" autoPlay loops={1} onLoaded={() => entryEffectLoaded(entryEffect.id)} onFinished={() => entryEffectFinished(entryEffect.id)} onError={() => { invalidatePropResource(entryEffect.animationUrl).catch(() => {}); entryEffectFailed(entryEffect.id); }} style={styles.entryEffectPlayer} /><View style={styles.entryEffectTextRow}>{entryEffect.gradeName ? <Text numberOfLines={1} style={[styles.entryEffectText, styles.entryEffectGrade]}>{`${entryEffect.gradeName}${entryEffect.gradeName.endsWith("会员") ? "" : "会员"} `}</Text> : null}<Text numberOfLines={1} ellipsizeMode="tail" style={[styles.entryEffectText, styles.entryEffectNickname]}>@{formatEntryNickname(entryEffect.nickname)}</Text><Text style={styles.entryEffectText}> 进入了房间</Text></View></View> : null}
+            {entryEffect && (entryEffectIsVap || entryEffectSource) && !blockedEffects?.entryEffect ? (
+              <View pointerEvents="none" style={styles.entryEffect}>
+                {entryEffectIsVap ? (
+                  <VapPropPlayer
+                    key={entryEffect.id}
+                    source={entryEffect.animationUrl}
+                    loops={1}
+                    style={styles.entryEffectPlayer}
+                    onLoaded={() => entryEffectLoaded(entryEffect.id)}
+                    onFinished={() => entryEffectFinished(entryEffect.id)}
+                    onError={() => entryEffectFailed(entryEffect.id)}
+                  />
+                ) : entryEffectSource ? (
+                  <RNSvgaPlayer
+                    key={entryEffect.id}
+                    source={entryEffectSource}
+                    align="center"
+                    autoPlay
+                    loops={1}
+                    style={styles.entryEffectPlayer}
+                    onLoaded={() => entryEffectLoaded(entryEffect.id)}
+                    onFinished={() => entryEffectFinished(entryEffect.id)}
+                    onError={() => {
+                      invalidatePropResource(entryEffect.animationUrl).catch(() => {});
+                      entryEffectFailed(entryEffect.id);
+                    }}
+                  />
+                ) : null}
+                <View style={styles.entryEffectTextRow}>
+                  {entryEffect.gradeName ? (
+                    <Text numberOfLines={1} style={[styles.entryEffectText, styles.entryEffectGrade]}>
+                      {`${entryEffect.gradeName}${entryEffect.gradeName.endsWith("会员") ? "" : "会员"} `}
+                    </Text>
+                  ) : null}
+                  <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.entryEffectText, styles.entryEffectNickname]}>
+                    @{formatEntryNickname(entryEffect.nickname)}
+                  </Text>
+                  <Text style={styles.entryEffectText}> 进入了房间</Text>
+                </View>
+              </View>
+            ) : null}
           </View>
           <View style={styles.tabs}>
             <Pressable onLayout={(event) => onTabLayout("chat", event)} onPress={() => { setTab("chat"); tabPagerRef.current?.setPage(0); }} style={styles.tab}><Text style={[styles.tabText, tab === "chat" && styles.selected]}>消息</Text></Pressable>

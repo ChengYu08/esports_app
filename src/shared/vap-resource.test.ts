@@ -1,5 +1,14 @@
 import { expect, it } from "vitest";
-import { createVapConfigBox, parseVapResource, readMp4BoxHeader } from "./vap-resource";
+import { createVapConfigBox, isVapConfig, parseVapResource, readMp4BoxHeader } from "./vap-resource";
+
+it("接受画面和透明度区域合法的配置，并拒绝超出视频范围的区域", () => {
+  const info = { v: 2, w: 100, h: 50, videoW: 160, videoH: 64, fps: 20, rgbFrame: [0, 0, 100, 50], aFrame: [104, 0, 50, 25] };
+  expect(isVapConfig({ info })).toBe(true);
+  expect(isVapConfig({ info: { ...info, aFrame: [130, 0, 50, 25] } })).toBe(false);
+  expect(isVapConfig({ info: { ...info, rgbFrame: [-1, 0, 100, 50] } })).toBe(false);
+  expect(isVapConfig({ info: { ...info, fps: 0 } })).toBe(false);
+  expect(isVapConfig({})).toBe(false);
+});
 
 it("解析标准、扩展长度及延伸到文件末尾的 MP4 box", () => {
   expect(readMp4BoxHeader(new Uint8Array([0, 0, 0, 12, 102, 116, 121, 112]), 12)).toEqual({ size: 12, type: "ftyp", extendsToEnd: false });

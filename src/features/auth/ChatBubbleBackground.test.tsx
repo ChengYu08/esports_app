@@ -9,6 +9,7 @@ vi.mock("@esports/auth", async () => import("../../../packages/auth/src/auth-sto
 vi.mock("expo-image", () => ({ Image: "Image" }));
 vi.mock("rn-newarch-svga-player", () => ({ RNSvgaPlayer: "Svga" }));
 vi.mock("@/shared/ui/NineSliceChatBubbleBackground", () => ({ NineSliceChatBubbleBackground: "NineSlice" }));
+vi.mock("@/shared/ui/VapPropPlayer", () => ({ VapPropPlayer: "Vap" }));
 vi.mock("./chat-bubble-preload", () => ({ getPrefetchedBubbleSvga: vi.fn(), getDecodedBubbleImage: vi.fn(), forgetPrefetchedBubbleSvga: vi.fn(), forgetPrefetchedBubbleImage: vi.fn(), isPrefetchedBubbleImage: vi.fn(() => false) }));
 vi.mock("@/shared/prop-resource-cache", () => ({ usePropResource: vi.fn((url?: string) => url), invalidatePropResource: vi.fn(async () => {}) }));
 vi.mock("react-native", () => ({ View: "View", Animated: { View: "AnimatedView", Value: class { setValue = vi.fn(); stopAnimation = vi.fn(); }, timing: vi.fn(() => ({ start: vi.fn() })) }, Platform: { OS: "android" }, StyleSheet: { absoluteFill: { position: "absolute" }, create: (styles: unknown) => styles } }));
@@ -64,6 +65,21 @@ it("动态气泡优先播放 SVGA，失败时回退静态素材", async () => {
   expect(player.props.style).toEqual({ position: "absolute" });
   await act(async () => { player.props.onError(); });
   expect(failed).toHaveBeenCalledWith("effect.svga");
+  expect(renderer!.root.find((node) => String(node.type) === "NineSlice").props.uri).toBe("cover");
+});
+
+it("VAP 气泡播放使用九宫格，原生读取失败时保留已加载的封面", async () => {
+  const url = JSON.stringify({ type: "VAP", vapcJsonUrl: "https://example.com/a.json", vapcMp4Url: "https://example.com/a.mp4" });
+  const loaded = vi.fn();
+  const failed = vi.fn();
+  await act(async () => { renderer = create(<ChatBubbleDecoration bubble={{ coverUrl: "cover", animationUrl: url, animationType: "VAP" }} onLoaded={loaded} onLoadError={failed} />); });
+  const cover = renderer!.root.find((node) => String(node.type) === "NineSlice");
+  const player = renderer!.root.find((node) => String(node.type) === "Vap");
+  expect(player.props.mode).toBe("nineSlice");
+  expect(player.props.source).toBe(url);
+  await act(async () => { cover.props.onLoaded(); player.props.onError(); });
+  expect(loaded).toHaveBeenCalledWith(url);
+  expect(failed).not.toHaveBeenCalled();
   expect(renderer!.root.find((node) => String(node.type) === "NineSlice").props.uri).toBe("cover");
 });
 

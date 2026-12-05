@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { createPropResourceManager } from "./prop-resource-manager";
 import { optimizePropImage, type PropImageOptimization } from "./prop-material";
 import { sha256Hex } from "./sha256";
-import { createVapConfigBox, parseVapResource, readMp4BoxHeader } from "./vap-resource";
+import { isVapConfig, parseVapResource, writeVapConfig, type VapResource } from "./vap-resource";
 
 let cacheGeneration = 0;
 let checkedTemporaryFiles = false;
@@ -129,46 +129,75 @@ export async function getPropResource(url: string, signal?: AbortSignal, optimiz
   return uri;
 }
 
-/** 使用统一资源管理器下载 VAP 的配置和视频，两个地址分别参与去重和缓存。 */
-export async function getVapPropResource(value: string, signal?: AbortSignal) {
-  const resource = parseVapResource(value);
-  if (!resource) {
-    throw new Error("VAP 素材配置无效");
-  }
+async function loadVapParts(resource: VapResource, signal: AbortSignal) {
   const [configUri, videoUri] = await Promise.all([
     getPropResource(resource.configUrl, signal),
     getPropResource(resource.videoUrl, signal),
   ]);
-  let config: unknown;
-  try {
-    config = JSON.parse(await new File(configUri).text());
-  } catch {
-    await invalidatePropResource(resource.configUrl);
-    throw new Error("VAP 素材配置文件无效");
-  }
-  if (signal?.aborted) {
+  if (signal.aborted) {
     throw Object.assign(new Error("道具资源请求已取消"), { name: "AbortError" });
   }
-  if (!config || typeof config !== "object" || Array.isArray(config)) {
-    await invalidatePropResource(resource.configUrl);
-    throw new Error("VAP 素材配置文件无效");
+  const config = new File(configUri);
+  try {
+    if (config.size > 0 && config.size <= 4 * 1024 * 1024 && isVapConfig(JSON.parse(await config.text()))) {
+      return { videoUri, configBytes: await config.bytes() };
+    }
+  } catch {
+    // 配置读取或解析失败时移除该文件，以便下次重新下载。
   }
-  return { ...resource, config, configUri, videoUri };
+  if (!signal.aborted) {
+    await invalidatePropResource(resource.configUrl);
+  }
+  throw new Error("VAP 素材配置文件无效");
+}
+
+function assembledVapFile({ configUrl, videoUrl }: VapResource) {
+  const key = sha256Hex(JSON.stringify(["vap-assembled-v2", configUrl, videoUrl]));
+  return new File(cacheDirectory(), `${key}.mp4`);
+}
+
+/** 同步命中组装产物时，无需重新读取 JSON 或原始视频。 */
+export function peekAssembledVapResource(value: string) {
+  const resource = parseVapResource(value);
+  if (!resource) {
+    return undefined;
+  }
+  try {
+    const file = assembledVapFile(resource);
+    return file.exists && file.size > 0 ? file.uri : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const assembledVapManager = createPropResourceManager({
   async load(value, signal) {
     const generation = cacheGeneration;
-    const { configUrl, videoUrl, videoUri, configUri } = await getVapPropResource(value, signal);
-    const configBytes = await new File(configUri).bytes();
-    const directory = cacheDirectory();
-    directory.create({ idempotent: true, intermediates: true });
-    const key = sha256Hex(JSON.stringify(["vap-assembled-v1", configUrl, videoUrl]));
-    const result = new File(directory, `${key}.mp4`);
+    const resource = parseVapResource(value);
+    if (!resource) {
+      throw new Error("VAP 素材配置无效");
+    }
+    const result = assembledVapFile(resource);
     if (result.exists && result.size > 0) {
       return result.uri;
     }
-    const temp = new File(directory, `${key}-${randomUUID()}.tmp`);
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal.addEventListener("abort", abort, { once: true });
+    let parts: Awaited<ReturnType<typeof loadVapParts>>;
+    try {
+      parts = await loadVapParts(resource, controller.signal);
+    } finally {
+      controller.abort();
+      signal.removeEventListener("abort", abort);
+    }
+    if (signal.aborted || generation !== cacheGeneration) {
+      throw new Error("VAP 组装已取消");
+    }
+    const { videoUri, configBytes } = parts;
+    const directory = cacheDirectory();
+    directory.create({ idempotent: true, intermediates: true });
+    const temp = new File(directory, `${result.name}-${randomUUID()}.tmp`);
     const tempUri = temp.uri;
     try {
       await new File(videoUri).copy(temp);
@@ -177,44 +206,17 @@ const assembledVapManager = createPropResourceManager({
       }
       const handle = temp.open(FileMode.ReadWrite);
       try {
-        const total = handle.size ?? 0;
-        let offset = 0;
-        let sawFtyp = false;
-        while (offset < total) {
-          handle.offset = offset;
-          const box = readMp4BoxHeader(handle.readBytes(Math.min(16, total - offset)), total - offset);
-          if (offset === 0) {
-            sawFtyp = box.type === "ftyp";
-          }
-          if (box.type === "vapc") {
-            handle.offset = offset + 4;
-            handle.writeBytes(new Uint8Array([0x66, 0x72, 0x65, 0x65]));
-          }
-          if (box.extendsToEnd) {
-            if (box.size > 0xffffffff) {
-              throw new Error("MP4 文件过大，无法组装");
-            }
-            const length = new Uint8Array(4);
-            new DataView(length.buffer).setUint32(0, box.size, false);
-            handle.offset = offset;
-            handle.writeBytes(length);
-          }
-          offset += box.size;
-        }
-        if (!sawFtyp || offset !== total) {
-          throw new Error("MP4 结构无效");
-        }
-        handle.offset = total;
-        handle.writeBytes(createVapConfigBox(configBytes));
+        writeVapConfig(handle, configBytes);
       } finally {
         handle.close();
       }
       if (signal.aborted || generation !== cacheGeneration) {
         throw new Error("VAP 组装已取消");
       }
-      if (result.exists) {
-        result.delete();
+      if (result.exists && result.size > 0) {
+        return result.uri;
       }
+      removeFile(result);
       await temp.move(result);
       if (generation !== cacheGeneration) {
         removeFile(result);

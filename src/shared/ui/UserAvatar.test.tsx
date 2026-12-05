@@ -5,10 +5,14 @@ import { UserAvatar } from "./UserAvatar";
 import { SessionUserAvatar } from "./SessionUserAvatar";
 
 vi.mock("@esports/auth", async () => import("../../../packages/auth/src/auth-store"));
-vi.mock("react-native", () => ({ View: "View" }));
+vi.mock("react-native", () => ({ View: "View", StyleSheet: { absoluteFill: { position: "absolute" } } }));
 vi.mock("expo-image", () => ({ Image: "Image" }));
 vi.mock("rn-newarch-svga-player", () => ({ RNSvgaPlayer: "Svga" }));
 vi.mock("@/shared/ui/FadeInImage", () => ({ FadeInImage: "FadeInImage" }));
+vi.mock("@/shared/prop-resource-cache", () => ({
+  usePropResource: (url?: string) => url,
+  invalidatePropResource: vi.fn(async () => {}),
+}));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let renderer: ReactTestRenderer | undefined;
@@ -33,7 +37,7 @@ it("头像框不改变占位，切换账号后旧头像不显示新账号头像�
   expect(renderer!.root.findAll((node) => String(node.type) === "Image").map((image) => image.props.source)).toEqual([{ uri: "avatar" }, { uri: "frame-b" }]);
 });
 
-it("默认播放头像框动效，播放失败时不显示头像框", async () => {
+it("默认播放头像框动效，播放失败时回退静态封面", async () => {
   useAuthStore.getState().setSession({
     accessToken: "a",
     user: { id: "1", avatarFrame: { coverUrl: "cover", animationUrl: "animation.svga", animationType: "SVGA" } },
@@ -45,7 +49,7 @@ it("默认播放头像框动效，播放失败时不显示头像框", async () =
   expect(player.props.loops).toBe(0);
   await act(async () => { player.props.onError(); });
   expect(renderer!.root.findAll((node) => String(node.type) === "Svga")).toHaveLength(0);
-  expect(renderer!.root.findAll((node) => String(node.type) === "Image").map((image) => image.props.source)).toEqual([{ uri: "avatar" }]);
+  expect(renderer!.root.findAll((node) => String(node.type) === "Image").map((image) => image.props.source)).toEqual([{ uri: "avatar" }, { uri: "cover" }]);
 });
 
 it("底层头像与登录状态无关，可直接展示其他用户的头像框", async () => {

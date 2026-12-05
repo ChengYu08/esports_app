@@ -1,8 +1,8 @@
 import type { ChannelMemberSnapshot } from "./api/channel.api";
 import { resolvePropMaterial } from "@/shared/prop-material";
 
-export type ChannelEntryEffect = { id: number; animationUrl: string; nickname?: string; gradeName?: string };
-export type ChannelMount = { id: string; sentAt: number; animationUrl?: string; pending: boolean };
+export type ChannelEntryEffect = { id: number; animationUrl: string; animationType?: "VAP"; nickname?: string; gradeName?: string };
+export type ChannelMount = { id: string; sentAt: number; animationUrl?: string; animationType?: "VAP"; pending: boolean };
 let nextEffectId = 0;
 let nextMountId = 0;
 
@@ -35,7 +35,8 @@ export function createChannelEntryEffects(
     }
     const member = Array.isArray(members) ? members.find((entry) => entry && String(entry.userId) === item.userId) : undefined;
     const effect = member?.appearance?.entryEffect;
-    const animationUrl = resolvePropMaterial(effect).svgaUrl;
+    const { svgaUrl, vapUrl } = resolvePropMaterial(effect);
+    const animationUrl = vapUrl ?? svgaUrl;
     if (!animationUrl) {
       processing = false;
       next();
@@ -43,7 +44,7 @@ export function createChannelEntryEffects(
     }
     current = ++nextEffectId;
     hasLoaded = false;
-    show({ id: current, animationUrl, nickname: member?.nickname?.trim() || `用户${item.userId}`, gradeName: member?.gradeName?.trim() || undefined });
+    show({ id: current, animationUrl, ...(vapUrl ? { animationType: "VAP" } : {}), nickname: member?.nickname?.trim() || `用户${item.userId}`, gradeName: member?.gradeName?.trim() || undefined });
     // 原生播放器可能既不回调加载成功也不回调失败，不能因此卡住队列。
     later(() => finish(current, false), 10_000);
   }
@@ -84,7 +85,8 @@ export function createChannelEntryEffects(
         }
         mounts?.(reservations.map(({ userId, id, sentAt }) => {
           const mount = snapshot?.find((member) => String(member.userId) === userId)?.appearance?.mount;
-          return { id, sentAt, pending: false, animationUrl: resolvePropMaterial(mount).svgaUrl };
+          const { svgaUrl, vapUrl } = resolvePropMaterial(mount);
+          return { id, sentAt, pending: false, animationUrl: vapUrl ?? svgaUrl, ...(vapUrl ? { animationType: "VAP" as const } : {}) };
         }));
       });
       ids.forEach((userId) => queue.push({ userId, members }));

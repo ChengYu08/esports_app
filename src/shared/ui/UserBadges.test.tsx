@@ -7,9 +7,13 @@ import { UserBadges } from "./UserBadges";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 
 vi.mock("@esports/auth", async () => import("../../../packages/auth/src/auth-store"));
-vi.mock("react-native", () => ({ View: "View", StyleSheet: { create: (styles: unknown) => styles } }));
+vi.mock("react-native", () => ({ View: "View", StyleSheet: { absoluteFill: { position: "absolute" }, create: (styles: unknown) => styles } }));
 vi.mock("expo-image", () => ({ Image: "Image" }));
 vi.mock("rn-newarch-svga-player", () => ({ RNSvgaPlayer: "Svga" }));
+vi.mock("@/shared/prop-resource-cache", () => ({
+  usePropResource: (url?: string) => url,
+  invalidatePropResource: vi.fn(async () => {}),
+}));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let renderer: ReactTestRenderer | undefined;

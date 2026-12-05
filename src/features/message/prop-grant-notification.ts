@@ -9,5 +9,10 @@ export function parsePropGrantNotification(text: string): { title: string; body:
   if (!name) {
     return null;
   }
-  return { title: "道具发放通知", body, propName: name[1] };
+  // 服务端合并发放时使用顿号连接名称，按第一件道具定位背包分类。
+  const firstPropName = name[1].split("、", 1)[0].trim();
+  if (!firstPropName) {
+    return null;
+  }
+  return { title: "道具发放通知", body, propName: firstPropName };
 }

@@ -12,6 +12,8 @@ vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
 vi.mock("./GiftAnimation", () => ({ GiftAnimation: "GiftAnimation" }));
 vi.mock("./SvgaGiftAnimation", () => ({ SvgaGiftAnimation: "SvgaGiftAnimation" }));
 vi.mock("./RoomGiftFlight", () => ({ RoomGiftFlight: "Flight" }));
+// VAP 播放器依赖 expo 原生模块封装，node 测试环境用桩组件替代
+vi.mock("@/shared/ui/VapPropPlayer", () => ({ VapPropPlayer: "VapPropPlayer" }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const Flight = "Flight" as ElementType;

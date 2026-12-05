@@ -81,3 +81,18 @@ it("坐骑先占队列位置，查到素材或超时后解除等待", async () =
   expect(mounts.mock.lastCall?.[0][0]).toMatchObject({ pending: false, animationUrl: undefined });
   effects.dispose();
 });
+
+it("进房特效和坐骑都传递 VAP 双文件配置", async () => {
+  const animationUrl = JSON.stringify({ type: "VAP", vapcJsonUrl: "https://example.com/a.json", vapcMp4Url: "https://example.com/a.mp4" });
+  const effect = { animationType: "VAP", animationUrl };
+  const show = vi.fn();
+  const mounts = vi.fn();
+  const effects = createChannelEntryEffects(async () => [
+    { userId: "1", appearance: { entryEffect: effect, mount: effect } },
+  ], show, mounts);
+  effects.enqueue(["1"]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(show).toHaveBeenCalledWith(expect.objectContaining(effect));
+  expect(mounts.mock.lastCall?.[0][0]).toMatchObject({ ...effect, pending: false });
+  effects.dispose();
+});

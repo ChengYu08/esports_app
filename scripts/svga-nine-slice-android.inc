@@ -59,6 +59,16 @@
     nineSliceBitmap = null
   }
 
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    // 页面返回时原生视图可能重新挂载，自动播放的头像框需要恢复。
+    post {
+      if (isAttachedToWindow && autoPlay && !clearsAfterStop && drawable is SVGADrawable) {
+        startAnimationSafely()
+      }
+    }
+  }
+
   override fun onDetachedFromWindow() {
     releaseNineSliceBitmap()
     super.onDetachedFromWindow()

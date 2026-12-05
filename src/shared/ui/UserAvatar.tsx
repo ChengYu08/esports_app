@@ -2,6 +2,7 @@ import { Image, type ImageProps, type ImageSource, type ImageStyle } from "expo-
 import { useState } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { RNSvgaPlayer } from "rn-newarch-svga-player";
+import { VapPropPlayer } from "@/shared/ui/VapPropPlayer";
 import { FadeInImage } from "@/shared/ui/FadeInImage";
 import type { AvatarFrame } from "@/types/avatar";
 import { resolvePropMaterial } from "@/shared/prop-material";
@@ -28,9 +29,10 @@ export type UserAvatarProps = {
 export function UserAvatar({ source, size, frame, imageStyle, style, imageProps, accessibilityLabel, fadeIn = false, frameScale = 4 / 3, animated = true }: UserAvatarProps) {
   const [failedAnimation, setFailedAnimation] = useState<string | null>(null);
   const [loadedAnimation, setLoadedAnimation] = useState<string | null>(null);
-  const { svgaUrl: animationUrl } = resolvePropMaterial(frame);
+  const { svgaUrl, vapUrl } = resolvePropMaterial(frame);
+  const animationUrl = vapUrl ?? svgaUrl;
   const useAnimation = (animated || !frame?.coverUrl) && Boolean(animationUrl);
-  const animationSource = usePropResource(useAnimation ? animationUrl : undefined);
+  const animationSource = usePropResource(useAnimation ? svgaUrl : undefined) ?? vapUrl;
   const coverSource = usePropResource(frame?.coverUrl);
   const showAnimation = useAnimation && failedAnimation !== animationUrl;
   const showCover = (!showAnimation || !animationSource || loadedAnimation !== animationSource) && Boolean(frame?.coverUrl);
@@ -44,7 +46,9 @@ export function UserAvatar({ source, size, frame, imageStyle, style, imageProps,
       <AvatarImage {...imageProps} source={source} contentFit="cover" cachePolicy="memory-disk" accessibilityLabel={accessibilityLabel} style={[{ width: size, height: size, borderRadius: size / 2 }, imageStyle]} />
       {showAnimation || showCover ? <View pointerEvents="none" style={frameStyle}>
         {showCover && coverSource ? <Image source={{ uri: coverSource }} contentFit="contain" onError={() => { if (frame?.coverUrl) { invalidatePropResource(frame.coverUrl).catch(() => {}); } }} style={{ width: frameSize, height: frameSize }} /> : null}
-        {showAnimation && animationUrl && animationSource ? (
+        {showAnimation && vapUrl ? (
+          <VapPropPlayer source={vapUrl} onLoaded={() => setLoadedAnimation(vapUrl)} onError={() => setFailedAnimation(vapUrl)} style={StyleSheet.absoluteFill} />
+        ) : showAnimation && animationUrl && animationSource ? (
           <RNSvgaPlayer
             key={animationUrl}
             source={animationSource}

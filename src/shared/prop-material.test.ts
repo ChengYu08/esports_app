@@ -10,6 +10,21 @@ it("静态、缺失和不支持的动画格式只使用静态素材", () => {
   expect(resolvePropMaterial()).toEqual({ coverUrl: undefined, svgaUrl: undefined, key: undefined });
 });
 
+it("识别 VAP 双文件地址，同时保留已配置的静态封面优化", () => {
+  const source = { type: "VAP", vapcJsonUrl: "https://example.com/a.json", vapcMp4Url: "https://example.com/a.mp4" };
+  const coverUrl = "https://oss.yingbowl.com/test/bubble.png";
+  const result = resolvePropMaterial(
+    { coverUrl, animationType: "VAP", animationUrl: JSON.stringify(source) },
+    { imageOptimization: {} },
+  );
+  expect(result).toEqual({
+    coverUrl: `${coverUrl}?x-oss-process=image/resize,s_600,limit_1/format,webp/quality,Q_90`,
+    svgaUrl: undefined,
+    vapUrl: JSON.stringify(source),
+    key: JSON.stringify(source),
+  });
+});
+
 it("图片优化默认关闭，开启后保持原素材标识和动画地址", () => {
   const cover = "https://oss.yingbowl.com/test/bubble.png";
   const material = { coverUrl: cover, animationUrl: "animation.svga", animationType: "SVGA" };

@@ -5,6 +5,7 @@ import { MAX_GIFT_QUANTITY, type RoomGiftOrder } from "../gift.api";
 import { GIFT_FLIGHT_LIFETIME_MS, type GiftPoint } from "../gift-trajectory";
 import { GiftAnimation } from "./GiftAnimation";
 import { SvgaGiftAnimation } from "./SvgaGiftAnimation";
+import { VapPropPlayer } from "@/shared/ui/VapPropPlayer";
 import type { ChannelMount } from "@/features/channel/channel-entry-effects";
 import { RoomGiftFlight } from "./RoomGiftFlight";
 
@@ -222,7 +223,7 @@ function RoomGiftPlaybackRound({ entries, mounts, onMountFinished, previewEntrie
       ))}
       {mount?.animationUrl ? (
         <View pointerEvents="none" style={[styles.stage, { top: viewport.top, height: 220, alignItems: "center", justifyContent: "center" }]}>
-          <MountPlayback key={mount.id} id={mount.id} url={mount.animationUrl} onFinished={onMountFinished} />
+          <MountPlayback key={mount.id} id={mount.id} url={mount.animationUrl} vap={mount.animationType === "VAP"} onFinished={onMountFinished} />
         </View>
       ) : null}
       {stageGift ? (
@@ -234,7 +235,7 @@ function RoomGiftPlaybackRound({ entries, mounts, onMountFinished, previewEntrie
   );
 }
 
-function MountPlayback({ id, url, onFinished }: { id: string; url: string; onFinished?: (id: string) => void }) {
+function MountPlayback({ id, url, vap, onFinished }: { id: string; url: string; vap: boolean; onFinished?: (id: string) => void }) {
   const callback = useRef(onFinished);
   useEffect(() => { callback.current = onFinished; }, [onFinished]);
   useEffect(() => {
@@ -242,6 +243,9 @@ function MountPlayback({ id, url, onFinished }: { id: string; url: string; onFin
     return () => clearTimeout(timer);
   }, [id]);
   const finish = useCallback(() => callback.current?.(id), [id]);
+  if (vap) {
+    return <VapPropPlayer source={url} loops={1} style={StyleSheet.absoluteFill} onFinished={finish} onError={finish} />;
+  }
   return <SvgaGiftAnimation url={url} playbackId={id} fillViewport onFinished={finish} onUnavailable={finish} />;
 }
 

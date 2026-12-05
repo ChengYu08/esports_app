@@ -1,3 +1,5 @@
+import { parseVapResource } from "./vap-resource";
+
 /** 客户端道具素材：接口层已将 App 端字段映射到这些通用字段。 */
 export type PropMaterial = {
   coverUrl?: string | null;
@@ -39,10 +41,12 @@ export function optimizePropImage(uri: string | undefined, options?: PropImageOp
   }
 }
 
-/** 只把 SVGA 地址交给 SVGA 播放器；其他格式回退静态素材。 */
+/** 按动画格式选择播放器，配置不完整时仍可展示封面。 */
 export function resolvePropMaterial(material?: PropMaterial | null, options?: PropMaterialOptions) {
   const originalCoverUrl = material?.coverUrl?.trim() || undefined;
   const coverUrl = optimizePropImage(originalCoverUrl, options?.imageOptimization);
   const svgaUrl = material?.animationType === "SVGA" ? material.animationUrl?.trim() || undefined : undefined;
-  return { coverUrl, svgaUrl, key: svgaUrl || originalCoverUrl };
+  const vap = material?.animationType === "VAP" ? parseVapResource(material.animationUrl) : undefined;
+  const vapUrl = vap ? JSON.stringify({ type: "VAP", vapcJsonUrl: vap.configUrl, vapcMp4Url: vap.videoUrl }) : undefined;
+  return { coverUrl, svgaUrl, ...(vapUrl ? { vapUrl } : {}), key: svgaUrl || vapUrl || originalCoverUrl };
 }

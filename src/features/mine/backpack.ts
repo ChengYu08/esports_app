@@ -64,7 +64,7 @@ export interface BackpackItem {
   coverUrl: string;
   /** 动效资源地址（SVGA 文件），无动效为 null */
   animationUrl: string | null;
-  /** 动效格式：SVGA 可播放；VAP 暂不支持播放，回落静态封面 */
+  /** 动效格式：支持 SVGA 和 VAP 动效，无动效时展示静态封面 */
   animationType: BackpackEntry["animationType"];
   /** 获取途径（发放渠道名） */
   source: string;

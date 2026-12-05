@@ -5,6 +5,7 @@ import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import type { UserBadge } from "@/types/user-badge";
 import { resolvePropMaterial } from "@/shared/prop-material";
 import { invalidatePropResource, usePropResource } from "@/shared/prop-resource-cache";
+import { VapPropPlayer } from "@/shared/ui/VapPropPlayer";
 import { RNSvgaPlayer } from "rn-newarch-svga-player";
 
 type UserBadgesProps = {
@@ -18,9 +19,10 @@ type UserBadgesProps = {
 };
 
 function BadgeImage({ badge, height, square, animated, fallback }: { badge: UserBadge; height: number; square: boolean; animated: boolean; fallback?: ReactNode }) {
-  const { coverUrl: uri, svgaUrl } = resolvePropMaterial(badge);
+  const { coverUrl: uri, svgaUrl, vapUrl } = resolvePropMaterial(badge);
   const coverSource = usePropResource(uri);
-  const animationSource = usePropResource(animated ? svgaUrl : undefined);
+  const animationUrl = vapUrl ?? svgaUrl;
+  const animationSource = usePropResource(animated ? svgaUrl : undefined) ?? vapUrl;
   const [ratio, setRatio] = useState(1);
   const [failed, setFailed] = useState(false);
   const [failedAnimation, setFailedAnimation] = useState<string | null>(null);
@@ -33,7 +35,7 @@ function BadgeImage({ badge, height, square, animated, fallback }: { badge: User
     }
   }
 
-  const showAnimation = Boolean(animated && svgaUrl && failedAnimation !== svgaUrl);
+  const showAnimation = Boolean(animated && animationUrl && failedAnimation !== animationUrl);
   const playingAnimation = showAnimation && Boolean(animationSource) && loadedAnimation === animationSource;
   const failCover = () => { if (uri) { invalidatePropResource(uri).catch(() => {}); } setFailed(true); };
   const width = square ? height : height * ratio;
@@ -43,7 +45,35 @@ function BadgeImage({ badge, height, square, animated, fallback }: { badge: User
   if (!showAnimation && uri) {
     return coverSource ? <Image source={{ uri: coverSource }} cachePolicy="memory-disk" contentFit="contain" onLoad={handleLoad} onError={failCover} style={{ width, height }} /> : null;
   }
-  return <View style={{ width, height }}>{coverSource && !failed ? <Image source={{ uri: coverSource }} cachePolicy="memory-disk" contentFit="contain" onLoad={handleLoad} onError={failCover} style={[StyleSheet.absoluteFill, playingAnimation && { opacity: 0 }]} /> : null}{showAnimation && svgaUrl && animationSource ? <RNSvgaPlayer key={svgaUrl} source={animationSource} autoPlay loops={0} onLoaded={() => setLoadedAnimation(animationSource)} onError={() => { invalidatePropResource(svgaUrl).catch(() => {}); setFailedAnimation(svgaUrl); }} style={StyleSheet.absoluteFill} /> : null}</View>;
+  return (
+    <View style={{ width, height }}>
+      {coverSource && !failed ? <Image
+        source={{ uri: coverSource }}
+        cachePolicy="memory-disk"
+        contentFit="contain"
+        onLoad={handleLoad}
+        onError={failCover}
+        style={[StyleSheet.absoluteFill, playingAnimation && { opacity: 0 }]}
+      /> : null}
+      {showAnimation && vapUrl ? <VapPropPlayer
+        source={vapUrl}
+        onLoaded={() => setLoadedAnimation(vapUrl)}
+        onError={() => setFailedAnimation(vapUrl)}
+        style={StyleSheet.absoluteFill}
+      /> : svgaUrl && animationSource ? <RNSvgaPlayer
+        key={svgaUrl}
+        source={animationSource}
+        autoPlay
+        loops={0}
+        onLoaded={() => setLoadedAnimation(animationSource)}
+        onError={() => {
+          invalidatePropResource(svgaUrl).catch(() => {});
+          setFailedAnimation(svgaUrl);
+        }}
+        style={StyleSheet.absoluteFill}
+      /> : null}
+    </View>
+  );
 }
 
 /** 展示最多四枚徽章；高度由调用方指定，宽度按图片比例自适应。 */
