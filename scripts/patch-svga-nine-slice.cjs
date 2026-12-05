@@ -119,6 +119,11 @@ if (!iosSource.includes(itemAssignmentPatched)) {
   }
   iosSource = iosSource.replaceAll(itemAssignment, itemAssignmentPatched);
 }
+const nineStart = iosSource.indexOf("// 将同一 SVGA 帧切成九块");
+const nineEnd = iosSource.indexOf("-(void) svgaPlayerDidAnimatedToFrame:", nineStart);
+if (nineStart >= 0 && nineEnd > nineStart) {
+  iosSource = iosSource.slice(0, nineStart) + methods + iosSource.slice(nineEnd);
+}
 fs.writeFileSync(iosFile, iosSource);
 patch("android/src/main/java/com/svgaplayer/RNSvgaPlayerManager.kt", [["      \"center\" -> ImageView.ScaleType.FIT_CENTER", "      \"fill\" -> ImageView.ScaleType.FIT_XY\n      \"center\" -> ImageView.ScaleType.FIT_CENTER"]]);
 patch("ios/RCTSvgaPlayer.mm", [["    } else if (align == RNSvgaPlayerAlign::Bottom) {\n        contentMode = UIViewContentModeBottom;", "    } else if (align == RNSvgaPlayerAlign::Bottom) {\n        contentMode = UIViewContentModeBottom;\n    } else if (align == RNSvgaPlayerAlign::Fill) {\n        contentMode = UIViewContentModeScaleToFill;"]]);

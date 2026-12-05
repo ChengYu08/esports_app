@@ -120,23 +120,23 @@ it("本人使用实时装备的颜色，未配置时使用默认颜色", async (
 it("本人实时装备优先，其他用户使用其资料，加载失败后回退", async () => {
   useAuthStore.getState().setSession({ accessToken: "a", user: { id: "1", chatBubble: { coverUrl: "own" } } });
   await act(async () => { renderer = create(<ChatBubbleBackground userId="1" bubble={{ coverUrl: "old" }} />); });
-  expect(renderer!.root.find((node) => String(node.type) === "Image").props.source.uri).toBe("own");
+  expect(renderer!.root.find((node) => String(node.type) === "NineSlice").props.uri).toBe("own");
   await act(async () => { renderer!.update(<ChatBubbleBackground userId="2" bubble={{ coverUrl: "other" }} />); });
-  const image = renderer!.root.find((node) => String(node.type) === "Image");
-  expect(image.props.source.uri).toBe("other");
-  await act(async () => { image.props.onError(); });
+  const image = renderer!.root.find((node) => String(node.type) === "NineSlice");
+  expect(image.props.uri).toBe("other");
+  await act(async () => { image.props.onLoadError(); });
   expect(renderer!.toJSON()).toBeNull();
   await act(async () => { renderer!.update(<ChatBubbleBackground userId="2" bubble={{ coverUrl: "new" }} />); });
-  expect(renderer!.root.find((node) => String(node.type) === "Image").props.source.uri).toBe("new");
+  expect(renderer!.root.find((node) => String(node.type) === "NineSlice").props.uri).toBe("new");
 });
 
 it("加载和失败回调携带资源地址，供私聊切换默认背景", async () => {
   const onLoaded = vi.fn();
   const onLoadError = vi.fn();
   await act(async () => { renderer = create(<ChatBubbleBackground userId="2" bubble={{ coverUrl: "other" }} onLoaded={onLoaded} onLoadError={onLoadError} />); });
-  const image = renderer!.root.find((node) => String(node.type) === "Image");
-  await act(async () => { image.props.onLoad(); });
+  const image = renderer!.root.find((node) => String(node.type) === "NineSlice");
+  await act(async () => { image.props.onLoaded(); });
   expect(onLoaded).toHaveBeenCalledWith("other");
-  await act(async () => { image.props.onError(); });
+  await act(async () => { image.props.onLoadError(); });
   expect(onLoadError).toHaveBeenCalledWith("other");
 });

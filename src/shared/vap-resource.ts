@@ -1,6 +1,26 @@
 /** 服务端 VAP 道具配置中的两个独立素材地址。 */
 export type VapResource = { configUrl: string; videoUrl: string };
 
+/** 读取顶层 MP4 box 长度；size=0 表示延伸到文件结尾。 */
+export function readMp4BoxHeader(header: Uint8Array, remaining: number) {
+  if (header.length < 8 || remaining < 8) {
+    throw new Error("MP4 结构不完整");
+  }
+  const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+  const raw = view.getUint32(0, false);
+  let size = raw === 0 ? remaining : raw;
+  if (raw === 1) {
+    if (header.length < 16) {
+      throw new Error("MP4 扩展长度不完整");
+    }
+    size = view.getUint32(8, false) * 0x100000000 + view.getUint32(12, false);
+  }
+  if (!Number.isSafeInteger(size) || size < (raw === 1 ? 16 : 8) || size > remaining) {
+    throw new Error("MP4 box 长度无效");
+  }
+  return { size, type: String.fromCharCode(...header.slice(4, 8)), extendsToEnd: raw === 0 };
+}
+
 /** 将独立配置编码为标准 MP4 vapc box，供原生播放器识别。 */
 export function createVapConfigBox(jsonBytes: Uint8Array): Uint8Array {
   const size = jsonBytes.length + 8;

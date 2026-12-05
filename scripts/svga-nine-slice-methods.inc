@@ -10,9 +10,11 @@
     UIGraphicsEndImageContext();
     if (!image.CGImage) return;
     CGFloat w = _nineContainer.bounds.size.width, h = _nineContainer.bounds.size.height;
-    CGFloat sx = MIN(1.0, w / 56.0), sy = MIN(1.0, h / 48.0);
-    CGFloat xs[] = {0, 29 * sx, w - 27 * sx, w};
-    CGFloat ys[] = {0, 25 * sy, h - 23 * sy, h};
+    CGFloat baseHeight = 48.0 / (.42 + 1.0 - .625);
+    CGFloat baseWidth = baseHeight * _currentVideoItem.videoSize.width / _currentVideoItem.videoSize.height;
+    CGFloat scale = MIN(1.0, MIN(w / (baseWidth * (.41 + 1.0 - .62)), h / 48.0));
+    CGFloat xs[] = {0, baseWidth * .41 * scale, w - baseWidth * .38 * scale, w};
+    CGFloat ys[] = {0, baseHeight * .42 * scale, h - baseHeight * .375 * scale, h};
     CGFloat px[] = {0, .41, .62, 1}, py[] = {0, .42, .625, 1};
     [CATransaction begin];
     [CATransaction setDisableActions:YES];

@@ -1,10 +1,10 @@
 import { randomUUID } from "expo-crypto";
-import { Directory, File, Paths } from "expo-file-system";
+import { Directory, File, FileMode, Paths } from "expo-file-system";
 import { useEffect, useState } from "react";
 import { createPropResourceManager } from "./prop-resource-manager";
 import { optimizePropImage, type PropImageOptimization } from "./prop-material";
 import { sha256Hex } from "./sha256";
-import { parseVapResource } from "./vap-resource";
+import { createVapConfigBox, parseVapResource, readMp4BoxHeader } from "./vap-resource";
 
 let cacheGeneration = 0;
 let checkedTemporaryFiles = false;
@@ -153,7 +153,87 @@ export async function getVapPropResource(value: string, signal?: AbortSignal) {
     await invalidatePropResource(resource.configUrl);
     throw new Error("VAP 素材配置文件无效");
   }
-  return { ...resource, config, videoUri };
+  return { ...resource, config, configUri, videoUri };
+}
+
+const assembledVapManager = createPropResourceManager({
+  async load(value, signal) {
+    const generation = cacheGeneration;
+    const { configUrl, videoUrl, videoUri, configUri } = await getVapPropResource(value, signal);
+    const configBytes = await new File(configUri).bytes();
+    const directory = cacheDirectory();
+    directory.create({ idempotent: true, intermediates: true });
+    const key = sha256Hex(JSON.stringify(["vap-assembled-v1", configUrl, videoUrl]));
+    const result = new File(directory, `${key}.mp4`);
+    if (result.exists && result.size > 0) {
+      return result.uri;
+    }
+    const temp = new File(directory, `${key}-${randomUUID()}.tmp`);
+    const tempUri = temp.uri;
+    try {
+      await new File(videoUri).copy(temp);
+      if (signal.aborted || generation !== cacheGeneration) {
+        throw new Error("VAP 组装已取消");
+      }
+      const handle = temp.open(FileMode.ReadWrite);
+      try {
+        const total = handle.size ?? 0;
+        let offset = 0;
+        let sawFtyp = false;
+        while (offset < total) {
+          handle.offset = offset;
+          const box = readMp4BoxHeader(handle.readBytes(Math.min(16, total - offset)), total - offset);
+          if (offset === 0) {
+            sawFtyp = box.type === "ftyp";
+          }
+          if (box.type === "vapc") {
+            handle.offset = offset + 4;
+            handle.writeBytes(new Uint8Array([0x66, 0x72, 0x65, 0x65]));
+          }
+          if (box.extendsToEnd) {
+            if (box.size > 0xffffffff) {
+              throw new Error("MP4 文件过大，无法组装");
+            }
+            const length = new Uint8Array(4);
+            new DataView(length.buffer).setUint32(0, box.size, false);
+            handle.offset = offset;
+            handle.writeBytes(length);
+          }
+          offset += box.size;
+        }
+        if (!sawFtyp || offset !== total) {
+          throw new Error("MP4 结构无效");
+        }
+        handle.offset = total;
+        handle.writeBytes(createVapConfigBox(configBytes));
+      } finally {
+        handle.close();
+      }
+      if (signal.aborted || generation !== cacheGeneration) {
+        throw new Error("VAP 组装已取消");
+      }
+      if (result.exists) {
+        result.delete();
+      }
+      await temp.move(result);
+      if (generation !== cacheGeneration) {
+        removeFile(result);
+        throw new Error("道具缓存已清理");
+      }
+      return result.uri;
+    } finally {
+      removeFile(new File(tempUri));
+    }
+  },
+});
+
+/** 同一组 VAP 素材只组装一次，取消一个调用方不影响其他调用方。 */
+export function getAssembledVapResource(value: string, signal?: AbortSignal) {
+  const resource = parseVapResource(value);
+  if (!resource) {
+    return Promise.reject(new Error("VAP 素材配置无效"));
+  }
+  return assembledVapManager.get(JSON.stringify({ type: "VAP", vapcJsonUrl: resource.configUrl, vapcMp4Url: resource.videoUrl }), { signal });
 }
 
 /** 播放器或图片解码失败时移除损坏资源，后续请求可重新下载。 */

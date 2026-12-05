@@ -36,10 +36,11 @@
     svga.draw(Canvas(bitmap))
 
     val density = resources.displayMetrics.density
-    val horizontalScale = minOf(1f, width / (56f * density))
-    val verticalScale = minOf(1f, height / (48f * density))
-    val xs = floatArrayOf(0f, 29f * density * horizontalScale, width - 27f * density * horizontalScale, width.toFloat())
-    val ys = floatArrayOf(0f, 25f * density * verticalScale, height - 23f * density * verticalScale, height.toFloat())
+    val baseHeight = 48f * density / (.42f + 1f - .625f)
+    val baseWidth = baseHeight * sourceWidth / sourceHeight
+    val scaleFactor = minOf(1f, width / (baseWidth * (.41f + 1f - .62f)), height / (48f * density))
+    val xs = floatArrayOf(0f, baseWidth * .41f * scaleFactor, width - baseWidth * .38f * scaleFactor, width.toFloat())
+    val ys = floatArrayOf(0f, baseHeight * .42f * scaleFactor, height - baseHeight * .375f * scaleFactor, height.toFloat())
     val sourceXs = intArrayOf(0, (sourceWidth * .41f).roundToInt(), (sourceWidth * .62f).roundToInt(), sourceWidth)
     val sourceYs = intArrayOf(0, (sourceHeight * .42f).roundToInt(), (sourceHeight * .625f).roundToInt(), sourceHeight)
     for (row in 0..2) {

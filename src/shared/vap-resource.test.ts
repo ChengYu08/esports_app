@@ -1,5 +1,12 @@
 import { expect, it } from "vitest";
-import { createVapConfigBox, parseVapResource } from "./vap-resource";
+import { createVapConfigBox, parseVapResource, readMp4BoxHeader } from "./vap-resource";
+
+it("解析标准、扩展长度及延伸到文件末尾的 MP4 box", () => {
+  expect(readMp4BoxHeader(new Uint8Array([0, 0, 0, 12, 102, 116, 121, 112]), 12)).toEqual({ size: 12, type: "ftyp", extendsToEnd: false });
+  expect(readMp4BoxHeader(new Uint8Array([0, 0, 0, 0, 109, 100, 97, 116]), 100)).toEqual({ size: 100, type: "mdat", extendsToEnd: true });
+  expect(readMp4BoxHeader(new Uint8Array([0, 0, 0, 1, 109, 111, 111, 118, 0, 0, 0, 0, 0, 0, 0, 16]), 16)).toEqual({ size: 16, type: "moov", extendsToEnd: false });
+  expect(() => readMp4BoxHeader(new Uint8Array([0, 0, 0, 30, 109, 100, 97, 116]), 10)).toThrow();
+});
 
 it("按 MP4 box 格式编码 VAP 配置", () => {
   const payload = new TextEncoder().encode('{"info":{}}');

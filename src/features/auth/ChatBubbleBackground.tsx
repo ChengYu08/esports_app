@@ -1,5 +1,4 @@
 import { useAuthStore } from "@esports/auth";
-import { Image } from "expo-image";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { RNSvgaPlayer } from "rn-newarch-svga-player";
@@ -153,11 +152,11 @@ export function ChatBubbleBackground({ userId, bubble, onLoaded, onLoadError }: 
   if (!uri || failed === uri || !cachedUri) {
     return null;
   }
-  return <Image pointerEvents="none" source={getDecodedBubbleImage(displayedUri) ?? { uri: cachedUri }} contentFit="fill" transition={BUBBLE_FADE_DURATION} onLoad={() => {
+  return <NineSliceChatBubbleBackground key={cachedUri} fill uri={cachedUri} imageRef={getDecodedBubbleImage(displayedUri)} onLoaded={() => {
     if (mounted.current) {
       onLoaded?.(uri);
     }
-  }} onError={() => {
+  }} onLoadError={() => {
     if (!mounted.current) {
       return;
     }
@@ -168,7 +167,7 @@ export function ChatBubbleBackground({ userId, bubble, onLoaded, onLoadError }: 
       setFailed(uri);
       onLoadError?.(uri);
     }
-  }} style={StyleSheet.absoluteFill} />;
+  }} />;
 }
 
 export function ChatBubbleSurface({ userId, bubble, style, children, enabled = true, insetDecoration = false }: { userId?: string | number | null; bubble?: AvatarFrame | null; style?: StyleProp<ViewStyle>; children: ReactNode | ((color?: string) => ReactNode); enabled?: boolean; insetDecoration?: boolean }) {
