@@ -106,7 +106,7 @@ public class VoiceRoomBackgroundModule: Module {
   private func updateNowPlaying(title: String, isPlaying: Bool, micEnabled: Bool) {
     var info: [String: Any] = [
       MPMediaItemPropertyTitle: micEnabled ? "\(title)（说话中）" : title,
-      MPMediaItemPropertyArtist: "盼之电竞 · 组队房",
+      MPMediaItemPropertyArtist: "盼电竞 · 组队房",
       MPMediaItemPropertyAlbumTitle: "实时语音通话",
       MPNowPlayingInfoPropertyIsLiveStream: true,
       MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,

@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "盼之电竞",
+    "name": "盼电竞",
     "slug": "esportsapp",
-    "version": "1.0.3",
+    "version": "1.0.6",
     "orientation": "portrait",
     "scheme": "esportsapp",
     "userInterfaceStyle": "light",

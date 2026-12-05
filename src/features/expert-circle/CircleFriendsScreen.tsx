@@ -1,33 +1,33 @@
-import { useAuthStore } from "@esports/auth";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { router, useIsFocused } from "expo-router";
-import { Image } from "expo-image";
-import { StatusBar } from "expo-status-bar";
-import { useMemo, useState } from "react";
-import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { fetchProfileGameDetail } from "@/features/mine/api/profile.api";
-import MessageScreen from "@/features/message/screens/MessageScreen";
 import { MessageShortcuts } from "@/features/message/components/MessageOverview";
 import { useMessageStore } from "@/features/message/message-store";
-import {
-  getSystemConversationTitle,
-  normalizeSystemConversationId,
-} from "@/features/message/system-conversations";
 import type { MessageListItemModel } from "@/features/message/message.types";
+import MessageScreen from "@/features/message/screens/MessageScreen";
+import {
+    getSystemConversationTitle,
+    normalizeSystemConversationId,
+} from "@/features/message/system-conversations";
+import { fetchProfileGameDetail } from "@/features/mine/api/profile.api";
+import { MotionFocus } from "@/shared/motion/MotionFocus";
+import { MotionListItem } from "@/shared/motion/MotionListItem";
 import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/AsyncStates";
 import { FadeInImage } from "@/shared/ui/FadeInImage";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
-import { MotionFocus } from "@/shared/motion/MotionFocus";
-import { MotionListItem } from "@/shared/motion/MotionListItem";
+import { useAuthStore } from "@esports/auth";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Image } from "expo-image";
+import { router, useIsFocused } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { useMemo, useState } from "react";
+import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { CircleTabs, ui } from "./circle-ui";
 import {
-  fetchFollowedCircles,
-  fetchFollowedExperts,
-  type CircleFriend,
+    fetchFollowedCircles,
+    fetchFollowedExperts,
+    type CircleFriend,
 } from "./circle.api";
 import { CircleCard } from "./CircleCard";
-import { CircleTabs, ui } from "./circle-ui";
 
 const TABS = [
   { key: "experts", label: "关注大神" },
@@ -237,7 +237,7 @@ export default function CircleFriendsScreen() {
       message={
         experts.hasNextPage ? "这一页还没有已认证大神" : "还没有关注的大神"
       }
-      hint="关注喜欢的大神，下次开黑更方便"
+      hint="关注喜欢的大神，下次组队更方便"
       actionLabel={experts.hasNextPage ? "继续查看" : "去发现大神"}
       onAction={
         experts.hasNextPage
@@ -267,109 +267,113 @@ export default function CircleFriendsScreen() {
       {section === "friends" ? (
         <CircleTabs compact items={TABS} value={tab} onChange={setTab} />
       ) : null}
-      <MotionFocus active={focused} transitionKey={`${section}:${tab}`} style={ui.content}>
-      {section === "messages" ? (
-        <MessageScreen embedded showShortcuts={false} />
-      ) : tab === "experts" ? (
-        <FlatList
-          key="experts"
-          data={expertItems}
-          keyExtractor={(item) => item.user.userId}
-          renderItem={({ item, index }) => (
-            <MotionListItem index={index}>
-              <FriendRow item={item} active={focused} />
-            </MotionListItem>
-          )}
-          ListEmptyComponent={expertEmpty}
-          contentContainerStyle={[
-            ui.listContent,
-            { paddingBottom: 100 + insets.bottom },
-          ]}
-          refreshControl={
-            <RefreshControl
-              tintColor="#FF315A"
-              refreshing={
-                focused && experts.isRefetching && !experts.isFetchingNextPage
-              }
-              onRefresh={experts.refetch}
-            />
-          }
-          onEndReached={() => {
-            if (experts.hasNextPage && !experts.isFetching) {
-              experts.fetchNextPage();
+      <MotionFocus
+        active={focused}
+        transitionKey={`${section}:${tab}`}
+        style={ui.content}
+      >
+        {section === "messages" ? (
+          <MessageScreen embedded showShortcuts={false} />
+        ) : tab === "experts" ? (
+          <FlatList
+            key="experts"
+            data={expertItems}
+            keyExtractor={(item) => item.user.userId}
+            renderItem={({ item, index }) => (
+              <MotionListItem index={index}>
+                <FriendRow item={item} active={focused} />
+              </MotionListItem>
+            )}
+            ListEmptyComponent={expertEmpty}
+            contentContainerStyle={[
+              ui.listContent,
+              { paddingBottom: 100 + insets.bottom },
+            ]}
+            refreshControl={
+              <RefreshControl
+                tintColor="#FF315A"
+                refreshing={
+                  focused && experts.isRefetching && !experts.isFetchingNextPage
+                }
+                onRefresh={experts.refetch}
+              />
             }
-          }}
-          onEndReachedThreshold={0.4}
-          ListFooterComponent={
-            expertItems.length ? (
-              <PaginationFooter
-                loading={experts.isFetchingNextPage}
-                hasMore={experts.hasNextPage}
-                failed={experts.isFetchNextPageError}
-                onRetry={experts.fetchNextPage}
-              />
-            ) : null
-          }
-        />
-      ) : (
-        <FlatList
-          key="circles"
-          numColumns={2}
-          data={circleItems}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item, index }) => (
-            <MotionListItem index={index} style={ui.listCell}>
-              <CircleCard club={item} active={focused} />
-            </MotionListItem>
-          )}
-          contentContainerStyle={[
-            ui.listContent,
-            { paddingBottom: 100 + insets.bottom },
-          ]}
-          ListEmptyComponent={
-            circles.isPending ? (
-              <LoadingState />
-            ) : circles.isError ? (
-              <ErrorState
-                message="关注圈子加载失败"
-                onRetry={circles.refetch}
-              />
-            ) : (
-              <EmptyState
-                message="还没有关注的圈子"
-                hint="加入喜欢的游戏圈，找到一起玩的伙伴"
-                actionLabel="去扩圈"
-                onAction={() => router.navigate("/(tabs)/discover")}
-              />
-            )
-          }
-          refreshControl={
-            <RefreshControl
-              tintColor="#FF315A"
-              refreshing={
-                focused && circles.isRefetching && !circles.isFetchingNextPage
+            onEndReached={() => {
+              if (experts.hasNextPage && !experts.isFetching) {
+                experts.fetchNextPage();
               }
-              onRefresh={circles.refetch}
-            />
-          }
-          onEndReached={() => {
-            if (circles.hasNextPage && !circles.isFetching) {
-              circles.fetchNextPage();
+            }}
+            onEndReachedThreshold={0.4}
+            ListFooterComponent={
+              expertItems.length ? (
+                <PaginationFooter
+                  loading={experts.isFetchingNextPage}
+                  hasMore={experts.hasNextPage}
+                  failed={experts.isFetchNextPageError}
+                  onRetry={experts.fetchNextPage}
+                />
+              ) : null
             }
-          }}
-          onEndReachedThreshold={0.4}
-          ListFooterComponent={
-            circleItems.length ? (
-              <PaginationFooter
-                loading={circles.isFetchingNextPage}
-                hasMore={circles.hasNextPage}
-                failed={circles.isFetchNextPageError}
-                onRetry={circles.fetchNextPage}
+          />
+        ) : (
+          <FlatList
+            key="circles"
+            numColumns={2}
+            data={circleItems}
+            keyExtractor={(item) => item.id}
+            renderItem={({ item, index }) => (
+              <MotionListItem index={index} style={ui.listCell}>
+                <CircleCard club={item} active={focused} />
+              </MotionListItem>
+            )}
+            contentContainerStyle={[
+              ui.listContent,
+              { paddingBottom: 100 + insets.bottom },
+            ]}
+            ListEmptyComponent={
+              circles.isPending ? (
+                <LoadingState />
+              ) : circles.isError ? (
+                <ErrorState
+                  message="关注圈子加载失败"
+                  onRetry={circles.refetch}
+                />
+              ) : (
+                <EmptyState
+                  message="还没有关注的圈子"
+                  hint="加入喜欢的游戏圈，找到一起玩的伙伴"
+                  actionLabel="去扩圈"
+                  onAction={() => router.navigate("/(tabs)/discover")}
+                />
+              )
+            }
+            refreshControl={
+              <RefreshControl
+                tintColor="#FF315A"
+                refreshing={
+                  focused && circles.isRefetching && !circles.isFetchingNextPage
+                }
+                onRefresh={circles.refetch}
               />
-            ) : null
-          }
-        />
-      )}
+            }
+            onEndReached={() => {
+              if (circles.hasNextPage && !circles.isFetching) {
+                circles.fetchNextPage();
+              }
+            }}
+            onEndReachedThreshold={0.4}
+            ListFooterComponent={
+              circleItems.length ? (
+                <PaginationFooter
+                  loading={circles.isFetchingNextPage}
+                  hasMore={circles.hasNextPage}
+                  failed={circles.isFetchNextPageError}
+                  onRetry={circles.fetchNextPage}
+                />
+              ) : null
+            }
+          />
+        )}
       </MotionFocus>
     </View>
   );

@@ -1,13 +1,14 @@
 import { SHA256 } from "crypto-js";
 import { File } from "expo-file-system";
 
+import { env } from "@/core/config/env";
+import { requestApiV4 } from "@/core/network/api-v4-proxy";
 import type { VodUploadSign } from "@/features/circle/circle-publish.api";
 import {
   buildVolcAuthorization,
   canonicalQuery,
   crc32Hex,
   formatVolcXDate,
-  VOD_API_HOST,
 } from "@/features/circle/vod-sign";
 
 /**
@@ -134,17 +135,40 @@ async function volcApiRequest({
   let lastError: Error | null = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const headers = volcApiHeaders({ sign, params, method, body: bodyText });
-    const response = await fetch(`${VOD_API_HOST}/?${canonicalQuery(params)}`, {
-      method,
+    const response = await requestApiV4({
+      service: "oss_base",
+      path: `/?${canonicalQuery(params)}`,
+      preserveQueryEncoding: true,
+      verb: method,
       headers,
-      ...(bodyText !== undefined ? { body: bodyText } : {}),
+      body: bodyText,
+      meta: { platform: env.ssoClientAppId },
     });
-    const payload = await response.json().catch(() => null);
+    const gatewayBody =
+      response.data && typeof response.data === "object"
+        ? (response.data as { data?: unknown })
+        : {};
+    const payload = (gatewayBody.data ?? response.data) as
+      | {
+          ResponseMetadata?: {
+            Error?: { Message?: string; CodeN?: number };
+            RequestId?: string;
+          };
+          Result?: { Data?: Record<string, unknown> } | Record<string, unknown>;
+          message?: string;
+        }
+      | null;
     const meta = payload?.ResponseMetadata;
-    if (response.ok && !meta?.Error) {
-      return (payload?.Result?.Data ?? payload?.Result ?? {}) as Record<string, unknown>;
+    if (response.status >= 200 && response.status < 300 && !meta?.Error) {
+      const result = payload?.Result;
+      if (result && "Data" in result) {
+        return (result.Data ?? {}) as Record<string, unknown>;
+      }
+      return (result ?? {}) as Record<string, unknown>;
     }
-    lastError = new Error(meta?.Error?.Message || "请求失败");
+    lastError = new Error(
+      meta?.Error?.Message || payload?.message || "请求失败",
+    );
     if (meta?.Error?.CodeN === 100006) {
       const serverMs = parseRequestIdServerMs(meta.RequestId);
       if (serverMs !== null) {

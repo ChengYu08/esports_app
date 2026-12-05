@@ -1,4 +1,4 @@
-# 盼之电竞上架合规审计报告
+# 盼电竞上架合规审计报告
 
 审计日期：2026-11-26  
 审计范围：iOS App Store、Google Play、Expo/React Native 发布配置、UGC、内购、账号与隐私  

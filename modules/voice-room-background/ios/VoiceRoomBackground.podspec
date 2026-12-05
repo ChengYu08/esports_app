@@ -3,8 +3,8 @@ Pod::Spec.new do |s|
   s.version        = '1.0.0'
   s.summary        = 'iOS background audio session and Now Playing for voice room'
   s.description    = 'Activates AVAudioSession and publishes MPNowPlayingInfo so the voice room keeps playing in background and shows on the Lock Screen / Control Center.'
-  s.author         = '盼之电竞'
-  s.homepage       = 'https://www.luanfengxuan.cn'
+  s.author         = '盼电竞'
+  s.homepage       = 'https://web.sccdlh.cn/'
   s.platforms      = {
     :ios => '15.1'
   }

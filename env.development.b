@@ -1,9 +1,9 @@
 # iOS / Android 测试环境按平台使用各自正式域名。
-EXPO_PUBLIC_API_BASE_URL_IOS=https://djapi.jiaolongge.cn
-EXPO_PUBLIC_SSO_BASE_URL_IOS=https://auth.jiaolongge.cn
-EXPO_PUBLIC_API_BASE_URL_ANDROID=https://djapi.jiaolongge.cn/api/dj-service
-EXPO_PUBLIC_SSO_BASE_URL_ANDROID=https://auth.jiaolongge.cn
-EXPO_PUBLIC_PROTOCOL_BASE_URL=https://dj.jiaolongge.cn
+EXPO_PUBLIC_API_BASE_URL_IOS=https://gw.sccdlh.cn
+EXPO_PUBLIC_SSO_BASE_URL_IOS=https://login.sccdlh.cn
+EXPO_PUBLIC_API_BASE_URL_ANDROID=https://gw.sccdlh.cn/api/dj-service
+EXPO_PUBLIC_SSO_BASE_URL_ANDROID=https://login.sccdlh.cn
+EXPO_PUBLIC_PROTOCOL_BASE_URL=https://gw.sccdlh.cn
 EXPO_PUBLIC_ENVIRONMENT=development
 # App ID 根据设备自动选择 dianjing-ios / dianjing-android。
 # 填写 Base64(client_id:原始 client_secret)，不能只编码 secret；SDK 原样拼接 Basic 头。

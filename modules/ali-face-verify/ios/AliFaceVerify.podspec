@@ -4,7 +4,7 @@ Pod::Spec.new do |s|
   s.summary = '阿里云实人认证 Expo 模块'
   s.description = '阿里云金融级实人认证 iOS 接入'
   s.homepage = 'https://www.aliyun.com/'
-  s.author = '盼之电竞'
+  s.author = '盼电竞'
   s.license = { :type => 'Commercial' }
   s.source = { :git => '' }
   s.platforms = { :ios => '16.4' }

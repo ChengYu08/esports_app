@@ -1,5 +1,3 @@
-import axios, { isAxiosError } from "axios";
-
 import {
   createForgetPasswordRequest,
   createPasswordLoginRequest,
@@ -18,7 +16,6 @@ import { QuickLoginCancelledError, SsoError } from "./types";
 export class SsoClient {
   private readonly config: SsoClientConfig;
   private readonly referer: string;
-  private readonly axiosInstance: ReturnType<typeof axios.create>;
   /** 服务器时间偏移（毫秒），模块级缓存；签名要求 PZTimestamp 接近服务端时间，安卓设备时钟不准会被签名校验拒绝 */
   private timeDiffMs: number | null = null;
   private timeDiffPromise: Promise<void> | null = null;
@@ -26,23 +23,18 @@ export class SsoClient {
   constructor(config: SsoClientConfig) {
     this.config = {
       ...config,
-      baseUrl: config.baseUrl.replace(/\/$/, ""),
       sourceType:
         config.sourceType ??
         (config.os === "iOS" ? "dianjing-ios" : "dianjing-android"),
     };
     const defaultReferer =
       this.config.os === "iOS"
-        ? "https://djpc.jiaolongge.cn"
-        : "https://dj.jiaolongge.cn";
+        ? "https://gw.sccdlh.cn"
+        : "https://gw.sccdlh.cn";
     // 后端风控白名单要求 Android 的 Referer 带尾斜杠，iOS 不带
     this.referer =
       this.config.referer ??
       (this.config.os === "iOS" ? defaultReferer : `${defaultReferer}/`);
-    this.axiosInstance = axios.create({
-      baseURL: this.config.baseUrl,
-      timeout: this.config.timeoutMs ?? 15_000,
-    });
   }
 
   /** 与服务器时间对齐：只同步一次并缓存偏移，失败时回退本地时间（对齐 PC apiClient 的 getTimestamp） */
@@ -63,12 +55,23 @@ export class SsoClient {
           Math.min(this.config.timeoutMs ?? 5_000, 5_000),
         );
       });
-      const response = fetch(`${this.config.baseUrl}/api/server/time`, {
-        signal: controller.signal,
-      }).then((res) => res.json());
+      const timeoutMs = Math.min(this.config.timeoutMs ?? 5_000, 5_000);
+      const response = this.config
+        .requestTransport({
+          path: "/api/server/time",
+          method: "GET",
+          headers: {},
+          meta: { platform: this.config.sourceType },
+          signal: controller.signal,
+          timeoutMs,
+        })
+        .then((result) => result.data);
       this.timeDiffPromise = Promise.race([response, deadline])
         .then((data) => {
-          const serverTime = data?.data;
+          const serverTime =
+            typeof data === "object" && data !== null && "data" in data
+              ? data.data
+              : undefined;
           this.timeDiffMs =
             typeof serverTime === "number" ? serverTime - Date.now() : 0;
         })
@@ -146,26 +149,17 @@ export class SsoClient {
 
       let status = 0;
       let rawBody: unknown;
-      try {
-        const response = await this.axiosInstance.request<string>({
-          url: requestUrl,
-          method,
-          headers,
-          signal: controller.signal,
-          data: method === "GET" ? undefined : JSON.stringify(data),
-          responseType: "text",
-          transformResponse: [(res) => res],
-        });
-        status = response.status;
-        rawBody = response.data;
-      } catch (error) {
-        if (isAxiosError(error) && error.response) {
-          status = error.response.status;
-          rawBody = error.response.data;
-        } else {
-          throw error;
-        }
-      }
+      const response = await this.config.requestTransport({
+        path: requestUrl,
+        method,
+        headers,
+        data: method === "GET" ? undefined : data,
+        meta: { platform: this.config.sourceType },
+        signal: controller.signal,
+        timeoutMs: this.config.timeoutMs ?? 15_000,
+      });
+      status = response.status;
+      rawBody = response.data;
 
       const body = parseBody(rawBody);
       log({

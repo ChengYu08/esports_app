@@ -4,15 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-盼之电竞 (Esports App) — Expo/React Native mobile application with integrated IM (RongCloud), authentication via workspace SSO SDK, and feature-based architecture.
+盼电竞 (Esports App) — Expo/React Native mobile application with integrated IM (RongCloud), authentication via workspace SSO SDK, and feature-based architecture.
 
 This is the mobile client in a multi-repo workspace:
 
-- PC: `/Users/yucheng/Desktop/盼之电竞/pzdj-pc`
-- Admin: `/Users/yucheng/Desktop/盼之电竞/pzdj-admin`
-- Mobile: `/Users/yucheng/Desktop/盼之电竞/esports_app` (this repo)
-- Backend: `/Users/yucheng/Desktop/盼之电竞/pzdj-service`
-- Task Service: `/Users/yucheng/Desktop/盼之电竞/pzdj-task-service`
+- PC: `/Users/yucheng/Desktop/盼电竞/pzdj-pc`
+- Admin: `/Users/yucheng/Desktop/盼电竞/pzdj-admin`
+- Mobile: `/Users/yucheng/Desktop/盼电竞/esports_app` (this repo)
+- Backend: `/Users/yucheng/Desktop/盼电竞/pzdj-service`
+- Task Service: `/Users/yucheng/Desktop/盼电竞/pzdj-task-service`
 
 ## Commands
 

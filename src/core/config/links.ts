@@ -19,13 +19,13 @@ const protocolBaseUrl = Platform.select({
 });
 
 export const APP_LINKS = {
-  userAgreement: `${protocolBaseUrl}/protocol/protocol.html?code=${protocolCode("user_server")}`,
-  privacyPolicy: `${protocolBaseUrl}/protocol/protocol.html?code=${protocolCode("user_privacy")}`,
-  // 盼之电竞购买须知（钻石充值页，安卓充值页 rechargeAgreement 同 code）
-  purchaseNotice: `${protocolBaseUrl}/protocol/protocol.html?code=${protocolCode("user_recharge")}`,
-  rechargeAgreement: `${protocolBaseUrl}/protocol/protocol.html?code=${protocolCode("user_recharge")}`,
+  userAgreement: `${protocolBaseUrl}/pages/${protocolCode("user_server")}`,
+  privacyPolicy: `${protocolBaseUrl}/pages/${protocolCode("user_privacy")}`,
+  // 盼电竞购买须知（钻石充值页，安卓充值页 rechargeAgreement 同 code）
+  purchaseNotice: `${protocolBaseUrl}/pages/${protocolCode("user_recharge")}`,
+  rechargeAgreement: `${protocolBaseUrl}/pages/${protocolCode("user_recharge")}`,
   // 注销协议（注销流程页《注销协议》入口）
-  accountCancellation: `${protocolBaseUrl}/protocol/protocol.html?code=${protocolCode("user_cancellation")}`,
-  // 盼之电竞社区公约（发视频页协议勾选链接）
-  communityAgreement: `${protocolBaseUrl}/protocol/protocol.html?code=${protocolCode("community_agreement")}`,
+  accountCancellation: `${protocolBaseUrl}/pages/${protocolCode("user_cancellation")}`,
+  // 盼电竞社区公约（发视频页协议勾选链接）
+  communityAgreement: `${protocolBaseUrl}/pages/${protocolCode("community_agreement")}`,
 } as const;

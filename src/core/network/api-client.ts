@@ -1,8 +1,6 @@
-import { isAxiosError, isCancel, type Method } from "axios";
-
+import { env } from "@/core/config/env";
 import { logger } from "@/core/logging/logger";
-
-import { apiAxios } from "./axios-instance";
+import { ApiV4ProxyError, requestApiV4 } from "./api-v4-proxy";
 
 export class ApiError extends Error {
   constructor(
@@ -161,17 +159,38 @@ export async function apiClient<T>(
   const startedAt = Date.now();
 
   try {
-    const response = await apiAxios.request<T>({
-      url: path,
-      method: (method as Method | undefined) ?? "GET",
-      data: body === undefined ? undefined : JSON.stringify(body),
-      headers: {
-        ...(token ? { token } : {}),
-        ...(options.headers as Record<string, string> | undefined),
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Referer: env.referer,
+      PZPlatform: env.ssoClientAppId,
+    };
+    if (token) {
+      headers.token = token;
+    }
+    if (typeof Headers !== "undefined" && options.headers instanceof Headers) {
+      options.headers.forEach((value, name) => {
+        headers[name] = value;
+      });
+    } else if (Array.isArray(options.headers)) {
+      for (const [name, value] of options.headers) {
+        headers[name] = value;
+      }
+    } else if (options.headers) {
+      Object.assign(headers, options.headers);
+    }
+
+    const response = await requestApiV4(
+      {
+        service: "api_base",
+        path,
+        verb: method ?? "GET",
+        headers,
+        body,
+        meta: { platform: env.ssoClientAppId },
       },
-      timeout: timeoutMs,
-      signal: options.signal ?? undefined,
-    });
+      { timeoutMs, signal: options.signal ?? undefined },
+    );
     const responseMeta = readErrorPayload(response.data);
     logger.debug("api.request", {
       path,
@@ -189,27 +208,14 @@ export async function apiClient<T>(
       skipAuthSideEffects,
     );
   } catch (error) {
-    // React Query 取消请求时原样抛出，不当作网络失败。
-    if (isCancel(error)) throw error;
+    // 请求取消时保留原始异常，让 React Query 按取消处理。
+    if (options.signal?.aborted) throw error;
     if (error instanceof ApiError) throw error;
-
-    if (isAxiosError(error) && error.response) {
-      const responseMeta = readErrorPayload(error.response.data);
-      logger.debug("api.request", {
-        path,
-        status: error.response.status,
-        durationMs: Date.now() - startedAt,
-        code: responseMeta?.code,
-        requestId: responseMeta?.requestId,
-      });
-      return await processResponse<T>(
-        path,
-        error.response.status,
-        error.response.data,
-        token,
-        suppressRealNameRedirect,
-        skipAuthSideEffects,
-      );
+    if (error instanceof ApiV4ProxyError) {
+      if (error.status > 0) {
+        throw new ApiError(error.message, error.status, error.code);
+      }
+      throw new ApiError(error.message, 0, error.code);
     }
 
     logger.warn("api.network_error", {

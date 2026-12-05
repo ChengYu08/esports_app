@@ -1,4 +1,5 @@
 import { env } from "@/core/config/env";
+import { ssoApiV4Transport } from "@/core/network/api-v4-proxy";
 import { createAuthSsoAdapter, ForgotPasswordScreen } from "@esports/auth";
 import { SsoClient } from "@esports/sso-sdk";
 import { router, Stack, useLocalSearchParams } from "expo-router";
@@ -17,13 +18,13 @@ export default function ForgotPasswordRoute() {
     () =>
       env.ssoClientSecret
         ? new SsoClient({
-            baseUrl: env.ssoBaseUrl,
             clientAppId: env.ssoClientAppId,
             clientSecret: env.ssoClientSecret,
             os: Platform.OS === "ios" ? "iOS" : "Android",
             sourceType:
               Platform.OS === "ios" ? "dianjing-ios" : "dianjing-android",
             referer: env.referer,
+            requestTransport: ssoApiV4Transport,
           })
         : null,
     [],

@@ -1,9 +1,15 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { uploadVideoToVod } from "@/features/circle/vod-upload";
 import type { VodUploadSign } from "@/features/circle/circle-publish.api";
 import { crc32Hex } from "@/features/circle/vod-sign";
 
+const { requestApiV4 } = vi.hoisted(() => ({ requestApiV4: vi.fn() }));
+
+vi.mock("@/core/network/api-v4-proxy", () => ({ requestApiV4 }));
+vi.mock("@/core/config/env", () => ({
+  env: { ssoClientAppId: "dianjing-android" },
+}));
 vi.mock("expo-file-system", () => ({
   File: class {
     async bytes() {
@@ -26,19 +32,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("uploadVideoToVod", () => {
-  it("大视频分片合并带正文类型，Android 网络层可以发送完整上传请求", async () => {
-    const requests: { url: string; headers: Record<string, string>; body: unknown }[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => ({
-      ok: true,
-      json: async () => new URL(url).searchParams.get("Action") === "ApplyUploadInfo"
-        ? { Result: { Data: { UploadAddress: {
+beforeEach(() => {
+  requestApiV4.mockReset().mockImplementation(async (request) => {
+    const params = new URLSearchParams(request.path.split("?")[1] ?? "");
+    const result = params.get("Action") === "ApplyUploadInfo"
+      ? { UploadAddress: {
           StoreInfos: [{ Auth: "tos-auth", StoreUri: "object-key" }],
           UploadHosts: ["upload.example.com"],
           SessionKey: "session-key",
-        } } } }
-        : { Result: { Data: { Vid: "large-video-id" } } },
-    })));
+        } }
+      : { Vid: request.body ? "video-id" : "large-video-id" };
+    return { status: 200, data: { data: { Result: { Data: result } } } };
+  });
+});
+
+describe("uploadVideoToVod", () => {
+  it("大视频分片合并带正文类型，Android 网络层可以发送完整上传请求", async () => {
+    const requests: { url: string; headers: Record<string, string>; body: unknown }[] = [];
 
     class AndroidUploadXhr {
       status = 200;
@@ -70,9 +80,15 @@ describe("uploadVideoToVod", () => {
     const onProgress = vi.fn();
     await expect(uploadVideoToVod({
       uri: "file:///large-video.mp4", fileSize: 10 * 1024 * 1024 + 3, sign, onProgress,
-    })).resolves.toBe("large-video-id");
+    })).resolves.toBe("video-id");
 
     expect(requests).toHaveLength(5);
+    expect(requestApiV4).toHaveBeenCalledTimes(2);
+    expect(requestApiV4.mock.calls[0][0]).toMatchObject({
+      service: "oss_base",
+      verb: "GET",
+      preserveQueryEncoding: true,
+    });
     expect(requests[0].body).toBeUndefined();
     const parts = requests.slice(1, 4);
     for (const [index, part] of parts.entries()) {
@@ -87,32 +103,6 @@ describe("uploadVideoToVod", () => {
   });
 
   it("按 VOD 接口契约完成小视频直传", async () => {
-    const calls: { url: string; method: string; body?: string; headers?: HeadersInit }[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
-      const parsed = new URL(url);
-      calls.push({
-        url,
-        method: init.method ?? "GET",
-        body: init.body as string | undefined,
-        headers: init.headers,
-      });
-      if (parsed.searchParams.get("Action") === "ApplyUploadInfo") {
-        return {
-          ok: true,
-          json: async () => ({
-            Result: { Data: { UploadAddress: {
-              StoreInfos: [{ Auth: "tos-auth", StoreUri: "object-key" }],
-              UploadHosts: ["upload.example.com"],
-              SessionKey: "session-key",
-            } } },
-          }),
-        };
-      }
-      return {
-        ok: true,
-        json: async () => ({ Result: { Data: { Vid: "video-id" } } }),
-      };
-    }));
 
     class UploadXhr {
       status = 200;
@@ -141,17 +131,18 @@ describe("uploadVideoToVod", () => {
     const vid = await uploadVideoToVod({ uri: "file:///video.mp4", fileSize: 3, sign });
 
     expect(vid).toBe("video-id");
-    const apply = new URL(calls[0].url);
-    expect(calls[0].method).toBe("GET");
-    expect(apply.searchParams.get("FileType")).toBe("video");
-    expect(apply.searchParams.get("FileName")).toBe("server-key.mp4");
-    const commit = new URL(calls[1].url);
-    expect(calls[1].method).toBe("POST");
-    expect(commit.searchParams.get("SessionKey")).toBeNull();
-    expect((calls[1].headers as Record<string, string>)["Content-Type"]).toBe(
+    const calls = requestApiV4.mock.calls.map(([request]) => request);
+    const apply = new URLSearchParams(calls[0].path.split("?")[1] ?? "");
+    expect(calls[0].verb).toBe("GET");
+    expect(apply.get("FileType")).toBe("video");
+    expect(apply.get("FileName")).toBe("server-key.mp4");
+    const commit = new URLSearchParams(calls[1].path.split("?")[1] ?? "");
+    expect(calls[1].verb).toBe("POST");
+    expect(commit.get("SessionKey")).toBeNull();
+    expect(calls[1].headers["Content-Type"]).toBe(
       "application/x-www-form-urlencoded",
     );
-    const body = new URLSearchParams(calls[1].body);
+    const body = new URLSearchParams(calls[1].body as string);
     expect(body.get("SessionKey")).toBe("session-key");
     expect(JSON.parse(body.get("Functions") ?? "[]")).toEqual([
       { Name: "StartWorkflow", Input: { TemplateId: "workflow" } },

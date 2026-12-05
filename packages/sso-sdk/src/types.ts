@@ -1,5 +1,3 @@
-import type { AxiosAdapter } from "axios";
-
 export type HttpMethod = "GET" | "POST" | "PUT" | "DELETE";
 
 export type SsoToken = {
@@ -13,6 +11,16 @@ export type SsoToken = {
 
 export type SsoSourceType = "dianjing-ios" | "dianjing-android";
 
+export type SsoRequestTransport = (request: {
+  path: string;
+  method: HttpMethod;
+  headers: Record<string, string>;
+  data?: unknown;
+  meta?: Record<string, unknown>;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}) => Promise<{ status: number; data: unknown }>;
+
 export type SsoRequestLog = {
   method: HttpMethod;
   path: string;
@@ -23,7 +31,6 @@ export type SsoRequestLog = {
 };
 
 export type SsoClientConfig = {
-  baseUrl: string;
   clientAppId: string;
   /** Base64(client_id:raw client_secret), without the Basic prefix. */
   clientSecret: string;
@@ -35,8 +42,8 @@ export type SsoClientConfig = {
   referer?: string;
   /** Optional diagnostic hook. It never receives request bodies or credentials. */
   onRequestLog?: (log: SsoRequestLog) => void;
-  /** Optional Axios transport override for host apps and deterministic callers. */
-  adapter?: AxiosAdapter;
+  /** 通过宿主网络层发送请求；移动端用它将 SSO 转发至 API v4。 */
+  requestTransport: SsoRequestTransport;
   timeoutMs?: number;
 };
 

@@ -1,20 +1,20 @@
+import { MotionFocus } from "@/shared/motion/MotionFocus";
+import { MotionListItem } from "@/shared/motion/MotionListItem";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { showToast } from "@/shared/ui/app-toast";
+import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/AsyncStates";
+import { ScreenHeader } from "@/shared/ui/ScreenHeader";
+import {
+    ChevronRight20Regular,
+    Mic24Regular,
+} from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  Mic24Regular,
-  ChevronRight20Regular,
-} from "@fluentui/react-native-icons";
-import { ScreenHeader } from "@/shared/ui/ScreenHeader";
-import { EmptyState, ErrorState, LoadingState } from "@/shared/ui/AsyncStates";
 import { fetchCircleChannel, fetchCircleRoomStats } from "./circle.api";
 import { CircleFollowButton } from "./CircleFollowButton";
-import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
-import { showToast } from "@/shared/ui/app-toast";
-import { MotionFocus } from "@/shared/motion/MotionFocus";
-import { MotionListItem } from "@/shared/motion/MotionListItem";
 
 /** 原生频道语音在当前 iOS 基线尚未开放；目录展示与圈内大神入口使用真实数据。 */
 export default function CircleLobbyScreen() {
@@ -43,7 +43,10 @@ export default function CircleLobbyScreen() {
   const viewExperts = () =>
     router.push({ pathname: "/club/[id]", params: { id: clubId } });
   return (
-    <MotionFocus active={focused} style={[styles.screen, { paddingTop: insets.top }]}>
+    <MotionFocus
+      active={focused}
+      style={[styles.screen, { paddingTop: insets.top }]}
+    >
       <StatusBar style="dark" />
       <ScreenHeader title="互动大厅" onBack={() => router.back()} />
       <View style={styles.hero}>
@@ -51,7 +54,7 @@ export default function CircleLobbyScreen() {
           <Text style={styles.name}>
             {name || directory.data?.channelName || "游戏圈"}
           </Text>
-          <Text style={styles.subtitle}>同一份热爱，找到一起开黑的人</Text>
+          <Text style={styles.subtitle}>同一份热爱，找到一起组队的人</Text>
         </View>
         <CircleFollowButton clubId={clubId} />
       </View>
@@ -109,31 +112,31 @@ export default function CircleLobbyScreen() {
             );
             return (
               <MotionListItem index={index}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${item.nodeName}，查看房间说明`}
-                onPress={() =>
-                  showToast(
-                    "当前 iOS 版本暂未开放频道语音，请前往 PC 端加入该房间",
-                  )
-                }
-                style={styles.room}
-              >
-                <View style={styles.mic}>
-                  <Mic24Regular color="#27B79E" width={25} height={25} />
-                </View>
-                <View style={styles.roomCopy}>
-                  <Text style={styles.roomName}>
-                    {item.nodeName || item.room?.roomName || "互动房间"}
-                  </Text>
-                  <Text style={styles.roomMeta}>
-                    {group?.nodeName || "游戏互动"}
-                    {count != null ? ` · ${count}人在线` : ""}
-                    {item.room?.accessType === "PASSWORD" ? " · 密码房" : ""}
-                  </Text>
-                </View>
-                <Text style={styles.roomHint}>PC端进入</Text>
-              </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.nodeName}，查看房间说明`}
+                  onPress={() =>
+                    showToast(
+                      "当前 iOS 版本暂未开放频道语音，请前往 PC 端加入该房间",
+                    )
+                  }
+                  style={styles.room}
+                >
+                  <View style={styles.mic}>
+                    <Mic24Regular color="#27B79E" width={25} height={25} />
+                  </View>
+                  <View style={styles.roomCopy}>
+                    <Text style={styles.roomName}>
+                      {item.nodeName || item.room?.roomName || "互动房间"}
+                    </Text>
+                    <Text style={styles.roomMeta}>
+                      {group?.nodeName || "游戏互动"}
+                      {count != null ? ` · ${count}人在线` : ""}
+                      {item.room?.accessType === "PASSWORD" ? " · 密码房" : ""}
+                    </Text>
+                  </View>
+                  <Text style={styles.roomHint}>PC端进入</Text>
+                </Pressable>
               </MotionListItem>
             );
           }}

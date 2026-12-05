@@ -1,4 +1,5 @@
 import { env } from "@/core/config/env";
+import { ssoApiV4Transport } from "@/core/network/api-v4-proxy";
 import { APP_LINKS } from "@/core/config/links";
 import {
   CancellationCoolingDialog,
@@ -65,13 +66,13 @@ export default function LoginRoute() {
     () =>
       env.ssoClientSecret
         ? new SsoClient({
-            baseUrl: env.ssoBaseUrl,
             clientAppId: env.ssoClientAppId,
             clientSecret: env.ssoClientSecret,
             os: Platform.OS === "ios" ? "iOS" : "Android",
             sourceType:
               Platform.OS === "ios" ? "dianjing-ios" : "dianjing-android",
             referer: env.referer,
+            requestTransport: ssoApiV4Transport,
             onRequestLog: (log) => console.log("[SSO]", JSON.stringify(log)),
           })
         : null,

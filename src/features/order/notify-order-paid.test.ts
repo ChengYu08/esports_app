@@ -55,7 +55,7 @@ describe("不试音派单支付后的组队房", () => {
     expect(mocks.send).toHaveBeenCalledTimes(2);
     expect(mocks.send).toHaveBeenCalledWith(
       "11",
-      "https://djpc.jiaolongge.cn/chat?type=chat-room&id=123&v=2",
+      "https://gw.sccdlh.cn/chat?type=chat-room&id=123&v=2",
     );
     expect(mocks.navigate).toHaveBeenCalledWith({ id: "123", v: "2" });
     expect(mocks.dismissTo).not.toHaveBeenCalled();

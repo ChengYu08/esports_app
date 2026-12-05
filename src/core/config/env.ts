@@ -3,8 +3,11 @@ import { z } from "zod";
 import { platformValues } from "./platform-values";
 
 const envSchema = z.object({
-  apiBaseUrl: z.string().url().default("https://djapi.jiaolongge.cn"),
-  ssoBaseUrl: z.string().url().default("https://auth.jiaolongge.cn"),
+  apiBaseUrl: z.string().url().default("https://gw.sccdlh.cn"),
+  apiV4ProxyBaseUrl: z.string().default(""),
+  apiV4ProxyKeyId: z.string().default(""),
+  apiV4ProxyKeySecret: z.string().default(""),
+  ssoBaseUrl: z.string().url().default("https://login.sccdlh.cn"),
   protocolBaseUrlIos: z.string().url(),
   protocolBaseUrlAndroid: z.string().url(),
   referer: z.string().url(),
@@ -30,7 +33,7 @@ const protocolBaseUrl =
   (isIos
     ? platformValues.EXPO_PUBLIC_PROTOCOL_BASE_URL_IOS
     : platformValues.EXPO_PUBLIC_PROTOCOL_BASE_URL_ANDROID) ??
-  "https://djoss.jiaolongge.cn/dj-oss-upload";
+  "https://oss.sccdlh.cn/dj-oss-upload";
 const refererBase = protocolBaseUrl;
 const referer = isIos ? refererBase : `${refererBase}/`;
 
@@ -38,6 +41,9 @@ export const env = envSchema.parse({
   apiBaseUrl: isIos
     ? platformValues.EXPO_PUBLIC_API_BASE_URL_IOS
     : platformValues.EXPO_PUBLIC_API_BASE_URL_ANDROID,
+  apiV4ProxyBaseUrl: platformValues.EXPO_PUBLIC_API_V4_PROXY_BASE_URL,
+  apiV4ProxyKeyId: platformValues.EXPO_PUBLIC_API_V4_PROXY_KEY_ID,
+  apiV4ProxyKeySecret: platformValues.EXPO_PUBLIC_API_V4_PROXY_KEY_SECRET,
   ssoBaseUrl: isIos
     ? platformValues.EXPO_PUBLIC_SSO_BASE_URL_IOS
     : platformValues.EXPO_PUBLIC_SSO_BASE_URL_ANDROID,

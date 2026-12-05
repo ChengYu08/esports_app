@@ -3,10 +3,10 @@ import UIKit
 enum CarrierAuthConfiguration {
   static let logTag = "[DEBUG-QUICK-LOGIN]"
   static let timeout: TimeInterval = 8
-  private static let protocolBaseURL = "https://djoss.jiaolongge.cn/dj-oss-upload"
+  private static let protocolBaseURL = "https://qq.sccdlh.cn"
   // iOS 协议编码与 RN 侧按平台追加后缀的规则一致。
-  static let userAgreementURL = "\(protocolBaseURL)/protocol/protocol.html?code=user_server_ios"
-  static let privacyPolicyURL = "\(protocolBaseURL)/protocol/protocol.html?code=user_privacy_ios"
+  static let userAgreementURL = "\(protocolBaseURL)/pages/user_server_ios"
+  static let privacyPolicyURL = "\(protocolBaseURL)/pages/user_privacy_ios"
 }
 
 // 授权页、协议区和弹窗共用原设计色板。

@@ -1,7 +1,12 @@
 import {
-  useHomeClubs,
-  useHomeGames,
+    useHomeClubs,
+    useHomeGames,
 } from "@/features/home/hooks/use-home-data";
+import { MotionFocus } from "@/shared/motion/MotionFocus";
+import { MotionListItem } from "@/shared/motion/MotionListItem";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
+import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { useAuthStore } from "@esports/auth";
 import { Add24Regular } from "@fluentui/react-native-icons";
 import { router, useIsFocused } from "expo-router";
@@ -9,14 +14,9 @@ import { StatusBar } from "expo-status-bar";
 import { useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
-import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
-import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { CircleGameFilter, CircleHeader, ui } from "./circle-ui";
 import { CircleCard } from "./CircleCard";
 import { ShakingPanda } from "./ShakingPanda";
-import { MotionFocus } from "@/shared/motion/MotionFocus";
-import { MotionListItem } from "@/shared/motion/MotionListItem";
 
 export default function ExpandCirclesScreen() {
   const focused = useIsFocused();
@@ -29,9 +29,17 @@ export default function ExpandCirclesScreen() {
     router.push(auth.accessToken && auth.user ? "/club-apply" : "/login");
   };
   return (
-    <MotionFocus active={focused} transitionKey={gameId} style={[ui.screen, { paddingTop: insets.top }]}>
+    <MotionFocus
+      active={focused}
+      transitionKey={gameId}
+      style={[ui.screen, { paddingTop: insets.top }]}
+    >
       {focused ? <StatusBar style="dark" /> : null}
-      <CircleHeader title="扩圈" searchType="club" backgroundColor={ui.screen.backgroundColor} />
+      <CircleHeader
+        title="扩圈"
+        searchType="club"
+        backgroundColor={ui.screen.backgroundColor}
+      />
       <FlatList
         numColumns={2}
         data={clubs.data?.pages.flatMap((page) => page.items) ?? []}
@@ -55,7 +63,7 @@ export default function ExpandCirclesScreen() {
             >
               <View style={styles.createCopy}>
                 <Text style={styles.createTitle}>创建认证游戏圈</Text>
-                <Text style={styles.createHint}>集结圈内大神，一起开黑</Text>
+                <Text style={styles.createHint}>集结圈内大神，一起组队</Text>
               </View>
               <ShakingPanda active={focused} style={styles.createMascot} />
               <View pointerEvents="none" style={styles.createAction}>
@@ -135,8 +143,18 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   createCopy: { flex: 1, gap: 5 },
-  createMascot: { width: 64, height: 48, alignSelf: "flex-end", marginBottom: -14 },
-  createTitle: { fontSize: 14, lineHeight: 20, fontWeight: "600", color: "#3D3433" },
+  createMascot: {
+    width: 64,
+    height: 48,
+    alignSelf: "flex-end",
+    marginBottom: -14,
+  },
+  createTitle: {
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "600",
+    color: "#3D3433",
+  },
   createHint: { fontSize: 11, lineHeight: 16, color: "#8B726D" },
   createAction: {
     minHeight: 30,
@@ -147,7 +165,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 3,
   },
-  createActionText: { fontSize: 11, lineHeight: 16, fontWeight: "600", color: "#FFF" },
+  createActionText: {
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: "600",
+    color: "#FFF",
+  },
   heading: {
     marginHorizontal: 16,
     marginTop: 4,

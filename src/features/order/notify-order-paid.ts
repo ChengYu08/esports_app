@@ -94,7 +94,7 @@ export async function afterQuickMatchPaidOpenRoom(options: {
       throw new Error("房间信息不完整");
     }
     const version = String(room.roomVersion);
-    const link = `https://djpc.jiaolongge.cn/chat?type=chat-room&id=${encodeURIComponent(roomId)}&v=${encodeURIComponent(version)}`;
+    const link = `https://gw.sccdlh.cn/chat?type=chat-room&id=${encodeURIComponent(roomId)}&v=${encodeURIComponent(version)}`;
     const ids = [
       ...new Set(options.companionUserIds.filter((id) => id && id !== "0")),
     ];

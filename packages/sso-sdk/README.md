@@ -1,6 +1,6 @@
 # @esports/sso-sdk
 
-React Native 统一认证客户端，按 Web SSO 的 OAuth2 接口和签名协议实现。HTTP 传输基于 Axios；如需自定义传输（如拦截器、mock、代理），可在 `SsoClientConfig` 中传入可选的 `adapter`（Axios `AxiosAdapter`）。
+React Native 统一认证客户端，按 Web SSO 的 OAuth2 接口和签名协议实现。网络传输由宿主通过必填的 `requestTransport` 注入；当前移动端接入 Go `api/v4` 加密中转，不会由 SSO SDK 直连上游域名。
 
 支持：
 
@@ -12,11 +12,11 @@ React Native 统一认证客户端，按 Web SSO 的 OAuth2 接口和签名协�
 
 ```ts
 const client = new SsoClient({
-  baseUrl: "https://auth.jiaolongge.cn",
   clientAppId: "dianjing-android",
   clientSecret: runtimeSecret,
   os: "Android",
   sourceType: "dianjing-android",
+  requestTransport: ssoApiV4Transport,
 });
 ```
 

@@ -1147,7 +1147,7 @@ export default function VoiceRoomScreen() {
     if (currentPermission && !currentPermission.canAskAgain) {
       const goSettings = await useAppConfirm.getState().confirm({
         title: "需要麦克风权限",
-        message: "请在系统设置中允许盼之电竞使用麦克风后再开麦。",
+        message: "请在系统设置中允许盼电竞使用麦克风后再开麦。",
         cancelText: "取消",
         confirmText: "去设置",
       });
@@ -1157,7 +1157,7 @@ export default function VoiceRoomScreen() {
 
     const goAuthorize = await useAppConfirm.getState().confirm({
       title: "需要麦克风权限",
-      message: "开麦需要使用麦克风，请允许盼之电竞访问麦克风。",
+      message: "开麦需要使用麦克风，请允许盼电竞访问麦克风。",
       cancelText: "取消",
       confirmText: "去授权",
     });
@@ -1169,7 +1169,7 @@ export default function VoiceRoomScreen() {
       if (!permission.canAskAgain) {
         const goSettings = await useAppConfirm.getState().confirm({
           title: "麦克风权限已关闭",
-          message: "请在系统设置中允许盼之电竞使用麦克风后再开麦。",
+          message: "请在系统设置中允许盼电竞使用麦克风后再开麦。",
           cancelText: "取消",
           confirmText: "去设置",
         });
@@ -1210,7 +1210,7 @@ export default function VoiceRoomScreen() {
       showToast("房间信息加载中，请稍后再试");
       return null;
     }
-    return `https://djpc.jiaolongge.cn/chat?type=chat-room&id=${encodeURIComponent(roomId)}&v=${encodeURIComponent(String(room.roomVersion ?? "1"))}`;
+    return `https://gw.sccdlh.cn/chat?type=chat-room&id=${encodeURIComponent(roomId)}&v=${encodeURIComponent(String(room.roomVersion ?? "1"))}`;
   };
 
   /** @returns 是否发送成功；成功 Toast 由 ConversationsSheet 在关闭后再展示，避免随 Modal 卸载闪退 */

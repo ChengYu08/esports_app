@@ -11,7 +11,6 @@ import { HmacSHA256, SHA256 } from "crypto-js";
  * - 签名密钥链：Hmac(日期8, secret) → Hmac(region) → Hmac(service) → Hmac("request")。
  */
 
-export const VOD_API_HOST = "https://vod.volcengineapi.com";
 export const VOD_REGION = "cn-north-1";
 export const VOD_SERVICE = "vod";
 
