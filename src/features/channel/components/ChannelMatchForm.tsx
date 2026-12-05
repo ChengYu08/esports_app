@@ -108,7 +108,7 @@ function MatchSelect({ label, value, placeholder, disabled, onPress }: { label: 
 
 const styles = StyleSheet.create({
   field: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  // 数量行与 28 高步进器垂直居中，标题不用 paddingTop
+  // 数量与加价共用一行，标题和控件分别对齐。
   fieldCenter: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   quantityColumn: { flex: 1, minWidth: 0, gap: 6 },
   fieldTitleCenter: { width: 65, flexDirection: "row", alignItems: "center", gap: 2 },
@@ -123,7 +123,7 @@ const styles = StyleSheet.create({
   tagActive: { backgroundColor: "#FFF5F7", borderWidth: 0.5, borderColor: "#FE4267" },
   tagText: { fontSize: 12, lineHeight: 18, color: "#0D0D0F" },
   tagActiveText: { fontSize: 12, lineHeight: 18, fontWeight: "500", color: "#FE1F4C" },
-  stepperRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4, minHeight: 36 },
+  stepperRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 },
   unit: { fontSize: 12, lineHeight: 18, color: "#0A0A0A" },
   sheet: { padding: 16, borderTopLeftRadius: 12, borderTopRightRadius: 12 },
   sheetHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },

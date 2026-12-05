@@ -582,7 +582,7 @@ function MatchFormPage({ form, patch, games, disabled, keyboardVisible, clubId, 
         <FieldSelect label="下单用户" value={form.buyer?.nickname} avatar={form.buyer?.avatar} disabled={disabled} onPress={onSelectBuyer} />
         <GameField games={games} game={form.game} disabled={disabled} onOpen={onOpenGamePicker} />
         <ChannelMatchForm key={form.game} clubId={clubId} gameId={form.game} token={token} disabled={disabled} onChange={onMatchChange}
-          surchargeField={<DispatchSurchargeField value={form.surchargeDraft} unit="人" disabled={disabled} onChange={(surchargeDraft) => patch({ surchargeDraft })} />} />
+          surchargeField={<DispatchSurchargeField value={form.surchargeDraft} unit="人" compact disabled={disabled} onChange={(surchargeDraft) => patch({ surchargeDraft })} />} />
         <RemarkField value={form.remark} disabled={disabled} onChange={(remark) => patch({ remark })} fieldRef={kb.remarkRef} onFocus={kb.onRemarkFocus} onBlur={kb.onRemarkBlur} />
       </View>
     </ScrollView>
@@ -631,14 +631,14 @@ function DesignatedFormPage({ form, patch, games, disabled, keyboardVisible, max
         <FieldSelect label="模式" value={card.service?.displayName} disabled={disabled} onPress={() => onPickService(card)} />
         <View style={styles.fieldCenter}>
           <View style={styles.quantityColumn}>
-            <FieldTitle label="数量" />
+            <FieldTitle label="数量" centered />
             <View style={styles.stepperRow}>
               <DispatchStepper value={card.quantity} max={card.service?.maxQuantity || maxQuantityPerItem || 24} disabled={disabled} onChange={(quantity) => onUpdateCard(card.key, { quantity })} />
               <Text style={styles.unit}>{card.service?.unitName || "小时"}</Text>
             </View>
           </View>
           <View style={styles.quantityColumn}>
-            <DispatchSurchargeField value={card.surchargeDraft} unit="单" disabled={disabled || !card.service}
+            <DispatchSurchargeField value={card.surchargeDraft} unit="单" compact disabled={disabled || !card.service}
               onChange={(surchargeDraft) => onUpdateCard(card.key, { surchargeDraft })} />
           </View>
         </View>
@@ -676,7 +676,7 @@ const styles = StyleSheet.create({
   // 一张连续白色表单卡：所有字段间距 16
   card: { backgroundColor: "white", padding: 16, gap: 16 },
   field: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  // 数量行（设计稿 row alignItems center）：与 28 高的步进器垂直居中，标题不用 paddingTop
+  // 数量与加价共用一行，标题和控件分别对齐。
   fieldCenter: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   quantityColumn: { flex: 1, minWidth: 0, gap: 6 },
   fieldTitle: { width: 65, flexDirection: "row", alignItems: "center", gap: 2, paddingTop: 7 },
@@ -701,7 +701,7 @@ const styles = StyleSheet.create({
   deleteTextDisabled: { color: "#CCCCCC" },
   orderDivider: { height: 0.5, backgroundColor: "#E9E9EB" },
   disabled: { color: "#CACACC" },
-  stepperRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4, minHeight: 36 },
+  stepperRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 },
   unit: { fontSize: 12, lineHeight: 18, color: "#0A0A0A" },
   // 不用固定高度：Android 上固定 height 会把 lineHeight 裁掉，placeholder 顶到上边缘；用 minHeight + 上下 padding 撑出 32 高
   remark: { flex: 1, minHeight: 32, paddingVertical: 7, paddingHorizontal: 12, backgroundColor: "#F5F6F7", borderRadius: 8, fontSize: 12, lineHeight: 18, color: "#0A0A0A" },
