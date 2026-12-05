@@ -1,7 +1,8 @@
 import { fetchClubDetail } from "@/features/home/api/home.api";
 import { extractGroupIdFromPageUrl } from "@/features/home/page-config-link";
-import { fetchDispatchActiveQuickMatch, fetchQuickMatchGames, publishQuickMatch } from "@/features/match/api/match.api";
+import { fetchDispatchActiveQuickMatch, fetchQuickMatchGames, publishQuickMatch, raiseQuickMatchPrice } from "@/features/match/api/match.api";
 import { isQuickMatchActive, type MatchGame } from "@/features/match/api/match.types";
+import { addSurcharge, isValidSurcharge } from "@/features/order/surcharge";
 import { RoomOrderPaymentSheet } from "@/features/order/room-order-payment";
 import { appendCachedVoiceChatMessage } from "@/features/voice-room/voice-room-message-cache";
 import { useVoiceRoomSessionStore } from "@/features/voice-room/voice-room-session";
@@ -23,6 +24,7 @@ import { roomOrderApi, type DispatchDraft, type DispatchMember, type DispatchSer
 import { ChannelMatchForm, type ChannelMatchValue } from "../components/ChannelMatchForm";
 import { ChannelSheet } from "../components/ChannelSheet";
 import { DispatchSkeleton } from "../components/DispatchSkeleton";
+import { DispatchSurchargeField } from "../components/DispatchSurchargeField";
 import { DispatchStepper } from "../components/DispatchStepper";
 import { RoomManagementTabs } from "../components/RoomManagementTabs";
 import { checkDispatchPreview, resolveDispatchResult, type PendingDispatch } from "../dispatch-draft";
@@ -30,10 +32,10 @@ import { checkDispatchPreview, resolveDispatchResult, type PendingDispatch } fro
 // 导航栏「派单记录」图标：设计稿 3080:136299 切图（工单样式，fluent 的 DocumentBulletList 圆点列表造型不符）
 const navDispatchIcon = require("../../../../assets/svgs/channel/nav-dispatch.svg");
 
-type Card = { key: string; member?: DispatchMember; service?: DispatchService; quantity: number };
+type Card = { key: string; member?: DispatchMember; service?: DispatchService; quantity: number; surchargeDraft: string };
 type Option = { label: string; value: string; disabled?: boolean; avatar?: string | null };
 type Picker = { title: string; options: Option[]; selected?: string; choose: (value: string) => void; loading?: boolean } | null;
-const newCard = (): Card => ({ key: randomUUID(), quantity: 1 });
+const newCard = (): Card => ({ key: randomUUID(), quantity: 1, surchargeDraft: "" });
 const dispatchTabs = [
   { key: "match", label: "非指定派单" },
   { key: "designated", label: "指定大神下单" },
@@ -91,7 +93,7 @@ function useRemarkAboveKeyboard(keyboardVisible: boolean) {
 }
 
 /** 非指定派单表单的独立状态（与指定大神下单互不共享） */
-type MatchFormState = { buyer?: DispatchMember; game: string; match: ChannelMatchValue | null; remark: string };
+type MatchFormState = { buyer?: DispatchMember; game: string; match: ChannelMatchValue | null; remark: string; surchargeDraft: string };
 /** 指定大神下单表单的独立状态 */
 type DesignatedFormState = { buyer?: DispatchMember; game: string; cards: Card[]; remark: string };
 
@@ -121,6 +123,7 @@ export default function ChannelDispatchScreen() {
   // 协议默认勾选（对齐 PC 端 RoomOrderCreateModal agreed = ref(true)）
   const [agreed, setAgreed] = useState(true);
   const [busy, setBusy] = useState(false);
+  const submitLock = useRef(false);
   const [pending, setPending] = useState<PendingDispatch | null>(null);
   // 下单须知查看中：防重复点击（对齐 PC 端 OrderNoticePrompt 的 noticeLoading）
   const [noticeLoading, setNoticeLoading] = useState(false);
@@ -134,7 +137,7 @@ export default function ChannelDispatchScreen() {
     return () => { showSub.remove(); hideSub.remove(); };
   }, []);
   // 两个 tab 各自独立的表单状态
-  const [matchForm, setMatchForm] = useState<MatchFormState>({ game: "", match: null, remark: "" });
+  const [matchForm, setMatchForm] = useState<MatchFormState>({ game: "", match: null, remark: "", surchargeDraft: "" });
   const [designatedForm, setDesignatedForm] = useState<DesignatedFormState>({ game: "", cards: [newCard()], remark: "" });
   useEffect(() => navigation.addListener("beforeRemove", (event) => {
     if ((busy || pending) && !allowLeave.current) {
@@ -281,7 +284,7 @@ export default function ChannelDispatchScreen() {
         options: eligible.map((member) => ({ label: `${member.nickname}（${member.userId}）`, value: member.userId, disabled: !member.canOrder, avatar: member.avatar })),
         choose: (id) => {
           if (id !== card.member?.userId) {
-            updateDesignatedCard(card.key, { member: eligible.find((member) => member.userId === id), service: undefined });
+            updateDesignatedCard(card.key, { member: eligible.find((member) => member.userId === id), service: undefined, surchargeDraft: "" });
           }
         },
       });
@@ -316,19 +319,28 @@ export default function ChannelDispatchScreen() {
       choose: (id) => {
         if (id === activeGame) { return; }
         // 指定下单切游戏同时清空已选陪玩：陪玩候选已按游戏技能过滤，旧陪玩未必有新游戏的技能，残留会让订单卡无法选到服务
-        if (tab === "match") { patchMatchForm({ game: id, match: null }); } else { patchDesignatedForm({ game: id, cards: designatedForm.cards.map((card) => ({ ...card, member: undefined, service: undefined })) }); }
+        if (tab === "match") { patchMatchForm({ game: id, match: null }); } else { patchDesignatedForm({ game: id, cards: designatedForm.cards.map((card) => ({ ...card, member: undefined, service: undefined, surchargeDraft: "" })) }); }
       },
     });
   }
   const activeForm = tab === "match" ? matchForm : designatedForm;
-  const valid = !!context.data?.canDispatch
+  const surchargeValid = tab === "match"
+    ? isValidSurcharge(matchForm.surchargeDraft, true)
+    : designatedForm.cards.every((card) => isValidSurcharge(card.surchargeDraft, true));
+  const valid = surchargeValid && !!context.data?.canDispatch
     && !!activeForm.buyer
     && !!buyers.data?.some((member) => member.userId === activeForm.buyer!.userId && member.canOrder)
     && !!activeForm.game
     && agreed
     && (tab === "match" ? !!matchForm.match : designatedForm.cards.every((card) => card.member && card.service && card.quantity > 0));
   async function submit() {
-    if (busy) { return; }
+    if (submitLock.current) {
+      return;
+    }
+    if (!surchargeValid && !pending) {
+      alertNotice("加价金额有误", "加价须为10～100万钻石，最多两位小数");
+      return;
+    }
     if (!valid && !pending) { alertNotice("提示", "信息缺失，请检查必填项"); return; }
     const submitOwner = useAuthStore.getState().user?.id;
     const submitRoom = useVoiceRoomSessionStore.getState().activeRoom;
@@ -341,6 +353,7 @@ export default function ChannelDispatchScreen() {
       alertNotice("结果待确认", "当前账号或房间已变化，请回到原房间确认派单结果");
       return;
     }
+    submitLock.current = true;
     setBusy(true);
     let request = pending;
     try {
@@ -363,6 +376,15 @@ export default function ChannelDispatchScreen() {
           return;
         }
         const published = await publishQuickMatch({ clubId: Number(context.data.clubId), buyerUserId: Number(matchForm.buyer.userId), roomId: Number(roomId), publishType: "RECEPTION", gameId: Number(matchForm.game), gameModeId: Number(matchForm.match.gameModeId), gameLevelId: Number(matchForm.match.gameLevelId), gameServiceId: Number(matchForm.match.gameServiceId), genderRequirement: matchForm.match.genderRequirement, quantity: matchForm.match.quantity, needVoice: false, voiceRequirement: "NONE", companionPreference: matchForm.match.companionPreference, remark: matchForm.remark.trim() || undefined }, token);
+        let surchargeConfirmed = true;
+        const surcharge = Number(matchForm.surchargeDraft);
+        if (surcharge > 0 && sessionValid()) {
+          try {
+            await raiseQuickMatchPrice(published.requestNo, surcharge, randomUUID(), token);
+          } catch {
+            surchargeConfirmed = false;
+          }
+        }
         const nextRoom = useVoiceRoomSessionStore.getState().activeRoom;
         if (useAuthStore.getState().accessToken !== token || useAuthStore.getState().user?.id !== ownerId || activeRoom?.roomId !== nextRoom?.roomId || activeRoom?.roomVersion !== nextRoom?.roomVersion) {
           return;
@@ -373,12 +395,17 @@ export default function ChannelDispatchScreen() {
         }
         // 代客派单发布成功：不进匹配页，关页回频道房间（进度可从派单中心/房间通知卡查看）
         allowLeave.current = true;
-        showToast("派单发布成功");
+        if (!surchargeConfirmed) {
+          showToast("派单已发布，加价结果未确认，请核对累计金额");
+          router.replace({ pathname: "/match/matching/[requestNo]", params: { requestNo: published.requestNo } });
+          return;
+        }
+        showToast(surcharge > 0 ? "派单发布并加价成功" : "派单发布成功");
         router.back();
         return;
       }
       if (!request) {
-        const draft: DispatchDraft = { roomId, buyerUserId: designatedForm.buyer!.userId, items: designatedForm.cards.map((card) => ({ clientItemId: randomUUID(), companionUserId: card.member!.userId, companionServiceId: card.service!.companionServiceId, quantity: card.quantity, serviceHours: 1, urgent: 0, rankRequirement: "UNLIMITED" })), remark: designatedForm.remark.trim(), rankRequirement: "UNLIMITED" };
+        const draft: DispatchDraft = { roomId, buyerUserId: designatedForm.buyer!.userId, items: designatedForm.cards.map((card) => ({ clientItemId: randomUUID(), companionUserId: card.member!.userId, companionServiceId: card.service!.companionServiceId, quantity: card.quantity, surchargeAmount: card.surchargeDraft ? Number(card.surchargeDraft) : undefined, serviceHours: 1, urgent: 0, rankRequirement: "UNLIMITED" })), remark: designatedForm.remark.trim(), rankRequirement: "UNLIMITED" };
         const quote = await roomOrderApi.preview(draft, token);
         if (!sessionValid()) { return; }
         const error = checkDispatchPreview(quote);
@@ -406,7 +433,12 @@ export default function ChannelDispatchScreen() {
         }
       }
       else { if (!result.retry) { setPending(null); } alertNotice("提示", result.message); }
-    } catch (error) { alertNotice("请求失败", `${error instanceof Error ? error.message : "请重试"}${request ? "，请使用原请求重试" : ""}`); } finally { setBusy(false); }
+    } catch (error) {
+      alertNotice("请求失败", `${error instanceof Error ? error.message : "请重试"}${request ? "，请使用原请求重试" : ""}`);
+    } finally {
+      submitLock.current = false;
+      setBusy(false);
+    }
   }
   return <View style={styles.screen}>
     {/* 沉浸式状态栏：与头部同色白底 */}
@@ -549,7 +581,8 @@ function MatchFormPage({ form, patch, games, disabled, keyboardVisible, clubId, 
       <View style={styles.card}>
         <FieldSelect label="下单用户" value={form.buyer?.nickname} avatar={form.buyer?.avatar} disabled={disabled} onPress={onSelectBuyer} />
         <GameField games={games} game={form.game} disabled={disabled} onOpen={onOpenGamePicker} />
-        <ChannelMatchForm key={form.game} clubId={clubId} gameId={form.game} token={token} disabled={disabled} onChange={onMatchChange} />
+        <ChannelMatchForm key={form.game} clubId={clubId} gameId={form.game} token={token} disabled={disabled} onChange={onMatchChange}
+          surchargeField={<DispatchSurchargeField value={form.surchargeDraft} unit="人" disabled={disabled} onChange={(surchargeDraft) => patch({ surchargeDraft })} />} />
         <RemarkField value={form.remark} disabled={disabled} onChange={(remark) => patch({ remark })} fieldRef={kb.remarkRef} onFocus={kb.onRemarkFocus} onBlur={kb.onRemarkBlur} />
       </View>
     </ScrollView>
@@ -573,9 +606,11 @@ function DesignatedFormPage({ form, patch, games, disabled, keyboardVisible, max
   onRemoveCard: (key: string) => void;
   onAddCard: () => void;
 }) {
-  // 设计稿该 tab 无备注项（草稿 remark 传空）；页面也没有输入框，无需键盘滚动适配
   // 指定陪玩数量上限（与服务端 maxItems 一致）：超限后「增加派单大神」置灰不可点，不再依赖弹窗提示
   const atLimit = form.cards.length >= Math.min(5, maxItems || 5);
+  const total = form.cards.every((card) => card.service && isValidSurcharge(card.surchargeDraft, true))
+    ? addSurcharge(form.cards.reduce((sum, card) => sum + designatedCardTotal(card), 0), 0)
+    : null;
   return <ScrollView style={styles.page} contentContainerStyle={[styles.content, keyboardVisible && styles.contentKeyboard]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
     {/* 设计稿结构：公共字段一张白卡，每个订单独立白卡，块间 8px 灰色间隔 */}
     <View style={styles.cardStack}>
@@ -595,20 +630,34 @@ function DesignatedFormPage({ form, patch, games, disabled, keyboardVisible, max
         <FieldSelect label="陪玩" value={card.member?.nickname} avatar={card.member?.avatar} disabled={disabled} onPress={() => onPickCompanion(card)} />
         <FieldSelect label="模式" value={card.service?.displayName} disabled={disabled} onPress={() => onPickService(card)} />
         <View style={styles.fieldCenter}>
-          <FieldTitle label="数量" centered />
-          <View style={styles.stepperRow}>
-            <DispatchStepper value={card.quantity} max={card.service?.maxQuantity || maxQuantityPerItem || 24} disabled={disabled} onChange={(quantity) => onUpdateCard(card.key, { quantity })} />
-            <Text style={styles.unit}>{card.service?.unitName || "小时"}</Text>
+          <View style={styles.quantityColumn}>
+            <FieldTitle label="数量" />
+            <View style={styles.stepperRow}>
+              <DispatchStepper value={card.quantity} max={card.service?.maxQuantity || maxQuantityPerItem || 24} disabled={disabled} onChange={(quantity) => onUpdateCard(card.key, { quantity })} />
+              <Text style={styles.unit}>{card.service?.unitName || "小时"}</Text>
+            </View>
+          </View>
+          <View style={styles.quantityColumn}>
+            <DispatchSurchargeField value={card.surchargeDraft} unit="单" disabled={disabled || !card.service}
+              onChange={(surchargeDraft) => onUpdateCard(card.key, { surchargeDraft })} />
           </View>
         </View>
+        {card.service && isValidSurcharge(card.surchargeDraft, true) ? (
+          <Text style={styles.unit}>小计 {designatedCardTotal(card)} 钻石</Text>
+        ) : null}
       </View>)}
       {/* 设计稿 list/operation：通栏白色操作条（padding 12/16，图标 18 + 文字 14/500）；置灰态图标文字均为 #DEDEE0 且不可点 */}
       <Pressable style={styles.addBar} disabled={disabled || atLimit} onPress={onAddCard}>
         <Add24Regular color={atLimit ? "#DEDEE0" : "#0D0D0F"} width={18} height={18} />
         <Text style={[styles.addText, atLimit && styles.addTextDisabled]}>增加派单大神</Text>
       </Pressable>
+      {total !== null ? <Text style={styles.unit}>合计 {total} 钻石</Text> : null}
     </View>
   </ScrollView>;
+}
+
+function designatedCardTotal(card: Card) {
+  return addSurcharge(Number(card.service?.unitPrice ?? 0) * card.quantity, Number(card.surchargeDraft));
 }
 
 const styles = StyleSheet.create({
@@ -628,7 +677,8 @@ const styles = StyleSheet.create({
   card: { backgroundColor: "white", padding: 16, gap: 16 },
   field: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   // 数量行（设计稿 row alignItems center）：与 28 高的步进器垂直居中，标题不用 paddingTop
-  fieldCenter: { flexDirection: "row", alignItems: "center", gap: 12 },
+  fieldCenter: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  quantityColumn: { flex: 1, minWidth: 0, gap: 6 },
   fieldTitle: { width: 65, flexDirection: "row", alignItems: "center", gap: 2, paddingTop: 7 },
   fieldTitleCenter: { paddingTop: 0 },
   label: { fontSize: 12, lineHeight: 18, fontWeight: "500", color: "#656566" },
@@ -651,7 +701,7 @@ const styles = StyleSheet.create({
   deleteTextDisabled: { color: "#CCCCCC" },
   orderDivider: { height: 0.5, backgroundColor: "#E9E9EB" },
   disabled: { color: "#CACACC" },
-  stepperRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
+  stepperRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4, minHeight: 36 },
   unit: { fontSize: 12, lineHeight: 18, color: "#0A0A0A" },
   // 不用固定高度：Android 上固定 height 会把 lineHeight 裁掉，placeholder 顶到上边缘；用 minHeight + 上下 padding 撑出 32 高
   remark: { flex: 1, minHeight: 32, paddingVertical: 7, paddingHorizontal: 12, backgroundColor: "#F5F6F7", borderRadius: 8, fontSize: 12, lineHeight: 18, color: "#0A0A0A" },

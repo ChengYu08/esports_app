@@ -57,7 +57,7 @@ export interface ChannelOrderInvite {
   payDeadline?: string | null;
   actions?: string[];
   version?: number;
-  items?: { itemId: string; companionUserId?: string | number | null; companionNickname?: string | null; companionAvatar?: string | null; displayName: string; unitName: string; quantity: number; itemTotal: string }[];
+  items?: { itemId: string; companionUserId?: string | number | null; companionNickname?: string | null; companionAvatar?: string | null; displayName: string; unitName: string; quantity: number; itemTotal: string; surchargeAmount?: number | string | null }[];
   totalAmount?: string | number;
 }
 

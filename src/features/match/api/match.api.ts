@@ -58,6 +58,7 @@ type ApiGrab = {
   requestNo?: string;
   companionUserId?: number | string;
   companionServiceId?: number | string;
+  unitPrice?: number | string;
   nickname?: string;
   headImage?: string;
   sex?: number | string;
@@ -80,6 +81,8 @@ type ApiRequestDetail = {
   billingUnitName?: string;
   genderRequirement?: number;
   quantity?: number;
+  maleUnitPrice?: number | string;
+  femaleUnitPrice?: number | string;
   needVoice?: boolean;
   companionPreference?: 1 | 2 | null;
   roomId?: number | string | null;
@@ -228,6 +231,8 @@ function mapRequestDetail(item: ApiRequestDetail | null | undefined): QuickMatch
     expireTime: item.expireTime,
     createTime: item.createTime,
     surchargeAmount: toOptionalNumber(item.surchargeAmount),
+    maleUnitPrice: toOptionalNumber(item.maleUnitPrice),
+    femaleUnitPrice: toOptionalNumber(item.femaleUnitPrice),
     publishType: item.publishType,
     buyerUserId: toOptionalString(item.buyerUserId),
     buyerNickname: item.buyerNickname,
@@ -252,6 +257,7 @@ function mapGrabItem(item: ApiGrab): QuickMatchGrabItem {
     requestNo: item.requestNo,
     companionUserId: toOptionalString(item.companionUserId),
     companionServiceId: toOptionalString(item.companionServiceId),
+    unitPrice: toOptionalNumber(item.unitPrice),
     nickname: item.nickname || "陪玩",
     headImage: item.headImage,
     sex,

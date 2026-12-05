@@ -1,12 +1,15 @@
 import { useAuthStore } from "@esports/auth";
 import { Copy16Regular } from "@fluentui/react-native-icons";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { randomUUID } from "expo-crypto";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { cancelQuickMatch } from "@/features/match/api/match.api";
+import { cancelQuickMatch, fetchQuickMatchDetail, raiseQuickMatchPrice } from "@/features/match/api/match.api";
+import { canRaiseMatchPrice } from "@/features/match/match-surcharge";
+import { DispatchSurchargeField } from "@/features/channel/components/DispatchSurchargeField";
 import { useUserProfileStore } from "@/features/auth/user-profile-store";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { showToast } from "@/shared/ui/app-toast";
@@ -14,7 +17,8 @@ import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
 import { CachedImage } from "@/shared/ui/CachedImage";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { parseServerDateTime } from "@/shared/time/server-date";
-import { fetchDispatchDetail } from "../dispatch.api";
+import { BottomSheet } from "@/shared/ui/BottomSheet";
+import { isValidSurcharge } from "../surcharge";
 import { proxyBillingLabel, proxyBillingValue, proxyItemTitle, proxyOrderStatus } from "../proxy-order-presentation";
 import { fetchProxyOrders, type ProxyFilter, type ProxyOrderItem, type ProxyOrderRecord } from "../proxy-order.api";
 
@@ -60,10 +64,11 @@ type DesignatedItemProps = {
   label: string;
   value?: string | number | null;
   price?: string | number | null;
+  surchargeAmount?: string | number | null;
 };
 
 /** 指定派单的单个陪玩师明细（设计稿 3308-145506）：加粗的「游戏/模式」标题 + 陪玩 / 时长(对局数) / 价格 三列 */
-function DesignatedItem({ title, name, avatar, label, value, price }: DesignatedItemProps) {
+function DesignatedItem({ title, name, avatar, label, value, price, surchargeAmount }: DesignatedItemProps) {
   return <View style={styles.summaryItem}>
     {title ? <Text style={styles.detailTitle}>{title}</Text> : null}
     <View style={styles.summaryColumns}>
@@ -75,7 +80,7 @@ function DesignatedItem({ title, name, avatar, label, value, price }: Designated
         </View>
       </View>
       <View style={styles.summaryColumn}><Text style={styles.rowLabel}>{label}</Text><Text style={styles.rowValue}>{value ?? "—"}</Text></View>
-      <View style={styles.summaryColumn}><Text style={styles.rowLabel}>价格</Text><Text style={styles.rowValue}>{price ?? "—"}</Text></View>
+      <View style={styles.summaryColumn}><Text style={styles.rowLabel}>价格</Text><Text style={styles.rowValue}>{price ?? "—"}</Text>{Number(surchargeAmount) > 0 ? <Text style={styles.price}>含加价 {surchargeAmount}</Text> : null}</View>
     </View>
   </View>;
 }
@@ -91,15 +96,18 @@ function LegacyDesignatedItem({ summary }: { summary: string }) {
 
 type DesignatedEntry = { kind: "item"; data: ProxyOrderItem } | { kind: "summary"; text: string };
 
-function Card({ item, now, creator, buyer, onCancel, active, token, userId }: { item: ProxyOrderRecord; now: number; creator: Person; buyer: Person; onCancel: (item: ProxyOrderRecord) => void; active: boolean; token: string | null; userId?: string | number }) {
+function Card({ item, now, creator, buyer, onCancel, onRaise, active, token, userId }: { item: ProxyOrderRecord; now: number; creator: Person; buyer: Person; onCancel: (item: ProxyOrderRecord) => void; onRaise: (no: string) => void; active: boolean; token: string | null; userId?: string | number }) {
   const detail = useQuery({
     queryKey: ["proxy-dispatch-detail", userId, item.quickMatchRequestNo],
-    queryFn: ({ signal }) => fetchDispatchDetail(item.quickMatchRequestNo!, token!, signal),
+    queryFn: ({ signal }) => fetchQuickMatchDetail(item.quickMatchRequestNo!, token!, signal),
     enabled: Boolean(active && token && userId && item.dispatchType === "MATCH" && item.quickMatchRequestNo),
     staleTime: 60_000,
     retry: false,
   });
   const billingUnit = detail.data?.billingUnitName;
+  const surchargeAmount = detail.data?.surchargeAmount ?? 0;
+  const canRaise = active && !!item.quickMatchRequestNo && item.dispatchType === "MATCH"
+    && canRaiseMatchPrice(detail.data, userId, now);
   const status = proxyOrderStatus(item, now);
   const remaining = item.expireTime ? Math.max(0, Math.floor((parseServerDateTime(item.expireTime) - now) / 1000)) : NaN;
   const countdown = Number.isFinite(remaining) && remaining > 0 && (status.label === "匹配中" || status.label === "待支付")
@@ -123,12 +131,19 @@ function Card({ item, now, creator, buyer, onCancel, active, token, userId }: { 
         <Text style={styles.gameTitle}>{[item.gameName, item.modeName, item.levelName, item.serviceName].filter(Boolean).join(" / ") || "—"}</Text>
         <Row label="要求" value={requirement} />
         <Row label={proxyBillingLabel(billingUnit)} value={proxyBillingValue(item.quantity, billingUnit)} />
+        {detail.data ? <Row label="累计加价" value={surchargeAmount > 0 ? `${surchargeAmount} 钻石 / 人` : "未加价"} /> : null}
         <Row label="备注" value={item.remark?.trim() || "-"} />
       </> : designatedEntries.map((entry, index) => <View key={`${index}-${entry.kind === "item" ? entry.data.companionUserId ?? "" : entry.text}`} style={index > 0 ? styles.summaryDivider : undefined}>
-        {entry.kind === "item" ? <DesignatedItem title={proxyItemTitle(entry.data)} name={entry.data.companionNickname} avatar={entry.data.companionAvatar} label={proxyBillingLabel(entry.data.unitName)} value={proxyBillingValue(entry.data.quantity, entry.data.unitName)} price={entry.data.itemTotal} /> : <LegacyDesignatedItem summary={entry.text} />}
+        {entry.kind === "item" ? <DesignatedItem title={proxyItemTitle(entry.data)} name={entry.data.companionNickname} avatar={entry.data.companionAvatar} label={proxyBillingLabel(entry.data.unitName)} value={proxyBillingValue(entry.data.quantity, entry.data.unitName)} price={entry.data.itemTotal} surchargeAmount={entry.data.surchargeAmount} /> : <LegacyDesignatedItem summary={entry.text} />}
       </View>)}
     </View>
-    <View style={styles.cardFooter}><Text style={styles.time}>{item.createTime?.replace("T", " ").slice(0, 19) || "—"}</Text>{canCancel ? <Pressable style={styles.button} onPress={() => onCancel(item)}><Text style={styles.buttonText}>取消派单</Text></Pressable> : null}</View>
+    <View style={styles.cardFooter}>
+      <Text style={styles.time}>{item.createTime?.replace("T", " ").slice(0, 19) || "—"}</Text>
+      <View style={styles.actions}>
+        {canRaise ? <Pressable style={styles.button} onPress={() => onRaise(item.quickMatchRequestNo!)}><Text style={styles.buttonText}>{surchargeAmount > 0 ? "继续加价" : "加价"}</Text></Pressable> : null}
+        {canCancel ? <Pressable style={styles.button} onPress={() => onCancel(item)}><Text style={styles.buttonText}>取消派单</Text></Pressable> : null}
+      </View>
+    </View>
   </View>;
 }
 
@@ -141,6 +156,61 @@ export function ProxyOrderPanel({ filter, active, bottomPadding }: { filter: Pro
   const [now, setNow] = useState(() => Date.now());
   const [target, setTarget] = useState<ProxyOrderRecord | null>(null);
   const [pending, setPending] = useState(false);
+  const client = useQueryClient();
+  const [raiseTarget, setRaiseTarget] = useState<{ no: string; key: string } | null>(null);
+  const [draft, setDraft] = useState("10");
+  const [raising, setRaising] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [raiseError, setRaiseError] = useState("");
+  const raiseBusyRef = useRef(false);
+
+  function openRaise(no: string) {
+    setDraft("10");
+    setLocked(false);
+    setRaiseError("");
+    setRaiseTarget({ no, key: randomUUID() });
+  }
+
+  function closeRaise() {
+    if (!raiseBusyRef.current) {
+      setRaiseTarget(null);
+    }
+  }
+
+  async function confirmRaise() {
+    if (!raiseTarget || !token || !isValidSurcharge(draft) || raiseBusyRef.current) {
+      return;
+    }
+    raiseBusyRef.current = true;
+    setRaising(true);
+    setRaiseError("");
+    const detailKey = ["proxy-dispatch-detail", userId, raiseTarget.no];
+    try {
+      if (!locked) {
+        const current = await fetchQuickMatchDetail(raiseTarget.no, token);
+        if (!canRaiseMatchPrice(current, userId, Date.now())) {
+          throw new Error("该派单当前不支持加价");
+        }
+      }
+      if (useAuthStore.getState().accessToken !== token) {
+        return;
+      }
+      setLocked(true);
+      const updated = await raiseQuickMatchPrice(raiseTarget.no, Number(draft), raiseTarget.key, token);
+      if (useAuthStore.getState().accessToken !== token) {
+        return;
+      }
+      await client.cancelQueries({ queryKey: detailKey, exact: true });
+      client.setQueryData(detailKey, updated);
+      setRaiseTarget(null);
+      showToast("加价成功");
+    } catch (error) {
+      setRaiseError(error instanceof Error ? error.message : "加价未确认，请重试");
+    } finally {
+      raiseBusyRef.current = false;
+      setRaising(false);
+    }
+  }
   const query = useInfiniteQuery({
     queryKey: ["proxy-orders", userId],
     initialPageParam: 1,
@@ -190,7 +260,7 @@ export function ProxyOrderPanel({ filter, active, bottomPadding }: { filter: Pro
   return <View style={styles.screen}>
     <FlatList data={items} keyExtractor={(item) => `${item.dispatchType}-${item.bizNo}`} renderItem={({ item }) => {
       const buyerProfile = profiles[String(item.buyerUserId)];
-      return <Card item={item} now={now} onCancel={setTarget} active={active} token={token} userId={userId}
+      return <Card item={item} now={now} onCancel={setTarget} onRaise={openRaise} active={active} token={token} userId={userId}
         creator={{ id: user?.id, nickname: item.creatorNickname || user?.nickname, avatar: user?.headImage }}
         buyer={{ id: item.buyerUserId, nickname: item.buyerNickname || buyerProfile?.nickname, avatar: buyerProfile?.headImage }} />;
     }}
@@ -200,11 +270,25 @@ export function ProxyOrderPanel({ filter, active, bottomPadding }: { filter: Pro
       ListFooterComponent={items.length ? <PaginationFooter loading={query.isFetchingNextPage} hasMore={query.hasNextPage} pageCount={query.data?.pages.length} failed={query.isFetchNextPageError} onRetry={query.fetchNextPage} /> : null}
       onEndReached={() => { if (query.hasNextPage && !query.isFetching) { query.fetchNextPage(); } }} onEndReachedThreshold={0.35}
       refreshControl={<RefreshControl refreshing={query.isRefetching && !query.isFetchingNextPage} onRefresh={query.refetch} tintColor="#FE1F4C" />} />
+    <BottomSheet visible={active && Boolean(raiseTarget)} onClose={closeRaise} contentStyle={styles.raiseSheet} keyboardAvoiding>
+      <Text style={styles.detailTitle}>订单加价</Text>
+      <DispatchSurchargeField value={draft} unit="人" disabled={raising || locked} onChange={setDraft} required />
+      {raiseError ? <Text accessibilityRole="alert" style={styles.price}>{raiseError}</Text> : null}
+      <View style={styles.actions}>
+        <Pressable disabled={raising} onPress={closeRaise} style={styles.button}><Text style={styles.buttonText}>取消</Text></Pressable>
+        <Pressable disabled={raising || !isValidSurcharge(draft)} onPress={confirmRaise} style={[styles.button, (raising || !isValidSurcharge(draft)) && styles.disabledButton]}>
+          <Text style={styles.buttonText}>{raising ? "加价中…" : "确认加价"}</Text>
+        </Pressable>
+      </View>
+    </BottomSheet>
     <AppPrompt visible={Boolean(target)} title="取消派单" message="取消后老板将无法支付该派单，确定取消？" cancelText="再想想" confirmText="取消派单" onCancel={() => { if (!pending) { setTarget(null); } }} onConfirm={confirmCancel} />
   </View>;
 }
 
 const styles = StyleSheet.create({
+  actions: { flexDirection: "row", alignItems: "center", gap: 8 },
+  raiseSheet: { padding: 16, gap: 12 },
+  disabledButton: { opacity: 0.5 },
   screen: { flex: 1 }, card: { backgroundColor: "#FFFFFF", paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
   cardHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }, headerNumber: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }, number: { flexShrink: 1, fontSize: 14, fontWeight: "500", lineHeight: 22, color: "#0A0A0A" },
   status: { color: "#979799", fontSize: 11, lineHeight: 16, fontWeight: "500" }, statusActive: { color: "#1E5EFF" }, statusPaid: { color: "#FF943D" }, row: { flexDirection: "row", gap: 8, alignItems: "flex-start" }, rowLabel: { minWidth: 36, flexShrink: 0, color: "#999999", fontSize: 12, lineHeight: 18 }, rowValue: { flex: 1, color: "#0A0A0A", fontSize: 12, lineHeight: 18 },
