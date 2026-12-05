@@ -11,7 +11,7 @@ import {
   TicketDiagonal16Regular,
 } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
-import { router, useFocusEffect, type Href } from "expo-router";
+import { router, useFocusEffect, useIsFocused, type Href } from "expo-router";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import {
   AppState,
@@ -73,6 +73,7 @@ type MenuItem = {
 
 export default function MineScreen() {
   const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused();
   const user = useAuthStore((state) => state.user);
   const accessToken = useAuthStore((state) => state.accessToken);
   const isCompanion = useAuthStore((state) => state.isCompanion);
@@ -417,6 +418,8 @@ export default function MineScreen() {
               style={styles.profileMain}
             >
               <UserAvatar
+                key={isFocused ? "focused" : "unfocused"}
+                userId={user?.id}
                 source={user?.headImage ? { uri: user.headImage } : avatar}
                 size={56}
                 frame={user?.avatarFrame}

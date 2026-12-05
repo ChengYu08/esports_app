@@ -49,6 +49,7 @@ export function UserAvatar({ source, size, frame, imageStyle, style, imageProps,
             key={animationUrl}
             source={animationSource}
             autoPlay
+            clearsAfterStop={false}
             loops={0}
             onLoaded={() => setLoadedAnimation(animationSource)}
             onError={() => { invalidatePropResource(animationUrl).catch(() => {}); setFailedAnimation(animationUrl); }}

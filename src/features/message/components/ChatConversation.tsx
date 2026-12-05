@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { clientAuthApi } from "@/features/auth/client-auth.api";
 import { UserNickname } from "@/features/auth/UserNickname";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
@@ -259,6 +261,18 @@ export function ChatConversation({
   const conversation = useMessageStore((state) =>
     state.conversations.find((item) => item.id === conversationId),
   );
+  const peerProfile = useQuery({
+    queryKey: ["chat-peer-appearance", accessToken, conversationId],
+    queryFn: () => clientAuthApi.getUserProfile(accessToken!, conversationId),
+    enabled: Boolean(accessToken && canViewProfile && /^[1-9]\d*$/.test(conversationId)),
+    staleTime: 30_000,
+  });
+  const headerFrame = conversation?.appearance === null ? null : conversation?.appearance?.avatarFrame === undefined
+    ? peerProfile.data?.appearance?.avatarFrame
+    : conversation.appearance.avatarFrame;
+  const headerBadges = conversation?.appearance === null ? null : conversation?.appearance?.badges === undefined
+    ? peerProfile.data?.appearance?.badges
+    : conversation.appearance.badges;
   const messages = useMessageStore(
     (state) => state.messagesByPeerId[conversationId] || EMPTY_MESSAGES,
   );
@@ -923,10 +937,10 @@ export function ChatConversation({
             hitSlop={8}
             onPress={openProfile}
           >
-            <UserAvatar userId={conversationId} frame={conversation?.appearance?.avatarFrame} source={conversationAvatar} size={32} imageStyle={styles.headerAvatar} />
+            <UserAvatar userId={conversationId} frame={headerFrame} source={conversationAvatar} size={32} imageStyle={styles.headerAvatar} />
           </Pressable>
           <UserNickname userId={canViewProfile && !conversation?.note ? conversationId : undefined} numberOfLines={1} style={styles.name}>{conversationTitle}</UserNickname>
-          {canViewProfile ? <SessionUserBadges userId={conversationId} badges={conversation?.appearance?.badges} height={10} /> : null}
+          {canViewProfile ? <SessionUserBadges userId={conversationId} badges={headerBadges} height={10} /> : null}
           {!isSystemConversationId(conversationId) ? (
             <View style={styles.onlineStatus}>
               <Image
