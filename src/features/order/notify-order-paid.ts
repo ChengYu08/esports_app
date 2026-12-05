@@ -11,9 +11,6 @@ import type { VoiceRoomDetail } from '@/features/voice-room/voice-room.types';
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
 
-/** 支付成功后发给陪玩的固定文案（对齐 PC / 匹配页） */
-export const ORDER_PAID_NOTIFY_TEXT = "我已支付订单~";
-
 const READY_POLL_INTERVAL_MS = 100;
 const READY_POLL_MAX_ATTEMPTS = 50; // 最多约 5s
 const REINIT_EVERY_ATTEMPTS = 5;
@@ -83,7 +80,6 @@ export async function afterQuickMatchPaidOpenRoom(options: {
     const ids = [...new Set(options.companionUserIds.filter((id) => id && id !== "0"))];
     let failed = ids.length === 0;
     if (ids.length && await waitUntilMessageReady(options.token)) {
-      await notifyOrderPaidToCompanions(ids, options.token);
       const results = await Promise.allSettled(ids.map((id) => sendRongText(id, link)));
       failed = results.some((result) => result.status === "rejected");
     } else if (ids.length) {
@@ -105,7 +101,6 @@ async function inviteCompanionsToChannel(room: VoiceRoomDetail | null | undefine
   const activeRoom = useVoiceRoomSessionStore.getState().activeRoom;
   const clubId = room?.clubId ?? (activeRoom?.roomType === "CHANNEL" && activeRoom.roomId === String(roomId) ? activeRoom.clubId : undefined);
   if (room?.roomType !== "CHANNEL" || !roomId || !clubId) {
-    await notifyOrderPaidToCompanions(ids, token);
     showToast("支付成功，请进入频道房间后手动邀请陪玩");
     return;
   }
@@ -113,7 +108,6 @@ async function inviteCompanionsToChannel(room: VoiceRoomDetail | null | undefine
     showToast("支付成功，房间邀请发送失败，请手动邀请陪玩");
     return;
   }
-  await notifyOrderPaidToCompanions(ids, token);
   const link = buildChannelRoomInviteLink(String(clubId), String(roomId));
   const results = await Promise.allSettled(ids.map((id) => sendRongText(id, link)));
   if (results.some((result) => result.status === "rejected")) {
@@ -141,27 +135,6 @@ export async function afterProxyMatchPaidInviteChannel(options: {
   }
 }
 
-/**
- * 支付成功通知陪玩：确保 IM ready 后再 sendText；单条失败静默。
- */
-export async function notifyOrderPaidToCompanions(
-  companionUserIds: string[],
-  accessToken: string | null,
-): Promise<void> {
-  const ids = companionUserIds.filter((uid) => Boolean(uid) && uid !== "0");
-  if (ids.length === 0) return;
-
-  const ready = await waitUntilMessageReady(accessToken);
-  if (!ready) return;
-
-  for (const uid of ids) {
-    await messageStore
-      .getState()
-      .sendText(uid, ORDER_PAID_NOTIFY_TEXT)
-      .catch(() => {});
-  }
-}
-
 export type AfterOrderPaidOpenChatOptions = {
   companionUserIds: string[];
   token: string | null;
@@ -179,20 +152,17 @@ export type AfterOrderPaidOpenChatOptions = {
 };
 
 /**
- * 支付成功统一编排：先通知陪玩「我已支付订单~」，再打开聊天页。
+ * 支付成功后打开聊天页；支付提醒文本由后端统一发送。
  */
 export async function afterOrderPaidOpenChat(
   options: AfterOrderPaidOpenChatOptions,
 ): Promise<void> {
   const {
-    companionUserIds,
-    token,
     chat,
     navigate = "push",
     beforeNavigate,
   } = options;
 
-  await notifyOrderPaidToCompanions(companionUserIds, token);
   beforeNavigate?.();
 
   const href = {

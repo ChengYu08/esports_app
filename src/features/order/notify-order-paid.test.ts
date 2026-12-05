@@ -52,7 +52,7 @@ describe("不试音派单支付后的语聊房", () => {
     expect(mocks.send).toHaveBeenCalledWith("11", "频道房邀请链接");
     expect(mocks.send).toHaveBeenCalledWith("12", "频道房邀请链接");
     expect(mocks.navigate).not.toHaveBeenCalled();
-    expect(mocks.paidSend).toHaveBeenCalledWith("11", "我已支付订单~");
+    expect(mocks.paidSend).not.toHaveBeenCalled();
     expect(mocks.dismissTo).toHaveBeenCalledTimes(returnToOrders ? 1 : 0);
   });
 
