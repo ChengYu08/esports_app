@@ -4,6 +4,7 @@ import { apiClient } from "@/core/network/api-client";
 
 import {
   batchPayQuickMatch,
+  cancelQuickMatch,
   fetchClubGameServices,
   fetchQuickMatchDetail,
   fetchQuickMatchPaymentPreview,
@@ -15,6 +16,30 @@ import {
 vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
 
 afterEach(() => vi.clearAllMocks());
+
+describe("取消快速匹配", () => {
+  it("接受服务端以数字 200 表示的成功业务码", async () => {
+    vi.mocked(apiClient).mockResolvedValue({ code: 200 });
+
+    await expect(cancelQuickMatch("QM1", "token")).resolves.toBeUndefined();
+    expect(apiClient).toHaveBeenCalledWith("/client/v1/quickMatch/cancel", {
+      method: "POST",
+      token: "token",
+      body: { action: { requestNo: "QM1" } },
+    });
+  });
+
+  it("业务失败时保留服务端错误文案", async () => {
+    vi.mocked(apiClient).mockResolvedValue({
+      code: "FAIL",
+      info: "派单状态已变化",
+    });
+
+    await expect(cancelQuickMatch("QM1", "token")).rejects.toThrow(
+      "派单状态已变化",
+    );
+  });
+});
 
 describe("快速发单服务单双大神配置", () => {
   it("保留单双大神默认值，将空值和未知值作为隐藏配置", async () => {

@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { MotionActivityRing } from "@/shared/motion/MotionActivityRing";
 import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
-import { MotionText } from "@/shared/motion/MotionText";
 import { layout } from "@/shared/theme/tokens";
 
 export function MatchTabButton({
@@ -36,9 +35,9 @@ export function MatchTabButton({
         {idle || busy ? <View pointerEvents="none" style={styles.ringTrack} /> : null}
         <MotionActivityRing active={busy} idle={idle} trigger={trigger} size={64} color="#FF315A" />
         <View style={[styles.circle, disabled && !busy && styles.disabled]}>
-          <MotionText motionKey={label} style={styles.label}>
+          <Text style={styles.label}>
             {label === "开始匹配" ? "开始\n匹配" : label}
-          </MotionText>
+          </Text>
         </View>
       </Pressable>
     </View>
@@ -68,5 +67,14 @@ const styles = StyleSheet.create({
     boxShadow: "0px 3px 10px rgba(255,49,90,0.2)",
   },
   disabled: { opacity: 0.55 },
-  label: { fontSize: 12, lineHeight: 15, textAlign: "center", color: "#FFF", fontWeight: "700" },
+  label: {
+    width: "100%",
+    fontSize: 12,
+    lineHeight: 15,
+    textAlign: "center",
+    textAlignVertical: "center",
+    includeFontPadding: false,
+    color: "#FFF",
+    fontWeight: "700",
+  },
 });

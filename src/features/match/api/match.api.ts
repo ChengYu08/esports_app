@@ -19,7 +19,7 @@ import type {
 
 type ApiEnvelope<T> = {
   success?: boolean;
-  code?: string;
+  code?: string | number;
   info?: string;
   data?: T;
 };
@@ -160,7 +160,7 @@ function requireVoidSuccess(
   response: ApiEnvelope<unknown>,
   fallback: string,
 ): void {
-  if (response.code !== "SUCCESS") {
+  if (response.code !== "SUCCESS" && response.code !== 200) {
     throw new Error(response.info || fallback);
   }
 }
