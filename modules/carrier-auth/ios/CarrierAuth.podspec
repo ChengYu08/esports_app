@@ -3,7 +3,7 @@ Pod::Spec.new do |s|
   s.version        = '1.0.0'
   s.summary        = 'Aliyun one-click phone authentication for Expo'
   s.description    = 'Native iOS bridge for Aliyun phone number authentication.'
-  s.author         = '熊猫电竞'
+  s.author         = '盼游电竞'
   s.homepage       = 'https://web.sccdlh.cn/'
   s.platforms      = {
     :ios => '16.4',

@@ -3,7 +3,7 @@ Pod::Spec.new do |s|
   s.version        = '1.0.0'
   s.summary        = 'App toolkit for esports app (push click handoff, misc helpers)'
   s.description    = 'Exposes pending RongCloud push tap data stored in UserDefaults by AppDelegate so JS can navigate to the tapped conversation.'
-  s.author         = '熊猫电竞'
+  s.author         = '盼游电竞'
   s.homepage        = 'https://web.sccdlh.cn/'
   s.platforms      = {
     :ios => '16.4'

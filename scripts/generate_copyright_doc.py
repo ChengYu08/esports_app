@@ -11,10 +11,10 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
 
-SOFTWARE_NAME = "熊猫电竞移动客户端"
+SOFTWARE_NAME = "盼游电竞移动客户端"
 SOFTWARE_VERSION = "V1.0.0"
 SOFTWARE_TITLE = f"{SOFTWARE_NAME} {SOFTWARE_VERSION} 源程序"
-OUTPUT_FILE = Path("docs/软件著作权-熊猫电竞移动客户端-源程序60页.docx")
+OUTPUT_FILE = Path("docs/软件著作权-盼游电竞移动客户端-源程序60页.docx")
 
 SOURCE_ROOTS = ["src", "modules", "packages", "scripts"]
 SOURCE_EXTENSIONS = {".ts", ".tsx", ".js", ".jsx", ".cjs", ".mjs"}

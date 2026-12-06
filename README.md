@@ -1,4 +1,4 @@
-# 熊猫电竞
+# 盼游电竞
 
 基于 Expo 与 React Native 构建的移动端应用。
 
@@ -46,7 +46,7 @@ npm run build:apk:test   # 测试包（ARM64）
 npm run build:apk:all    # 正式包（ARM64 + 双架构）
 ```
 
-打包脚本 `scripts/build_apk.cjs` 通过 `--env prod|test` 选择 env 文件（默认 `prod`，即 `.env.production`；`test` 读取 `.env.development`），构建前会打印所选环境的各变量值以便确认。产物文件名带环境标识，例如 `熊猫电竞-1.0.0-arm64-prod-202610221430.apk`。详见 `scripts/BUILD_APK.md`。
+打包脚本 `scripts/build_apk.cjs` 通过 `--env prod|test` 选择 env 文件（默认 `prod`，即 `.env.production`；`test` 读取 `.env.development`），构建前会打印所选环境的各变量值以便确认。产物文件名带环境标识，例如 `盼游电竞-1.0.0-arm64-prod-202610221430.apk`。详见 `scripts/BUILD_APK.md`。
 
 EAS 云构建默认 `NODE_ENV=production`，走 `.env.production`；如需 EAS 打测试包，在 `eas.json` 对应 profile 中加 `env` 字段覆盖。
 
