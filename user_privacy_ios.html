@@ -51,7 +51,7 @@
 <script>
 (function () {
   var params = new URLSearchParams(location.search);
-  var code = params.get("code") || params.get("protocol_code") || "user_server_ios";
+  var code = params.get("code") || params.get("protocol_code") || "user_privacy_ios";
   var tpl = document.getElementById("proto-" + code);
   if (tpl) {
     var title = tpl.getAttribute("data-title") || code;

@@ -1,46 +1,15 @@
-import { VideoPlayer } from "react-native-video";
+import type { VideoPlayer } from "react-native-video";
 
-const findingVideo = require("../../../assets/videos/finding.mp4");
+/** 视频源只在这里复用；播放器实例由组件独占，避免路由过渡时跨页面重复挂载原生 View。 */
+export const MATCH_FINDING_VIDEO_SOURCE = {
+  uri: require("../../../assets/videos/finding.mp4"),
+  initializeOnCreation: false,
+} as const;
 
-let player: VideoPlayer | null = null;
-let preloadTask: Promise<VideoPlayer> | null = null;
-
-function configurePlayer(currentPlayer: VideoPlayer) {
+export function configureMatchFindingPlayer(currentPlayer: VideoPlayer) {
   currentPlayer.loop = true;
   currentPlayer.muted = true;
   currentPlayer.playInBackground = false;
   currentPlayer.playWhenInactive = false;
   currentPlayer.disableAudioSessionManagement = true;
-}
-
-function getOrCreatePlayer(): VideoPlayer {
-  if (player) {
-    return player;
-  }
-
-  player = new VideoPlayer({
-    uri: findingVideo,
-    initializeOnCreation: false,
-  });
-  configurePlayer(player);
-  return player;
-}
-
-export function getMatchFindingPlayer(): VideoPlayer | null {
-  return player;
-}
-
-export function preloadMatchFindingVideo(): Promise<VideoPlayer> {
-  const currentPlayer = getOrCreatePlayer();
-  if (!preloadTask) {
-    preloadTask = currentPlayer.preload().then(() => {
-      // 延迟初始化会重置部分原生播放属性，完成后必须重新应用循环配置。
-      configurePlayer(currentPlayer);
-      return currentPlayer;
-    });
-    preloadTask.catch(() => {
-      preloadTask = null;
-    });
-  }
-  return preloadTask;
 }
