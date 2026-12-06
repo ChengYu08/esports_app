@@ -155,7 +155,7 @@ describe("CircleScreen tab transition", () => {
     await act(async () => renderer?.unmount());
   });
 
-  it("语聊房后台运行时当前视频与语聊混音播放", async () => {
+  it("组队房后台运行时当前视频与组队混音播放", async () => {
     voiceRoomState.activeRoom = { roomId: "voice-room" };
     let renderer: ReactTestRenderer | undefined;
     await act(async () => {

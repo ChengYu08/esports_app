@@ -124,7 +124,7 @@ afterEach(async () => {
   useAppConfirm.getState().settle(false);
 });
 
-describe("语聊房成员踢出确认", () => {
+describe("组队房成员踢出确认", () => {
   it("iOS 在成员弹层内部显示确认框，不再叠加第二个原生 Modal", async () => {
     await act(async () => {
       renderer = create(

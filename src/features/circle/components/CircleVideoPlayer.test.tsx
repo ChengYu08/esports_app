@@ -69,7 +69,7 @@ describe("CircleVideoPlayer 首帧交接", () => {
     }, unmount: async () => { await act(async () => renderer.unmount()); } };
   }
 
-  it("语聊房后台运行时视频与语聊同时出声，不抢占音频焦点", async () => {
+  it("组队房后台运行时视频与组队同时出声，不抢占音频焦点", async () => {
     const view = await setup(true, true);
     expect(view.player.muted).toBe(false);
     expect(view.player.mixAudioMode).toBe("mixWithOthers");

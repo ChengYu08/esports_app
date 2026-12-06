@@ -29,7 +29,7 @@
 | METADATA-AND-REVIEW-ACCESS | Apple 2.1/2.3；Google Store Listing | **High，发布阻断** | 仓库没有商店元数据，也没有 `.app-review-readiness.json`。公开查询配置中的 App Store ID 返回 0 条结果，`asc` 又未登录，无法核验支持 URL、截图、描述、关键词、审核账号、IAP 可达性与版本一致性。 | App Store Connect、Play Console、`.app-review-readiness.json` |
 | VERIFIED-DEEP-LINKS | Apple/Google security best practice | Medium | 存在多个自定义 scheme，但未发现 Associated Domains / App Links 验证。对外可触发的业务链接应改为 Universal Links/App Links，并把 scheme 输入视为不可信数据；Pushy 测试 scheme 不应进入商店包。 | `ios/app/Info.plist`、`android/app/src/main/AndroidManifest.xml:40`、站点关联文件 |
 | ACCESSIBILITY-NATIVE-LOGIN | Apple Design / Accessibility | Medium | 一键登录原生页存在 13 项可访问性告警：静态颜色、未适配 Dynamic Type、缺少 VoiceOver 属性。至少完成 VoiceOver、字体放大、对比度和按钮触达测试。 | `modules/carrier-auth/ios/CarrierAuthModule.swift` |
-| AGE-RATING-AND-SOCIAL | Apple 2.3.6 / 2026 age rating；Google IARC | Medium | 应用包含公开 UGC、私信、语聊、交易与实名能力。提交前完成 Apple 社交媒体能力/年龄分级问题和 Google IARC，并与青少年模式实际能力一致。 | App Store Connect、Play Console、`src/features/mine/screens/TeenModeScreen.tsx` |
+| AGE-RATING-AND-SOCIAL | Apple 2.3.6 / 2026 age rating；Google IARC | Medium | 应用包含公开 UGC、私信、组队、交易与实名能力。提交前完成 Apple 社交媒体能力/年龄分级问题和 Google IARC，并与青少年模式实际能力一致。 | App Store Connect、Play Console、`src/features/mine/screens/TeenModeScreen.tsx` |
 
 ## 二、人工就绪检查
 
@@ -38,7 +38,7 @@
 | 检查项 | 状态 | 提交前证据 |
 | --- | --- | --- |
 | Demo 账号 | TODO / 阻断 | 无 2FA 阻塞、覆盖普通用户/大神或俱乐部等必要角色，至少在审核窗口持续有效 |
-| 生产后端 | TODO / 阻断 | 登录、订单、IM、语聊、实名、人脸、IAP 服务在审核地区可用 |
+| 生产后端 | TODO / 阻断 | 登录、订单、IM、组队、实名、人脸、IAP 服务在审核地区可用 |
 | 审核备注 | TODO / 阻断 | 功能路径、测试账号、UGC 举报/拉黑、注销、权限、IAP、Pushy OTA、第三方服务说明 |
 | 截图与描述 | TODO / 阻断 | 来自当前 release 构建，展示真实功能，无其他平台措辞、价格或未来功能承诺 |
 | 注销真机闭环 | TODO / 阻断 | 15 天处理承诺、会话吊销、UGC/个人数据删除或合法保留、完成通知均有证据 |

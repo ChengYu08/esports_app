@@ -13,7 +13,7 @@ export function applyVoiceRoomAudioSessionOwnership(
 }
 
 /**
- * RTC 存续期间由 Agora 和语聊房原生模块独占管理 iOS 音频会话。
+ * RTC 存续期间由 Agora 和组队房原生模块独占管理 iOS 音频会话。
  * Android 通过视频静音避免请求媒体音频焦点，无需切换全局管理器。
  */
 export function setVoiceRoomOwnsAudioSession(

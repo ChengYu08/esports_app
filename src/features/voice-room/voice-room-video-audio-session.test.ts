@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  applyVoiceRoomAudioSessionOwnership,
-  setVoiceRoomOwnsAudioSession,
+    applyVoiceRoomAudioSessionOwnership,
+    setVoiceRoomOwnsAudioSession,
 } from "./voice-room-video-audio-session";
 
 const setAudioSessionManagementDisabled = vi.hoisted(() => vi.fn());
@@ -10,7 +10,7 @@ vi.mock("react-native-video", () => ({
   setAudioSessionManagementDisabled,
 }));
 
-describe("语聊房视频音频会话仲裁", () => {
+describe("组队房视频音频会话仲裁", () => {
   beforeEach(() => {
     setAudioSessionManagementDisabled.mockClear();
   });

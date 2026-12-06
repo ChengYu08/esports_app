@@ -1,6 +1,6 @@
-import { useEvent, VideoView } from "react-native-video";
 import { useCallback, useEffect, useRef } from "react";
 import { Platform, StyleSheet } from "react-native";
+import { useEvent, VideoView } from "react-native-video";
 
 import type { CircleVideoPost } from "@/features/circle/circle-data";
 import { circlePlayerPool, type CirclePoolSlot } from "@/features/circle/circle-player-pool";
@@ -123,7 +123,7 @@ export function CircleVideoPlayer({
   }, [player, post.id, revealFirstFrame, slot]);
 
   useEffect(() => {
-    // 语聊房存续时让视频与 RTC 混音，两路声音同时保留。
+    // 组队房存续时让视频与 RTC 混音，两路声音同时保留。
     applyPlayerAudioPolicy(player, mixWithVoiceRoom);
     if (active && shouldPlay) {
       player.play();
