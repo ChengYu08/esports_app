@@ -359,11 +359,21 @@ function splitPathAndQuery(
   return { path, query: combinedQuery };
 }
 
-function restoreUpstreamResponse(value: unknown): unknown {
+function restoreUpstreamResponse(value: unknown, service: ApiV4Service): unknown {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return value;
   }
   const result = value as V4Result;
+  // 业务网关有时将完整业务回包放在 result 中，保留其业务状态和请求 ID。
+  const business = result.result;
+  if (
+    service === "api_base" && result.code === 200 && result.success === true &&
+    business && typeof business === "object" &&
+    "code" in business && typeof business.code === "string" &&
+    "success" in business && typeof business.success === "boolean"
+  ) {
+    return business;
+  }
   const extensions =
     result.extensions &&
     typeof result.extensions === "object" &&
@@ -488,7 +498,7 @@ export async function requestApiV4(
     const decoded = await decryptApiV4Envelope(wire, "response");
     return {
       status: response.status,
-      data: restoreUpstreamResponse(decoded),
+      data: restoreUpstreamResponse(decoded, request.service),
     };
   } finally {
     clearTimeout(timeout);

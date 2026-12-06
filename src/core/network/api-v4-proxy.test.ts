@@ -140,6 +140,29 @@ describe("Go api/v4 协议客户端", () => {
     });
   });
 
+  it.each([
+    { code: "SUCCESS", success: true, info: "操作成功", requestId: "biz-id" },
+    { code: "SUCCESS", success: true, data: { id: "123", auditStatus: 1 } },
+    { code: "NOT_LOGIN", success: false, info: "请先登录" },
+  ])("还原入驻查询的业务回包 %j", async (business) => {
+    vi.mocked(globalThis.fetch).mockImplementationOnce(async (_url, init) => {
+      const { requestId } = JSON.parse(String(init?.body));
+      const envelope = await encryptApiV4Envelope(
+        { status: 200, code: 200, message: "ok", result: business, success: true },
+        "response",
+        { requestId },
+      );
+      return new Response(JSON.stringify(envelope));
+    });
+
+    const response = await requestApiV4({
+      service: "api_base",
+      path: "/client/v1/clubApply/overview",
+      verb: "GET",
+    });
+    expect(response.data).toEqual(business);
+  });
+
   it("为每个中转请求追加由请求 ID 派生的英文词组路径", async () => {
     const firstRandom = Uint8Array.from({ length: 60 }, (_, index) => index + 1);
     const secondRandom = Uint8Array.from(
