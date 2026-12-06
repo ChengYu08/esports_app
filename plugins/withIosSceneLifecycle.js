@@ -52,7 +52,10 @@ function withIosSceneAppDelegate(config) {
       '\n',
     );
 
-    contents = contents.replace(/\n#if os\(iOS\) \|\| os\(tvOS\)\n#endif\n/, '\n');
+    contents = contents.replace(
+      /\n#endif\n(?=\s*(?:return super\.application|let rongLaunchResult))/,
+      '\n',
+    );
 
     mod.modResults.contents = contents;
     return mod;
