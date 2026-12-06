@@ -8,22 +8,19 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { MotionText } from "@/shared/motion/MotionText";
-import type { MatchGame } from "@/features/match/api/match.types";
-import { MatchRadar } from "@/features/match/components/MatchRadar";
+import { MatchingFindingBackground } from "@/features/match/components/MatchingFindingBackground";
 
 export function CircleMatchHero({
   active,
   stepNumber,
   total,
   ready,
-  game,
   submitting = false,
 }: {
   active: boolean;
   stepNumber: number;
   total: number;
   ready: boolean;
-  game?: Pick<MatchGame, "name" | "iconUrl"> | null;
   submitting?: boolean;
 }) {
   const reducedMotion = useReducedMotion();
@@ -76,7 +73,7 @@ export function CircleMatchHero({
           contentFit="fill"
           pointerEvents="none"
         />
-        <MatchRadar active={active} game={game} />
+        <MatchingFindingBackground />
       </View>
       <View
         style={styles.progressBox}
@@ -122,7 +119,7 @@ const styles = StyleSheet.create({
   stage: {
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 12,
+    height: 303,
     backgroundColor: "#0C0C2E",
   },
   progressBox: {

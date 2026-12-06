@@ -430,7 +430,6 @@ export default function MatchPublishScreen({
                     stepNumber={wizard.stepNumber}
                     total={wizard.total}
                     ready={wizard.ready}
-                    game={form.games.find((game) => game.id === form.gameId)}
                   />
                 </View>
                 <View ref={remarkFieldRef} collapsable={false}>
