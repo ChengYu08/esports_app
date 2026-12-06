@@ -1,47 +1,42 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import { AppState, StyleSheet, type AppStateStatus } from "react-native";
-import { type VideoPlayer, VideoView } from "react-native-video";
+import { useVideoPlayer, VideoView } from "react-native-video";
 import { useReducedMotion } from "react-native-reanimated";
 
 import {
-  getMatchFindingPlayer,
-  preloadMatchFindingVideo,
+  configureMatchFindingPlayer,
+  MATCH_FINDING_VIDEO_SOURCE,
 } from "@/features/match/match-finding-player";
 
 export function MatchingFindingBackground() {
   const reduceMotion = useReducedMotion();
-  const [player, setPlayer] = useState<VideoPlayer | null>(() =>
-    getMatchFindingPlayer(),
+  const player = useVideoPlayer(
+    MATCH_FINDING_VIDEO_SOURCE,
+    configureMatchFindingPlayer,
   );
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      let currentPlayer: VideoPlayer | null = null;
 
       const syncPlayback = (state: AppStateStatus | null) => {
-        if (!currentPlayer) {
-          return;
-        }
         if (reduceMotion || state === "background" || state === "inactive") {
-          currentPlayer.pause();
+          player.pause();
           return;
         }
-        currentPlayer.loop = true;
-        currentPlayer.play();
+        player.loop = true;
+        player.play();
       };
 
-      void preloadMatchFindingVideo()
-        .then((nextPlayer) => {
+      player
+        .preload()
+        .then(() => {
           if (!active) {
             return;
           }
-          currentPlayer = nextPlayer;
-          nextPlayer.loop = true;
-          setPlayer(nextPlayer);
           if (reduceMotion) {
-            nextPlayer.seekTo(0);
+            player.seekTo(0);
           }
           syncPlayback(AppState.currentState);
         })
@@ -51,14 +46,10 @@ export function MatchingFindingBackground() {
       return () => {
         active = false;
         subscription.remove();
-        currentPlayer?.pause();
+        player.pause();
       };
-    }, [reduceMotion]),
+    }, [player, reduceMotion]),
   );
-
-  if (!player) {
-    return null;
-  }
 
   return (
     <VideoView
