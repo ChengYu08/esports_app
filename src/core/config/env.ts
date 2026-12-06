@@ -73,6 +73,7 @@ console.log(
   JSON.stringify({
     environment: env.environment,
     apiBaseUrl: env.apiBaseUrl,
+    apiV4ProxyBaseUrl: env.apiV4ProxyBaseUrl,
     ssoBaseUrl: env.ssoBaseUrl,
     protocolBaseUrl: isIos
       ? env.protocolBaseUrlIos

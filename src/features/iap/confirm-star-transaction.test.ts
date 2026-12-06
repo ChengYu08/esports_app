@@ -25,20 +25,28 @@ describe("苹果到账确认", () => {
     vi.useRealTimers();
   });
 
-  it("历史交易按 App 上报，环境交由服务端验签，到账后返回成功", async () => {
+  it("历史交易上报和查单都使用该笔交易的 Apple 环境", async () => {
     query.mockResolvedValueOnce(delivered);
     const task = confirmStarTransaction(options);
     await vi.runAllTimersAsync();
     expect(await task).toEqual(delivered);
-    expect(submit).toHaveBeenCalledWith(["jws"], "token", { appCode: "app-ios" });
-    expect(query).toHaveBeenCalledWith("9007199254740993", "token", { appCode: "app-ios" });
+    expect(submit).toHaveBeenCalledWith(["jws"], "token", { appCode: "app-ios", environment: "SANDBOX" });
+    expect(query).toHaveBeenCalledWith("9007199254740993", "token", { appCode: "app-ios", environment: "SANDBOX" });
   });
 
-  it("缺少客户端环境提示仍原样上报 JWS", async () => {
+  it("原生交易缺少环境字段时从原始 JWS 选择环境", async () => {
     submit.mockResolvedValueOnce([delivered]);
-    const withoutEnvironment = { ...purchase, environmentIOS: undefined } as Purchase;
+    const payload = Buffer.from(JSON.stringify({ environment: "Production" })).toString("base64url");
+    const jws = `header.${payload}.signature`;
+    const withoutEnvironment = { ...purchase, environmentIOS: undefined, purchaseToken: jws } as Purchase;
     expect(await confirmStarTransaction({ ...options, purchase: withoutEnvironment })).toEqual(delivered);
-    expect(submit).toHaveBeenCalledWith(["jws"], "token", { appCode: "app-ios" });
+    expect(submit).toHaveBeenCalledWith([jws], "token", { appCode: "app-ios", environment: "PRODUCTION" });
+  });
+
+  it("交易环境未知时保留交易等待补报", async () => {
+    const unknown = { ...purchase, environmentIOS: undefined } as Purchase;
+    await expect(confirmStarTransaction({ ...options, purchase: unknown })).rejects.toThrow("交易的环境");
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it("已到账的上报响应无需额外查单", async () => {

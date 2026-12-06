@@ -18,6 +18,7 @@ import {
   createPurchaseIntent,
   fetchIapLedgerContext,
   fetchIapProducts,
+  type AppleIapEnvironment,
   type IapLedgerContextVO,
 } from "./apple-star.api";
 import {
@@ -73,6 +74,7 @@ type PurchaseAttempt = {
 type StarIapSession = {
   token: string | null;
   active: boolean;
+  catalogEnvironment: AppleIapEnvironment | null;
   purchaseAttempt: PurchaseAttempt | null;
   processing: Set<string>;
   pending: Set<string>;
@@ -85,6 +87,7 @@ function createSession(token: string | null): StarIapSession {
   return {
     token,
     active: true,
+    catalogEnvironment: null,
     purchaseAttempt: null,
     processing: new Set(),
     pending: new Set(),
@@ -112,6 +115,14 @@ function getBusyStatus(session: StarIapSession): StarIapStatus | null {
 
 function comparePackages(a: StarPackage, b: StarPackage): number {
   return a.stars.length - b.stars.length || a.stars.localeCompare(b.stars);
+}
+
+async function readStoreEnvironment(): Promise<AppleIapEnvironment> {
+  const transaction = await getAppTransactionIOS().catch(() => null);
+  if (transaction?.environment?.toUpperCase() === "XCODE") {
+    throw new Error("Xcode 本地测试环境不能发起真实充值");
+  }
+  return parseAppleIapEnvironment(transaction?.environment);
 }
 
 function getPurchaseErrorMessage(error: unknown): string {
@@ -304,11 +315,13 @@ function useNativeStarIap({
     },
   });
 
-  // 商品准入与账本由服务端确定，安装凭据不可读不能阻断目录加载。
+  // 目录使用当前 StoreKit 环境；余额和测试资格由服务端账本接口返回。
   useEffect(() => {
     let active = true;
-    const sessionChanged = catalogSessionRef.current !== sessionRef.current;
-    catalogSessionRef.current = sessionRef.current;
+    const session = sessionRef.current;
+    const sessionChanged = catalogSessionRef.current !== session;
+    catalogSessionRef.current = session;
+    session.catalogEnvironment = null;
     queueMicrotask(() => {
       if (active) {
         setStatus((current) => {
@@ -334,13 +347,18 @@ function useNativeStarIap({
       };
     }
     Promise.all([
-      fetchIapProducts(token, { appCode: env.iapAppCode }),
+      readStoreEnvironment(),
       fetchIapLedgerContext(token),
     ])
-      .then(async ([list, context]) => {
+      .then(async ([environment, context]) => {
         if (!active) {
           return;
         }
+        const list = await fetchIapProducts(token, { appCode: env.iapAppCode, environment });
+        if (!active) {
+          return;
+        }
+        session.catalogEnvironment = environment;
         setLedgerContext(context);
         const nextPackages = list
           .filter((item) => item.productType === "CONSUMABLE" && /^[1-9]\d*$/.test(item.starAmount))
@@ -455,21 +473,16 @@ function useNativeStarIap({
             }
           }
         }
-        let appTransaction;
-        try {
-          appTransaction = await getAppTransactionIOS();
-        } catch {
-          // 安装凭据仅用于识别明确的本地测试环境，读取失败不影响真实购买。
-        }
-        if (appTransaction?.environment?.toUpperCase() === "XCODE") {
-          throw new Error("Xcode 本地测试环境不能发起真实充值");
-        }
+        const environment = await readStoreEnvironment();
         if (!isActive()) {
           return;
         }
+        if (environment !== session.catalogEnvironment) {
+          throw new Error("苹果购买环境已变化，请刷新充值档位后重试");
+        }
         // 每次主动购买生成新请求号，仅同一次接口重试复用。
         const clientRequestId = Crypto.randomUUID();
-        const scope = { appCode: env.iapAppCode };
+        const scope = { appCode: env.iapAppCode, environment };
 
         let intent;
         try {
@@ -497,7 +510,9 @@ function useNativeStarIap({
         if (!isActive()) {
           return;
         }
-        parseAppleIapEnvironment(intent.environment);
+        if (intent.environment !== environment) {
+          throw new Error("苹果购买环境不一致，请刷新充值档位后重试");
+        }
         if (intent.productId !== productId || intent.productType !== "CONSUMABLE" || !intent.appAccountToken) {
           throw new Error("苹果购买信息已变化，请刷新后重试");
         }

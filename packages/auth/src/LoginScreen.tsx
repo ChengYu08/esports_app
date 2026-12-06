@@ -30,7 +30,6 @@ import { PasswordVisibilityIcon } from "./PasswordVisibilityIcon";
 // iOS 端 expo-image 的 SVG 解析器（SDWebImageSVGCoder）不支持 Figma 导出的
 // pattern + use + base64 image 结构，会渲染空白，改用提取出的位图资源
 const topArt = require("../assets/top-login.jpg");
-const phoneIcon = require("../assets/phone.svg");
 const lockIcon = require("../assets/lock.svg");
 
 export type LoginPayload = { phone: string; code: string };
@@ -58,7 +57,6 @@ export function LoginScreen({
   onLogin,
   onPasswordLogin,
   onSendCode,
-  onQuickLogin,
   onForgotPassword,
   onUserAgreementPress,
   onPrivacyPolicyPress,
@@ -315,11 +313,6 @@ export function LoginScreen({
           </View>
           <View style={[styles.footer, compact && styles.compactFooter]}>
             <View style={styles.other}>
-              {/* <LoginMethod
-                icon={phoneIcon}
-                label="一键登录"
-                onPress={onQuickLogin}
-              /> */}
               <LoginMethod
                 icon={lockIcon}
                 label={isPasswordMode ? "验证码登录" : "密码登录"}

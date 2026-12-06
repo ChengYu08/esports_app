@@ -17,6 +17,7 @@ export type AppleIapEnvironment = "PRODUCTION" | "SANDBOX";
 
 export type AppleIapScope = {
   appCode: string;
+  environment: AppleIapEnvironment;
 };
 
 export type PurchaseIntentVO = {
@@ -52,7 +53,7 @@ function scopedPath(scope: AppleIapScope, resource: string): string {
   if (!appCode) {
     throw new Error("苹果充值暂不可用，请稍后重试");
   }
-  return `/client/v1/iap/apps/${encodeURIComponent(appCode)}/${resource}`;
+  return `/client/v1/iap/apps/${encodeURIComponent(appCode)}/${resource}?environment=${scope.environment}`;
 }
 
 function requireSuccess<T>(response: ApiEnvelope<T>, fallback: string): T {

@@ -922,6 +922,15 @@ async function connectRongCloudOnce(accessToken: string, attemptEpoch: number) {
           stage: resultStage,
           errorCode: code,
         });
+        if (__DEV__ && code === 31004 && typeof token === "string") {
+          import("./rongcloud-diagnostics")
+            .then(({ diagnoseRongCloudCredential }) =>
+              diagnoseRongCloudCredential(accessToken, token),
+            )
+            .catch(() => {
+              logger.warn("rong_diagnostic.unavailable");
+            });
+        }
         finish(false);
       };
 

@@ -1,4 +1,4 @@
-prototype: Expo 首页 Tab（本地 Metro 8081）  source: assets/videos/home_bg.mp4 0.6s 关键帧 + 首页热区需求
+旧版 Expo 首页 Tab 的验收记录基于本地 Metro 8081、首页热区需求及原型视频 0.6 秒处的关键帧。原始视频可在 Git 提交 `41b2358e` 的 `assets/videos/home_bg.mp4` 中查看。
 
 visual:
 - PASS 视频与热区使用同一个实际容器尺寸。

@@ -108,11 +108,18 @@ describe("苹果支付状态和购买生命周期", () => {
     renderer = undefined;
   });
 
-  it("按 App 查询商品并使用服务端账本提示", async () => {
+  it.each(["Sandbox", "Production"])("按 StoreKit 的 %s 环境查询商品和创建意图", async (storeEnvironment) => {
+    const environment = storeEnvironment.toUpperCase();
+    mocks.appTransaction.mockResolvedValue({ environment: storeEnvironment });
+    mocks.intent.mockResolvedValue({ environment, productId: "stars.60", productType: "CONSUMABLE", starAmount: "60", appAccountToken: "account-token" });
     await act(async () => { renderer = create(<Harness />); });
-    expect(mocks.products).toHaveBeenCalledWith("token", { appCode: "app-ios" });
+    const scope = { appCode: "app-ios", environment };
+    expect(mocks.products).toHaveBeenCalledWith("token", scope);
     expect(latest.status).toBe("ready");
     expect(latest.ledgerContext?.notice).toBe("测试模式");
+    await act(async () => { await latest.purchase("stars.60"); });
+    expect(mocks.intent).toHaveBeenCalledWith(expect.objectContaining({ productId: "stars.60" }), "token", scope);
+    expect(mocks.requestPurchase).toHaveBeenCalledTimes(1);
   });
 
   it("PENDING 保持处理中并原样展示服务端提示，不 finish 或触发到账", async () => {
@@ -191,31 +198,44 @@ describe("苹果支付状态和购买生命周期", () => {
   });
 
   it("明确的 Xcode 本地环境不能创建真实服务端购买意图", async () => {
-    mocks.appTransaction.mockResolvedValueOnce({ environment: "Xcode" });
+    mocks.appTransaction.mockResolvedValue({ environment: "Xcode" });
     await act(async () => { renderer = create(<Harness />); });
-    await act(async () => { await latest.purchase("stars.60"); });
     expect(latest.status).toBe("error");
+    expect(mocks.products).not.toHaveBeenCalled();
     expect(mocks.intent).not.toHaveBeenCalled();
   });
 
-  it.each([null, new Error("安装凭据暂不可读")])("安装环境不可读时仍可加载档位并购买 %#", async (appTransaction) => {
+  it.each([null, new Error("安装凭据暂不可读")])("安装环境不可读时提示重试，恢复后可加载档位 %#", async (appTransaction) => {
     if (appTransaction instanceof Error) {
       mocks.appTransaction.mockRejectedValue(appTransaction);
     } else {
       mocks.appTransaction.mockResolvedValue(appTransaction);
     }
     await act(async () => { renderer = create(<Harness />); });
+    expect(latest.status).toBe("error");
+    expect(latest.errorMessage).toContain("苹果购买环境");
+    expect(mocks.products).not.toHaveBeenCalled();
+    mocks.appTransaction.mockResolvedValue({ environment: "Sandbox" });
+    await act(async () => { latest.reload(); });
     expect(latest.status).toBe("ready");
     await act(async () => { await latest.purchase("stars.60"); });
     expect(mocks.requestPurchase).toHaveBeenCalledTimes(1);
     expect(latest.status).toBe("purchasing");
   });
 
-  it("后端意图环境与安装环境不同仍按服务端意图发起购买", async () => {
+  it("目录加载后 StoreKit 环境发生变化时要求刷新档位", async () => {
+    await act(async () => { renderer = create(<Harness />); });
+    mocks.appTransaction.mockResolvedValue({ environment: "Production" });
+    await act(async () => { await latest.purchase("stars.60"); });
+    expect(mocks.intent).not.toHaveBeenCalled();
+    expect(latest.errorMessage).toContain("刷新");
+  });
+
+  it("购买意图环境与商品目录不同会阻止付款", async () => {
     mocks.intent.mockResolvedValue({ intentNo: "intent-1", environment: "PRODUCTION", productId: "stars.60", productType: "CONSUMABLE", starAmount: "60", appAccountToken: "account-token" });
     await act(async () => { renderer = create(<Harness />); });
     await act(async () => { await latest.purchase("stars.60"); });
-    expect(mocks.requestPurchase).toHaveBeenCalledTimes(1);
+    expect(mocks.requestPurchase).not.toHaveBeenCalled();
   });
 
   it("意图发钻数量改变时更新档位，重新确认前不拉起支付", async () => {
@@ -345,7 +365,7 @@ describe("苹果支付状态和购买生命周期", () => {
   });
 
   it("原生缺少环境和账号字段时从 JWS 匹配本次意图并继续验单", async () => {
-    const payload = Buffer.from(JSON.stringify({ appAccountToken: "account-token" })).toString("base64url");
+    const payload = Buffer.from(JSON.stringify({ appAccountToken: "account-token", environment: "Sandbox" })).toString("base64url");
     const nativePurchase = { ...purchase(), appAccountToken: undefined, environmentIOS: undefined, purchaseToken: `header.${payload}.signature` } as Purchase;
     mocks.confirm.mockResolvedValue({ status: "DELIVERED", paymentId: "1", appleTransactionId: "apple-1" });
     await act(async () => { renderer = create(<Harness />); });

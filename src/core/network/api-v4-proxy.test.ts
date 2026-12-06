@@ -7,6 +7,9 @@ import {
   requestApiV4,
 } from "./api-v4-proxy";
 
+const { platform } = vi.hoisted(() => ({ platform: { OS: "ios" } }));
+
+vi.mock("react-native", () => ({ Platform: platform }));
 vi.mock("expo-crypto", () => ({
   getRandomBytesAsync: vi.fn(async (byteCount: number) =>
     Uint8Array.from({ length: byteCount }, (_, index) => index + 1),
@@ -23,6 +26,7 @@ vi.mock("@/core/config/env", () => ({
 const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
+  platform.OS = "ios";
   vi.stubGlobal("fetch", vi.fn());
 });
 
@@ -62,13 +66,20 @@ describe("Go api/v4 协议客户端", () => {
     });
   });
 
-  it("加密业务请求并解密、还原上游响应包络", async () => {
+  it.each(["ios", "android"])("%s 外层携带平台头并保留加密业务参数、还原响应", async (os) => {
+    platform.OS = os;
+    const clientAppId = `dianjing-${os}`;
     const fetchMock = vi.mocked(globalThis.fetch);
     fetchMock.mockImplementation(async (input, init) => {
       expect(String(input)).toMatch(
         /^https:\/\/proxy\.example\.invalid\/api\/v4\/[a-z]+-[a-z]+-[A-Za-z0-9_-]{8,}$/,
       );
       expect(init?.method).toBe("POST");
+      expect(init?.headers).toEqual({
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        platform: os,
+      });
       const envelope = JSON.parse(String(init?.body));
       expect(Object.keys(envelope)).toEqual([
         "protocol",
@@ -86,8 +97,8 @@ describe("Go api/v4 协议客户端", () => {
         path: "/client/v1/user/detail",
         verb: "GET",
         query: { page: ["1", "2"] },
-        headers: { token: "business-token" },
-        meta: { platform: "dianjing-ios" },
+        headers: { token: "business-token", PZPlatform: clientAppId },
+        meta: { platform: clientAppId },
       });
 
       const responseEnvelope = await encryptApiV4Envelope(
@@ -110,8 +121,8 @@ describe("Go api/v4 协议客户端", () => {
       service: "api_base",
       path: "/client/v1/user/detail?page=1&page=2",
       verb: "GET",
-      headers: { token: "business-token" },
-      meta: { platform: "dianjing-ios" },
+      headers: { token: "business-token", PZPlatform: clientAppId },
+      meta: { platform: clientAppId },
     });
 
     expect(response).toEqual({

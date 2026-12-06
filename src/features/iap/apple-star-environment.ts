@@ -30,12 +30,12 @@ function getTransactionPayload(purchase: Purchase): Record<string, unknown> | nu
       }
     }
   } catch {
-    // 本地解析只辅助匹配和去重，交易真实性仍由服务端验证。
+    // 本地解析只用于选择环境、匹配意图和去重，交易真实性由服务端验证。
   }
   return null;
 }
 
-/** 环境提示仅辅助本地去重，不参与接口路由或账本选择。 */
+/** 补报和查单使用原交易的环境，账本归属由服务端验签确定。 */
 export function getPurchaseEnvironment(purchase: Purchase): AppleIapEnvironment {
   if ("environmentIOS" in purchase && purchase.environmentIOS) {
     return parseAppleIapEnvironment(purchase.environmentIOS);
@@ -63,7 +63,7 @@ export function getPurchaseKey(purchase: Purchase): string {
   try {
     environment = getPurchaseEnvironment(purchase);
   } catch {
-    // 缺少环境提示不能阻断上报；意图 Token 仍可区分不同购买。
+    // 环境缺失时仍可对回调去重，待取得完整交易后再上报。
   }
   return `${environment}:${transactionId}:${getPurchaseAppAccountToken(purchase) ?? ""}`;
 }

@@ -1,4 +1,5 @@
 import * as Crypto from "expo-crypto";
+import { Platform } from "react-native";
 import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -452,6 +453,8 @@ export async function requestApiV4(
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
+        // 外层平台仅用于中转响应替换，内部业务平台标识保持原值。
+        platform: Platform.OS,
       },
       body: JSON.stringify(envelope),
       signal: controller.signal,
