@@ -197,7 +197,7 @@ describe("首页视频热区导航", () => {
     expect(getNavigation().houseTransitionVisible).toBe(true);
   });
 
-  it("盼之电竞房子在转场结束后直接进入游戏俱乐部首页", async () => {
+  it("熊猫电竞房子在转场结束后直接进入游戏俱乐部首页", async () => {
     await act(async () => {
       renderer = create(<Harness />);
     });

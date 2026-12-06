@@ -515,7 +515,7 @@ export default function VoiceRoomScreen() {
     if (currentPermission && !currentPermission.canAskAgain) {
       Alert.alert(
         "需要麦克风权限",
-        "请在系统设置中允许盼电竞使用麦克风后再开麦。",
+        "请在系统设置中允许熊猫电竞使用麦克风后再开麦。",
         [
           { text: "取消", style: "cancel" },
           { text: "去设置", onPress: () => void Linking.openSettings() },
@@ -527,7 +527,7 @@ export default function VoiceRoomScreen() {
     return await new Promise<boolean>((resolve) => {
       Alert.alert(
         "需要麦克风权限",
-        "开麦需要使用麦克风，请允许盼电竞访问麦克风。",
+        "开麦需要使用麦克风，请允许熊猫电竞访问麦克风。",
         [
           { text: "取消", style: "cancel", onPress: () => resolve(false) },
           {
@@ -543,7 +543,7 @@ export default function VoiceRoomScreen() {
                   if (!permission.canAskAgain) {
                     Alert.alert(
                       "麦克风权限已关闭",
-                      "请在系统设置中允许盼电竞使用麦克风后再开麦。",
+                      "请在系统设置中允许熊猫电竞使用麦克风后再开麦。",
                       [
                         { text: "取消", style: "cancel" },
                         {

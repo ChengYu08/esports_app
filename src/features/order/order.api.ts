@@ -272,7 +272,7 @@ export function mapOrder(
             "receiverNickname",
             "companionName",
             "clubName",
-          ) ?? "盼之电竞俱乐部"),
+          ) ?? "熊猫电竞俱乐部"),
     sellerAvatar:
       scope === "accept"
         ? (stringValue(item, "buyerHeadImage") ?? sellerAvatar)

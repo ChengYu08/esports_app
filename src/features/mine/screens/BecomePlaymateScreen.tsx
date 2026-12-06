@@ -4,14 +4,21 @@ import { companionAgreementApi } from "@/features/mine/api/companion-agreement.a
 import type { CompanionAgreement } from "@/features/mine/api/companion-agreement.contract";
 import { useSaveQrCode } from "@/features/mine/hooks/use-save-qr-code";
 import { ensureRealNameBeforeVoiceRoomEnter } from "@/features/voice-room/ensure-real-name-before-enter";
+import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
 import { showToast } from "@/shared/ui/app-toast";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import { useAuthStore } from "@esports/auth";
 import { Image } from "expo-image";
 import { router, type Href } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View } from "react-native";
-import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import {
+  ActivityIndicator,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const background = require("../../../../assets/mine/become-bg.png");
@@ -122,7 +129,7 @@ export default function BecomePlaymateScreen() {
       />
       <View style={styles.main}>
         <Image source={game} style={styles.game} contentFit="contain" />
-        <Text style={styles.title}>成为盼之大神</Text>
+        <Text style={styles.title}>成为熊猫大神</Text>
         <Text style={styles.description}>
           通过技能考核，加入俱乐部并开通接单技能。考核全流程线上化，选择考官、支付后即可安排考核
         </Text>

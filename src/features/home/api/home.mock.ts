@@ -4,7 +4,7 @@ export const demoClubs: Record<GameKey, Club[]> = {
   pc: [
     {
       id: "pc-1",
-      name: "盼之电竞自营俱乐部",
+      name: "熊猫电竞自营俱乐部",
       description: "清一色暖男声线，情绪价值拉满，你的日常陪练",
       onlineCount: 21,
       memberCount: 62,

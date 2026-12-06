@@ -248,7 +248,7 @@ export default function StarRechargeScreen() {
         <View style={styles.agreementRow}>
           <Pressable
             accessibilityRole="checkbox"
-            accessibilityLabel="同意盼之电竞购买须知"
+            accessibilityLabel="同意熊猫电竞购买须知"
             accessibilityState={{ checked: agreementAccepted }}
             haptic="selection"
             hitSlop={6}
@@ -269,11 +269,11 @@ export default function StarRechargeScreen() {
               onPress={() =>
                 openInAppWebView(
                   APP_LINKS.rechargeAgreement,
-                  "盼之电竞购买须知",
+                  "熊猫电竞购买须知",
                 )
               }
             >
-              《盼之电竞购买须知》
+              《熊猫电竞购买须知》
             </Text>
             及其他相关协议
           </Text>

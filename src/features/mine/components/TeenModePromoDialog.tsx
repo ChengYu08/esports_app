@@ -48,7 +48,7 @@ export function TeenModePromoDialog({
           <View style={styles.textArea}>
             <Text style={styles.title}>青少年模式</Text>
             <Text style={styles.body}>
-              为呵护未成年人健康成长，盼之电竞推出青少年模式，该模式下应用核心功能无法使用，请监护人主动选择并设置独立密码
+              为呵护未成年人健康成长，熊猫电竞推出青少年模式，该模式下应用核心功能无法使用，请监护人主动选择并设置独立密码
             </Text>
             <Pressable
               accessibilityRole="checkbox"

@@ -36,7 +36,7 @@ describe("WEBVIEW_COMPAT_SCRIPT", () => {
     const context = createLegacyContext();
 
     expect(vm.runInContext("[1, 2, 3].at(-1)", context)).toBe(3);
-    expect(vm.runInContext("'盼之'.at(0)", context)).toBe("盼");
+    expect(vm.runInContext("'熊猫'.at(0)", context)).toBe("盼");
     expect(vm.runInContext("[1, 2, 3].at(5)", context)).toBeUndefined();
   });
 
@@ -44,7 +44,9 @@ describe("WEBVIEW_COMPAT_SCRIPT", () => {
     const context = createLegacyContext();
 
     expect(vm.runInContext("Object.hasOwn({ a: 1 }, 'a')", context)).toBe(true);
-    expect(vm.runInContext("Object.hasOwn({ a: 1 }, 'b')", context)).toBe(false);
+    expect(vm.runInContext("Object.hasOwn({ a: 1 }, 'b')", context)).toBe(
+      false,
+    );
     expect(
       vm.runInContext("[1, 2, 3].findLast((item) => item < 3)", context),
     ).toBe(2);
@@ -62,9 +64,9 @@ describe("WEBVIEW_COMPAT_SCRIPT", () => {
     expect(
       vm.runInContext("[3, 1, 2].toSorted((a, b) => a - b).join(',')", context),
     ).toBe("1,2,3");
-    expect(vm.runInContext("[1, 2, 3].toSpliced(1, 1).join(',')", context)).toBe(
-      "1,3",
-    );
+    expect(
+      vm.runInContext("[1, 2, 3].toSpliced(1, 1).join(',')", context),
+    ).toBe("1,3");
     expect(
       vm.runInContext(
         "var list = [1]; list.toSorted(); list.join(',')",
@@ -76,12 +78,7 @@ describe("WEBVIEW_COMPAT_SCRIPT", () => {
   it("补齐 crypto.randomUUID 并返回标准 UUID", () => {
     const context = createLegacyContext();
 
-    expect(
-      vm.runInContext(
-        "crypto.randomUUID()",
-        context,
-      ),
-    ).toMatch(
+    expect(vm.runInContext("crypto.randomUUID()", context)).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     );
   });

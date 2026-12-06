@@ -2,17 +2,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/core/network/api-client";
 import {
-    fetchHomeTopBanner,
-    fetchClubDetail,
-    fetchClubGameCompanionCounts,
-    fetchClubGameModes,
-    fetchClubOnlineCount,
-    fetchClubPage,
-    fetchCompanionPage,
-    fetchGameCategories,
-    fetchGames,
-    fetchHomePopup,
-    fetchPriceList,
+  fetchClubDetail,
+  fetchClubGameCompanionCounts,
+  fetchClubGameModes,
+  fetchClubOnlineCount,
+  fetchClubPage,
+  fetchCompanionPage,
+  fetchGameCategories,
+  fetchGames,
+  fetchHomePopup,
+  fetchHomeTopBanner,
+  fetchPriceList,
 } from "./home.api";
 
 vi.mock("@/core/network/api-client", () => ({ apiClient: vi.fn() }));
@@ -227,7 +227,14 @@ describe("首页品类筛选与店铺标签", () => {
       })
       .mockResolvedValueOnce({
         code: "SUCCESS",
-        data: [{ id: 11, gameName: "三角洲行动手游", gameCategoryId: 2, backgroundColor: "#00B970" }],
+        data: [
+          {
+            id: 11,
+            gameName: "三角洲行动手游",
+            gameCategoryId: 2,
+            backgroundColor: "#00B970",
+          },
+        ],
       });
 
     expect(await fetchGameCategories()).toEqual([
@@ -245,7 +252,11 @@ describe("首页品类筛选与店铺标签", () => {
       },
     ]);
     expect(await fetchGames()).toEqual([
-      expect.objectContaining({ id: 11, gameCategoryId: "2", backgroundColor: "#00B970" }),
+      expect.objectContaining({
+        id: 11,
+        gameCategoryId: "2",
+        backgroundColor: "#00B970",
+      }),
     ]);
   });
 
@@ -330,10 +341,10 @@ describe("首页品类筛选与店铺标签", () => {
       code: "SUCCESS",
       data: {
         records: [
-          { id: 1, clubName: "盼之电竞", clubNature: "SELF_OPERATED" },
+          { id: 1, clubName: "熊猫电竞", clubNature: "SELF_OPERATED" },
           { id: 2, clubName: "自营字样的普通店", clubNature: "THIRD_PARTY" },
           { id: 3, clubName: "未知性质" },
-          { id: 4, clubName: "盼之自营俱乐部" },
+          { id: 4, clubName: "熊猫自营俱乐部" },
         ],
       },
     });

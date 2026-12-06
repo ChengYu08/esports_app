@@ -1147,7 +1147,7 @@ export default function VoiceRoomScreen() {
     if (currentPermission && !currentPermission.canAskAgain) {
       const goSettings = await useAppConfirm.getState().confirm({
         title: "需要麦克风权限",
-        message: "请在系统设置中允许盼电竞使用麦克风后再开麦。",
+        message: "请在系统设置中允许熊猫电竞使用麦克风后再开麦。",
         cancelText: "取消",
         confirmText: "去设置",
       });
@@ -1157,7 +1157,7 @@ export default function VoiceRoomScreen() {
 
     const goAuthorize = await useAppConfirm.getState().confirm({
       title: "需要麦克风权限",
-      message: "开麦需要使用麦克风，请允许盼电竞访问麦克风。",
+      message: "开麦需要使用麦克风，请允许熊猫电竞访问麦克风。",
       cancelText: "取消",
       confirmText: "去授权",
     });
@@ -1169,7 +1169,7 @@ export default function VoiceRoomScreen() {
       if (!permission.canAskAgain) {
         const goSettings = await useAppConfirm.getState().confirm({
           title: "麦克风权限已关闭",
-          message: "请在系统设置中允许盼电竞使用麦克风后再开麦。",
+          message: "请在系统设置中允许熊猫电竞使用麦克风后再开麦。",
           cancelText: "取消",
           confirmText: "去设置",
         });

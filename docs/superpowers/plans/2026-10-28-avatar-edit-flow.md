@@ -60,7 +60,7 @@ it("配置 expo-media-library 相册权限文案（双端审核要求）", () =>
 ```
 
 - [ ] **Step 2: 跑测试确认失败**：`npx vitest run src/core/config/app-media-permission.test.ts` → FAIL（无插件）
-- [ ] **Step 3: 安装并配置**：`npx expo install expo-media-library expo-image-manipulator`；app.json plugins 追加 `["expo-media-library", { "photosPermission": "允许盼之电竞访问你的照片，用于选择头像图片。", "savePhotosPermission": false }]`（放在 withVoiceRoomBackground 之后）
+- [ ] **Step 3: 安装并配置**：`npx expo install expo-media-library expo-image-manipulator`；app.json plugins 追加 `["expo-media-library", { "photosPermission": "允许熊猫电竞访问你的照片，用于选择头像图片。", "savePhotosPermission": false }]`（放在 withVoiceRoomBackground 之后）
 - [ ] **Step 4: 跑测试通过** + `npx tsc --noEmit`
 - [ ] **Step 5: Commit** `feat: 引入相册选择与图片裁剪官方模块并配置双端权限`
 

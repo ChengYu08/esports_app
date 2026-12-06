@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 关于盼之电竞页"检测更新"按钮接 `/client/v1/desktopVersion/public/latest`（按平台+当前版本号），本地版本 ≥ 接口版本提示"已是最新"，低于则提示去应用中心下载。
+**Goal:** 关于熊猫电竞页"检测更新"按钮接 `/client/v1/desktopVersion/public/latest`（按平台+当前版本号），本地版本 ≥ 接口版本提示"已是最新"，低于则提示去应用中心下载。
 
 **Architecture:** 版本比较纯函数（TDD）+ API 调用模块（标准 `{success, code:"SUCCESS", data}` 包络，实测确认）+ AboutScreen 接线（Alert 提示，检查中禁用按钮）。
 

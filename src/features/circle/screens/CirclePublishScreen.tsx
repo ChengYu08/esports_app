@@ -412,7 +412,7 @@ export default function CirclePublishScreen() {
       return;
     }
     if (!agreed) {
-      showToast("请先阅读并同意《盼之电竞社区公约》");
+      showToast("请先阅读并同意《熊猫电竞社区公约》");
       return;
     }
     if (declarations.length === 0) {
@@ -711,11 +711,11 @@ export default function CirclePublishScreen() {
                 onPress={() => {
                   openInAppWebView(
                     APP_LINKS.communityAgreement,
-                    "盼之电竞社区公约",
+                    "熊猫电竞社区公约",
                   );
                 }}
               >
-                《盼之电竞社区公约》
+                《熊猫电竞社区公约》
               </Text>
             </Text>
           </Pressable>

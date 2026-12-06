@@ -1,16 +1,24 @@
-import { useCallback, useState } from "react";
-import { ActivityIndicator, BackHandler, Modal, ScrollView, StyleSheet, Text, View } from "react-native";
 import { MotionPressable as Pressable } from "@/shared/motion/MotionPressable";
+import { useCallback, useState } from "react";
+import {
+  ActivityIndicator,
+  BackHandler,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 
-import { colors } from "@/shared/theme/tokens";
 import { APP_LINKS } from "@/core/config/links";
 import {
   notifyNativePrivacyConsentAccepted,
   savePrivacyConsent,
 } from "@/features/privacy/privacy-consent";
 import { WEBVIEW_COMPAT_SCRIPT } from "@/shared/navigation/webview-compat-script";
+import { colors } from "@/shared/theme/tokens";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 
 type PrivacyConsentGateProps = {
@@ -82,9 +90,9 @@ export function PrivacyConsentGate({ onAccepted }: PrivacyConsentGateProps) {
             style={styles.bodyScroll}
           >
             <Text style={styles.body}>友情提示</Text>
-            <Text style={styles.body}>欢迎登录盼之电竞APP！</Text>
+            <Text style={styles.body}>欢迎登录熊猫电竞APP！</Text>
             <Text style={styles.body}>
-              盼之电竞重视保障您的个人隐私，我们依据最新的监管要求更新了盼之电竞APP的
+              熊猫电竞重视保障您的个人隐私，我们依据最新的监管要求更新了熊猫电竞APP的
               <Text
                 accessibilityRole="link"
                 onPress={openUserAgreement}
@@ -139,7 +147,10 @@ export function PrivacyConsentGate({ onAccepted }: PrivacyConsentGateProps) {
               accessibilityLabel="不同意，退出应用"
               disabled={saving}
               onPress={handleDecline}
-              style={({ pressed }) => [styles.declineButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.declineButton,
+                pressed && styles.pressed,
+              ]}
             >
               <Text style={styles.declineText}>不同意，退出应用</Text>
             </Pressable>
@@ -149,9 +160,14 @@ export function PrivacyConsentGate({ onAccepted }: PrivacyConsentGateProps) {
               accessibilityState={{ disabled: saving }}
               disabled={saving}
               onPress={() => void handleAccept()}
-              style={({ pressed }) => [styles.acceptButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.acceptButton,
+                pressed && styles.pressed,
+              ]}
             >
-              <Text style={styles.acceptText}>{saving ? "保存中…" : "同意"}</Text>
+              <Text style={styles.acceptText}>
+                {saving ? "保存中…" : "同意"}
+              </Text>
             </Pressable>
           </View>
         </View>

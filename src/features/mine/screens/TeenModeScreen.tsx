@@ -244,7 +244,7 @@ function TeenModeScreenSession({
               <View style={styles.bulletRow}>
                 <Image source={starIcon} style={styles.bulletIcon} />
                 <Text style={styles.bulletText}>
-                  青少年模式开启中，您无法使用盼之电竞核心功能
+                  青少年模式开启中，您无法使用熊猫电竞核心功能
                 </Text>
               </View>
               <View style={styles.bulletRow}>
@@ -256,7 +256,7 @@ function TeenModeScreenSession({
               <View style={styles.bulletRow}>
                 <Image source={starIcon} style={styles.bulletIcon} />
                 <Text style={styles.bulletText}>
-                  为保障未成年人的充足休息与健康作息，开启未成年人模式后将限制访问盼之电竞
+                  为保障未成年人的充足休息与健康作息，开启未成年人模式后将限制访问熊猫电竞
                 </Text>
               </View>
             </>
@@ -265,7 +265,7 @@ function TeenModeScreenSession({
               <View style={styles.bulletRow}>
                 <Image source={starIcon} style={styles.bulletIcon} />
                 <Text style={styles.bulletText}>
-                  未成年人模式是盼之电竞为促进青少年健康成长做出的一次尝试，开启青少年模式后，未成年用户将无法使用盼之电竞核心功能
+                  未成年人模式是熊猫电竞为促进青少年健康成长做出的一次尝试，开启青少年模式后，未成年用户将无法使用熊猫电竞核心功能
                 </Text>
               </View>
               <View style={styles.bulletRow}>

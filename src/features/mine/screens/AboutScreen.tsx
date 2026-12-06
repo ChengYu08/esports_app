@@ -52,7 +52,7 @@ export default function AboutScreen() {
   return (
     <View style={styles.screen}>
       <ScreenHeader
-        title="关于盼之电竞"
+        title="关于熊猫电竞"
         onBack={() => router.back()}
         backIcon={backIcon}
         titleStyle={styles.headerTitle}
@@ -72,12 +72,12 @@ export default function AboutScreen() {
       >
         <View style={styles.brandBlock}>
           <Image
-            accessibilityLabel="盼之电竞应用 logo"
+            accessibilityLabel="熊猫电竞应用 logo"
             source={appIcon}
             style={styles.appIcon}
           />
           <View style={styles.brandCopy}>
-            <Text style={styles.appName}>盼之电竞</Text>
+            <Text style={styles.appName}>熊猫电竞</Text>
             <Text style={styles.version}>{VERSION}</Text>
           </View>
         </View>

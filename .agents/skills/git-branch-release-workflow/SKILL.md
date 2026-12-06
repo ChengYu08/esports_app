@@ -1,6 +1,6 @@
 ---
 name: git-branch-release-workflow
-description: 按盼之电竞代码分支规范选择、创建和管理 feature、enhance、hotfix、dev、test、prod 分支，并指导 MR、环境发布、紧急修复回收和 prod Tag。用户要求按团队规范建分支、判断分支类型、发布到 dev/test/prod、处理线上紧急 Bug 或打发布 Tag 时使用。
+description: 按熊猫电竞代码分支规范选择、创建和管理 feature、enhance、hotfix、dev、test、prod 分支，并指导 MR、环境发布、紧急修复回收和 prod Tag。用户要求按团队规范建分支、判断分支类型、发布到 dev/test/prod、处理线上紧急 Bug 或打发布 Tag 时使用。
 ---
 
 # 代码分支与发布流程

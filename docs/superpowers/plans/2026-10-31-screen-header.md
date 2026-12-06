@@ -230,7 +230,7 @@ Expected: 通过；`grep -n "headerEnd\|headerSpace" <6 个文件>` 无残留。
 ### Task 3: 迁移 mine 域其余配对页头（收口，防再犯）
 
 **Files:**
-- Modify: `src/features/mine/screens/AboutScreen.tsx`（关于盼之电竞，32/32）
+- Modify: `src/features/mine/screens/AboutScreen.tsx`（关于熊猫电竞，32/32）
 - Modify: `src/features/mine/screens/AccountSettingsScreen.tsx`（账号设置，28/28，header 有 `paddingHorizontal: 16` → 通过 `style` 传入）
 - Modify: `src/features/mine/screens/BlacklistScreen.tsx`（黑名单，28/28，header 有 `paddingHorizontal: 16` + 底部 hairline 分隔线 → 分隔线移到 `style`）
 - Modify: `src/features/mine/screens/EditProfileScreen.tsx`（编辑资料，44/44）

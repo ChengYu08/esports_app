@@ -1,4 +1,4 @@
-# 盼之电竞 App（esports_app）第三方 SDK 目录
+# 熊猫电竞 App（esports_app）第三方 SDK 目录
 
 > **文档用途**：供法务撰写 / 审核《隐私政策》及「第三方 SDK 清单」使用。  
 > **盘点范围**：`esports_app` 工程依赖、本地原生模块（`modules/`）、Expo 配置插件（`plugins/`）及业务实际调用。  
@@ -12,7 +12,7 @@
 
 | 项            | 内容                                                         |
 | ------------- | ------------------------------------------------------------ |
-| 应用名称      | 盼之电竞                                                     |
+| 应用名称      | 熊猫电竞                                                     |
 | 工程目录      | `esports_app`                                                |
 | Android 包名  | `com.esportsapp.apps`                                        |
 | iOS Bundle ID | `com.esportsapp.apps`                                        |
