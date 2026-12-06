@@ -106,6 +106,7 @@
     "android:test": "node scripts/with-env.cjs test android expo run:android --device",
     "android:prod": "node scripts/with-env.cjs prod android expo run:android --device",
     "ios": "node scripts/with-env.cjs test ios expo run:ios --device --no-bundler",
+    "ios:archive:check": "node scripts/with-env.cjs prod ios xcodebuild -workspace ios/app.xcworkspace -scheme app -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath ios/build/app-unsigned.xcarchive CODE_SIGNING_ALLOWED=NO archive",
     "ios:start": "node scripts/with-env.cjs test ios expo start --dev-client",
     "ios:start:prod": "node scripts/with-env.cjs prod ios expo start --dev-client",
     "ios:test": "node scripts/with-env.cjs test ios expo run:ios --device --no-bundler",
