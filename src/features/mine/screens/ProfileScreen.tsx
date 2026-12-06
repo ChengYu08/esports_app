@@ -1272,6 +1272,7 @@ export default function ProfileScreen() {
           >
             <UserAvatar userId={profile.userId} frame={profile.appearance?.avatarFrame} source={profile.headImage ? { uri: profile.headImage } : fallbackAvatar} size={32} imageStyle={styles.compactAvatar} />
             <UserNickname userId={profile.userId} numberOfLines={1} style={styles.compactName}>{profile.nickname}</UserNickname>
+            {profile.prettyNo != null ? <UserPrettyNumber value={profile.prettyNo} /> : null}
           </Animated.View>
           <View style={styles.navActions}>
             {!isMine ? (
@@ -1689,6 +1690,7 @@ function ProfileIdentity({
       <View style={styles.identityCopy}>
         <View style={styles.nameRow}>
           <UserNickname userId={profile.userId} numberOfLines={1} style={styles.name}>{profile.nickname}</UserNickname>
+          {profile.prettyNo != null ? <UserPrettyNumber value={profile.prettyNo} /> : null}
 
           {profile.sex === 1 || profile.sex === 2 ? (
             <View style={styles.headerPill}>
@@ -1763,7 +1765,7 @@ function ProfileIdentity({
             </Pressable>
           ) : null}
           {profile.userId ? (
-            profile.prettyNo != null ? <UserPrettyNumber value={profile.prettyNo} /> : <Text style={styles.idRow}>ID：{profile.userId}</Text>
+            profile.prettyNo == null ? <Text style={styles.idRow}>ID：{profile.userId}</Text> : null
           ) : null}
           {isBlacklisted ? (
             <View accessibilityLabel="已加入黑名单" style={styles.blacklistTag}>
@@ -2097,6 +2099,7 @@ function toLocalProfile(
 ): ProfileDetail {
   return {
     userId: Number(user?.id) || 0,
+    prettyNo: user?.prettyNo,
     nickname: user?.nickname || "登录 / 注册",
     signature: user?.signature || "",
     headImage: user?.headImage,

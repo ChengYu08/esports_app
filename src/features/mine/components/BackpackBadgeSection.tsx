@@ -149,9 +149,9 @@ function SlotBadge({
         style={[styles.slotItem, dragging && styles.slotItemDragging, animatedStyle]}
       >
         <BackpackBadge item={item} />
-        {/* 右上角移除标识：热层 16×16 贴徽章右上角，圆点约 12.5 居中 */}
+        {/* 右上角移除标识按设计稿使用 16×16 图标框 */}
         <View pointerEvents="none" style={styles.removeBadge}>
-          <DismissCircle16Filled color="rgba(0, 0, 0, 0.54)" width={12.5} height={12.5} />
+          <DismissCircle16Filled color="rgba(0, 0, 0, 0.54)" width={16} height={16} />
         </View>
       </Animated.View>
     </GestureDetector>

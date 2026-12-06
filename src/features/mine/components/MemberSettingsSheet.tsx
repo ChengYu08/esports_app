@@ -12,6 +12,8 @@ import { useMemberPrivileges } from "../hooks/use-member-privileges";
 import type { MemberPrivilegeCode } from "../api/member.api";
 
 type ContactKind = "number" | "service";
+const contactArrow = require("../../../../assets/mine/member/contact-step-arrow.svg");
+const contactClose = require("../../../../assets/mine/member/contact-close.svg");
 
 const CONTACT_THEMES = {
   gold: { colors: ["#F2CE9A", "#FAF6ED"], panel: "#FFF7E7", text: "#401F17", hint: "#89746B", pattern: require("../../../../assets/mine/member/contact-pattern-gold.png"), logo: require("../../../../assets/mine/member/contact-logo-gold.png") },
@@ -122,11 +124,11 @@ export function MemberSettingsSheet({ visible, onClose, themeKey }: {
           </View>
           <View style={styles.steps}>
             <View style={styles.step}><Phone24Regular color={contactTheme.hint} width={24} height={24} /><Text style={[styles.stepText, { color: contactTheme.hint }]}>手机截屏{"\n"}保存到相册</Text></View>
-            <View style={[styles.dash, { borderColor: contactTheme.hint }]} />
+            <Image source={contactArrow} contentFit="contain" tintColor={contactTheme.hint} style={styles.stepArrow} />
             <View style={styles.step}><Scan24Regular color={contactTheme.hint} width={24} height={24} /><Text style={[styles.stepText, { color: contactTheme.hint }]}>微信扫一扫{"\n"}添加客服</Text></View>
           </View>
         </LinearGradient>
-        <Pressable onPress={() => setContact(null)} accessibilityRole="button" accessibilityLabel="关闭二维码" style={styles.closeCircle}><Dismiss24Regular color="#FFFFFF" /></Pressable>
+        <Pressable onPress={() => setContact(null)} accessibilityRole="button" accessibilityLabel="关闭二维码" style={styles.closeCircle}><Image source={contactClose} style={styles.closeIcon} /></Pressable>
       </View>
     ) : undefined}>
       <View style={styles.header}><Text style={styles.title}>权益设置</Text><Pressable onPress={closeSettings} accessibilityRole="button" accessibilityLabel="关闭" hitSlop={8}><Dismiss24Regular color="#7F7F80" /></Pressable></View>
@@ -170,6 +172,7 @@ const styles = StyleSheet.create({
   steps: { position: "absolute", top: 375, left: 54, right: 54, flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" },
   step: { alignItems: "center", gap: 4 },
   stepText: { fontSize: 9, lineHeight: 14, fontWeight: "600", textAlign: "center" },
-  dash: { width: 36, borderTopWidth: 1, borderStyle: "dashed", marginBottom: 13 },
-  closeCircle: { marginTop: 24, width: 40, height: 40, borderWidth: 1, borderColor: "#FFFFFF", borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  stepArrow: { width: 36, height: 5.7735, marginBottom: 10.1 },
+  closeCircle: { marginTop: 16, width: 40, height: 40 },
+  closeIcon: { width: 40, height: 40 },
 });

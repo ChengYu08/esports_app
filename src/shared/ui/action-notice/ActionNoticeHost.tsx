@@ -30,6 +30,7 @@ export function ActionNoticeHost() {
         <ActionNoticeBar
           key={item.id}
           actionText={item.actionText}
+          memberOrder={item.memberOrder}
           claiming={claimingIds.has(item.id)}
           expireAt={item.expireAt}
           extraBottomOffset={index * ACTION_NOTICE_STACK_OFFSET}

@@ -80,7 +80,7 @@ export type MemberPageTheme = {
   iconUnlitOpacity: number;
   /** 点亮图标容器：基础渐变（上→下）+ 高光强度 + 描边近似色 */
   iconLit: { base: [string, string]; glow: number; border: string };
-  /** 未点亮图标容器（黑钻满级无未点亮态） */
+  /** 未点亮图标容器 */
   iconUnlit?: { base: [string, string]; glow: number; border: string };
   /** 权益宫格容器：背景渐变（上→下）+ 顶部发丝线 + 投影 */
   gridBg: [string, string];
@@ -303,6 +303,11 @@ export const MEMBER_PAGE_THEMES: MemberPageTheme[] = [
     iconUnlitColor: "#FFFFFF",
     iconUnlitOpacity: 0.2,
     iconLit: { base: ["#594A36", "#4A4134"], glow: 0.25, border: "rgba(238, 177, 130, 0.45)" },
+    iconUnlit: {
+      base: ["rgba(255, 255, 255, 0.1)", "rgba(255, 255, 255, 0.05)"],
+      glow: 0.05,
+      border: "rgba(255, 255, 255, 0.12)",
+    },
     gridBg: ["#1F1D1A", "#1F1D1A"],
     gridBorderTop: "#453F35",
     gridShadow: "rgba(9, 17, 31, 0.15)",

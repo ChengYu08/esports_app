@@ -1,3 +1,4 @@
+import { UserPrettyNumber } from "@/shared/ui/UserPrettyNumber";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { Image } from "expo-image";
 import { router } from "expo-router";
@@ -31,6 +32,7 @@ export const UserSearchCard = memo(function UserSearchCard({
   const { data: profile } = useSearchUserProfile(user);
   const userId = String(user.userId);
   const matchesUserId = /^\d+$/.test(keyword) && userId.includes(keyword);
+  const prettyNo = user.prettyNo === undefined ? profile?.prettyNo : user.prettyNo;
   const birth = user.birth || profile?.birth;
   const age = birth ? calculateAge(birth) : "";
   const sex = user.sex ?? profile?.sex;
@@ -73,6 +75,7 @@ export const UserSearchCard = memo(function UserSearchCard({
         <View style={styles.titleRow}>
           <View style={styles.identity}>
             <HighlightedSearchText text={user.nickname} keyword={keyword} style={styles.name} />
+            {prettyNo != null ? <UserPrettyNumber value={prettyNo} /> : null}
             {sex === 1 || sex === 2 || age ? (
               <View style={styles.gender}>
                 {sex === 1 || sex === 2 ? (

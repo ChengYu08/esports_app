@@ -124,6 +124,7 @@ export const OrderCard = memo(function OrderCard({
                     {item.voiceTag}
                   </Text>
                 ) : null}
+                {item.memberOrder ? <Text style={[styles.memberOrderTag, item.statusLabel === "抢单失败" && styles.memberOrderInactive]}>会员订单</Text> : null}
                 {(item.hasSurcharge || (item.surchargeAmount ?? 0) > 0) ? (
                   <Text style={styles.activityTag}>加价单</Text>
                 ) : null}
@@ -562,6 +563,8 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   voiceTagRequired: { color: "#581CE5", backgroundColor: "#F1EBFF" },
+  memberOrderTag: { overflow: "hidden", borderRadius: 4, backgroundColor: "#FFE5EB", paddingHorizontal: 4, paddingVertical: 1, color: "#FE1F4C", fontFamily: SYSTEM_FONT, fontSize: 11, lineHeight: 16, fontWeight: "500" },
+  memberOrderInactive: { backgroundColor: "#F2F2F2", color: "#CCCCCC" },
   activityTag: {
     overflow: "hidden",
     borderRadius: 3,

@@ -193,7 +193,7 @@ function MemberHero({
         );
       case "empty":
         return (
-          <Text allowFontScaling={false} style={[styles.heroText, copyAt(168), { color: theme.heroLabelColor }]}>
+          <Text allowFontScaling={false} style={[styles.heroText, copyAt(152), { color: theme.heroLabelColor }]}>
             {copy.text}
           </Text>
         );
@@ -311,6 +311,7 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
   const theme = resolved ?? MEMBER_PAGE_THEMES[0];
   // 尚未拿到等级信息时不渲染主题素材，避免先闪一帧默认主题
   const themeReady = page.selectedGrade !== null;
+  const navTitleColor = themeReady ? theme.navTitleColor : "#0A0A0A";
 
   const scale = canvasWidth / DESIGN_WIDTH;
   // 状态栏比设计稿（44）高/低时，头部整体随导航栏下沿平移，保持与导航的相对位置
@@ -516,6 +517,28 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
           )}
         </View>
       </ScrollView>
+      {/* 导航区域保留当前等级背景，遮挡向上滚动的内容 */}
+      <View pointerEvents="box-none" style={[styles.headerOverlay, { backgroundColor: themeReady ? theme.pageBg : NEUTRAL_BG }]}>
+        {themeReady ? (
+          <Image pointerEvents="none" source={theme.bgImage} contentFit="fill" style={styles.bgImage} />
+        ) : null}
+        <ScreenHeader
+          title="我的会员"
+          backgroundColor="transparent"
+          onBack={() => router.back()}
+          backIconColor={navTitleColor}
+          titleStyle={{ color: navTitleColor }}
+          style={{ paddingTop: insets.top, height: 44 + insets.top }}
+          right={
+            <Pressable accessibilityRole="button" accessibilityLabel="等级规则" onPress={() => openInAppWebView(APP_LINKS.memberGradeRules, "等级规则")} style={styles.ruleWrap}>
+              <Text style={[styles.ruleText, { color: themeReady ? theme.navRuleColor : "#999999" }]}>
+                等级规则
+              </Text>
+            </Pressable>
+          }
+        />
+        <View pointerEvents="none" style={styles.headerDivider} />
+      </View>
       <MemberSettingsSheet visible={settingsVisible} onClose={() => setSettingsVisible(false)} themeKey={theme.key} />
       {carousel ? (
         <MemberBenefitCarousel items={carousel.items} initialIndex={carousel.index} onClose={() => setCarousel(null)} />
@@ -525,12 +548,8 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
 }
 
 export default function MyMemberScreen() {
-  const insets = useSafeAreaInsets();
   const page = useMemberPage();
   const pagerRef = useRef<PagerView>(null);
-  const theme = page.selectedGrade ? resolveMemberPageTheme(page.selectedGrade) ?? MEMBER_PAGE_THEMES[0] : MEMBER_PAGE_THEMES[0];
-  const themeReady = page.selectedGrade !== null;
-  const navTitleColor = themeReady ? theme.navTitleColor : "#0A0A0A";
 
   const selectGrade = (id: string) => {
     const index = page.visibleGrades.findIndex((grade) => String(grade.id) === id);
@@ -562,24 +581,7 @@ export default function MyMemberScreen() {
       ) : (
         <MemberGradePage onSelectGrade={selectGrade} />
       )}
-      {/* 透明导航浮层 */}
-      <View pointerEvents="box-none" style={styles.headerOverlay}>
-        <ScreenHeader
-          title="我的会员"
-          backgroundColor="transparent"
-          onBack={() => router.back()}
-          backIconColor={navTitleColor}
-          titleStyle={{ color: navTitleColor }}
-          style={{ paddingTop: insets.top, height: 44 + insets.top }}
-          right={
-            <Pressable accessibilityRole="button" accessibilityLabel="等级规则" onPress={() => openInAppWebView(APP_LINKS.memberGradeRules, "等级规则")} style={styles.ruleWrap}>
-              <Text style={[styles.ruleText, { color: themeReady ? theme.navRuleColor : "#999999" }]}>
-                等级规则
-              </Text>
-            </Pressable>
-          }
-        />
-      </View>
+
     </View>
   );
 }
@@ -589,7 +591,8 @@ const styles = StyleSheet.create({
   canvas: { flexGrow: 1 },
   bgImage: { position: "absolute", top: 0, left: 0, right: 0, aspectRatio: 375 / 475 },
   stage: { flexGrow: 1 },
-  headerOverlay: { position: "absolute", top: 0, left: 0, right: 0 },
+  headerOverlay: { position: "absolute", top: 0, left: 0, right: 0, overflow: "hidden" },
+  headerDivider: { position: "absolute", bottom: 0, left: 0, right: 0, height: 0.5, backgroundColor: "rgba(0, 0, 0, 0.06)" },
   heroText: { includeFontPadding: false },
   heroMedium: { fontWeight: "500" },
   titleFallback: { fontWeight: "700" },
@@ -615,6 +618,6 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   feedbackButtonText: { color: "#666666", fontSize: 12, lineHeight: 18 },
-  ruleWrap: { paddingRight: 16, opacity: 0.6 },
+  ruleWrap: { paddingRight: 16 },
   ruleText: { fontSize: 12, lineHeight: 18, fontWeight: "500" },
 });

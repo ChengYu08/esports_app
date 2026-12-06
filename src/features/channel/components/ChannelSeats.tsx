@@ -88,7 +88,7 @@ export const ChannelSeats = memo(function ChannelSeats({ state, members, speakin
               <UserNickname userId={seat?.userId} numberOfLines={1} style={styles.name}>{seat ? member?.nickname || `用户${seat.userId}` : reserved ? "" : state.micMode === "FREE" ? "点击上麦" : "空闲"}</UserNickname>
               {member?.roleName && roleColor ? <View style={[styles.tag, { backgroundColor: roleColor.bg }]}><Text style={[styles.tagText, { color: roleColor.text }]}>{member.roleName}</Text></View> : null}
             </View>
-            {seat ? <SessionUserBadges userId={seat.userId} badges={member?.badges} height={8} style={styles.badges} /> : null}
+            {seat ? <SessionUserBadges userId={seat.userId} badges={member?.badges} height={12} style={styles.badges} /> : null}
           </Pressable>
         );
       })}

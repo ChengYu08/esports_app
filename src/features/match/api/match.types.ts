@@ -94,6 +94,7 @@ export type QuickMatchCardItem = {
 
 export type QuickMatchRequestDetail = {
   requestNo: string;
+  memberOrder?: boolean;
   clubId?: string;
   gameId?: string;
   gameModeId?: string;

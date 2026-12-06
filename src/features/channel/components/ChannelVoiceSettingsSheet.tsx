@@ -263,16 +263,16 @@ export function ChannelVoiceSettingsSheet({ visible, onClose, effectSettings, ef
               <Text style={styles.effectLabel}>加载失败，点击重试</Text>
             </Pressable>
           ) : ([
-            { label: "屏蔽全部特效", key: "all" },
-            { label: "送礼横幅滚动", key: "giftBanner" },
-            { label: "礼物轨迹", key: "giftTrajectory" },
-            { label: "礼物全屏动画", key: "giftAnimation" },
+            { label: "频道特效展示", key: "all" },
+            { label: "送礼横幅滚动特效", key: "giftBanner" },
+            { label: "礼物动画特效", key: "giftAnimation" },
+            { label: "礼物轨迹特效", key: "giftTrajectory" },
             { label: "进场横幅", key: "entryEffect" },
             { label: "专属坐骑动画", key: "mountAnimation" },
           ] as const).map(({ label, key }, index, rows) => (
             <View key={key} style={[styles.effectRow, index === 0 ? styles.effectFirst : undefined, index === 1 ? styles.effectGroupFirst : undefined, index === rows.length - 1 ? styles.effectLast : undefined]}>
               <Text style={styles.effectLabel}>{label}</Text>
-              <VoiceSwitch dark disabled={effectLoading || (key !== "all" && !effectSettings?.enabled)} value={key === "all" ? Boolean(effectSettings?.eligible && !effectSettings.enabled) : blockedChannelEffects(effectSettings)[key]} onToggle={(value) => { if (!effectLoading) { onChangeEffect(key, value); } }} />
+              <VoiceSwitch dark disabled={effectLoading || (key !== "all" && !effectSettings?.enabled)} value={key === "all" ? Boolean(!effectSettings?.eligible || effectSettings.enabled) : !blockedChannelEffects(effectSettings)[key]} onToggle={(value) => { if (!effectLoading) { onChangeEffect(key, !value); } }} />
             </View>
           ))}
         </View>
@@ -291,6 +291,10 @@ export function ChannelVoiceSettingsSheet({ visible, onClose, effectSettings, ef
           </View>
 
           <View style={styles.contentGap}>
+            <View style={styles.noiseRow}>
+              <Text style={styles.noiseLabel}>降噪</Text>
+              <VoiceSwitch dark value={prefs.noiseSuppression} onToggle={changeNoiseSuppression} />
+            </View>
             <View style={styles.card}>
               {/* 采集设备由系统路由管理、选项无实际效果，先静态展示；待 A 方案（bug_todo.md 第 8 条）原生检测落地后恢复可选 */}
               <StaticDeviceRow label="麦克风设备" value="跟随系统" />
@@ -330,10 +334,6 @@ export function ChannelVoiceSettingsSheet({ visible, onClose, effectSettings, ef
               </View>
             </View>
 
-            <View style={styles.noiseRow}>
-              <Text style={styles.noiseLabel}>降噪</Text>
-              <VoiceSwitch dark value={prefs.noiseSuppression} onToggle={changeNoiseSuppression} />
-            </View>
             <Pressable accessibilityRole="button" accessibilityLabel="特效屏蔽" onPress={() => { setEffectPage(true); if (!effectLoading) { onRetryEffects(); } }} style={styles.noiseRow}>
               <Text style={styles.noiseLabel}>特效屏蔽</Text><ChevronRight16Regular color="#FFFFFF" />
             </Pressable>
@@ -376,6 +376,7 @@ const styles = StyleSheet.create({
     zIndex: 3,
     height: 56,
     justifyContent: "center",
+    alignItems: "center",
     paddingLeft: 16,
     paddingRight: 12,
     backgroundColor: "#252525",
@@ -386,7 +387,7 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 16,
     lineHeight: 24,
-    fontWeight: "600",
+    fontWeight: "500",
   },
   closeButton: {
     position: "absolute",
@@ -400,6 +401,9 @@ const styles = StyleSheet.create({
   contentGap: {
     gap: 8,
     zIndex: 2,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 34,
   },
   // 卡片白底、左右内边距 16，上下不留内边距（设备行、滑条行各自带上下内边距 16，行高 54，设计稿 3308-141517）；
   // zIndex 让卡片内向下溢出的设备下拉气泡盖住后面绘制的降噪行（RN 的 zIndex 只在同一父节点的兄弟间排序）
@@ -407,6 +411,7 @@ const styles = StyleSheet.create({
     zIndex: 1,
     backgroundColor: "#333333",
     paddingHorizontal: 16,
+    borderRadius: 16,
   },
   deviceRow: {
     flexDirection: "row",
@@ -427,7 +432,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   deviceValueText: {
-    color: "#FFFFFF",
+    color: "rgba(255,255,255,0.6)",
     fontSize: 14,
     lineHeight: 22,
     fontWeight: "400",
@@ -492,6 +497,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 16,
     paddingVertical: 16,
+    borderRadius: 16,
   },
   noiseLabel: {
     color: "#FFFFFF",

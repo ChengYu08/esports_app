@@ -68,6 +68,7 @@ type ApiGrab = {
 
 type ApiRequestDetail = {
   requestNo?: string;
+  memberOrder?: boolean;
   clubId?: number | string;
   gameId?: number | string;
   gameModeId?: number | string;
@@ -207,6 +208,7 @@ function mapRequestDetail(item: ApiRequestDetail | null | undefined): QuickMatch
   if (!item?.requestNo) return null;
   return {
     requestNo: String(item.requestNo),
+    memberOrder: item.memberOrder,
     clubId: toOptionalString(item.clubId),
     gameId: toOptionalString(item.gameId),
     gameModeId: toOptionalString(item.gameModeId),

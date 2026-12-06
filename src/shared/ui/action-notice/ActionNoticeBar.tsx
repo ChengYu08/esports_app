@@ -14,6 +14,7 @@ const MIN_DURATION_MS = 2000;
 type ActionNoticeBarProps = {
   text: string;
   actionText: string;
+  memberOrder?: boolean;
   icon: ImageSource | number;
   claiming?: boolean;
   onPressAction: () => void;
@@ -30,6 +31,7 @@ type ActionNoticeBarProps = {
 export function ActionNoticeBar({
   text,
   actionText,
+  memberOrder,
   icon,
   claiming,
   onPressAction,
@@ -80,6 +82,7 @@ export function ActionNoticeBar({
             <Text numberOfLines={1} style={styles.text}>
               {text}
             </Text>
+            {memberOrder ? <Text style={styles.memberOrder}>会员订单</Text> : null}
           </View>
           <Pressable
             accessibilityLabel={actionText}
@@ -137,13 +140,14 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   text: {
-    flex: 1,
+    flexShrink: 1,
     minWidth: 0,
     color: "#FFFFFF",
     fontSize: 12,
     fontWeight: "400",
     lineHeight: 18,
   },
+  memberOrder: { overflow: "hidden", borderRadius: 4, backgroundColor: "#FFE5EB", color: "#FE1F4C", fontSize: 11, fontWeight: "500", lineHeight: 16, paddingHorizontal: 4, paddingVertical: 1 },
   action: {
     flexDirection: "row",
     alignItems: "center",

@@ -1041,7 +1041,7 @@ export default function ChannelLobbyScreen({ windowParams, routeDiverged = false
               {hasNewMessages ? <Pressable accessibilityLabel="查看新消息" onPress={showLatestChatMessages} style={styles.newMessages}><Text style={styles.newMessagesText}>查看新消息 ↓</Text></Pressable> : null}
             </View>
             <View style={styles.pagerPage} collapsable={false}>
-              <FlatList style={styles.messages} data={noticeMessages} keyExtractor={(item) => item.id} ListEmptyComponent={<Text style={styles.empty}>暂无发单通知</Text>} renderItem={({ item }) => { const invite = orderById.get(String(item.orderInviteId)); const noticeMember = memberById.get(String(invite?.creatorUserId ?? item.userId)); return <View style={styles.noticeStack}><View style={styles.noticeSender}><UserAvatar userId={invite?.creatorUserId ?? item.userId} frame={noticeMember?.avatarFrame !== undefined ? noticeMember.avatarFrame : item.avatarFrame} source={invite?.creatorAvatar || item.avatar ? { uri: invite?.creatorAvatar || item.avatar } : require("../../../../assets/images/avatar_default.webp")} size={20} imageStyle={styles.noticeSenderAvatar} /><UserNickname userId={invite?.creatorUserId ?? item.userId} style={styles.noticeSenderName} numberOfLines={1}>{invite?.creatorNickname || item.nickname || "接待"}</UserNickname></View>{invite ? <RoomOrderNoticeCard invite={invite} canCancelOrder={canDispatchOrder} /> : <RoomOrderPublicNotice summary={item.orderInviteSummary} canCancelOrder={canDispatchOrder} orderInviteId={item.orderInviteId} token={token} />}</View>; }} />
+              <FlatList style={styles.messages} contentContainerStyle={styles.messageInsets} data={noticeMessages} keyExtractor={(item) => item.id} ListEmptyComponent={<Text style={styles.empty}>暂无发单通知</Text>} renderItem={({ item }) => { const invite = orderById.get(String(item.orderInviteId)); const noticeMember = memberById.get(String(invite?.creatorUserId ?? item.userId)); return <View style={styles.noticeStack}><View style={styles.noticeSender}><UserAvatar userId={invite?.creatorUserId ?? item.userId} frame={noticeMember?.avatarFrame !== undefined ? noticeMember.avatarFrame : item.avatarFrame} source={invite?.creatorAvatar || item.avatar ? { uri: invite?.creatorAvatar || item.avatar } : require("../../../../assets/images/avatar_default.webp")} size={20} imageStyle={styles.noticeSenderAvatar} /><UserNickname userId={invite?.creatorUserId ?? item.userId} style={styles.noticeSenderName} numberOfLines={1}>{invite?.creatorNickname || item.nickname || "接待"}</UserNickname></View>{invite ? <RoomOrderNoticeCard invite={invite} canCancelOrder={canDispatchOrder} /> : <RoomOrderPublicNotice summary={item.orderInviteSummary} canCancelOrder={canDispatchOrder} orderInviteId={item.orderInviteId} token={token} />}</View>; }} />
             </View>
               {giftRoomKey ? <View key="gifts" style={styles.pagerPage} collapsable={false}>
                 <ChannelGiftRecordList
@@ -1293,9 +1293,10 @@ const styles = StyleSheet.create({
   giftLayer: { zIndex: 20 },
   giftToolIcon: { width: 20, height: 20 },
   tabs: { flexDirection: "row", paddingHorizontal: 16, gap: 24 }, tab: { height: 32, alignItems: "center" }, tabText: { fontSize: 14, lineHeight: 22, color: "rgba(255,255,255,0.6)" }, selected: { color: "#fff", fontWeight: "500" }, underline: { position: "absolute", left: 0, bottom: 0, width: 12, height: 3, borderRadius: 2, backgroundColor: "#FE1F4C" },
-  messages: { flex: 1, marginHorizontal: 16, marginTop: 12 },
+  messages: { flex: 1, marginTop: 12 },
+  messageInsets: { paddingHorizontal: 16 },
   // 倒序列表的尾部在屏幕顶部，内容不足一屏时将消息和公告贴到顶部。
-  chatContent: { flexGrow: 1, justifyContent: "flex-end" },
+  chatContent: { flexGrow: 1, justifyContent: "flex-end", paddingHorizontal: 16 },
   // 发单通知条目容器：无背景（订单卡片自带卡片底，与消息页签的订单消息一致，不套半透明气泡），仅保留条目间距
   noticeStack: { marginBottom: 4 },
   notice: { backgroundColor: "rgba(255,255,255,0.08)", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 6, marginBottom: 4 }, noticeTitle: { color: "#FF943D", fontSize: 12, lineHeight: 18, fontWeight: "500" }, messageText: { color: "#fff", fontSize: 14, lineHeight: 22 }, noticeText: { color: "#979799", fontSize: 14, lineHeight: 22 },

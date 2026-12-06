@@ -60,13 +60,13 @@ export function UserNickname({ userId, effectCode, style, children, ...props }: 
   }, [id, token]);
   const decorated = (effectCode === undefined ? effect : effectCode) === "brand-red-sweep";
   if (!decorated || typeof children !== "string") {
-    return <Text {...props} style={[style, decorated && { color: "#FF15C8", fontWeight: "600" }]}>{children}</Text>;
+    return <Text {...props} style={[style, decorated && { color: "#FF1893", fontWeight: "600" }]}>{children}</Text>;
   }
   const characters = Array.from(children);
   return <Text {...props} style={[style, { fontWeight: "600" }]}>{characters.map((character, index) => {
-    const ratio = characters.length > 1 ? index / (characters.length - 1) : 0;
-    const green = Math.round(21 + (178 - 21) * ratio);
-    const blue = Math.round(200 * (1 - ratio));
+    const ratio = characters.length > 1 ? index / (characters.length - 1) : 0.5;
+    const green = Math.round(24 + (106 - 24) * ratio);
+    const blue = Math.round(147 * (1 - ratio));
     return <Text key={index} style={{ color: `rgb(255, ${green}, ${blue})` }}>{character}</Text>;
   })}</Text>;
 }

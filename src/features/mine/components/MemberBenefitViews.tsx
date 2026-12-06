@@ -1,6 +1,8 @@
 import { ChevronRight16Regular } from "@fluentui/react-native-icons";
 import { Image, type ImageSource } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
+import { useId } from "react";
+import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import {
   Pressable,
   ScrollView,
@@ -62,7 +64,7 @@ function BenefitIcon({
   );
 }
 
-/** 圆角图标容器：设计稿为「线性底 + 双径向高光 + 渐变描边」，RN 用三层线性渐变近似 */
+/** 圆角图标容器：线性底色叠加设计稿中的径向高光 */
 function BenefitIconBox({
   benefit,
   lit,
@@ -73,6 +75,10 @@ function BenefitIconBox({
   theme: MemberPageTheme;
 }) {
   const conf = lit ? theme.iconLit : (theme.iconUnlit ?? theme.iconLit);
+  const id = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const light = theme.key === "gold" || theme.key === "platinum";
+  const blackLit = theme.key === "black" && lit;
+  const highlight = blackLit ? "#FFF8E3" : "#FFFFFF";
   return (
     <View style={[styles.iconBox, { borderColor: conf.border }]}>
       <LinearGradient
@@ -81,18 +87,20 @@ function BenefitIconBox({
         end={{ x: 0.5, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
-      <LinearGradient
-        colors={[`rgba(255, 255, 255, ${conf.glow})`, "rgba(255, 255, 255, 0)"]}
-        start={{ x: 1, y: 0 }}
-        end={{ x: 0.2, y: 0.9 }}
-        style={StyleSheet.absoluteFill}
-      />
-      <LinearGradient
-        colors={[`rgba(255, 255, 255, ${conf.glow * 0.4})`, "rgba(255, 255, 255, 0)"]}
-        start={{ x: 0, y: 1 }}
-        end={{ x: 0.7, y: 0.2 }}
-        style={StyleSheet.absoluteFill}
-      />
+      <Svg pointerEvents="none" width="41" height="41" viewBox="0 0 41 41" style={StyleSheet.absoluteFill}>
+        <Defs>
+          <RadialGradient id={`${id}top`} gradientUnits="userSpaceOnUse" cx={blackLit ? 41 : light ? 34.594 : 38.5} cy={blackLit ? 0 : light ? 6.4062 : 4} rx={blackLit ? 33.34 : light ? 19.93 : 24.42} ry={blackLit ? 33.34 : light ? 19.93 : 24.42}>
+            <Stop offset="0" stopColor={highlight} stopOpacity={conf.glow} />
+            <Stop offset="1" stopColor={highlight} stopOpacity={0} />
+          </RadialGradient>
+          <RadialGradient id={`${id}bottom`} gradientUnits="userSpaceOnUse" cx="0" cy={light ? 41 : 25.993} rx={light ? 29 : 20} ry={light ? 29 : 20}>
+            <Stop offset="0" stopColor="#FFFFFF" stopOpacity={light ? 0.2 : 0.08} />
+            <Stop offset="1" stopColor="#FFFFFF" stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Rect width="41" height="41" fill={`url(#${id}top)`} />
+        {!blackLit ? <Rect width="41" height="41" fill={`url(#${id}bottom)`} /> : null}
+      </Svg>
       <BenefitIcon benefit={benefit} lit={lit} theme={theme} size={24} />
     </View>
   );
@@ -144,12 +152,8 @@ export function MemberBenefitGrid({
           </Pressable>
         </View>
       ) : null}
-      <View
-        style={[
-          styles.gridCard,
-          { paddingVertical: theme.gridPaddingY, shadowColor: theme.gridShadow },
-        ]}
-      >
+      <View style={[styles.cardShadow, { boxShadow: `0px 4px 24px 0px ${theme.gridShadow}` }]}>
+      <View style={[styles.gridCard, { paddingVertical: theme.gridPaddingY }]}>
         <LinearGradient
           colors={theme.gridBg}
           start={{ x: 0.5, y: 0 }}
@@ -162,7 +166,7 @@ export function MemberBenefitGrid({
           <View key={rowIndex} style={styles.gridRow}>
             {row.map((benefit, colIndex) => {
               const lit = rowIndex * GRID_COLUMNS + colIndex < litCount;
-              const sub = lit ? resolveBenefitSub(benefit) : null;
+              const sub = resolveBenefitSub(benefit);
               return (
                 <Pressable
                   key={String(benefit.id)}
@@ -172,6 +176,7 @@ export function MemberBenefitGrid({
                   style={styles.gridItem}
                 >
                   <BenefitIconBox benefit={benefit} lit={lit} theme={theme} />
+                  <View style={styles.gridCopy}>
                   <Text
                     numberOfLines={1}
                     style={[
@@ -187,11 +192,12 @@ export function MemberBenefitGrid({
                   {sub ? (
                     <Text
                       numberOfLines={1}
-                      style={[styles.gridSub, { color: theme.iconSubColor }]}
+                      style={[styles.gridSub, { color: theme.iconSubColor, opacity: lit ? 1 : theme.unlitNameOpacity }]}
                     >
                       {sub}
                     </Text>
                   ) : null}
+                  </View>
                 </Pressable>
               );
             })}
@@ -200,6 +206,7 @@ export function MemberBenefitGrid({
             ))}
           </View>
         ))}
+      </View>
       </View>
     </View>
   );
@@ -226,6 +233,7 @@ export function MemberBenefitPreview({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        style={styles.previewScroll}
         contentContainerStyle={styles.previewContent}
       >
         {items.map((benefit) => {
@@ -233,8 +241,9 @@ export function MemberBenefitPreview({
           return (
             <View
               key={String(benefit.id)}
-              style={[styles.previewCard, { shadowColor: theme.previewShadow }]}
+              style={[styles.previewShadow, { boxShadow: `0px 4px 24px 0px ${theme.previewShadow}` }]}
             >
+              <View style={styles.previewCard}>
               <LinearGradient
                 colors={theme.previewBg}
                 start={{ x: 0.5, y: 0 }}
@@ -259,6 +268,7 @@ export function MemberBenefitPreview({
                     {sub}
                   </Text>
                 ) : null}
+              </View>
               </View>
             </View>
           );
@@ -287,7 +297,8 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 14, fontWeight: "600", lineHeight: 20 },
   sectionExtra: { flexDirection: "row", alignItems: "center" },
   settingsText: { fontSize: 12, lineHeight: 18, fontWeight: "500" },
-  gridCard: { borderRadius: 8, overflow: "hidden" },
+  gridCard: { borderRadius: 8, overflow: "hidden", rowGap: 8 },
+  cardShadow: { borderRadius: 8 },
   cardHairline: {
     position: "absolute",
     top: 0,
@@ -297,6 +308,7 @@ const styles = StyleSheet.create({
   },
   gridRow: { flexDirection: "row", gap: 8 },
   gridItem: { flex: 1, alignItems: "center", paddingVertical: 8, paddingHorizontal: 4, gap: 8 },
+  gridCopy: { alignSelf: "stretch", alignItems: "center" },
   gridName: {
     fontSize: 12,
     lineHeight: 18,
@@ -306,7 +318,9 @@ const styles = StyleSheet.create({
   },
   gridSub: { fontSize: 10, lineHeight: 14, textAlign: "center", includeFontPadding: false },
   previewHeader: { paddingHorizontal: 16, paddingVertical: 8 },
-  previewContent: { paddingHorizontal: 16, gap: 8 },
+  previewScroll: { marginVertical: -24 },
+  previewContent: { paddingHorizontal: 16, paddingVertical: 24, gap: 8 },
+  previewShadow: { width: 90, height: 97, borderRadius: 8 },
   previewCard: {
     width: 90,
     height: 97,
@@ -317,12 +331,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     overflow: "hidden",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 1,
-    shadowRadius: 12,
-    elevation: 3,
   },
-  previewCopy: { alignSelf: "stretch", alignItems: "center", gap: 2 },
+  previewCopy: { alignSelf: "stretch", alignItems: "center" },
   previewName: { fontSize: 12, lineHeight: 18, fontWeight: "500", includeFontPadding: false },
   previewSub: { fontSize: 10, lineHeight: 14, includeFontPadding: false },
 });

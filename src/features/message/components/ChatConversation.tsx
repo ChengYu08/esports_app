@@ -939,8 +939,9 @@ export function ChatConversation({
           >
             <UserAvatar userId={conversationId} frame={headerFrame} source={conversationAvatar} size={32} imageStyle={styles.headerAvatar} />
           </Pressable>
+          <View style={styles.headerIdentityText}>
+          <View style={styles.headerNameRow}>
           <UserNickname userId={canViewProfile && !conversation?.note ? conversationId : undefined} numberOfLines={1} style={styles.name}>{conversationTitle}</UserNickname>
-          {canViewProfile ? <SessionUserBadges userId={conversationId} badges={headerBadges} height={10} /> : null}
           {!isSystemConversationId(conversationId) ? (
             <View style={styles.onlineStatus}>
               <Image
@@ -954,6 +955,9 @@ export function ChatConversation({
               </Text>
             </View>
           ) : null}
+          </View>
+          {canViewProfile ? <SessionUserBadges userId={conversationId} badges={headerBadges} height={10} /> : null}
+          </View>
         </View>
         <Pressable
           accessibilityLabel="更多功能"
@@ -1990,6 +1994,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
+  headerIdentityText: { flexShrink: 1, minWidth: 0, gap: 2, alignItems: "flex-start" },
+  headerNameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   customBubbleBackground: { backgroundColor: "transparent" },
   // 抵消装饰层向两侧超出的距离，使气泡边缘与功能卡片对齐。
   customBubbleInset: { marginHorizontal: 10 },
