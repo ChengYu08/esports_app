@@ -26,7 +26,12 @@ module.exports = ({ config }) => {
 
   return {
     ...config,
-    plugins: [...(config.plugins ?? []), "expo-asset", "react-native-video"],
+    plugins: [
+      ...(config.plugins ?? []),
+      "expo-asset",
+      "react-native-video",
+      "./plugins/withIosDisableExplicitModules",
+    ],
     ...(appVersion ? { version: appVersion } : {}),
     ...(versionCode != null
       ? { android: { ...config.android, versionCode } }
