@@ -31,6 +31,7 @@ module.exports = ({ config }) => {
       "expo-asset",
       "react-native-video",
       "./plugins/withIosDisableExplicitModules",
+      "./plugins/withIosSceneLifecycle",
     ],
     ...(appVersion ? { version: appVersion } : {}),
     ...(versionCode != null

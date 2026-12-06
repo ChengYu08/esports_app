@@ -14,8 +14,7 @@ const MARKER = '// RongCloudPush:';
 const IMPORT_SNIPPET = `import UserNotifications
 `;
 
-// 2. Request push authorization + register for remote notifications.
-//    AppDelegate is already UIApplicationDelegate (via ExpoAppDelegate), so no conformance needed.
+// 2. 请求推送权限并注册远程通知。
 const APP_DELEGATE_SNIPPET = `
     ${MARKER} request authorization and register for remote notifications
     let rongPushCenter = UNUserNotificationCenter.current()
@@ -138,15 +137,22 @@ function withRongCloudIosPush(config) {
     // 3a. Add UserNotifications import at the very top (before all other imports)
     mod.modResults.contents = IMPORT_SNIPPET + mod.modResults.contents;
 
-    // 3a-2. Add UNUserNotificationCenterDelegate conformance to AppDelegate class
-    mod.modResults.contents = mod.modResults.contents.replace(
-      /class AppDelegate: ExpoAppDelegate \{/,
-      'class AppDelegate: ExpoAppDelegate, UNUserNotificationCenterDelegate {',
-    );
+    // 3a-2. 确保 AppDelegate 实现通知代理协议。
+    if (!mod.modResults.contents.includes('UNUserNotificationCenterDelegate')) {
+      mod.modResults.contents = mod.modResults.contents.replace(
+        /class AppDelegate: ExpoAppDelegate(, [^{]+)? \{/,
+        (match, existingConformances = '') => {
+          const conformances = existingConformances
+            ? `${existingConformances}, UNUserNotificationCenterDelegate`
+            : ', UNUserNotificationCenterDelegate';
+          return `class AppDelegate: ExpoAppDelegate${conformances} {`;
+        },
+      );
+    }
 
-    // 3b. Insert authorization request after factory.startReactNative(...) call
+    // 3b. 在创建 React Native 工厂后请求通知权限，不依赖窗口启动方式。
     mod.modResults.contents = mod.modResults.contents.replace(
-      /(factory\.startReactNative\([\s\S]*?launchOptions: launchOptions\)\n)/,
+      /(    reactNativeFactory = factory\n)/,
       `$1\n${APP_DELEGATE_SNIPPET}`,
     );
 
