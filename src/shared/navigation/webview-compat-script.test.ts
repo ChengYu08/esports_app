@@ -36,7 +36,7 @@ describe("WEBVIEW_COMPAT_SCRIPT", () => {
     const context = createLegacyContext();
 
     expect(vm.runInContext("[1, 2, 3].at(-1)", context)).toBe(3);
-    expect(vm.runInContext("'熊猫'.at(0)", context)).toBe("盼");
+    expect(vm.runInContext("'盼游'.at(0)", context)).toBe("盼");
     expect(vm.runInContext("[1, 2, 3].at(5)", context)).toBeUndefined();
   });
 

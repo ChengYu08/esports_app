@@ -90,9 +90,9 @@ export function PrivacyConsentGate({ onAccepted }: PrivacyConsentGateProps) {
             style={styles.bodyScroll}
           >
             <Text style={styles.body}>友情提示</Text>
-            <Text style={styles.body}>欢迎登录熊猫电竞APP！</Text>
+            <Text style={styles.body}>欢迎登录盼游电竞APP！</Text>
             <Text style={styles.body}>
-              熊猫电竞重视保障您的个人隐私，我们依据最新的监管要求更新了熊猫电竞APP的
+              盼游电竞重视保障您的个人隐私，我们依据最新的监管要求更新了盼游电竞APP的
               <Text
                 accessibilityRole="link"
                 onPress={openUserAgreement}

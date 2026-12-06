@@ -180,7 +180,7 @@ export default function BasicSettingsScreen() {
             onPress={clearCache}
           />
           <SettingsRow
-            label="关于熊猫电竞"
+            label="关于盼游电竞"
             onPress={() => router.push("/about")}
           />
         </View>

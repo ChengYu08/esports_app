@@ -1,6 +1,6 @@
 # PC 端语音房实现说明
 
-> 适用代码：`/Users/yucheng/Desktop/熊猫电竞/pzdj-pc`
+> 适用代码：`/Users/yucheng/Desktop/盼游电竞/pzdj-pc`
 >
 > 整理时间：2026-10-18
 

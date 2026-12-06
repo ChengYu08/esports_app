@@ -20,7 +20,7 @@ export function useSaveQrCode(source: ImageSource) {
       if (Platform.OS !== "android" || Number(Platform.Version) < 30) {
         const permission = await MediaLibrary.requestPermissionsAsync(true);
         if (!permission.granted) {
-          showToast("请在系统设置中允许熊猫电竞访问相册");
+          showToast("请在系统设置中允许盼游电竞访问相册");
           return;
         }
       }

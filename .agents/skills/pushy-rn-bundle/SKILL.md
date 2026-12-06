@@ -66,7 +66,7 @@ npm run build:apk
 npm run build:apk:test
 ```
 
-产物在 `apks/`，例如 `apks/熊猫电竞-1.0.0-arm64-xxxxxxxx.apk`。  
+产物在 `apks/`，例如 `apks/盼游电竞-1.0.0-arm64-xxxxxxxx.apk`。  
 首次无签名：`npm run build:apk:init-signing`（目录 `.android-signing/` 已 gitignore）。
 
 ### A2. 上传基线（仅用户明确要求时）

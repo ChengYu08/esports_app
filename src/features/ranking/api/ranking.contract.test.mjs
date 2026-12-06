@@ -37,7 +37,7 @@ test("public ranking requests preserve filters and normalize decimal and ID stri
           nickname: "小盼",
           avatar: "",
           clubId: 7,
-          clubName: "熊猫",
+          clubName: "盼游",
           metricValue: "12980.5",
           distanceToPrev: "0",
         },

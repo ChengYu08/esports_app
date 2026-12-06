@@ -63,7 +63,7 @@ export function CircleMatchHero({
         <Text style={styles.statusHint}>
           {ready
             ? "偏好已就绪，点击开始匹配"
-            : "跟着熊猫，一步步找到合适的大神"}
+            : "跟着盼游，一步步找到合适的大神"}
         </Text>
       </View>
       <View style={styles.stage}>
@@ -90,7 +90,7 @@ export function CircleMatchHero({
               source={require("../../../assets/images/match-progress-panda.png")}
               style={styles.panda}
               contentFit="contain"
-              accessibilityLabel="填写进度熊猫"
+              accessibilityLabel="填写进度盼游"
             />
           </Animated.View>
         </View>

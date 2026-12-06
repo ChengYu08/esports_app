@@ -1,4 +1,4 @@
-# 熊猫电竞移动端(esports_app)鸿蒙 / H5 平台适配可行性与接缝清单
+# 盼游电竞移动端(esports_app)鸿蒙 / H5 平台适配可行性与接缝清单
 
 > 用途:评估 esports_app(Expo + React Native)后续支持纯血鸿蒙(HarmonyOS NEXT)与 H5(Web)的可行性,并盘清全仓平台适配接缝。
 > 范围:仅涉及 `esports_app` 移动端仓库;后端 `pzdj-service`、PC 端 `pzdj-pc` 不在此列。

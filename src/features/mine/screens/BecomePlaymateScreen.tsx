@@ -129,7 +129,7 @@ export default function BecomePlaymateScreen() {
       />
       <View style={styles.main}>
         <Image source={game} style={styles.game} contentFit="contain" />
-        <Text style={styles.title}>成为熊猫大神</Text>
+        <Text style={styles.title}>成为盼游大神</Text>
         <Text style={styles.description}>
           通过技能考核，加入俱乐部并开通接单技能。考核全流程线上化，选择考官、支付后即可安排考核
         </Text>

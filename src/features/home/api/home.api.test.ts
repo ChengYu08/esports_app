@@ -341,10 +341,10 @@ describe("首页品类筛选与店铺标签", () => {
       code: "SUCCESS",
       data: {
         records: [
-          { id: 1, clubName: "熊猫电竞", clubNature: "SELF_OPERATED" },
+          { id: 1, clubName: "盼游电竞", clubNature: "SELF_OPERATED" },
           { id: 2, clubName: "自营字样的普通店", clubNature: "THIRD_PARTY" },
           { id: 3, clubName: "未知性质" },
-          { id: 4, clubName: "熊猫自营俱乐部" },
+          { id: 4, clubName: "盼游自营俱乐部" },
         ],
       },
     });

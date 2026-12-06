@@ -1,6 +1,6 @@
 # Drone 分支与环境打包说明
 
-本文说明熊猫电竞 App（`esports_app`）在 Drone 上如何按分支打出**测试环境**或**正式环境** APK，以及如何手动覆盖环境。
+本文说明盼游电竞 App（`esports_app`）在 Drone 上如何按分支打出**测试环境**或**正式环境** APK，以及如何手动覆盖环境。
 
 配置源文件：仓库根目录 [`.drone.yml`](../.drone.yml)。本地打包见 [README.md](../README.md)「打包」一节与 `scripts/BUILD_APK.md`。
 
@@ -15,7 +15,7 @@
 
 `EXPO_PUBLIC_*` 在打包时写入 JS bundle，**切换环境必须重新打包**，无法运行时切换。
 
-产物文件名会带环境标识，例如：`熊猫电竞-1.0.0-arm64-prod-202610221430.apk`。
+产物文件名会带环境标识，例如：`盼游电竞-1.0.0-arm64-prod-202610221430.apk`。
 
 ---
 
@@ -52,10 +52,10 @@
 
 ```text
 # test 分支测试包
-http://dev.jinliwangluo.com/android/esportsapp/test/1.0.0/熊猫电竞-1.0.0-arm64-test-202611061130.apk
+http://dev.jinliwangluo.com/android/esportsapp/test/1.0.0/盼游电竞-1.0.0-arm64-test-202611061130.apk
 
 # prod 分支正式包
-http://dev.jinliwangluo.com/android/esportsapp/prod/1.0.0/熊猫电竞-1.0.0-arm64-prod-202611061130.apk
+http://dev.jinliwangluo.com/android/esportsapp/prod/1.0.0/盼游电竞-1.0.0-arm64-prod-202611061130.apk
 ```
 
 ---

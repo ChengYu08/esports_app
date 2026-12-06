@@ -20,10 +20,10 @@ test('archive uses root config, abi label, Beijing YYYYMMDDHHmm name; overwrites
   const { root, run } = fixture(t, 'archive-apk.cjs');
   const output = path.join(root, 'android/app/build/outputs/apk/release');
   fs.mkdirSync(output, { recursive: true });
-  fs.writeFileSync(path.join(root, 'app.json'), JSON.stringify({ expo: { name: '熊猫电竞', version: '1.2.3' } }));
+  fs.writeFileSync(path.join(root, 'app.json'), JSON.stringify({ expo: { name: '盼游电竞', version: '1.2.3' } }));
   const metadata = path.join(output, 'output-metadata.json');
   fs.writeFileSync(metadata, JSON.stringify({ elements: [{ versionName: '1.2.3', outputFile: 'app-release.apk' }] }));
-  const namePattern = /^熊猫电竞-1\.2\.3-arm64-\d{12}\.apk$/;
+  const namePattern = /^盼游电竞-1\.2\.3-arm64-\d{12}\.apk$/;
   const first = Buffer.from('first artifact');
   fs.writeFileSync(path.join(output, 'app-release.apk'), first);
   assert.equal(run().status, 0);
@@ -40,7 +40,7 @@ test('archive uses root config, abi label, Beijing YYYYMMDDHHmm name; overwrites
   assert.equal(runUniversal().status, 0);
   apks = fs.readdirSync(path.join(root, 'apks')).filter((f) => f.endsWith('.apk')).sort();
   assert.equal(apks.length, 2, 'different abi labels keep both apks');
-  assert.match(apks.find((f) => f.includes('-universal-')), /^熊猫电竞-1\.2\.3-universal-\d{12}\.apk$/);
+  assert.match(apks.find((f) => f.includes('-universal-')), /^盼游电竞-1\.2\.3-universal-\d{12}\.apk$/);
 
   const second = Buffer.from('second artifact');
   fs.writeFileSync(path.join(output, 'app-release.apk'), second);

@@ -57,7 +57,7 @@ export function ErrorState({ message = "加载失败，请重试", onRetry, mess
 }
 
 /**
- * 列表兜底态（Figma「Default prompt」）：熊猫插画 120×120 + 12/18 文案，在列表空白区垂直居中。
+ * 列表兜底态（Figma「Default prompt」）：盼游插画 120×120 + 12/18 文案，在列表空白区垂直居中。
  * 根节点 flexGrow 居中，需列表 contentContainerStyle 提供 flexGrow 才能撑满剩余空间。
  */
 export type ListFallbackKind = "offline" | "empty" | "filterEmpty" | "loadFailed";

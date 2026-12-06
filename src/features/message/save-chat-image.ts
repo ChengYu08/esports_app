@@ -50,7 +50,7 @@ export async function saveChatImageToAlbum(uri: string): Promise<void> {
       granted = false;
     }
     if (!granted) {
-      throw new Error("请在系统设置中允许熊猫电竞访问相册");
+      throw new Error("请在系统设置中允许盼游电竞访问相册");
     }
   }
   try {

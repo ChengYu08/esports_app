@@ -1,5 +1,5 @@
 # =============================================================================
-# Drone CI - 熊猫电竞 Android APK 构建
+# Drone CI - 盼游电竞 Android APK 构建
 # 配套镜像：panzhi/android-build-box（JDK17 / Android SDK 预置，含 node）
 #
 # 分支规则（自动选择构建环境）：
@@ -146,7 +146,7 @@ steps:
 
         # ---- 生成构建元数据（供最终信息展示步骤读取） ----
         version=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' ./app.json | head -1 | tr -d '[:space:]')
-        # 兜底：从 APK 文件名解析版本号（格式：熊猫电竞-<version>-<abi>-<env>-<ts>.apk）
+        # 兜底：从 APK 文件名解析版本号（格式：盼游电竞-<version>-<abi>-<env>-<ts>.apk）
         if [ -z "$version" ]; then
           for apk_path in ./apks/*.apk; do
             [ -f "$apk_path" ] || continue
@@ -211,7 +211,7 @@ steps:
 
         echo " "
         echo "╔════════════════════════════════════════════════════════════════╗"
-        echo "║              熊猫电竞 Android APK 构建信息汇总                  ║"
+        echo "║              盼游电竞 Android APK 构建信息汇总                  ║"
         echo "╚════════════════════════════════════════════════════════════════╝"
 
         # 读取构建元数据
@@ -451,7 +451,7 @@ steps:
 
         # ---- 生成构建元数据（供最终信息展示步骤读取） ----
         version=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' ./app.json | head -1 | tr -d '[:space:]')
-        # 兜底：从 APK 文件名解析版本号（格式：熊猫电竞-<version>-<abi>-<env>-<ts>.apk）
+        # 兜底：从 APK 文件名解析版本号（格式：盼游电竞-<version>-<abi>-<env>-<ts>.apk）
         if [ -z "$version" ]; then
           for apk_path in ./apks/*.apk; do
             [ -f "$apk_path" ] || continue
@@ -516,7 +516,7 @@ steps:
 
         echo " "
         echo "╔════════════════════════════════════════════════════════════════╗"
-        echo "║              熊猫电竞 Android APK 构建信息汇总                  ║"
+        echo "║              盼游电竞 Android APK 构建信息汇总                  ║"
         echo "╚════════════════════════════════════════════════════════════════╝"
 
         # 读取构建元数据
@@ -782,7 +782,7 @@ steps:
 
         echo " "
         echo "╔════════════════════════════════════════════════════════════════╗"
-        echo "║          熊猫电竞 Android PROD 构建信息汇总                     ║"
+        echo "║          盼游电竞 Android PROD 构建信息汇总                     ║"
         echo "╚════════════════════════════════════════════════════════════════╝"
 
         if [ -f ./drone-build-info.env ]; then

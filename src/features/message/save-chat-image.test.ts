@@ -122,7 +122,7 @@ describe("saveChatImageToAlbum", () => {
 
     await expect(
       saveChatImageToAlbum("file:///rong/123456.jpg"),
-    ).rejects.toThrow("请在系统设置中允许熊猫电竞访问相册");
+    ).rejects.toThrow("请在系统设置中允许盼游电竞访问相册");
     expect(MediaLibrary.Asset.create).not.toHaveBeenCalled();
   });
 });

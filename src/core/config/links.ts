@@ -21,11 +21,11 @@ const protocolBaseUrl = Platform.select({
 export const APP_LINKS = {
   userAgreement: `${protocolBaseUrl}/pages/${protocolCode("user_server")}`,
   privacyPolicy: `${protocolBaseUrl}/pages/${protocolCode("user_privacy")}`,
-  // 熊猫电竞购买须知（钻石充值页，安卓充值页 rechargeAgreement 同 code）
+  // 盼游电竞购买须知（钻石充值页，安卓充值页 rechargeAgreement 同 code）
   purchaseNotice: `${protocolBaseUrl}/pages/${protocolCode("user_recharge")}`,
   rechargeAgreement: `${protocolBaseUrl}/pages/${protocolCode("user_recharge")}`,
   // 注销协议（注销流程页《注销协议》入口）
   accountCancellation: `${protocolBaseUrl}/pages/${protocolCode("user_cancellation")}`,
-  // 熊猫电竞社区公约（发视频页协议勾选链接）
+  // 盼游电竞社区公约（发视频页协议勾选链接）
   communityAgreement: `${protocolBaseUrl}/pages/${protocolCode("community_agreement")}`,
 } as const;
