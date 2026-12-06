@@ -4,6 +4,8 @@ import { UserNickname } from "@/features/auth/UserNickname";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { chatBubblePadding, chatBubbleResourceKey, ChatBubbleDecoration, useChatBubbleResource } from "@/features/auth/ChatBubbleBackground";
+import { preloadChatBubble } from "@/features/auth/chat-bubble-preload";
+import { ListAnimationRow, ListRowAnimationsEnabled, rowAnimationViewability, useAnimationRowVisibility } from "@/shared/ui/list-row-animations";
 import type { UserAppearance } from "@/types/user-appearance";
 import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
 import { useChannelWindow } from "@/features/channel/channel-window";
@@ -112,7 +114,6 @@ const chatPhoto = require("../../../../assets/svgs/chat-photo.svg");
 const chatSend = require("../../../../assets/svgs/chat-send.svg");
 const systemNotificationAvatar = require("../../../../assets/svgs/message-system-notice.svg");
 const EMPTY_MESSAGES: ManagedMessage[] = [];
-const GIFT_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 
 type ChatListRow =
   | { key: string; kind: "time"; label: string }
@@ -232,6 +233,7 @@ export function ChatConversation({
   const myClubId = useAuthStore((state) => state.user?.clubInfo?.id);
   const myAvatarUrl = useAuthStore((state) => state.user?.headImage);
   const myNickname = useAuthStore((state) => state.user?.nickname);
+  const myBubble = useAuthStore((state) => state.user?.chatBubble);
   const [afterSaleSending, setAfterSaleSending] = useState(false);
   const [giftVisible, setGiftVisible] = useState(openGiftOnEntry);
   const [giftSource, setGiftSource] = useState<"PERSONAL_HOME" | "IM_SESSION">(openGiftOnEntry ? "PERSONAL_HOME" : "IM_SESSION");
@@ -261,6 +263,10 @@ export function ChatConversation({
   const conversation = useMessageStore((state) =>
     state.conversations.find((item) => item.id === conversationId),
   );
+  useEffect(() => {
+    preloadChatBubble(myBubble);
+    preloadChatBubble(conversation?.appearance?.chatBubble);
+  }, [myBubble, conversation?.appearance?.chatBubble]);
   const peerProfile = useQuery({
     queryKey: ["chat-peer-appearance", accessToken, conversationId],
     queryFn: () => clientAuthApi.getUserProfile(accessToken!, conversationId),
@@ -417,15 +423,18 @@ export function ChatConversation({
     conversationId,
     canPlay: giftForeground,
   });
+  const animationRows = useAnimationRowVisibility(conversationId);
+  const chatAnimationsActive = active && appStateActive;
   const warmGift = giftForeground ? (preparedGift?.key === giftScopeKey ? preparedGift.gift : idleGift) : undefined;
   const stageGift = playingGift ?? (warmGift ? { ...warmGift, id: `prepare:${warmGift.giftId}` } : undefined);
   const handleViewableItems = useCallback(({ viewableItems }: { viewableItems: ViewToken<ChatListRow>[] }) => {
+    animationRows.updateVisibleRows({ viewableItems });
     updateViewableGifts(viewableItems.flatMap(({ item, isViewable }) => (
       isViewable && item.kind === "message" && item.message.kind === "gift" && !item.message.isMine
         ? [item.message.id]
         : []
     )));
-  }, [updateViewableGifts]);
+  }, [animationRows, updateViewableGifts]);
   // 弹窗内 safe-area inset 在 Android Modal 下可能取不到，兜底保证输入条不贴屏幕底
   const bottomInset = isSheet
     ? Math.max(insets.bottom, 28)
@@ -700,35 +709,38 @@ export function ChatConversation({
         return <GiftMessageCard message={item.message} />;
       }
       return (
-        <ChatBubble
-          item={item.message}
-          isPlatformNotification={isPlatformNotification}
-          peerAvatar={conversationAvatar}
-          peerAppearance={conversation?.appearance}
-          myAvatar={myAvatar}
-          myUserId={userId}
-          peerUserId={conversationId}
-          peerName={conversation?.title || title || "用户"}
-          myName={myNickname || "我"}
-          windowWidth={windowWidth}
-          onEnterRoomInvite={handleEnterRoomInvite}
-          onEnterChannelInvite={handleEnterChannelInvite}
-          onRetry={handleRetryMessage}
-          onOpenProfile={canViewProfile ? openProfile : undefined}
-          onOpenMyProfile={openMyProfile}
-          onOpenOrder={isOrderAssistant ? openOrderDetail : undefined}
-          onOpenTransferTask={isOrderAssistant ? openTransferTask : undefined}
-          onOpenTransferManage={isOrderAssistant ? openTransferManage : undefined}
-          onOpenAfterSaleManage={openTransferManage}
-          onContactTransferBuyer={isOrderAssistant ? contactTransferBuyer : undefined}
-          onOpenExamOrders={isSystemConversation ? openExamOrders : undefined}
-          onPreviewImage={openImagePreview}
-          onOpenCopyMenu={openCopyMenu}
-        />
+        <ListAnimationRow visibility={animationRows} rowKey={item.key} active={chatAnimationsActive}>
+          <ChatBubble
+            item={item.message}
+            isPlatformNotification={isPlatformNotification}
+            peerAvatar={conversationAvatar}
+            peerAppearance={conversation?.appearance}
+            myAvatar={myAvatar}
+            myUserId={userId}
+            peerUserId={conversationId}
+            peerName={conversation?.title || title || "用户"}
+            myName={myNickname || "我"}
+            windowWidth={windowWidth}
+            onEnterRoomInvite={handleEnterRoomInvite}
+            onEnterChannelInvite={handleEnterChannelInvite}
+            onRetry={handleRetryMessage}
+            onOpenProfile={canViewProfile ? openProfile : undefined}
+            onOpenMyProfile={openMyProfile}
+            onOpenOrder={isOrderAssistant ? openOrderDetail : undefined}
+            onOpenTransferTask={isOrderAssistant ? openTransferTask : undefined}
+            onOpenTransferManage={isOrderAssistant ? openTransferManage : undefined}
+            onOpenAfterSaleManage={openTransferManage}
+            onContactTransferBuyer={isOrderAssistant ? contactTransferBuyer : undefined}
+            onOpenExamOrders={isSystemConversation ? openExamOrders : undefined}
+            onPreviewImage={openImagePreview}
+            onOpenCopyMenu={openCopyMenu}
+          />
+        </ListAnimationRow>
       );
     },
     [
       canViewProfile,
+      chatAnimationsActive,
       conversation?.title,
       conversation?.appearance,
       conversationAvatar,
@@ -752,6 +764,7 @@ export function ChatConversation({
       contactTransferBuyer,
       openProfile,
       title,
+      animationRows,
       windowWidth,
     ],
   );
@@ -1020,7 +1033,7 @@ export function ChatConversation({
         isSheet ? styles.screenSheet : null,
       ]}
     >
-      {header}
+      <ListRowAnimationsEnabled.Provider value={chatAnimationsActive}>{header}</ListRowAnimationsEnabled.Provider>
       <View style={styles.messageArea}>
         <FlatList
           key={conversationId}
@@ -1062,7 +1075,7 @@ export function ChatConversation({
           onScrollBeginDrag={handleScrollBeginDrag}
           scrollEventThrottle={16}
           onViewableItemsChanged={handleViewableItems}
-          viewabilityConfig={GIFT_VIEWABILITY}
+          viewabilityConfig={rowAnimationViewability}
         />
         {giftPanelVisible ? (
           <Pressable

@@ -1,8 +1,9 @@
 import { Image, type ImageProps, type ImageSource, type ImageStyle } from "expo-image";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { RNSvgaPlayer } from "rn-newarch-svga-player";
 import { VapPropPlayer } from "@/shared/ui/VapPropPlayer";
+import { ListRowAnimationsEnabled } from "@/shared/ui/list-row-animations";
 import { FadeInImage } from "@/shared/ui/FadeInImage";
 import type { AvatarFrame } from "@/types/avatar";
 import { resolvePropMaterial } from "@/shared/prop-material";
@@ -27,11 +28,15 @@ export type UserAvatarProps = {
 
 /** 不读取用户或登录状态，适用于任意用户头像。 */
 export function UserAvatar({ source, size, frame, imageStyle, style, imageProps, accessibilityLabel, fadeIn = false, frameScale = 4 / 3, animated = true }: UserAvatarProps) {
+  const animationsEnabled = useContext(ListRowAnimationsEnabled);
   const [failedAnimation, setFailedAnimation] = useState<string | null>(null);
   const [loadedAnimation, setLoadedAnimation] = useState<string | null>(null);
   const { svgaUrl, vapUrl } = resolvePropMaterial(frame);
   const animationUrl = vapUrl ?? svgaUrl;
-  const useAnimation = (animated || !frame?.coverUrl) && Boolean(animationUrl);
+  if (!animationsEnabled && loadedAnimation !== null) {
+    setLoadedAnimation(null);
+  }
+  const useAnimation = animationsEnabled && (animated || !frame?.coverUrl) && Boolean(animationUrl);
   const animationSource = usePropResource(useAnimation ? svgaUrl : undefined) ?? vapUrl;
   const coverSource = usePropResource(frame?.coverUrl);
   const showAnimation = useAnimation && failedAnimation !== animationUrl;

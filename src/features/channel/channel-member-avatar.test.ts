@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { mergeChannelMemberFrames } from "./channel-member-avatar";
+import { mergeChannelMemberBubbles, mergeChannelMemberFrames } from "./channel-member-avatar";
+
+it("频道气泡颜色在快照失败或缺失时保留，服务端明确卸下时清除", () => {
+  const bubble = { propId: "1", coverUrl: "cover", fontColor: "#123456" };
+  const previous = new Map([["1", bubble]]);
+  expect(mergeChannelMemberBubbles(["1"], previous, null).get("1")).toEqual(bubble);
+  expect(mergeChannelMemberBubbles(["1"], previous, [{ userId: "1", appearance: {} }]).get("1")).toEqual(bubble);
+  expect(mergeChannelMemberBubbles(["1"], previous, [{ userId: "1", appearance: { chatBubble: null } }]).get("1")).toBeNull();
+  expect(mergeChannelMemberBubbles([], previous, null).size).toBe(0);
+});
 
 describe("频道成员头像框快照", () => {
   const existing = { propId: "old", coverUrl: "old.png" };

@@ -1,10 +1,11 @@
 import { useAuthStore } from "@esports/auth";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { RNSvgaPlayer } from "rn-newarch-svga-player";
 
 import type { AvatarFrame } from "@/types/avatar";
 import { NineSliceChatBubbleBackground } from "@/shared/ui/NineSliceChatBubbleBackground";
+import { ListRowAnimationsEnabled } from "@/shared/ui/list-row-animations";
 import { VapPropPlayer } from "@/shared/ui/VapPropPlayer";
 import { resolvePropMaterial } from "@/shared/prop-material";
 import { invalidatePropResource, usePropResource } from "@/shared/prop-resource-cache";
@@ -25,10 +26,11 @@ export const chatBubblePadding = { paddingHorizontal: 22, paddingVertical: 10 };
 const BUBBLE_FADE_DURATION = 150;
 
 export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError }: { bubble: AvatarFrame; onLoaded: (uri: string) => void; onLoadError: (uri: string) => void }) {
+  const animationsEnabled = useContext(ListRowAnimationsEnabled);
   const { coverUrl: cover, svgaUrl, vapUrl, key: resourceKey } = resolvePropMaterial(bubble, { imageOptimization: {} });
   const animation = vapUrl ?? svgaUrl;
   const originalCover = resolvePropMaterial(bubble).coverUrl;
-  const managedAnimation = usePropResource(svgaUrl);
+  const managedAnimation = usePropResource(animationsEnabled ? svgaUrl : undefined);
   const managedCover = usePropResource(cover);
   const key = resourceKey || "";
   const [failedAnimation, setFailedAnimation] = useState<string | null>(null);
@@ -40,7 +42,7 @@ export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError }: { bubble
   const selectedCover = failedOptimizedCover === cover ? originalCover : cover;
   const originalSource = usePropResource(selectedCover !== cover ? originalCover : undefined);
   const displayedCover = selectedCover === cover ? managedCover : originalSource;
-  const playingAnimation = Boolean(animation && animationSource && failedAnimation !== animation);
+  const playingAnimation = animationsEnabled && Boolean(animation && animationSource && failedAnimation !== animation);
   const [opacity] = useState(() => new Animated.Value(0));
   // 动画就绪后封面淡出而非瞬间隐藏：SVGA 首帧渲染晚于 onLoaded 回调，硬切会闪一下
   const [coverOpacity] = useState(() => new Animated.Value(1));
@@ -56,6 +58,23 @@ export function ChatBubbleDecoration({ bubble, onLoaded, onLoadError }: { bubble
       coverOpacity.stopAnimation();
     };
   }, [coverOpacity, opacity]);
+  useLayoutEffect(() => {
+    if (animationsEnabled || !animationReady.current) {
+      return;
+    }
+    animationReady.current = false;
+    coverOpacity.stopAnimation();
+    coverOpacity.setValue(1);
+    opacity.stopAnimation();
+    if (displayedCover && coverReady.current === displayedCover) {
+      shownResource.current = selectedCover;
+      opacity.setValue(1);
+    } else {
+      shownResource.current = undefined;
+      opacity.setValue(0);
+      onLoadError(key);
+    }
+  }, [animationsEnabled, coverOpacity, displayedCover, key, onLoadError, opacity, selectedCover]);
   const handleLoaded = (kind: "animation" | "cover") => {
     if (!mountedRef.current) {
       return;

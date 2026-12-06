@@ -41,6 +41,7 @@ export interface BackpackEntry {
   coverUrl?: string | null;
   animationUrl?: string | null;
   animationType?: "SVGA" | "VAP" | null;
+  fontColor?: string | null;
   validType: BackpackValidType;
   /** 北京时间 "yyyy-MM-dd HH:mm:ss"，不带时区后缀 */
   validStartTime?: string | null;

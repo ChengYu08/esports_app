@@ -1,6 +1,7 @@
 import { UserNickname } from "@/features/auth/UserNickname";
 import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
+import { ListAnimationRow, ListRowAnimationsEnabled, rowAnimationViewability, useAppAnimationsActive, useAnimationRowVisibility, useVerticalAnimationRows } from "@/shared/ui/list-row-animations";
 import type { RoomGiftOrder } from "@/features/gift/gift.api";
 import { useRoomGifts } from "@/features/gift/use-room-gifts";
 import { useRoomGiftPreview } from "@/features/gift/use-room-gift-preview";
@@ -132,6 +133,8 @@ const MemberSlot = memo(function MemberSlot({
   inviteLabel,
   onPress,
   onAvatarRef,
+  slotKey,
+  onSlotLayout,
 }: {
   member: VoiceRoomMember;
   columns: number;
@@ -139,6 +142,8 @@ const MemberSlot = memo(function MemberSlot({
   inviteLabel: string;
   onPress: (member: VoiceRoomMember) => void;
   onAvatarRef?: (userId: string, view: View | null) => void;
+  slotKey: string;
+  onSlotLayout?: (key: string, event: LayoutChangeEvent) => void;
 }) {
   const invite = member.userId === "invite";
   const isService = member.role === "service";
@@ -152,6 +157,7 @@ const MemberSlot = memo(function MemberSlot({
       }
       style={[styles.memberSlot, { width: `${100 / columns}%` }]}
       onPress={() => onPress(member)}
+      onLayout={onSlotLayout ? (event) => onSlotLayout(slotKey, event) : undefined}
     >
       <View
         ref={!invite && onAvatarRef ? (view) => onAvatarRef(member.userId, view) : undefined}
@@ -186,6 +192,7 @@ const MemberSlot = memo(function MemberSlot({
 export default function VoiceRoomScreen() {
   const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();
+  const appAnimationsActive = useAppAnimationsActive();
   const params = useLocalSearchParams<{
     id: string | string[];
     v?: string | string[];
@@ -431,6 +438,9 @@ export default function VoiceRoomScreen() {
     handleMessageContentSizeChange,
     followLatestMessage,
   } = useVoiceRoomMessages(roleByUserId, chatroomId, bubbleByUserId);
+  const animationRows = useAnimationRowVisibility(chatroomId);
+  const seatAnimationRows = useVerticalAnimationRows(seatNeedsScroll ? roomId : undefined);
+  const roomAnimationsActive = isFocused && appAnimationsActive;
   const handleRoomGiftSent = useCallback((order: RoomGiftOrder) => {
     followLatestMessage();
     const origin = measureGiftPoint(giftOriginRef.current);
@@ -1238,17 +1248,28 @@ export default function VoiceRoomScreen() {
   const seatSlots = members.map((member, index) => {
     // speaking 来自独立的 speakingUserIds（声网音量回调高频更新的原子 state）
     const speaking = rtcReady && speakingUserIds.includes(member.userId);
-    return (
+    const memberKey = `${member.userId}-${index}`;
+    const slotKey = String(index);
+    const slot = (
       <MemberSlot
-        key={`${member.userId}-${index}`}
         member={member}
         columns={memberColumns}
         speaking={speaking}
         inviteLabel={inviteSlotLabel}
         onPress={handleSlotPress}
         onAvatarRef={canOpenRoomGift ? registerGiftSeat : undefined}
+        slotKey={slotKey}
+        onSlotLayout={seatNeedsScroll ? seatAnimationRows.onRowLayout : undefined}
       />
     );
+    if (seatNeedsScroll) {
+      return (
+        <ListAnimationRow key={memberKey} visibility={seatAnimationRows.visibility} rowKey={slotKey} active={roomAnimationsActive}>
+          {slot}
+        </ListAnimationRow>
+      );
+    }
+    return <ListRowAnimationsEnabled.Provider key={memberKey} value={roomAnimationsActive}>{slot}</ListRowAnimationsEnabled.Provider>;
   });
 
   return (
@@ -1300,10 +1321,14 @@ export default function VoiceRoomScreen() {
         <View style={styles.roomContent} onLayout={trackRoomContentLayout}>
           {seatNeedsScroll ? (
             <ScrollView
+              key={roomId}
               style={styles.seatScroll}
               contentContainerStyle={styles.grid}
               showsVerticalScrollIndicator={false}
               nestedScrollEnabled
+              onLayout={seatAnimationRows.onLayout}
+              onScroll={seatAnimationRows.onScroll}
+              scrollEventThrottle={16}
             >
               {seatSlots}
             </ScrollView>
@@ -1317,10 +1342,17 @@ export default function VoiceRoomScreen() {
             ) : null}
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
             <FlatList
+              key={chatroomId}
               ref={messageListRef}
               data={messagesWithGifts}
               keyExtractor={messageKeyExtractor}
-              renderItem={renderMessageItem}
+              renderItem={(info) => (
+                <ListAnimationRow visibility={animationRows} rowKey={info.item.id} active={roomAnimationsActive}>
+                  {renderMessageItem(info)}
+                </ListAnimationRow>
+              )}
+              viewabilityConfig={rowAnimationViewability}
+              onViewableItemsChanged={animationRows.updateVisibleRows}
               contentContainerStyle={styles.messageList}
               showsVerticalScrollIndicator={false}
               onScroll={handleMessageScroll}

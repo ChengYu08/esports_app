@@ -1,9 +1,11 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
-import { Animated, Platform } from "react-native";
+import { Animated, Platform, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { useAuthStore } from "../../../packages/auth/src/auth-store";
 import { ChatBubbleBackground, ChatBubbleDecoration, ChatBubbleSurface } from "./ChatBubbleBackground";
 import { invalidatePropResource, usePropResource } from "@/shared/prop-resource-cache";
+import { ListAnimationRow, ListRowAnimationsEnabled, useAnimationRowVisibility, useVerticalAnimationRows } from "@/shared/ui/list-row-animations";
+import type { AvatarFrame } from "@/types/avatar";
 
 vi.mock("@esports/auth", async () => import("../../../packages/auth/src/auth-store"));
 vi.mock("expo-image", () => ({ Image: "Image" }));
@@ -155,4 +157,98 @@ it("加载和失败回调携带资源地址，供私聊切换默认背景", asyn
   expect(onLoaded).toHaveBeenCalledWith("other");
   await act(async () => { image.props.onLoadError(); });
   expect(onLoadError).toHaveBeenCalledWith("other");
+});
+
+const vapAnimationUrl = JSON.stringify({
+  type: "VAP",
+  vapcJsonUrl: "https://example.com/a.json",
+  vapcMp4Url: "https://example.com/a.mp4",
+});
+
+it.each([
+  ["Svga", { animationUrl: "effect.svga", animationType: "SVGA" }],
+  ["Vap", { animationUrl: vapAnimationUrl, animationType: "VAP" }],
+])("可见行挂载 %s，移出屏幕恢复封面，重新可见时恢复播放", async (playerType, animation) => {
+  let visibility: ReturnType<typeof useAnimationRowVisibility>;
+  const loaded = vi.fn();
+  const failed = vi.fn();
+  const bubble: AvatarFrame = { coverUrl: "cover", ...animation };
+
+  function Row({ scope, active }: { scope: string; active: boolean }) {
+    visibility = useAnimationRowVisibility(scope);
+    return (
+      <ListAnimationRow visibility={visibility} rowKey="message" active={active}>
+        <ChatBubbleDecoration bubble={bubble} onLoaded={loaded} onLoadError={failed} />
+      </ListAnimationRow>
+    );
+  }
+
+  const findPlayers = () => renderer!.root.findAll((node) => String(node.type) === playerType);
+  const markVisible = () => visibility.updateVisibleRows({
+    viewableItems: [{ key: "message", item: {}, index: 0, isViewable: true }],
+  });
+  await act(async () => { renderer = create(<Row scope="one" active />); });
+  const cover = renderer!.root.find((node) => String(node.type) === "NineSlice");
+  await act(async () => { cover.props.onLoaded(); });
+  expect(findPlayers()).toHaveLength(0);
+  await act(async () => { markVisible(); });
+  expect(findPlayers()).toHaveLength(1);
+  await act(async () => { findPlayers()[0].props.onLoaded(); });
+  await act(async () => { visibility.updateVisibleRows({ viewableItems: [] }); });
+  expect(findPlayers()).toHaveLength(0);
+  expect(renderer!.root.find((node) => String(node.type) === "NineSlice")).toBe(cover);
+  expect(failed).not.toHaveBeenCalled();
+  await act(async () => { markVisible(); });
+  expect(findPlayers()).toHaveLength(1);
+  await act(async () => { renderer!.update(<Row scope="one" active={false} />); });
+  expect(findPlayers()).toHaveLength(0);
+  await act(async () => { renderer!.update(<Row scope="two" active />); });
+  expect(findPlayers()).toHaveLength(0);
+  expect(invalidatePropResource).not.toHaveBeenCalled();
+});
+
+it("没有封面的动画停播后恢复默认气泡文字颜色", async () => {
+  function Row({ active }: { active: boolean }) {
+    return (
+      <ListRowAnimationsEnabled.Provider value={active}>
+        <ChatBubbleSurface userId="2" bubble={{ animationUrl: "effect.svga", animationType: "SVGA", fontColor: "#123456" }}>
+          {(color) => color ?? "default"}
+        </ChatBubbleSurface>
+      </ListRowAnimationsEnabled.Provider>
+    );
+  }
+  await act(async () => { renderer = create(<Row active />); });
+  await act(async () => { renderer!.root.find((node) => String(node.type) === "Svga").props.onLoaded(); });
+  expect(JSON.stringify(renderer!.toJSON())).toContain("#123456");
+  await act(async () => { renderer!.update(<Row active={false} />); });
+  expect(JSON.stringify(renderer!.toJSON())).toContain("default");
+  await act(async () => { renderer!.update(<Row active />); });
+  expect(JSON.stringify(renderer!.toJSON())).toContain("default");
+  expect(renderer!.root.findAll((node) => String(node.type) === "Svga")).toHaveLength(1);
+});
+
+it("麦位使用相对滚动区域的实际布局，滚出的一行停播并启动新可见行", async () => {
+  let seats: ReturnType<typeof useVerticalAnimationRows>;
+  function SeatGrid() {
+    seats = useVerticalAnimationRows("room", 16);
+    return ["top", "bottom"].map((key) => (
+      <ListAnimationRow key={key} visibility={seats.visibility} rowKey={key} active>
+        <ChatBubbleDecoration bubble={{ animationUrl: key, animationType: "SVGA" }} onLoaded={vi.fn()} onLoadError={vi.fn()} />
+      </ListAnimationRow>
+    ));
+  }
+  const layout = (y: number, height: number) => ({ nativeEvent: { layout: { x: 0, y, width: 100, height } } }) as LayoutChangeEvent;
+  const visiblePlayers = () => renderer!.root.findAll((node) => String(node.type) === "Svga").map((node) => node.props.source);
+
+  await act(async () => { renderer = create(<SeatGrid />); });
+  await act(async () => {
+    seats.onRowLayout("top", layout(0, 64));
+    seats.onRowLayout("bottom", layout(80, 64));
+    seats.onLayout(layout(0, 96));
+  });
+  expect(visiblePlayers()).toEqual(["top"]);
+  await act(async () => {
+    seats.onScroll({ nativeEvent: { contentOffset: { x: 0, y: 80 }, layoutMeasurement: { width: 100, height: 96 } } } as NativeSyntheticEvent<NativeScrollEvent>);
+  });
+  expect(visiblePlayers()).toEqual(["bottom"]);
 });

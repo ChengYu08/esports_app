@@ -1,7 +1,6 @@
 import { Image, type ImageRef } from "expo-image";
 import { File } from "expo-file-system";
 import { getPropResource } from "@/shared/prop-resource-cache";
-import { Platform } from "react-native";
 
 import { resolvePropMaterial, type PropMaterial } from "@/shared/prop-material";
 
@@ -26,7 +25,7 @@ export function preloadChatBubble(material?: PropMaterial | null, signal?: Abort
   if (svgaUrl && /^https?:\/\//i.test(svgaUrl) && !getPrefetchedBubbleSvga(svgaUrl)) {
     cacheSvga(svgaUrl, signal).catch(() => {});
   }
-  if (coverUrl && /^https?:\/\//i.test(coverUrl) && !readyImages.has(coverUrl)) {
+  if (coverUrl && /^https?:\/\//i.test(coverUrl) && (!readyImages.has(coverUrl) || !decodedImages.has(coverUrl))) {
     const preloadCover = async () => {
       const current = generation;
       const localUri = await getPropResource(coverUrl, signal);
@@ -37,6 +36,10 @@ export function preloadChatBubble(material?: PropMaterial | null, signal?: Abort
         if (current !== generation || signal?.aborted) {
           return;
         }
+        const image = await Image.loadAsync(localUri, { maxWidth: 2048, maxHeight: 2048 });
+        if (current !== generation || signal?.aborted) {
+          return;
+        }
         readyImages.add(coverUrl);
         if (readyImages.size > MAX_READY_IMAGES) {
           const oldest = readyImages.values().next().value;
@@ -44,15 +47,12 @@ export function preloadChatBubble(material?: PropMaterial | null, signal?: Abort
             readyImages.delete(oldest);
           }
         }
-        if (Platform.OS === "android") {
-          const image = await Image.loadAsync(localUri, { maxWidth: 2048, maxHeight: 2048 });
-          if (current === generation && !signal?.aborted && !image.isAnimated) {
-            decodedImages.set(coverUrl, image);
-            if (decodedImages.size > MAX_DECODED_IMAGES) {
-              const oldest = decodedImages.keys().next().value;
-              if (oldest) {
-                decodedImages.delete(oldest);
-              }
+        if (!image.isAnimated) {
+          decodedImages.set(coverUrl, image);
+          if (decodedImages.size > MAX_DECODED_IMAGES) {
+            const oldest = decodedImages.keys().next().value;
+            if (oldest) {
+              decodedImages.delete(oldest);
             }
           }
         }

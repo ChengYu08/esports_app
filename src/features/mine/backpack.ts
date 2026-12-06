@@ -66,6 +66,7 @@ export interface BackpackItem {
   animationUrl: string | null;
   /** 动效格式：支持 SVGA 和 VAP 动效，无动效时展示静态封面 */
   animationType: BackpackEntry["animationType"];
+  fontColor?: string | null;
   /** 获取途径（发放渠道名） */
   source: string;
   validType: BackpackValidType;
@@ -95,6 +96,7 @@ export function toBackpackItem(entry: BackpackEntry): BackpackItem {
     coverUrl: entry.coverUrl?.trim() ?? "",
     animationUrl: entry.animationUrl ?? null,
     animationType: entry.animationType ?? null,
+    ...(entry.fontColor === undefined ? {} : { fontColor: entry.fontColor }),
     source: channelName || SOURCE_TYPE_NAME[entry.sourceType ?? ""] || "",
     validType: entry.validType,
     validStartTime: entry.validStartTime ?? null,

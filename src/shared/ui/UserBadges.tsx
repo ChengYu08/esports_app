@@ -1,11 +1,12 @@
 import { Image, type ImageLoadEventData } from "expo-image";
-import { useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 
 import type { UserBadge } from "@/types/user-badge";
 import { resolvePropMaterial } from "@/shared/prop-material";
 import { invalidatePropResource, usePropResource } from "@/shared/prop-resource-cache";
 import { VapPropPlayer } from "@/shared/ui/VapPropPlayer";
+import { ListRowAnimationsEnabled } from "@/shared/ui/list-row-animations";
 import { RNSvgaPlayer } from "rn-newarch-svga-player";
 
 type UserBadgesProps = {
@@ -19,10 +20,11 @@ type UserBadgesProps = {
 };
 
 function BadgeImage({ badge, height, square, animated, fallback }: { badge: UserBadge; height: number; square: boolean; animated: boolean; fallback?: ReactNode }) {
+  const animationsEnabled = useContext(ListRowAnimationsEnabled);
   const { coverUrl: uri, svgaUrl, vapUrl } = resolvePropMaterial(badge);
   const coverSource = usePropResource(uri);
   const animationUrl = vapUrl ?? svgaUrl;
-  const animationSource = usePropResource(animated ? svgaUrl : undefined) ?? vapUrl;
+  const animationSource = usePropResource(animationsEnabled && animated ? svgaUrl : undefined) ?? vapUrl;
   const [ratio, setRatio] = useState(1);
   const [failed, setFailed] = useState(false);
   const [failedAnimation, setFailedAnimation] = useState<string | null>(null);
@@ -35,14 +37,18 @@ function BadgeImage({ badge, height, square, animated, fallback }: { badge: User
     }
   }
 
-  const showAnimation = Boolean(animated && animationUrl && failedAnimation !== animationUrl);
+  if (!animationsEnabled && loadedAnimation !== null) {
+    setLoadedAnimation(null);
+  }
+  const hasAnimation = Boolean(animated && animationUrl && failedAnimation !== animationUrl);
+  const showAnimation = animationsEnabled && hasAnimation;
   const playingAnimation = showAnimation && Boolean(animationSource) && loadedAnimation === animationSource;
   const failCover = () => { if (uri) { invalidatePropResource(uri).catch(() => {}); } setFailed(true); };
   const width = square ? height : height * ratio;
-  if (!showAnimation && (!uri || failed)) {
+  if (!hasAnimation && (!uri || failed)) {
     return fallback ?? null;
   }
-  if (!showAnimation && uri) {
+  if (!hasAnimation && uri) {
     return coverSource ? <Image source={{ uri: coverSource }} cachePolicy="memory-disk" contentFit="contain" onLoad={handleLoad} onError={failCover} style={{ width, height }} /> : null;
   }
   return (
@@ -60,7 +66,7 @@ function BadgeImage({ badge, height, square, animated, fallback }: { badge: User
         onLoaded={() => setLoadedAnimation(vapUrl)}
         onError={() => setFailedAnimation(vapUrl)}
         style={StyleSheet.absoluteFill}
-      /> : svgaUrl && animationSource ? <RNSvgaPlayer
+      /> : showAnimation && svgaUrl && animationSource ? <RNSvgaPlayer
         key={svgaUrl}
         source={animationSource}
         autoPlay

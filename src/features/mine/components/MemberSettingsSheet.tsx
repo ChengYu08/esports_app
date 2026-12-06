@@ -7,7 +7,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { MemberPageTheme } from "./member-page-theme";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
-import { showOverlayToast } from "@/shared/ui/app-toast";
 import { useMemberPrivileges } from "../hooks/use-member-privileges";
 import type { MemberPrivilegeCode } from "../api/member.api";
 
@@ -34,6 +33,7 @@ export function MemberSettingsSheet({ visible, onClose, themeKey }: {
   const [contact, setContact] = useState<{ kind: ContactKind; qrUrl: string } | null>(null);
   const [qrFailed, setQrFailed] = useState(false);
   const [qrLoaded, setQrLoaded] = useState(false);
+  const [hint, setHint] = useState("");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (toastTimer.current) {
@@ -42,10 +42,11 @@ export function MemberSettingsSheet({ visible, onClose, themeKey }: {
   }, []);
   const showHint = (message: string) => {
     if (toastTimer.current) {
-      return;
+      clearTimeout(toastTimer.current);
     }
-    showOverlayToast(message);
+    setHint(message);
     toastTimer.current = setTimeout(() => {
+      setHint("");
       toastTimer.current = null;
     }, 2000);
   };
@@ -70,11 +71,21 @@ export function MemberSettingsSheet({ visible, onClose, themeKey }: {
       showHint("客服二维码暂未配置，请稍后再试");
       return;
     }
+    if (toastTimer.current) {
+      clearTimeout(toastTimer.current);
+      toastTimer.current = null;
+    }
+    setHint("");
     setQrFailed(false);
     setQrLoaded(false);
     setContact({ kind, qrUrl });
   };
   const closeSettings = () => {
+    if (toastTimer.current) {
+      clearTimeout(toastTimer.current);
+      toastTimer.current = null;
+    }
+    setHint("");
     setContact(null);
     onClose();
   };
@@ -130,6 +141,10 @@ export function MemberSettingsSheet({ visible, onClose, themeKey }: {
         </LinearGradient>
         <Pressable onPress={() => setContact(null)} accessibilityRole="button" accessibilityLabel="关闭二维码" style={styles.closeCircle}><Image source={contactClose} style={styles.closeIcon} /></Pressable>
       </View>
+    ) : hint ? (
+      <View pointerEvents="none" style={styles.hintOverlay}>
+        <Text accessibilityRole="alert" style={styles.hintText}>{hint}</Text>
+      </View>
     ) : undefined}>
       <View style={styles.header}><Text style={styles.title}>权益设置</Text><Pressable onPress={closeSettings} accessibilityRole="button" accessibilityLabel="关闭" hitSlop={8}><Dismiss24Regular color="#7F7F80" /></Pressable></View>
       {query.isError ? <Pressable accessibilityRole="button" onPress={() => { query.refetch(); }} style={styles.row}><Text style={styles.description}>权益设置加载失败，点击重试</Text></Pressable> : null}
@@ -175,4 +190,6 @@ const styles = StyleSheet.create({
   stepArrow: { width: 36, height: 5.7735, marginBottom: 10.1 },
   closeCircle: { marginTop: 16, width: 40, height: 40 },
   closeIcon: { width: 40, height: 40 },
+  hintOverlay: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, alignItems: "center", justifyContent: "center" },
+  hintText: { overflow: "hidden", borderRadius: 8, backgroundColor: "rgba(0, 0, 0, 0.7)", paddingHorizontal: 16, paddingVertical: 10, color: "#FFFFFF", fontSize: 14, textAlign: "center" },
 });

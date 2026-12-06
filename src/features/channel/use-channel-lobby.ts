@@ -37,7 +37,7 @@ import { beginChannelMediaExit, bindChannelMediaScheduler, isChannelMediaExiting
 import { acceptChannelMicState } from "./channel-seat-state";
 import { canViewRoomOrder } from "./room-order-visibility";
 import { leaveActiveRoomForChannelInvite } from "./channel-invite-entry";
-import { mergeChannelMemberFrames } from "./channel-member-avatar";
+import { mergeChannelMemberBubbles, mergeChannelMemberFrames } from "./channel-member-avatar";
 import { createChannelEntryEffects, type ChannelEntryEffect, type ChannelMount } from "./channel-entry-effects";
 import { clearChannelReceptionEntry, isChannelReceptionEntry } from "./channel-reception-entry";
 
@@ -708,6 +708,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
       effects.enqueue([String(user.id)]);
     }
     let memberFrames = new Map<string, AvatarFrame | null>();
+    let memberBubbles = new Map<string, AvatarFrame | null>();
     const memberEvents = createMemberSnapshotEvents();
     let refreshing = false;
     let lastRoomMembers: Awaited<ReturnType<typeof voiceRoomApi.getRoomMembers>>["members"] = [];
@@ -759,6 +760,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
           return false;
         }
         memberFrames = mergeChannelMemberFrames(ids, memberFrames, Array.isArray(appearanceSnapshot) ? appearanceSnapshot : null);
+        memberBubbles = mergeChannelMemberBubbles(ids, memberBubbles, Array.isArray(appearanceSnapshot) ? appearanceSnapshot : null);
         if (roles) {
           memberRolesRef.current = { chatroomId, roles };
         }
@@ -780,7 +782,7 @@ export function useChannelLobby(clubId?: string, channelId?: string, initialRoom
         setMembers(memberEvents.apply(ids, requestStartedAt).map((id) => {
           const member = roomMembers.find((item) => String(item.userId) === id);
           const role = currentRoles[id];
-          return { userId: id, nickname: profiles[id]?.nickname || member?.nickname, headImage: profiles[id]?.headImage || member?.avatar, avatarFrame: memberFrames.get(id), chatBubble: appearanceById.get(id)?.chatBubble, badges: appearanceById.get(id)?.badges, roleName: role?.name, roleCode: role?.code, roleWeight: role?.weight ?? 0 };
+          return { userId: id, nickname: profiles[id]?.nickname || member?.nickname, headImage: profiles[id]?.headImage || member?.avatar, avatarFrame: memberFrames.get(id), chatBubble: memberBubbles.get(id), badges: appearanceById.get(id)?.badges, roleName: role?.name, roleCode: role?.code, roleWeight: role?.weight ?? 0 };
         }));
         // 入房提示音基线只在首刷播种一次（此后 refresh 仅扩张，LEAVE 单独移除）：
         // 后续轮次若反复重建，会把中途退出又进入的成员重新拦进基线，导致其再次进入不响

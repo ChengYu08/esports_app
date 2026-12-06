@@ -107,7 +107,7 @@ export function useBackpackWear() {
         return;
       }
       if (item.propType === "CHAT_BUBBLE" && token && userId && (params.wearing || item.wearing)) {
-        setCurrentChatBubble(token, userId, params.wearing ? { propId: item.propId, coverUrl: item.coverUrl, animationUrl: item.animationUrl, animationType: item.animationType } : null);
+        setCurrentChatBubble(token, userId, params.wearing ? { propId: item.propId, coverUrl: item.coverUrl, animationUrl: item.animationUrl, animationType: item.animationType, fontColor: item.fontColor } : null);
       }
       if (item.propType !== "AVATAR_FRAME" || !token || !userId || (!params.wearing && !item.wearing)) {
         return;

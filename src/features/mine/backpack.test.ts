@@ -103,6 +103,10 @@ describe("getBackpackValidityText", () => {
   });
 });
 
+it("背包聊天气泡保留服务端配置的文字颜色", () => {
+  expect(toBackpackItem(entry({ propType: "CHAT_BUBBLE", fontColor: "#12AB34" })).fontColor).toBe("#12AB34");
+});
+
 describe("getBackpackValidityPeriod / formatBackpackDate", () => {
   it("按北京时间输出 YYYY/MM/DD 区间", () => {
     expect(formatBackpackDate("2026-11-12 23:59:59")).toBe("2026/11/12");
