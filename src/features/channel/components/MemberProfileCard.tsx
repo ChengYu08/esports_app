@@ -461,7 +461,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                 <View style={styles.hoverRow}>
                   {!selfView ? (
                     <>
-                      <Pressable accessibilityRole="button" accessibilityLabel="聊天" onPress={goChat} style={styles.miniButton}>
+                      <Pressable accessibilityRole="button" accessibilityLabel="聊天" onPress={goChat} style={[styles.miniButton, styles.followButton]}>
                         <Chat20Regular color={useDarkMemberCard ? "#FFFFFF" : "#0D0D0F"} />
                       </Pressable>
                       <Pressable
