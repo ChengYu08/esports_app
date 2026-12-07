@@ -33,6 +33,8 @@ import {
 } from "@/features/match/api/match.types";
 import { LightGameOptionChip } from "@/features/match/components/LightGameOptionChip";
 import { MatchLinearGradient } from "@/features/match/components/MatchLinearGradient";
+import { PriorityDispatchHint } from "@/features/match/components/PriorityDispatchHint";
+import { usePriorityDispatch } from "@/features/match/hooks/use-priority-dispatch";
 import { openAuditionRoom } from "@/features/match/enter-audition-room";
 import { isExistingDispatchConflictMessage } from "@/features/match/existing-dispatch-hint";
 import {
@@ -193,6 +195,7 @@ export function ClubQuickMatchSheet({
   const { height: windowHeight } = useWindowDimensions();
   const user = useAuthStore((state) => state.user);
   const isReception = mode === "reception";
+  const priorityDispatchEnabled = usePriorityDispatch(visible && !isReception);
   const form = useMatchForm({
     enabled: visible,
     lockedClub: visible ? lockedClub : null,
@@ -723,6 +726,7 @@ export function ClubQuickMatchSheet({
         </ScrollView>
 
         <View style={styles.footer}>
+          {priorityDispatchEnabled ? <PriorityDispatchHint preparing /> : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="立即发布，匹配陪玩"

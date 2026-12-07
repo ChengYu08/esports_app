@@ -8,6 +8,7 @@ import { APP_LINKS } from "@/core/config/links";
 import { savePrivacyConsent } from "@/features/privacy/privacy-consent";
 import { WEBVIEW_COMPAT_SCRIPT } from "@/shared/navigation/webview-compat-script";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
+import { getProtocolCode, ProtocolWebView } from "@/shared/ui/ProtocolWebView";
 import ExpoAppToolkit from "../../../../modules/expo-app-toolkit";
 import { checkOaidCertificateUpdate } from "@/features/oaid/oaid-certificate";
 import { initializeDeviceHeaders } from "@/core/network/device-headers";
@@ -164,7 +165,7 @@ export function PrivacyConsentGate({ onAccepted }: PrivacyConsentGateProps) {
             style={{ paddingTop: insets.top, height: insets.top + 44 }}
           />
           <View style={styles.protocolContent}>
-            <WebView
+            {getProtocolCode(protocol.url) ? <ProtocolWebView key={protocol.url} code={getProtocolCode(protocol.url)!} /> : <WebView
               source={{ uri: protocol.url }}
               style={styles.webView}
               injectedJavaScriptBeforeContentLoaded={WEBVIEW_COMPAT_SCRIPT}
@@ -174,7 +175,7 @@ export function PrivacyConsentGate({ onAccepted }: PrivacyConsentGateProps) {
                   <ActivityIndicator color={colors.brand} />
                 </View>
               )}
-            />
+            />}
           </View>
         </View>
       ) : null}

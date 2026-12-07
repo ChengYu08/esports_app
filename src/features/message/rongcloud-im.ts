@@ -104,13 +104,16 @@ type ProfileSnapshot = {
   title: string;
   avatar?: string;
   isCustomerService?: boolean;
+  appearance?: import('@/types/user-appearance').UserAppearance | null;
 };
 
 // 用户资料内存缓存：会话快照同步与每条收到的消息都要补拉昵称/头像，
 // 缓存 + 在途去重避免同一用户被反复请求（离线补偿一批同 peer 消息只发一次请求）；
 // TTL 兜底昵称/头像变更的展示时效，登出断开时整体清空
-const PROFILE_CACHE_TTL_MS = 5 * 60 * 1000;
+const PROFILE_CACHE_TTL_MS = 60 * 1000;
+const APPEARANCE_CACHE_TTL_MS = 30 * 1000;
 const profileCache = new Map<string, { profile: ProfileSnapshot; expiresAt: number }>();
+const appearanceCache = new Map<string, { appearance: NonNullable<ProfileSnapshot['appearance']> | null; expiresAt: number }>();
 const profileInFlight = new Map<string, Promise<ProfileSnapshot | null>>();
 
 function peekProfileSnapshot(userId: string): ProfileSnapshot | null {
@@ -119,17 +122,28 @@ function peekProfileSnapshot(userId: string): ProfileSnapshot | null {
   return cached.profile;
 }
 
-async function fetchProfileSnapshot(userId: string): Promise<ProfileSnapshot | null> {
+async function fetchProfileSnapshot(userId: string, includeAppearance = false): Promise<ProfileSnapshot | null> {
   const cached = peekProfileSnapshot(userId);
-  if (cached) return cached;
+  const cachedAppearance = appearanceCache.get(userId);
+  if (cached && !includeAppearance) return cached;
+  // 短时复用外观，避免频繁刷新会话时对所有用户重复发起资料请求。
+  if (cached && cachedAppearance && cachedAppearance.expiresAt > Date.now()) {
+    return { ...cached, appearance: cachedAppearance.appearance };
+  }
   let pending = profileInFlight.get(userId);
   if (!pending) {
+    const requestedToken = businessToken;
+    const requestedEpoch = connectionEpoch;
     pending = getClientAuthApi()
-      .getUserProfile(businessToken, userId)
+      .getUserProfile(requestedToken, userId)
       .then((profile) => {
+        if (businessToken !== requestedToken || connectionEpoch !== requestedEpoch) {
+          return null;
+        }
         const snapshot: ProfileSnapshot = {
           title: profile.nickname || '',
           avatar: profile.headImage || undefined,
+          appearance: profile.appearance,
           // 后端不下发该字段时保持 undefined（mergeConversations 保留本地标记）；
           // 下发 "0" 时显式置 false，让客服身份始终以服务端为准（客服被移除后标签能退掉）
           isCustomerService:
@@ -138,15 +152,20 @@ async function fetchProfileSnapshot(userId: string): Promise<ProfileSnapshot | n
               : profile.customerService === '1',
         };
         // 昵称为空时只回退不落缓存：该用户资料可能未完善，落缓存会把
-        // 原始 ID 当标题钉住 5 分钟，完善后再收到消息也拿不到真名
+        // 原始 ID 当标题钉住缓存时长，完善后再收到消息也拿不到真名
         if (profile.nickname) {
-          profileCache.set(userId, { profile: snapshot, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS });
+          profileCache.set(userId, { profile: { title: snapshot.title, avatar: snapshot.avatar, isCustomerService: snapshot.isCustomerService }, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS });
+        }
+        if (profile.appearance !== undefined) {
+          appearanceCache.set(userId, { appearance: profile.appearance, expiresAt: Date.now() + APPEARANCE_CACHE_TTL_MS });
         }
         return snapshot;
       })
       .catch(() => null)
       .finally(() => {
-        profileInFlight.delete(userId);
+        if (profileInFlight.get(userId) === pending) {
+          profileInFlight.delete(userId);
+        }
       });
     profileInFlight.set(userId, pending);
   }
@@ -158,6 +177,7 @@ function applyProfileSnapshot(conversation: RongConversation, profile: ProfileSn
     ...conversation,
     title: profile.title || conversation.title,
     avatar: profile.avatar || undefined,
+    ...(profile.appearance === undefined ? {} : { appearance: profile.appearance }),
     ...(profile.isCustomerService === undefined
       ? {}
       : { isCustomerService: profile.isCustomerService }),
@@ -197,7 +217,7 @@ async function hydrateConversation(conversation: RongConversation) {
   if (isSystemConversationId(conversation.id)) {
     return { ...conversation, title: getSystemConversationTitle(conversation.id), avatar: undefined };
   }
-  const profile = await fetchProfileSnapshot(conversation.id);
+  const profile = await fetchProfileSnapshot(conversation.id, true);
   if (!profile) return conversation;
   return applyProfileSnapshot(conversation, profile);
 }
@@ -1014,6 +1034,7 @@ export async function disconnectRongCloud() {
   connected = false;
   businessToken = '';
   profileCache.clear();
+  appearanceCache.clear();
   profileInFlight.clear();
   conversationListeners.clear();
   conversationSyncListeners.clear();

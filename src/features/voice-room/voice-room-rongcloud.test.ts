@@ -234,7 +234,7 @@ function createJoinEngine() {
         return 0;
       },
     ),
-    leaveChatRoom: vi.fn(async (_targetId: string, callbacks?: { onChatRoomLeft?: (code: number) => void }) => {
+    leaveChatRoom: vi.fn(async (_id: string, callbacks?: { onChatRoomLeft?: (code: number) => void }) => {
       callbacks?.onChatRoomLeft?.(0);
       return 0;
     }),

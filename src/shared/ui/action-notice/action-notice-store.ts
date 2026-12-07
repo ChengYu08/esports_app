@@ -9,6 +9,7 @@ export type ActionNoticeItem = {
   id: string;
   text: string;
   actionText: string;
+  memberOrder?: boolean;
   icon: ImageSource | number;
   /** Unix ms 到期时刻 */
   expireAt: number;

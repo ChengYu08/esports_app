@@ -1,11 +1,41 @@
 import ExpoModulesCore
 import UIKit
 
-// 模拟器构建（ALI_FACE_SIM=1 pod install）不链接真机专用的人脸 SDK，
-// 通过编译条件跳过 SDK 引用：JS 接口保持不变，调用时返回明确的错误提示
-#if !ALI_FACE_SIM_SKIP_SDK
+#if targetEnvironment(simulator)
+// 模拟器：阿里人脸 SDK 仅提供真机切片，无法参与模拟器链接（Vendor framework 已在
+// 模拟器链接标志中剥离）。这里注册同名模块保持 JS 接口不变，方法统一抛出明确的
+// 失败语义；人脸认证请使用真机。
+public final class AliFaceVerifyModule: Module {
+  private static let simulatorError: NSError = NSError(
+    domain: "AliFaceVerify",
+    code: 900,
+    userInfo: [NSLocalizedDescriptionKey: "模拟器不支持人脸认证，请使用真机"]
+  )
+
+  public func definition() -> ModuleDefinition {
+    Name("AliFaceVerify")
+
+    AsyncFunction("install") { () -> Bool in
+      throw AliFaceVerifyModule.simulatorError
+    }.runOnQueue(.main)
+
+    AsyncFunction("getMetaInfo") { () throws -> String in
+      throw AliFaceVerifyModule.simulatorError
+    }.runOnQueue(.main)
+
+    AsyncFunction("verifyFace") { (_: String, _: [String: Any]?, promise: Promise) in
+      promise.resolve([
+        "code": 900,
+        "success": false,
+        "failCode": "SIMULATOR_UNSUPPORTED",
+        "reason": "模拟器不支持人脸认证，请使用真机",
+      ])
+    }.runOnQueue(.main)
+  }
+}
+#else
+// 真机：完整接入阿里云金融级实人认证 SDK
 import AliyunFaceAuthFacade
-#endif
 
 public final class AliFaceVerifyModule: Module {
   // SDK 相关状态只在链接了人脸 SDK 的构建里使用
@@ -74,3 +104,4 @@ public final class AliFaceVerifyModule: Module {
     }.runOnQueue(.main)
   }
 }
+#endif

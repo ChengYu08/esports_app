@@ -5,6 +5,8 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CircleVideoPost } from "@/features/circle/circle-data";
 
+vi.mock("rn-newarch-svga-player", () => ({ RNSvgaPlayer: "Svga" }));
+
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const { keyboardDismiss } = vi.hoisted(() => ({ keyboardDismiss: vi.fn() }));

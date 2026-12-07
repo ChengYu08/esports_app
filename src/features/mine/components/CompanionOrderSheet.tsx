@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { ChevronDown16Regular, Dismiss16Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
@@ -43,7 +44,6 @@ import { CardPaymentOptions } from "@/features/panxiang-card/CardPaymentOptions"
 import { getCardPaymentOptions, isCardPaymentAvailable } from "@/features/panxiang-card/panxiang-card";
 import { CARD_QUERY_KEY, panxiangCardApi } from "@/features/panxiang-card/panxiang-card.api";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
-import { CachedImage } from "@/shared/ui/CachedImage";
 
 const fallbackAvatar = require("../../../../assets/mine/mine-avatar.png");
 const maleIcon = require("../../../../assets/svgs/gender-male.svg");
@@ -369,15 +369,7 @@ export function CompanionOrderSheet({
               contentContainerStyle={styles.orderModalBody}
             >
               <View style={styles.orderCompanionCard}>
-                <CachedImage
-                  source={
-                    profile.headImage
-                      ? { uri: profile.headImage }
-                      : fallbackAvatar
-                  }
-                  style={styles.orderCompanionAvatar}
-                  contentFit="cover"
-                />
+                <UserAvatar userId={profile.userId} source={profile.headImage ? { uri: profile.headImage } : fallbackAvatar} size={42} imageStyle={styles.orderCompanionAvatar} />
                 <View style={styles.orderCompanionMeta}>
                   <View style={styles.orderCompanionNameRow}>
                     <Text numberOfLines={1} style={styles.orderCompanionName}>

@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { Copy16Regular } from "@fluentui/react-native-icons";
 import * as Clipboard from "expo-clipboard";
 import { LinearGradient } from "expo-linear-gradient";
@@ -107,11 +108,7 @@ export const OrderCard = memo(function OrderCard({
       >
         <View style={styles.sellerRow}>
           <View style={styles.seller}>
-            <CachedImage
-              contentFit="cover"
-              source={item.sellerAvatar}
-              style={styles.avatar}
-            />
+            <UserAvatar userId={scope === "place" ? item.receiverUserId : item.buyerUserId} source={item.sellerAvatar} size={24} imageStyle={styles.avatar} />
             <View style={styles.sellerMeta}>
               <View style={styles.sellerNameRow}>
                 <Text numberOfLines={1} style={styles.sellerName}>
@@ -127,6 +124,7 @@ export const OrderCard = memo(function OrderCard({
                     {item.voiceTag}
                   </Text>
                 ) : null}
+                {item.memberOrder ? <Text style={[styles.memberOrderTag, item.statusLabel === "抢单失败" && styles.memberOrderInactive]}>会员订单</Text> : null}
                 {(item.hasSurcharge || (item.surchargeAmount ?? 0) > 0) ? (
                   <Text style={styles.activityTag}>加价单</Text>
                 ) : null}
@@ -252,11 +250,7 @@ export const OrderCard = memo(function OrderCard({
                 <View style={styles.companions}>
                   {companions.map((companion, index) => (
                     <View key={`${companion.userId}-${index}`} style={styles.companion}>
-                      <CachedImage
-                        source={companion.headImage ? { uri: companion.headImage } : require("../../../../assets/images/avatar_default.webp")}
-                        contentFit="cover"
-                        style={styles.companionAvatar}
-                      />
+                      <UserAvatar userId={companion.userId} source={companion.headImage ? { uri: companion.headImage } : require("../../../../assets/images/avatar_default.webp")} size={20} imageStyle={styles.companionAvatar} />
                       <Text style={[styles.detailValue, styles.companionText]}>
                         {companion.nickname || `陪玩${companion.userId}`}（{companion.userId}）
                       </Text>
@@ -339,7 +333,7 @@ function TransferCardDetails({ info }: { info: OrderTransferInfo }) {
           <View style={styles.transferPeople}>
             {info.companions.map((person) => (
               <View key={person.userId} style={styles.transferPerson}>
-                {person.headImage ? <CachedImage source={person.headImage} contentFit="cover" style={styles.transferAvatar} /> : null}
+                {person.headImage ? <UserAvatar userId={person.userId} source={person.headImage} size={16} style={{ marginRight: 4 }} /> : null}
                 <Text style={[styles.detailValue, person.transferredOut && styles.transferredPerson]}>{person.nickname || "陪玩"}</Text>
                 <Text style={[styles.detailValue, styles.transferPersonRole]}>{person.current ? "（当前）" : "（已转出）"}</Text>
               </View>
@@ -569,6 +563,8 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   voiceTagRequired: { color: "#581CE5", backgroundColor: "#F1EBFF" },
+  memberOrderTag: { overflow: "hidden", borderRadius: 4, backgroundColor: "#FFE5EB", paddingHorizontal: 4, paddingVertical: 1, color: "#FE1F4C", fontFamily: SYSTEM_FONT, fontSize: 11, lineHeight: 16, fontWeight: "500" },
+  memberOrderInactive: { backgroundColor: "#F2F2F2", color: "#CCCCCC" },
   activityTag: {
     overflow: "hidden",
     borderRadius: 3,

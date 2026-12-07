@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChannelMicSwitchResult } from "./use-channel-lobby";
 
+vi.mock("./channel-join-sound", () => ({ CHANNEL_JOIN_SOUND_REPEAT_GAP_MS: 3000, CHANNEL_MEMBER_ACTION_JOIN: 1, CHANNEL_MEMBER_ACTION_LEAVE: 2, playChannelJoinSound: vi.fn() }));
+
 type Seat = { seatNo: number; userId: string; micId: string; muted: boolean };
 type RtcRole = 1 | 2;
 
@@ -148,6 +150,7 @@ vi.mock("./api/channel.api", async () => {
       preflight: vi.fn(async () => mocks.roomData),
       join: vi.fn(async () => mocks.roomData),
       micState: vi.fn(async () => mocks.micState()),
+      members: vi.fn(async () => []),
       operateMic: vi.fn(async (_roomId: string, _version: string, _token: string, action: { micId?: string; muted?: boolean }) => {
         mocks.seats = mocks.seats.map((seat) => (seat.micId === action.micId ? { ...seat, muted: Boolean(action.muted) } : seat));
         mocks.micVersion += 1;
@@ -273,6 +276,8 @@ describe("频道大厅语音协调", () => {
     // clearAllMocks 不重置实现：恢复被单个用例改写的默认实现
     vi.mocked(rtc.getVoiceRtcSnapshot).mockReset().mockImplementation(mocks.snapshot);
     vi.mocked(voiceRoomApi.leave).mockReset().mockResolvedValue(undefined);
+    vi.mocked(voiceRoomApi.getRoomMembers).mockReset().mockResolvedValue({ roomVersion: "1", members: [] });
+    vi.mocked(channelRoomApi.members).mockReset().mockResolvedValue([]);
     vi.mocked(checkVoiceOccupancy).mockReset().mockResolvedValue({ currentSession: false, releaseRequired: false, switchAllowed: false });
     vi.mocked(useAppConfirm.getState().confirm).mockReset().mockResolvedValue(true);
     vi.mocked(getVoiceChatHistoryPage).mockReset().mockResolvedValue({ messages: [], nextTimestamp: null });
@@ -299,6 +304,20 @@ describe("频道大厅语音协调", () => {
     expect(vi.mocked(channelRoomApi.preflight).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(exitOccupiedVoiceRoom).mock.invocationCallOrder[0]);
     expect(vi.mocked(exitOccupiedVoiceRoom).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(channelRoomApi.join).mock.invocationCallOrder[0]);
     expect(latest.room?.id).toBe("10");
+  });
+
+  it("合并在房成员头像框并在失败时保留，明确卸下后清除", async () => {
+    const frame = { propId: "3", coverUrl: "cover.png", animationUrl: "frame.svga", animationType: "SVGA" };
+    vi.mocked(voiceRoomApi.getRoomMembers).mockResolvedValue({ roomVersion: "1", members: [{ userId: "7", nickname: "成员", avatar: "avatar.png" }] });
+    vi.mocked(channelRoomApi.members).mockResolvedValue([{ userId: "7", appearance: { avatarFrame: frame } }]);
+    await enterLobby();
+    expect(latest.members.find((member) => member.userId === "7")?.avatarFrame).toEqual(frame);
+    vi.mocked(channelRoomApi.members).mockRejectedValueOnce(new Error("暂时不可用"));
+    await act(async () => { await latest.refreshRoom(); await flush(); });
+    expect(latest.members.find((member) => member.userId === "7")?.avatarFrame).toEqual(frame);
+    vi.mocked(channelRoomApi.members).mockResolvedValue([{ userId: "7", appearance: { avatarFrame: null } }]);
+    await act(async () => { await latest.refreshRoom(); await flush(); });
+    expect(latest.members.find((member) => member.userId === "7")?.avatarFrame).toBeNull();
   });
 
   it("同一个频道房先确认设备接续，再恢复现有准入", async () => {

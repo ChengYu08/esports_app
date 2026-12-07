@@ -4,6 +4,9 @@ import { StyleSheet, View, type ViewStyle } from "react-native";
 import { MAX_GIFT_QUANTITY, type RoomGiftOrder } from "../gift.api";
 import { GIFT_FLIGHT_LIFETIME_MS, type GiftPoint } from "../gift-trajectory";
 import { GiftAnimation } from "./GiftAnimation";
+import { SvgaGiftAnimation } from "./SvgaGiftAnimation";
+import { VapPropPlayer } from "@/shared/ui/VapPropPlayer";
+import type { ChannelMount } from "@/features/channel/channel-entry-effects";
 import { RoomGiftFlight } from "./RoomGiftFlight";
 
 type Flight = { from: GiftPoint; to: GiftPoint; userId: string };
@@ -27,6 +30,10 @@ export function measureGiftPoint(view: View | null, center = true): Promise<Gift
 
 type Props = {
   entries: RoomGiftPlaybackEntry[];
+  blockGiftAnimation?: boolean;
+  blockGiftTrajectory?: boolean;
+  mounts?: ChannelMount[];
+  onMountFinished?: (id: string) => void;
   previewEntries?: RoomGiftPlaybackEntry[];
   preparedGift?: RoomGiftOrder["gift"];
   previewedIds?: ReadonlySet<string>;
@@ -59,13 +66,13 @@ function rememberRound(previous: ReadonlyMap<string, number>, id: string, index:
 
 /** 每笔订单只挂载当前一轮，上一轮的素材与弹道均结束后才播放下一个礼物。 */
 export function RoomGiftPlayback(props: Props) {
-  const { entries, previewEntries, previewedIds, previewedEffectIds, onPreviewStarted, onPreviewEffectFinished, onPreviewFinished, onFinished } = props;
+  const { entries, previewEntries, previewedIds, previewedEffectIds, onPreviewStarted, onPreviewEffectFinished, onPreviewFinished, onFinished, blockGiftAnimation } = props;
   const [rounds, setRounds] = useState<ReadonlyMap<string, number>>(() => new Map());
   const completed = useRef<ReadonlyMap<string, number>>(new Map());
   const flown = useRef<ReadonlyMap<string, number>>(new Map());
   const playback = useMemo(() => {
     const toRound = (entry: RoomGiftPlaybackEntry, preview: boolean): GiftRound => {
-      const { order } = entry;
+      const order = blockGiftAnimation ? { ...entry.order, gift: { ...entry.order.gift, mobileAnimationUrl: undefined } } : entry.order;
       const index = rounds.get(order.id) ?? 0;
       const count = Number.isSafeInteger(order.quantity) && order.quantity > 0 ? Math.min(order.quantity, MAX_GIFT_QUANTITY) : 1;
       return {
@@ -84,7 +91,7 @@ export function RoomGiftPlayback(props: Props) {
       previews: previews.map(({ entry }) => entry), entries: confirmed.map(({ entry }) => entry),
       previewedIds: mapIds(previewedIds), previewedEffectIds: mapIds(previewedEffectIds),
     };
-  }, [entries, previewEntries, previewedEffectIds, previewedIds, rounds]);
+  }, [blockGiftAnimation, entries, previewEntries, previewedEffectIds, previewedIds, rounds]);
 
   const finishRound = useCallback((id: string) => {
     const round = playback.byId.get(id);
@@ -133,23 +140,29 @@ export function RoomGiftPlayback(props: Props) {
   />;
 }
 
-function RoomGiftPlaybackRound({ entries, previewEntries, preparedGift, previewedIds, previewedEffectIds, onPreviewStarted, onPreviewEffectFinished, onPreviewFinished, scene, viewport, onFinished, ...props }: Props) {
+function RoomGiftPlaybackRound({ entries, mounts, onMountFinished, previewEntries, preparedGift, previewedIds, previewedEffectIds, onPreviewStarted, onPreviewEffectFinished, onPreviewFinished, scene, viewport, onFinished, blockGiftAnimation, blockGiftTrajectory, ...props }: Props) {
   const [finishedEffects, setFinishedEffects] = useState<ReadonlySet<string>>(() => new Set());
   const [effectPlayback, setEffectPlayback] = useState<{ id: string; started: boolean }>();
   const effectQueue = [...(previewEntries ?? []), ...entries].filter(({ order }) => (
     Boolean(order.gift.mobileAnimationUrl) && !finishedEffects.has(order.id) && !previewedEffectIds?.has(order.id)
   ));
   // 回包及 IM 回声不能替换正在播放的预览，也不能打断其他订单的舞台。
-  const playing = (effectQueue.find(({ order }) => order.id === effectPlayback?.id) ?? effectQueue[0])?.order;
-  const playingId = playing?.id;
-  const currentGift = playing?.gift ?? preparedGift;
+  const selectedMount = mounts?.find((item) => item.id === effectPlayback?.id);
+  const selectedGift = effectQueue.find(({ order }) => order.id === effectPlayback?.id)?.order;
+  const nextGift = effectQueue[0]?.order;
+  const nextMount = mounts?.[0];
+  const nextIsMount = Boolean(nextMount && (!nextGift || nextMount.sentAt <= nextGift.sentAt));
+  const mount = selectedMount ?? (!selectedGift && nextIsMount ? nextMount : undefined);
+  const playing = selectedGift ?? (!mount ? nextGift : undefined);
+  const playingId = mount?.id ?? playing?.id;
+  const currentGift = playing?.gift ?? (!mount && !blockGiftAnimation ? preparedGift : undefined);
   const stageGift = currentGift ? { ...currentGift, iconUrl: currentGift.iconUrl || currentGift.staticResourceUrl,
     id: playing?.id ?? `prepare:${currentGift.giftId}` } : undefined;
   if (playingId !== effectPlayback?.id) {
     setEffectPlayback(playingId ? { id: playingId, started: false } : undefined);
   }
   const startEffect = useCallback(() => {
-    setEffectPlayback((current) => current?.id === playingId && !current.started ? { ...current, started: true } : current);
+    setEffectPlayback((current) => current && current.id === playingId && !current.started ? { ...current, started: true } : current);
   }, [playingId]);
   const finishEffect = useCallback(() => {
     if (playingId) {
@@ -192,7 +205,7 @@ function RoomGiftPlaybackRound({ entries, previewEntries, preparedGift, previewe
       {onPreviewFinished ? previewEntries?.map((entry) => (
         <GiftFlightLayer
           key={`preview:${entry.order.id}`} entry={entry} effectFinished={effectFinished(entry.order)}
-          waitForEffect={waitForEffect(entry.order)} onStarted={onPreviewStarted} onFinished={onPreviewFinished} {...props}
+          waitForEffect={waitForEffect(entry.order)} skipFlight={blockGiftTrajectory} onStarted={onPreviewStarted} onFinished={onPreviewFinished} {...props}
         />
       )) : null}
       {entries.map((entry) => (
@@ -201,13 +214,18 @@ function RoomGiftPlaybackRound({ entries, previewEntries, preparedGift, previewe
           entry={entry}
           effectFinished={effectFinished(entry.order)}
           waitForEffect={waitForEffect(entry.order)}
-          skipFlight={previewedIds?.has(entry.order.id)}
+          skipFlight={blockGiftTrajectory || previewedIds?.has(entry.order.id)}
           waitForPreview={previewEntries?.some(({ order }) => order.id === entry.order.id)}
           onStarted={onPreviewStarted}
           onFinished={finishGift}
           {...props}
         />
       ))}
+      {mount?.animationUrl ? (
+        <View pointerEvents="none" style={[styles.stage, { top: viewport.top, height: 220, alignItems: "center", justifyContent: "center" }]}>
+          <MountPlayback key={mount.id} id={mount.id} url={mount.animationUrl} vap={mount.animationType === "VAP"} onFinished={onMountFinished} />
+        </View>
+      ) : null}
       {stageGift ? (
         <View pointerEvents="box-none" style={[styles.stage, viewport]}>
           <GiftAnimation gift={stageGift} active={Boolean(playing)} scene={scene} onStarted={startEffect} onFinished={finishEffect} />
@@ -215,6 +233,20 @@ function RoomGiftPlaybackRound({ entries, previewEntries, preparedGift, previewe
       ) : null}
     </>
   );
+}
+
+function MountPlayback({ id, url, vap, onFinished }: { id: string; url: string; vap: boolean; onFinished?: (id: string) => void }) {
+  const callback = useRef(onFinished);
+  useEffect(() => { callback.current = onFinished; }, [onFinished]);
+  useEffect(() => {
+    const timer = setTimeout(() => callback.current?.(id), 45_000);
+    return () => clearTimeout(timer);
+  }, [id]);
+  const finish = useCallback(() => callback.current?.(id), [id]);
+  if (vap) {
+    return <VapPropPlayer source={url} loops={1} style={StyleSheet.absoluteFill} onFinished={finish} onError={finish} />;
+  }
+  return <SvgaGiftAnimation url={url} playbackId={id} fillViewport onFinished={finish} onUnavailable={finish} />;
 }
 
 function GiftFlightLayer({

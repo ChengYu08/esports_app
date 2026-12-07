@@ -1,3 +1,4 @@
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { useHorizontalSwipePriority } from "@/shared/ui/HorizontalSwipePriority";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
@@ -178,6 +179,8 @@ const GodCard = memo(function GodCard({
 }) {
   return (
     <CompanionCard
+      userId={item.userId}
+      badgeContent={<SessionUserBadges userId={item.userId} />}
       nickname={item.nickname}
       avatar={item.avatar}
       sex={item.sex}

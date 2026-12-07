@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SetStateAction } from "react";
+import type { AvatarFrame } from "@/types/avatar";
 import type {
   FlatList,
   NativeScrollEvent,
@@ -25,6 +26,7 @@ const WELCOME_NOTICE: VoiceRoomMessage = {
 export function useVoiceRoomMessages(
   roleByUserId: (userId?: string) => VoiceRoomMemberRole | undefined,
   chatroomId?: string,
+  bubbleByUserId?: (userId?: string) => AvatarFrame | null | undefined,
 ) {
   const [messages, setMessagesState] = useState<VoiceRoomMessage[]>([
     WELCOME_NOTICE,
@@ -65,8 +67,8 @@ export function useVoiceRoomMessages(
 
   const renderMessageItem = useCallback(
     ({ item }: { item: VoiceRoomMessage }) =>
-      displayMessage(item, roleByUserId(item.userId)),
-    [roleByUserId],
+      displayMessage(item, roleByUserId(item.userId), bubbleByUserId?.(item.userId)),
+    [roleByUserId, bubbleByUserId],
   );
 
   const handleMessageScroll = useCallback(

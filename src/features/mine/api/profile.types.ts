@@ -1,3 +1,5 @@
+import type { UserAppearance } from "@/types/user-appearance";
+
 export type ProfileRouteParams = {
   clubId?: string;
   userId: string;
@@ -19,6 +21,8 @@ export type ProfileGame = {
 
 export type ProfileDetail = {
   userId: number;
+  prettyNo?: string | number | null;
+  appearance?: UserAppearance | null;
   nickname: string;
   signature: string;
   headImage?: string;
@@ -31,6 +35,7 @@ export type ProfileDetail = {
   clubName: string;
   logoUrl?: string;
   orderCount: number;
+  goodRate?: number | null;
   onlineStatus: number;
   gameStatus: number;
   /** 陪玩大神标签（如“明星打手”），空表示不展示 */
@@ -78,7 +83,10 @@ export type ProfileReview = {
   id: number;
   orderNo?: string;
   buyerNickname: string;
+  buyerUserId?: string | number;
   buyerAvatar?: string;
+  buyerAppearance?: UserAppearance | null;
+  buyerNicknameEffectCode?: string | null;
   anonymous: boolean;
   rating: number;
   content: string;

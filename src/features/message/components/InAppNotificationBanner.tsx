@@ -1,4 +1,4 @@
-import { Image } from "expo-image";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useNotificationNavigation } from "@/shared/navigation/notification-navigation";
 import { memo, useEffect, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   useInAppNotification,
 } from "../notification-hub";
+import { openGrantedProp } from "./PropGrantCard";
 import { getConversationAvatarUri, resolveConversationAvatar } from "../message-avatar";
 
 const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
@@ -31,6 +32,14 @@ function InAppNotificationBannerImpl({ visible = true }: { visible?: boolean }) 
   }, [notification, dismiss]);
 
   if (!notification || !visible) return null;
+
+  const handleGrantPress = () => {
+    if (!notification.propGrant) {
+      return;
+    }
+    dismiss();
+    openGrantedProp(notification.propGrant.propName);
+  };
 
   const handlePress = () => {
     dismiss();
@@ -62,26 +71,20 @@ function InAppNotificationBannerImpl({ visible = true }: { visible?: boolean }) 
         accessibilityRole="alert"
         accessibilityLabel={`${notification.title}：${notification.preview}`}
       >
-        <Image
-          source={
-            avatarUri
-              ? avatarError
-                ? fallback
-                : { uri: avatarUri }
-              : resolvedAvatar
-          }
-          style={styles.avatar}
-          onError={() => setFailedAvatarKey(notification.key)}
-          recyclingKey={notification.key}
-        />
+        <UserAvatar userId={notification.isSystem ? undefined : notification.peerId} source={avatarUri ? (avatarError ? fallback : { uri: avatarUri }) : resolvedAvatar} size={40} imageStyle={styles.avatar} imageProps={{ onError: () => setFailedAvatarKey(notification.key), recyclingKey: notification.key }} />
         <View style={styles.textContainer}>
           <Text style={styles.title} numberOfLines={1}>
-            {notification.title}
+            {notification.propGrant?.title ?? notification.title}
           </Text>
-          <Text style={styles.preview} numberOfLines={2}>
-            {notification.preview}
+          <Text style={[styles.preview, notification.propGrant && styles.grantPreview]} numberOfLines={2}>
+            {notification.propGrant?.body ?? notification.preview}
           </Text>
         </View>
+        {notification.propGrant ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="查看道具" onPress={handleGrantPress} style={styles.grantButton}>
+            <Text style={styles.grantButtonText}>查看</Text>
+          </Pressable>
+        ) : null}
       </Pressable>
     </Animated.View>
   );
@@ -110,6 +113,9 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     elevation: 12,
   },
+  grantButton: { height: 26, paddingHorizontal: 16, borderWidth: 0.5, borderColor: "#CCCCCC", borderRadius: 99, backgroundColor: "#FFFFFF", justifyContent: "center" },
+  grantButtonText: { color: "#0A0A0A", fontSize: 12, lineHeight: 18, fontWeight: "500" },
+  grantPreview: { fontSize: 11, lineHeight: 16, color: "#7F7F80" },
   bannerPressed: {
     opacity: 0.85,
   },

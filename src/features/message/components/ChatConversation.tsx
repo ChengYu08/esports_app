@@ -1,3 +1,12 @@
+import { useQuery } from "@tanstack/react-query";
+import { clientAuthApi } from "@/features/auth/client-auth.api";
+import { UserNickname } from "@/features/auth/UserNickname";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
+import { chatBubblePadding, chatBubbleResourceKey, ChatBubbleDecoration, useChatBubbleResource } from "@/features/auth/ChatBubbleBackground";
+import { preloadChatBubble } from "@/features/auth/chat-bubble-preload";
+import { ListAnimationRow, ListRowAnimationsEnabled, rowAnimationViewability, useAnimationRowVisibility } from "@/shared/ui/list-row-animations";
+import type { UserAppearance } from "@/types/user-appearance";
 import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
 import { useChannelWindow } from "@/features/channel/channel-window";
 import { useAuthStore } from "@esports/auth";
@@ -60,6 +69,8 @@ import { leaveActiveRoomForChannelInvite } from "@/features/channel/channel-invi
 import { ChannelReceptionCard } from "./ChannelReceptionCard";
 import { CsInviteCard } from "./CsInviteCard";
 import { AfterSaleOrderCard, type TransferManageTarget } from "./AfterSaleOrderCard";
+import { PropGrantCard } from "./PropGrantCard";
+import { parsePropGrantNotification } from "../prop-grant-notification";
 import { ExamNotifyCard } from "./ExamNotifyCard";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { OrderNotifyCard } from "./OrderNotifyCard";
@@ -103,7 +114,6 @@ const chatPhoto = require("../../../../assets/svgs/chat-photo.svg");
 const chatSend = require("../../../../assets/svgs/chat-send.svg");
 const systemNotificationAvatar = require("../../../../assets/svgs/message-system-notice.svg");
 const EMPTY_MESSAGES: ManagedMessage[] = [];
-const GIFT_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 
 type ChatListRow =
   | { key: string; kind: "time"; label: string }
@@ -223,6 +233,7 @@ export function ChatConversation({
   const myClubId = useAuthStore((state) => state.user?.clubInfo?.id);
   const myAvatarUrl = useAuthStore((state) => state.user?.headImage);
   const myNickname = useAuthStore((state) => state.user?.nickname);
+  const myBubble = useAuthStore((state) => state.user?.chatBubble);
   const [afterSaleSending, setAfterSaleSending] = useState(false);
   const [giftVisible, setGiftVisible] = useState(openGiftOnEntry);
   const [giftSource, setGiftSource] = useState<"PERSONAL_HOME" | "IM_SESSION">(openGiftOnEntry ? "PERSONAL_HOME" : "IM_SESSION");
@@ -243,6 +254,8 @@ export function ChatConversation({
   const listRef = useRef<FlatList<ChatListRow>>(null);
   const isNearBottom = useRef(true);
   const scrollFrame = useRef<number | null>(null);
+  const lastNewestMessage = useRef<{ conversationId: string; id?: string } | null>(null);
+  const [draggedConversationId, setDraggedConversationId] = useState<string | null>(null);
   const conversationId = normalizeSystemConversationId(String(rawConversationId || ""));
   const isPlatformNotification = isPlatformNotificationConversationId(conversationId);
   const isSelfConversation = isSelfConversationId(conversationId, userId);
@@ -250,6 +263,22 @@ export function ChatConversation({
   const conversation = useMessageStore((state) =>
     state.conversations.find((item) => item.id === conversationId),
   );
+  useEffect(() => {
+    preloadChatBubble(myBubble);
+    preloadChatBubble(conversation?.appearance?.chatBubble);
+  }, [myBubble, conversation?.appearance?.chatBubble]);
+  const peerProfile = useQuery({
+    queryKey: ["chat-peer-appearance", accessToken, conversationId],
+    queryFn: () => clientAuthApi.getUserProfile(accessToken!, conversationId),
+    enabled: Boolean(accessToken && canViewProfile && /^[1-9]\d*$/.test(conversationId)),
+    staleTime: 30_000,
+  });
+  const headerFrame = conversation?.appearance === null ? null : conversation?.appearance?.avatarFrame === undefined
+    ? peerProfile.data?.appearance?.avatarFrame
+    : conversation.appearance.avatarFrame;
+  const headerBadges = conversation?.appearance === null ? null : conversation?.appearance?.badges === undefined
+    ? peerProfile.data?.appearance?.badges
+    : conversation.appearance.badges;
   const messages = useMessageStore(
     (state) => state.messagesByPeerId[conversationId] || EMPTY_MESSAGES,
   );
@@ -394,15 +423,18 @@ export function ChatConversation({
     conversationId,
     canPlay: giftForeground,
   });
+  const animationRows = useAnimationRowVisibility(conversationId);
+  const chatAnimationsActive = active && appStateActive;
   const warmGift = giftForeground ? (preparedGift?.key === giftScopeKey ? preparedGift.gift : idleGift) : undefined;
   const stageGift = playingGift ?? (warmGift ? { ...warmGift, id: `prepare:${warmGift.giftId}` } : undefined);
   const handleViewableItems = useCallback(({ viewableItems }: { viewableItems: ViewToken<ChatListRow>[] }) => {
+    animationRows.updateVisibleRows({ viewableItems });
     updateViewableGifts(viewableItems.flatMap(({ item, isViewable }) => (
       isViewable && item.kind === "message" && item.message.kind === "gift" && !item.message.isMine
         ? [item.message.id]
         : []
     )));
-  }, [updateViewableGifts]);
+  }, [animationRows, updateViewableGifts]);
   // 弹窗内 safe-area inset 在 Android Modal 下可能取不到，兜底保证输入条不贴屏幕底
   const bottomInset = isSheet
     ? Math.max(insets.bottom, 28)
@@ -417,6 +449,14 @@ export function ChatConversation({
       scrollFrame.current = null;
     });
   }, []);
+  const newestMessageId = visibleMessages[visibleMessages.length - 1]?.id;
+  useEffect(() => {
+    const previous = lastNewestMessage.current;
+    lastNewestMessage.current = { conversationId, id: newestMessageId };
+    if (previous?.conversationId === conversationId && previous.id && newestMessageId && previous.id !== newestMessageId && isNearBottom.current) {
+      scrollToLatest();
+    }
+  }, [conversationId, newestMessageId, scrollToLatest]);
   const handleGiftSent = useCallback((gift?: ManagedGiftMessage) => {
     if (gift && useAuthStore.getState().accessToken === accessToken) {
       rememberSentGift(gift);
@@ -669,34 +709,43 @@ export function ChatConversation({
         return <GiftMessageCard message={item.message} />;
       }
       return (
-        <ChatBubble
-          item={item.message}
-          isPlatformNotification={isPlatformNotification}
-          peerAvatar={conversationAvatar}
-          myAvatar={myAvatar}
-          peerName={conversation?.title || title || "用户"}
-          myName={myNickname || "我"}
-          windowWidth={windowWidth}
-          onEnterRoomInvite={handleEnterRoomInvite}
-          onEnterChannelInvite={handleEnterChannelInvite}
-          onRetry={handleRetryMessage}
-          onOpenProfile={canViewProfile ? openProfile : undefined}
-          onOpenMyProfile={openMyProfile}
-          onOpenOrder={isOrderAssistant ? openOrderDetail : undefined}
-          onOpenTransferTask={isOrderAssistant ? openTransferTask : undefined}
-          onOpenTransferManage={isOrderAssistant ? openTransferManage : undefined}
-          onOpenAfterSaleManage={openTransferManage}
-          onContactTransferBuyer={isOrderAssistant ? contactTransferBuyer : undefined}
-          onOpenExamOrders={isSystemConversation ? openExamOrders : undefined}
-          onPreviewImage={openImagePreview}
-          onOpenCopyMenu={openCopyMenu}
-        />
+        <ListAnimationRow visibility={animationRows} rowKey={item.key} active={chatAnimationsActive}>
+          <ChatBubble
+            item={item.message}
+            isPlatformNotification={isPlatformNotification}
+            peerAvatar={conversationAvatar}
+            peerAppearance={conversation?.appearance}
+            myAvatar={myAvatar}
+            myUserId={userId}
+            peerUserId={conversationId}
+            peerName={conversation?.title || title || "用户"}
+            myName={myNickname || "我"}
+            windowWidth={windowWidth}
+            onEnterRoomInvite={handleEnterRoomInvite}
+            onEnterChannelInvite={handleEnterChannelInvite}
+            onRetry={handleRetryMessage}
+            onOpenProfile={canViewProfile ? openProfile : undefined}
+            onOpenMyProfile={openMyProfile}
+            onOpenOrder={isOrderAssistant ? openOrderDetail : undefined}
+            onOpenTransferTask={isOrderAssistant ? openTransferTask : undefined}
+            onOpenTransferManage={isOrderAssistant ? openTransferManage : undefined}
+            onOpenAfterSaleManage={openTransferManage}
+            onContactTransferBuyer={isOrderAssistant ? contactTransferBuyer : undefined}
+            onOpenExamOrders={isSystemConversation ? openExamOrders : undefined}
+            onPreviewImage={openImagePreview}
+            onOpenCopyMenu={openCopyMenu}
+          />
+        </ListAnimationRow>
       );
     },
     [
       canViewProfile,
+      chatAnimationsActive,
       conversation?.title,
+      conversation?.appearance,
       conversationAvatar,
+      conversationId,
+      userId,
       handleEnterRoomInvite,
       handleEnterChannelInvite,
       handleRetryMessage,
@@ -715,6 +764,7 @@ export function ChatConversation({
       contactTransferBuyer,
       openProfile,
       title,
+      animationRows,
       windowWidth,
     ],
   );
@@ -827,17 +877,14 @@ export function ChatConversation({
 
   const handleScrollBeginDrag = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      setDraggedConversationId(conversationId);
       if (scrollFrame.current !== null)
         cancelAnimationFrame(scrollFrame.current);
       scrollFrame.current = null;
       isNearBottom.current = event.nativeEvent.contentOffset.y <= 48;
     },
-    [],
+    [conversationId],
   );
-
-  const keepLatestVisible = useCallback(() => {
-    if (isNearBottom.current) scrollToLatest();
-  }, [scrollToLatest]);
 
   // iOS：设置弹窗的原生 Modal 退场完成前立刻挂备注弹窗会触发原生呈现竞争导致页面卡死，
   // 先收设置弹窗，等 BottomSheet 的 onExited 下一帧再挂备注
@@ -903,15 +950,11 @@ export function ChatConversation({
             hitSlop={8}
             onPress={openProfile}
           >
-            <CachedImage
-              contentFit="cover"
-              source={conversationAvatar}
-              style={styles.headerAvatar}
-            />
+            <UserAvatar userId={conversationId} frame={headerFrame} source={conversationAvatar} size={32} imageStyle={styles.headerAvatar} />
           </Pressable>
-          <Text numberOfLines={1} style={styles.name}>
-            {conversationTitle}
-          </Text>
+          <View style={styles.headerIdentityText}>
+          <View style={styles.headerNameRow}>
+          <UserNickname userId={canViewProfile && !conversation?.note ? conversationId : undefined} numberOfLines={1} style={styles.name}>{conversationTitle}</UserNickname>
           {!isSystemConversationId(conversationId) ? (
             <View style={styles.onlineStatus}>
               <Image
@@ -925,6 +968,9 @@ export function ChatConversation({
               </Text>
             </View>
           ) : null}
+          </View>
+          {canViewProfile ? <SessionUserBadges userId={conversationId} badges={headerBadges} height={10} /> : null}
+          </View>
         </View>
         <Pressable
           accessibilityLabel="更多功能"
@@ -987,7 +1033,7 @@ export function ChatConversation({
         isSheet ? styles.screenSheet : null,
       ]}
     >
-      {header}
+      <ListRowAnimationsEnabled.Provider value={chatAnimationsActive}>{header}</ListRowAnimationsEnabled.Provider>
       <View style={styles.messageArea}>
         <FlatList
           key={conversationId}
@@ -1022,19 +1068,14 @@ export function ChatConversation({
           initialNumToRender={8}
           maxToRenderPerBatch={6}
           windowSize={7}
-          onContentSizeChange={keepLatestVisible}
-          onLayout={keepLatestVisible}
-          maintainVisibleContentPosition={{
-            minIndexForVisible: 0,
-            autoscrollToTopThreshold: 48,
-          }}
+          maintainVisibleContentPosition={draggedConversationId === conversationId ? { minIndexForVisible: 0 } : undefined}
           onEndReached={handleLoadOlder}
           onEndReachedThreshold={0.2}
           onScroll={handleScroll}
           onScrollBeginDrag={handleScrollBeginDrag}
           scrollEventThrottle={16}
           onViewableItemsChanged={handleViewableItems}
-          viewabilityConfig={GIFT_VIEWABILITY}
+          viewabilityConfig={rowAnimationViewability}
         />
         {giftPanelVisible ? (
           <Pressable
@@ -1495,9 +1536,10 @@ const ChatComposer = memo(function ChatComposer({
   ) : null;
 
   if (useCompactComposer) {
+    // 底部操作区规范：安全区之外再留 16pt 正常间距，输入条不贴屏幕底
     const composerPaddingBottom = emojiPickerOpen || keyboardVisible
       ? 12
-      : bottomInset;
+      : bottomInset + 16;
     return (
       <View
         style={[
@@ -1580,7 +1622,8 @@ const ChatComposer = memo(function ChatComposer({
       <View
         style={[
           styles.composer,
-          { paddingBottom: emojiPickerOpen ? 12 : Math.max(bottomInset, 16) },
+          // 底部操作区规范：安全区之外再留 16pt 正常间距，输入框不贴屏幕底
+          { paddingBottom: emojiPickerOpen ? 12 : bottomInset + 16 },
         ]}
       >
         <View style={styles.inputWrapPage}>
@@ -1650,7 +1693,10 @@ const ChatBubble = memo(function ChatBubble({
   item,
   isPlatformNotification,
   peerAvatar,
+  peerAppearance,
   myAvatar,
+  myUserId,
+  peerUserId,
   peerName,
   myName,
   windowWidth,
@@ -1671,7 +1717,10 @@ const ChatBubble = memo(function ChatBubble({
   item: Exclude<ManagedMessage, { kind: "gift" }>;
   isPlatformNotification: boolean;
   peerAvatar: string | number;
+  peerAppearance?: UserAppearance | null;
   myAvatar: { uri: string } | number;
+  myUserId?: string;
+  peerUserId?: string;
   peerName: string;
   myName: string;
   /** 窗口宽度：气泡/图片尺寸与复制菜单定位用，由父层订阅下传 */
@@ -1695,6 +1744,10 @@ const ChatBubble = memo(function ChatBubble({
   ) => void;
 }) {
   const bubbleRef = useRef<View | null>(null);
+  const bubbleResource = useChatBubbleResource(item.isMine ? myUserId : peerUserId, item.isMine ? undefined : peerAppearance?.chatBubble);
+  const bubbleUri = chatBubbleResourceKey(bubbleResource);
+  const [loadedBubbleUri, setLoadedBubbleUri] = useState<string | null>(null);
+  const bubbleTextColor = loadedBubbleUri === bubbleUri && bubbleUri ? bubbleResource?.fontColor?.trim() || undefined : undefined;
   const copyableText = item.kind === "text" ? item.text : "";
   // 长按文案消息：测出气泡窗口坐标交给父层浮层挂菜单。
   // 浮层不抢输入框焦点，软键盘保持弹起，坐标直接测直接用，无需先收键盘
@@ -1715,6 +1768,7 @@ const ChatBubble = memo(function ChatBubble({
   const isGifMessage = item.kind === "image" && isGifMessageImage(item.imageUrl);
   // 技能考核平台通知：按标题识别，命中后渲染设计稿卡片（未通过附「去查看」按钮）
   const examNotify = item.kind === "markdown" ? parseExamNotifyCard(item.text) : null;
+  const propGrant = isPlatformNotification && item.kind === "markdown" ? parsePropGrantNotification(item.text) : null;
   // 缩略图宽度不足以铺满气泡的物理像素时会被放大发虚，这种消息继续用原图（解码尺寸由图片库按气泡缩小）
   const isThumbnailSharpEnough = item.kind === "image"
     && !isGifMessage
@@ -1737,7 +1791,7 @@ const ChatBubble = memo(function ChatBubble({
       style={[
         styles.bubbleRow,
         item.isMine && styles.mineRow,
-        (item.kind === "orderNotify" || item.kind === "csInvite" || item.kind === "channelReceptionCall" || examNotify) &&
+        (item.kind === "orderNotify" || item.kind === "csInvite" || item.kind === "channelReceptionCall" || examNotify || propGrant) &&
           !item.isMine &&
           styles.orderNotifyMessageRow,
         isPlatformNotification && styles.platformNotificationRow,
@@ -1751,11 +1805,7 @@ const ChatBubble = memo(function ChatBubble({
           hitSlop={6}
           onPress={onOpenProfile}
         >
-          <CachedImage
-            contentFit="cover"
-            source={peerAvatar}
-            style={styles.messageAvatar}
-          />
+          <UserAvatar userId={peerUserId} frame={peerAppearance?.avatarFrame} source={peerAvatar} size={36} imageStyle={styles.messageAvatar} />
         </Pressable>
       )}
       <View
@@ -1767,13 +1817,17 @@ const ChatBubble = memo(function ChatBubble({
           (item.kind === "roomInvite" || item.kind === "channelInvite") && styles.roomInviteBubble,
           (item.kind === "orderNotify" || item.kind === "csInvite" || item.kind === "channelReceptionCall" || item.kind === "roomOrderInvite") &&
             styles.orderNotifyBubble,
-          examNotify && styles.examNotifyBubble,
+          (examNotify || propGrant) && styles.examNotifyBubble,
           (item.kind === "csInvite" || item.kind === "channelReceptionCall") && {
             maxWidth: Math.round(windowWidth * 0.68),
           },
           isPlatformNotification && item.kind !== "image" && styles.platformNotificationBubble,
+          !isPlatformNotification && item.kind === "text" && bubbleUri ? chatBubblePadding : undefined,
+          !isPlatformNotification && item.kind === "text" && bubbleUri && loadedBubbleUri === bubbleUri ? styles.customBubbleBackground : undefined,
+          !isPlatformNotification && item.kind === "text" && bubbleUri ? styles.customBubbleInset : undefined,
         ]}
       >
+        {!isPlatformNotification && item.kind === "text" && bubbleUri && bubbleResource ? <ChatBubbleDecoration key={bubbleUri} bubble={bubbleResource} onLoaded={setLoadedBubbleUri} onLoadError={(uri) => { setLoadedBubbleUri((current) => current === uri ? null : current); }} /> : null}
         {item.kind === "image" ? (
           <Pressable
             accessibilityLabel="预览聊天图片"
@@ -1825,14 +1879,10 @@ const ChatBubble = memo(function ChatBubble({
                 语聊房邀请
               </Text>
               <View style={styles.roomInviteSender}>
-                <CachedImage
-                  contentFit="cover"
-                  source={item.isMine ? myAvatar : peerAvatar}
-                  style={styles.roomInviteAvatar}
-                />
-                <Text numberOfLines={1} style={styles.roomInviteName}>
+                <UserAvatar userId={item.isMine ? myUserId : peerUserId} frame={item.isMine ? undefined : peerAppearance?.avatarFrame} source={item.isMine ? myAvatar : peerAvatar} size={14} imageStyle={styles.roomInviteAvatar} />
+                <UserNickname userId={item.isMine ? myUserId : peerUserId} numberOfLines={1} style={styles.roomInviteName}>
                   {item.isMine ? myName : peerName}
-                </Text>
+                </UserNickname>
               </View>
             </View>
             <View style={styles.roomInviteButton}>
@@ -1855,14 +1905,10 @@ const ChatBubble = memo(function ChatBubble({
                 频道大厅邀请
               </Text>
               <View style={styles.roomInviteSender}>
-                <CachedImage
-                  contentFit="cover"
-                  source={item.isMine ? myAvatar : peerAvatar}
-                  style={styles.roomInviteAvatar}
-                />
-                <Text numberOfLines={1} style={styles.roomInviteName}>
+                <UserAvatar userId={item.isMine ? myUserId : peerUserId} frame={item.isMine ? undefined : peerAppearance?.avatarFrame} source={item.isMine ? myAvatar : peerAvatar} size={14} imageStyle={styles.roomInviteAvatar} />
+                <UserNickname userId={item.isMine ? myUserId : peerUserId} numberOfLines={1} style={styles.roomInviteName}>
                   {item.isMine ? myName : peerName}
-                </Text>
+                </UserNickname>
               </View>
             </View>
             <View style={styles.roomInviteButton}>
@@ -1878,6 +1924,8 @@ const ChatBubble = memo(function ChatBubble({
             onOpenTransferManage={onOpenTransferManage} onContactTransferBuyer={onContactTransferBuyer} />
         ) : item.kind === "csInvite" ? (
           <CsInviteCard item={item} />
+        ) : propGrant ? (
+          <PropGrantCard grant={propGrant} />
         ) : item.kind === "channelReceptionCall" ? (
           <ChannelReceptionCard item={item} />
         ) : item.kind === "markdown" && examNotify ? (
@@ -1893,7 +1941,7 @@ const ChatBubble = memo(function ChatBubble({
             onLongPress={openCopyMenu}
             style={styles.bubbleTextPressable}
           >
-            <Text style={styles.bubbleText}>{item.text}</Text>
+            <Text style={[styles.bubbleText, bubbleTextColor ? { color: bubbleTextColor } : undefined]}>{item.text}</Text>
           </Pressable>
         )}
       </View>
@@ -1905,11 +1953,7 @@ const ChatBubble = memo(function ChatBubble({
           hitSlop={6}
           onPress={onOpenMyProfile}
         >
-          <CachedImage
-            contentFit="cover"
-            source={myAvatar}
-            style={styles.messageAvatar}
-          />
+          <UserAvatar userId={myUserId} source={myAvatar} size={36} imageStyle={styles.messageAvatar} />
         </Pressable>
       )}
       {item.status === "failed" ? (
@@ -1963,6 +2007,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
+  headerIdentityText: { flexShrink: 1, minWidth: 0, gap: 2, alignItems: "flex-start" },
+  headerNameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  customBubbleBackground: { backgroundColor: "transparent" },
+  // 抵消装饰层向两侧超出的距离，使气泡边缘与功能卡片对齐。
+  customBubbleInset: { marginHorizontal: 10 },
   headerAvatar: {
     width: 32,
     height: 32,

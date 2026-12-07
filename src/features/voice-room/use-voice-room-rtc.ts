@@ -2,7 +2,8 @@ import { useAuthStore } from "@esports/auth";
 import { checkVoiceDeviceRelease, confirmVoiceDevice } from './voice-room-device';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
-import { useUserProfileStore, type CachedUserProfile } from "@/features/auth/user-profile-store";
+import { useUserProfileStore, type FetchedUserProfile } from "@/features/auth/user-profile-store";
+import { clientAuthApi } from "@/features/auth/client-auth.api";
 import { showToast } from "@/shared/ui/app-toast";
 
 import { promptSelfRealNameIfNeeded } from "./ensure-real-name-before-enter";
@@ -48,7 +49,7 @@ import { isTerminalRtcAccessStatus } from "./voice-rtc-access";
 /** 凭证续期失败后的退避重试时长，封顶 30 秒 */
 const RENEWAL_RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 30_000];
 
-const mergeMemberProfiles = (items: VoiceRoomMember[], profiles: CachedUserProfile[]) => {
+const mergeMemberProfiles = (items: VoiceRoomMember[], profiles: FetchedUserProfile[]) => {
   if (profiles.length === 0) return items;
   const byId = new Map(profiles.map((profile) => [profile.id, profile]));
   return items.map((member) => {
@@ -58,6 +59,7 @@ const mergeMemberProfiles = (items: VoiceRoomMember[], profiles: CachedUserProfi
       ...member,
       nickname: profile.nickname || member.nickname,
       avatar: profile.headImage || member.avatar,
+      appearance: profile.appearance === undefined ? member.appearance : profile.appearance,
     };
   });
 };
@@ -115,6 +117,8 @@ export function useVoiceRoomRtc(options: UseVoiceRoomRtcOptions) {
     !roomId ? "语聊房不存在" : !accessToken ? "请先登录后进入语聊房" : null,
   );
   const roomRef = useRef(room);
+  const appearanceRequests = useRef(new Set<string>());
+  useEffect(() => { appearanceRequests.current = new Set(); }, [roomId, accessToken, currentUser?.id]);
   useEffect(() => {
     roomRef.current = room;
   }, [room]);
@@ -128,13 +132,30 @@ export function useVoiceRoomRtc(options: UseVoiceRoomRtcOptions) {
       const { cached, missing } = useUserProfileStore.getState().splitByCache(ids);
       if (cached.length > 0) {
         setMembers((items) => mergeMemberProfiles(items, cached));
+        // 昵称缓存不含装扮，命中缓存时单独补取一次当前房间的成员装扮。
+        const idsToLoad = cached.map((profile) => profile.id).filter((id) => !appearanceRequests.current.has(id));
+        const requestScope = appearanceRequests.current;
+        idsToLoad.forEach((id) => appearanceRequests.current.add(id));
+        if (idsToLoad.length) {
+          clientAuthApi.getUserProfiles(token, idsToLoad).then((profiles) => {
+            if (appearanceRequests.current !== requestScope || useAuthStore.getState().accessToken !== token || useAuthStore.getState().user?.id !== currentUser?.id) {
+              return;
+            }
+            const returned = new Set(profiles.map((profile) => String(profile.id)));
+            idsToLoad.filter((id) => !returned.has(id)).forEach((id) => appearanceRequests.current.delete(id));
+            setMembers((items) => items.map((member) => {
+              const profile = profiles.find((entry) => String(entry.id) === member.userId);
+              return profile?.appearance === undefined ? member : { ...member, appearance: profile.appearance };
+            }));
+          }).catch(() => { idsToLoad.forEach((id) => requestScope.delete(id)); });
+        }
       }
       if (missing.length === 0) return;
       void useUserProfileStore
         .getState()
         .hydrateProfiles(missing, token)
         .then((fetched) => {
-          if (fetched.length > 0) {
+          if (fetched.length > 0 && useAuthStore.getState().accessToken === token && useAuthStore.getState().user?.id === currentUser?.id) {
             setMembers((items) => mergeMemberProfiles(items, fetched));
           }
         });

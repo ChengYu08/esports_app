@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { WEBVIEW_COMPAT_SCRIPT } from "@/shared/navigation/webview-compat-script";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
+import { getProtocolCode, ProtocolWebView } from "@/shared/ui/ProtocolWebView";
 
 export default function WebViewScreen() {
   const insets = useSafeAreaInsets();
@@ -15,6 +16,7 @@ export default function WebViewScreen() {
   if (!url) {
     return null;
   }
+  const protocolCode = getProtocolCode(url);
 
   return (
     <View style={styles.screen}>
@@ -31,7 +33,7 @@ export default function WebViewScreen() {
         }}
       />
       <View style={styles.content}>
-        <WebView
+        {protocolCode ? <ProtocolWebView key={protocolCode} code={protocolCode} /> : <><WebView
           source={{ uri: url }}
           style={styles.webView}
           injectedJavaScriptBeforeContentLoaded={WEBVIEW_COMPAT_SCRIPT}
@@ -42,7 +44,7 @@ export default function WebViewScreen() {
           <View style={styles.loadingMask} pointerEvents="none">
             <ActivityIndicator color="#FE1F4C" />
           </View>
-        ) : null}
+        ) : null}</>}
       </View>
     </View>
   );

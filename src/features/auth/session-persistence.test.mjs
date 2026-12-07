@@ -29,3 +29,20 @@ test("ignores malformed persisted sessions and can clear them", async () => {
   await clearPersistedAuthSession(storage);
   assert.equal(storage.values.has("esports.auth.session"), false);
 });
+
+test("覆盖安装后旧会话不恢复，同一次安装的会话正常恢复", async () => {
+  const storage = memoryStorage();
+  const session = { accessToken: "token", user: { id: "42" }, installIdentity: "android:100" };
+  await savePersistedAuthSession(session, storage);
+  assert.deepEqual(await readPersistedAuthSession(storage, "android:100"), session);
+  assert.equal(await readPersistedAuthSession(storage, "android:200"), null);
+  assert.deepEqual(await readPersistedAuthSession(storage, "android:100"), session);
+});
+
+test("旧版会话在可识别安装版本时要求重新登录，旧原生包仍可恢复", async () => {
+  const storage = memoryStorage();
+  const session = { accessToken: "token", user: { id: "42" } };
+  await savePersistedAuthSession(session, storage);
+  assert.equal(await readPersistedAuthSession(storage, "android:200"), null);
+  assert.deepEqual(await readPersistedAuthSession(storage), session);
+});

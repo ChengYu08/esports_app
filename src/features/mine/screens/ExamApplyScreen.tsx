@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
@@ -111,7 +112,7 @@ export default function ExamApplyScreen() {
           const chosen = item.userId != null && examinerId === item.userId;
           return (
             <View style={styles.examiner}>
-              <Image source={item.headImage ? { uri: item.headImage } : undefined} style={styles.avatar} />
+              <UserAvatar userId={item.userId} source={item.headImage ? { uri: item.headImage } : undefined} size={42} imageStyle={styles.avatar} />
               <View style={styles.examinerInfo}>
                 <Text style={styles.examinerName} numberOfLines={1}>{item.nickname}</Text>
                 <View style={styles.examinerId}>

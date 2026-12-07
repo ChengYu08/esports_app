@@ -7,6 +7,7 @@ type ApiPage<T> = { records?: T[]; list?: T[]; total?: number };
 
 export type DispatchRequest = {
   requestNo: string;
+  memberOrder?: boolean;
   publishType?: string;
   buyerUserId?: number | string;
   buyerNickname?: string;
@@ -91,6 +92,7 @@ function mapDispatchRequest(request: DispatchRequest, userGender: number, histor
     id: historyId ?? `dispatch-${requestNo}`,
     orderNo: requestNo,
     requestNo,
+    buyerUserId: request.buyerUserId == null ? undefined : String(request.buyerUserId),
     status: requestStatus === "ORDERED" ? "paid" : "waitingService",
     statusLabel: historyStatus === "SUCCESS" ? "抢单成功"
       : historyStatus === "FAILED" ? "抢单失败"
@@ -110,6 +112,7 @@ function mapDispatchRequest(request: DispatchRequest, userGender: number, histor
     remark: request.remark,
     sourceLabel: historyStatus ? undefined : request.publishType === "RECEPTION" ? "客服派单" : "用户派单",
     voiceTag: request.needVoice ? "需试音" : "不试音",
+    memberOrder: request.memberOrder === true,
     activityTag: isActivityDispatchRequest(request) ? "活动" : undefined,
     actions: canGrab ? [{ key: "grab", label: "抢单", variant: "primary" }] : [],
   };

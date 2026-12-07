@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useAuthStore } from "@esports/auth";
 import { Copy16Regular } from "@fluentui/react-native-icons";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,7 +15,6 @@ import { useUserProfileStore } from "@/features/auth/user-profile-store";
 import { AppPrompt } from "@/shared/ui/AppPrompt";
 import { showToast } from "@/shared/ui/app-toast";
 import { ListFallbackState, LoadingState } from "@/shared/ui/AsyncStates";
-import { CachedImage } from "@/shared/ui/CachedImage";
 import { PaginationFooter } from "@/shared/ui/PaginationFooter";
 import { parseServerDateTime } from "@/shared/time/server-date";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
@@ -47,7 +47,7 @@ function PersonRow({ label, person }: { label: string; person: Person }) {
   const id = person.id == null || String(person.id) === "" ? "" : String(person.id);
   return <View style={styles.personRow}>
     <Text style={styles.rowLabel}>{label}</Text>
-    <CachedImage source={person.avatar ? { uri: person.avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.personAvatar} contentFit="cover" />
+    <UserAvatar userId={person.id} source={person.avatar ? { uri: person.avatar } : require("../../../../assets/images/avatar_default.webp")} size={14} imageStyle={styles.personAvatar} />
     <View style={styles.personText}>
       <Text style={styles.personName} numberOfLines={1}>{name}</Text>
       {id ? <Text style={styles.personId}>（{id}）</Text> : null}
@@ -60,6 +60,7 @@ type DesignatedItemProps = {
   title?: string | null;
   name?: string | null;
   avatar?: string | null;
+  userId?: string | number | null;
   /** 数量维度的标签：时长 / 对局数 */
   label: string;
   value?: string | number | null;
@@ -68,14 +69,14 @@ type DesignatedItemProps = {
 };
 
 /** 指定派单的单个陪玩师明细（设计稿 3308-145506）：加粗的「游戏/模式」标题 + 陪玩 / 时长(对局数) / 价格 三列 */
-function DesignatedItem({ title, name, avatar, label, value, price, surchargeAmount }: DesignatedItemProps) {
+function DesignatedItem({ title, name, avatar, userId, label, value, price, surchargeAmount }: DesignatedItemProps) {
   return <View style={styles.summaryItem}>
     {title ? <Text style={styles.detailTitle}>{title}</Text> : null}
     <View style={styles.summaryColumns}>
       <View style={[styles.summaryColumn, styles.summaryColumnCompanion]}>
         <Text style={styles.rowLabel}>陪玩</Text>
         <View style={styles.personRow}>
-          <CachedImage source={avatar ? { uri: avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.personAvatar} contentFit="cover" />
+          <UserAvatar userId={userId} source={avatar ? { uri: avatar } : require("../../../../assets/images/avatar_default.webp")} size={14} imageStyle={styles.personAvatar} />
           <Text style={styles.personName} numberOfLines={1}>{name || "陪玩"}</Text>
         </View>
       </View>
@@ -134,7 +135,7 @@ function Card({ item, now, creator, buyer, onCancel, onRaise, active, token, use
         {detail.data ? <Row label="累计加价" value={surchargeAmount > 0 ? `${surchargeAmount} 钻石 / 人` : "未加价"} /> : null}
         <Row label="备注" value={item.remark?.trim() || "-"} />
       </> : designatedEntries.map((entry, index) => <View key={`${index}-${entry.kind === "item" ? entry.data.companionUserId ?? "" : entry.text}`} style={index > 0 ? styles.summaryDivider : undefined}>
-        {entry.kind === "item" ? <DesignatedItem title={proxyItemTitle(entry.data)} name={entry.data.companionNickname} avatar={entry.data.companionAvatar} label={proxyBillingLabel(entry.data.unitName)} value={proxyBillingValue(entry.data.quantity, entry.data.unitName)} price={entry.data.itemTotal} surchargeAmount={entry.data.surchargeAmount} /> : <LegacyDesignatedItem summary={entry.text} />}
+        {entry.kind === "item" ? <DesignatedItem userId={entry.data.companionUserId} title={proxyItemTitle(entry.data)} name={entry.data.companionNickname} avatar={entry.data.companionAvatar} label={proxyBillingLabel(entry.data.unitName)} value={proxyBillingValue(entry.data.quantity, entry.data.unitName)} price={entry.data.itemTotal} surchargeAmount={entry.data.surchargeAmount} /> : <LegacyDesignatedItem summary={entry.text} />}
       </View>)}
     </View>
     <View style={styles.cardFooter}>

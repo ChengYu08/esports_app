@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useAuthStore } from "@esports/auth";
 import { useEffect } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -43,7 +44,7 @@ function PersonRow({ label, avatar, name, id }: { label: string; avatar?: string
   return (
     <View style={styles.personRow}>
       <Text style={styles.rowLabel} numberOfLines={1}>{label}</Text>
-      <CachedImage source={avatar ? { uri: avatar } : require("../../../../assets/images/avatar_default.webp")} style={styles.personAvatar} contentFit="cover" />
+      <UserAvatar userId={userId} source={avatar ? { uri: avatar } : require("../../../../assets/images/avatar_default.webp")} size={14} imageStyle={styles.personAvatar} />
       <Text style={styles.personName} numberOfLines={1}>{name || "用户"}</Text>
       {userId ? <Text style={styles.personId} numberOfLines={1}>（{userId}）</Text> : null}
     </View>

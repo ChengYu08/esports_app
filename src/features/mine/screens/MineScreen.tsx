@@ -1,5 +1,8 @@
+import { UserPrettyNumber } from "@/shared/ui/UserPrettyNumber";
+import { UserNickname } from "@/features/auth/UserNickname";
 import { ensureVoiceDevice } from '@/features/voice-room/voice-room-device';
-import { CachedImage } from "@/shared/ui/CachedImage";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { UserBadges } from "@/shared/ui/UserBadges";
 import { useAuthStore } from "@esports/auth";
 import {
   ChevronRight16Regular,
@@ -8,7 +11,7 @@ import {
   TicketDiagonal16Regular,
 } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
-import { router, useFocusEffect, type Href } from "expo-router";
+import { router, useFocusEffect, useIsFocused, type Href } from "expo-router";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import {
   AppState,
@@ -23,7 +26,9 @@ import { showToast } from "@/shared/ui/app-toast";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { clientAuthApi } from "@/features/auth/client-auth.api";
+import { getAvatarFrameRevision } from "@/features/auth/avatar-frame-sync";
 import { fetchStarBalance } from "@/features/mine/api/companion-order.api";
+import { MemberGradeCard } from "@/features/mine/components/MemberGradeCard";
 import { MineWalletSummary } from "@/features/mine/components/WalletBalanceCard";
 import { resolveMineMenuKeys, type MineMenuKey } from "@/features/mine/mine-menu";
 import { calculateAge } from "@/features/mine/profile-utils";
@@ -54,6 +59,8 @@ const menuCompanionIcon = require("../../../../assets/svgs/mine-menu-companion.s
 const menuSettingsIcon = require("../../../../assets/svgs/mine-menu-settings.svg");
 const menuServiceIcon = require("../../../../assets/svgs/mine-menu-service.svg");
 const menuOrderIcon = require("../../../../assets/svgs/mine-menu-order.svg");
+const menuCouponIcon = require("../../../../assets/svgs/mine-menu-coupon.svg");
+const menuBackpackIcon = require("../../../../assets/svgs/mine-menu-backpack.svg");
 
 type MenuItem = {
   key: string;
@@ -66,6 +73,7 @@ type MenuItem = {
 
 export default function MineScreen() {
   const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused();
   const user = useAuthStore((state) => state.user);
   const accessToken = useAuthStore((state) => state.accessToken);
   const isCompanion = useAuthStore((state) => state.isCompanion);
@@ -96,6 +104,7 @@ export default function MineScreen() {
       // 资料走 login/info：昵称、头像、性别、生日、俱乐部等在资料编辑后回首页保持最新。
       const refreshProfile = () => {
         const current = ++sequence;
+        const frameRevision = getAvatarFrameRevision();
         clientAuthApi
         .fetchCurrentUser(accessToken)
         .then((profile) => {
@@ -109,6 +118,18 @@ export default function MineScreen() {
             }
             const nextUser = {
               ...state.user,
+              avatarFrame: frameRevision === getAvatarFrameRevision()
+                ? profile.memberOverview?.memberUserBenefits?.appearance?.avatarFrame === undefined
+                  ? state.user.avatarFrame
+                  : profile.memberOverview?.memberUserBenefits?.appearance?.avatarFrame
+                : state.user.avatarFrame,
+              badges: frameRevision !== getAvatarFrameRevision() || profile.memberOverview?.memberUserBenefits?.appearance?.badges === undefined
+                ? state.user.badges
+                : profile.memberOverview?.memberUserBenefits?.appearance?.badges,
+              chatBubble: frameRevision !== getAvatarFrameRevision() || profile.memberOverview?.memberUserBenefits?.appearance?.chatBubble === undefined
+                ? state.user.chatBubble
+                : profile.memberOverview?.memberUserBenefits?.appearance?.chatBubble,
+              prettyNo: profile.prettyNo === undefined ? state.user.prettyNo : profile.prettyNo,
               nickname: profile.nickname ?? state.user.nickname,
               headImage: profile.headImage || state.user.headImage,
               gender: profile.gender ?? state.user.gender,
@@ -291,13 +312,38 @@ export default function MineScreen() {
     }
   };
 
-  const menuItems: MenuItem[] = [
+  // 优惠券为固定入口：插在「我的订单」前；若无订单项则插在「基础设置」前。
+  const couponMenuItem: MenuItem = {
+    key: "coupons",
+    title: "优惠券",
+    icon: menuIcon(menuCouponIcon),
+    onPress: () => {
+      if (requireLogin()) {
+        router.push("/coupons" as Href);
+      }
+    },
+  };
+
+  // 会员背包为固定入口，位于「我的房间」之后。
+  const backpackMenuItem: MenuItem = {
+    key: "backpack",
+    title: "我的背包",
+    icon: menuIcon(menuBackpackIcon),
+    onPress: () => {
+      if (requireLogin()) {
+        router.push("/my-backpack");
+      }
+    },
+  };
+
+  const baseMenuItems: MenuItem[] = [
     {
       key: "room",
       title: openingVoiceRoom ? "正在进入房间" : "我的房间",
       icon: menuIcon(menuRoomIcon),
       onPress: () => void openMyRoom(),
     },
+    backpackMenuItem,
     ...resolveMineMenuKeys(user?.sidebarMenus, { hasClub, isCompanion }).map(
       dynamicMenuItem,
     ),
@@ -326,6 +372,10 @@ export default function MineScreen() {
       busy: enteringCustomerService,
     },
   ];
+  const orderIndex = baseMenuItems.findIndex((item) => item.key === "MY_ORDERS");
+  const settingsIndex = baseMenuItems.findIndex((item) => item.key === "settings");
+  const couponAt = orderIndex >= 0 ? orderIndex : settingsIndex >= 0 ? settingsIndex : baseMenuItems.length;
+  const menuItems = [...baseMenuItems.slice(0, couponAt), couponMenuItem, ...baseMenuItems.slice(couponAt)];
 
   return (
     <View style={styles.screen}>
@@ -367,19 +417,18 @@ export default function MineScreen() {
               onPress={() => router.push(user ? "/edit-profile" : "/login")}
               style={styles.profileMain}
             >
-              <CachedImage
+              <UserAvatar
+                key={isFocused ? "focused" : "unfocused"}
+                userId={user?.id}
                 source={user?.headImage ? { uri: user.headImage } : avatar}
-                style={styles.avatar}
+                size={56}
+                frame={user?.avatarFrame}
+                animated
               />
               <View style={styles.profileCopy}>
                 <View style={styles.nameLine}>
-                  <Text
-                    numberOfLines={1}
-                    ellipsizeMode="tail"
-                    style={styles.name}
-                  >
-                    {displayName}
-                  </Text>
+                  <UserNickname userId={user?.id} numberOfLines={1} ellipsizeMode="tail" style={styles.name}>{displayName}</UserNickname>
+                  {user?.prettyNo != null ? <UserPrettyNumber value={user.prettyNo} /> : null}
                   {genderIcon || age ? (
                     <View style={styles.badge}>
                       <Image source={genderIcon} style={styles.genderIcon} />
@@ -394,6 +443,7 @@ export default function MineScreen() {
                     </View>
                   ) : null}
                 </View>
+                <UserBadges badges={user?.badges} />
                 {user?.clubInfo?.clubName ? (
                   <View style={styles.clubLine}>
                     <Image source={clubFlag} style={styles.clubFlag} />
@@ -449,6 +499,7 @@ export default function MineScreen() {
           onWallet={openWallet}
           onRecharge={openStarRecharge}
         />
+        <MemberGradeCard />
         <View style={styles.menuCard}>
           {menuItems.map(({ key, ...item }) => (
             <MenuRow key={key} {...item} />
@@ -557,7 +608,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
   },
-  avatar: { width: 56, height: 56, borderRadius: 28 },
   profileMain: {
     flex: 1,
     flexDirection: "row",

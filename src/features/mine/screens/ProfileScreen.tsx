@@ -1,3 +1,9 @@
+import { UserPrettyNumber } from "@/shared/ui/UserPrettyNumber";
+import { UserNickname } from "@/features/auth/UserNickname";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { UserAvatar as ReviewUserAvatar } from "@/shared/ui/UserAvatar";
+import { UserBadges } from "@/shared/ui/UserBadges";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { JoinClubEntry } from "@/features/mine/components/JoinClubEntry";
 import { ProfileGiftWall } from "@/features/gift/components/ProfileGiftWall";
 import { CachedImage } from "@/shared/ui/CachedImage";
@@ -1264,15 +1270,9 @@ export default function ProfileScreen() {
             pointerEvents="none"
             style={[styles.compactIdentity, compactIdentityFadeStyle]}
           >
-            <Image
-              source={
-                profile.headImage ? { uri: profile.headImage } : fallbackAvatar
-              }
-              style={styles.compactAvatar}
-            />
-            <Text numberOfLines={1} style={styles.compactName}>
-              {profile.nickname}
-            </Text>
+            <UserAvatar userId={profile.userId} frame={profile.appearance?.avatarFrame} source={profile.headImage ? { uri: profile.headImage } : fallbackAvatar} size={32} imageStyle={styles.compactAvatar} />
+            <UserNickname userId={profile.userId} numberOfLines={1} style={styles.compactName}>{profile.nickname}</UserNickname>
+            {profile.prettyNo != null ? <UserPrettyNumber value={profile.prettyNo} /> : null}
           </Animated.View>
           <View style={styles.navActions}>
             {!isMine ? (
@@ -1665,11 +1665,7 @@ function ProfileIdentity({
     profile.headImage,
   );
   const avatarImage = (
-    <CachedImage
-      source={profile.headImage ? { uri: profile.headImage } : fallbackAvatar}
-      style={styles.avatar}
-      contentFit="cover"
-    />
+    <UserAvatar userId={profile.userId} frame={profile.appearance?.avatarFrame} source={profile.headImage ? { uri: profile.headImage } : fallbackAvatar} size={72} imageStyle={styles.avatar} />
   );
 
   return (
@@ -1693,9 +1689,8 @@ function ProfileIdentity({
       )}
       <View style={styles.identityCopy}>
         <View style={styles.nameRow}>
-          <Text numberOfLines={1} style={styles.name}>
-            {profile.nickname}
-          </Text>
+          <UserNickname userId={profile.userId} numberOfLines={1} style={styles.name}>{profile.nickname}</UserNickname>
+          {profile.prettyNo != null ? <UserPrettyNumber value={profile.prettyNo} /> : null}
 
           {profile.sex === 1 || profile.sex === 2 ? (
             <View style={styles.headerPill}>
@@ -1730,6 +1725,7 @@ function ProfileIdentity({
             </View>
           ) : null}
         </View>
+        <SessionUserBadges userId={profile.userId} badges={profile.appearance?.badges} />
         <View style={styles.idClubRow}>
           {profile.tagName ? (
             <View
@@ -1769,7 +1765,7 @@ function ProfileIdentity({
             </Pressable>
           ) : null}
           {profile.userId ? (
-            <Text style={styles.idRow}>ID：{profile.userId}</Text>
+            profile.prettyNo == null ? <Text style={styles.idRow}>ID：{profile.userId}</Text> : null
           ) : null}
           {isBlacklisted ? (
             <View accessibilityLabel="已加入黑名单" style={styles.blacklistTag}>
@@ -1984,17 +1980,13 @@ const ReviewCard = memo(function ReviewCard({
 }) {
   return (
     <View style={styles.reviewCard}>
-      <Image
-        source={
-          review.buyerAvatar ? { uri: review.buyerAvatar } : fallbackAvatar
-        }
-        style={styles.reviewAvatar}
-      />
+      <ReviewUserAvatar frame={review.buyerAppearance?.avatarFrame} source={review.buyerAvatar ? { uri: review.buyerAvatar } : fallbackAvatar} size={32} imageStyle={styles.reviewAvatar} />
       <View style={styles.reviewBody}>
         <View style={styles.reviewTopLine}>
-          <Text numberOfLines={1} style={styles.reviewer}>
-            {review.buyerNickname}
-          </Text>
+          <View style={styles.reviewerIdentity}>
+            <UserNickname effectCode={review.buyerNicknameEffectCode ?? null} numberOfLines={1} style={styles.reviewer}>{review.buyerNickname}</UserNickname>
+            <UserBadges badges={review.buyerAppearance?.badges} />
+          </View>
           <View style={styles.starsRow}>
             {[1, 2, 3, 4, 5].map((star) =>
               star <= review.rating ? (
@@ -2107,6 +2099,7 @@ function toLocalProfile(
 ): ProfileDetail {
   return {
     userId: Number(user?.id) || 0,
+    prettyNo: user?.prettyNo,
     nickname: user?.nickname || "登录 / 注册",
     signature: user?.signature || "",
     headImage: user?.headImage,
@@ -2742,7 +2735,7 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 36,
-    overflow: "hidden",
+    overflow: "visible",
   },
   identityCopy: { flex: 1, minWidth: 0, gap: 6 },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 4 },
@@ -3158,8 +3151,9 @@ const styles = StyleSheet.create({
   },
   reviewBody: { flex: 1, minWidth: 0, gap: 4 },
   reviewTopLine: { flexDirection: "row", alignItems: "center", gap: 4 },
+  reviewerIdentity: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4 },
   reviewer: {
-    flex: 1,
+    flexShrink: 1,
     color: "#999",
     fontSize: 12,
     lineHeight: 18,

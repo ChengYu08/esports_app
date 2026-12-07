@@ -5,6 +5,7 @@ import { followUser, unfollowUser } from "@/features/mine/api/user-follow.api";
 import { formatRelativeTime } from "@/shared/time/relative-time";
 import type { CircleContentRef } from "@/features/circle/circle-publish.api";
 import type { CircleFeedKind, CircleVideoPost } from "@/features/circle/circle-data";
+import type { UserAppearance } from "@/types/user-appearance";
 
 const FEED_PAGE_SIZE = 10;
 
@@ -32,7 +33,7 @@ export type CircleApiResponse<T> = {
 
 type CircleFeedItem = {
   videoId: string | number;
-  authorInfo?: { id?: string | number; nickname?: string; headImage?: string };
+  authorInfo?: { id?: string | number; nickname?: string; headImage?: string; appearance?: UserAppearance | null };
   title?: string;
   content?: string;
   coverUrl?: string;
@@ -88,6 +89,7 @@ function toCirclePost(item: CircleFeedItem): CircleVideoPost {
       : require("../../../assets/images/radar-avatar-1.png"),
     author: item.authorInfo?.nickname || "盼友",
     authorId: item.authorInfo?.id ? String(item.authorInfo.id) : undefined,
+    appearance: item.authorInfo?.appearance,
     orderEnabled: false,
     headline: content && title ? title : undefined,
     content: content || title,

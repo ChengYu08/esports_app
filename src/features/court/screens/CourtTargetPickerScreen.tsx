@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { ChevronLeft24Regular, DismissCircle16Filled, Search24Regular } from "@fluentui/react-native-icons";
 import { EmptyState } from "@/shared/ui/AsyncStates";
 import { CachedImage } from "@/shared/ui/CachedImage";
@@ -204,15 +205,7 @@ export default function CourtTargetPickerScreen() {
                 style={styles.radio}
               />
               <View style={styles.targetContent}>
-                <CachedImage
-                  source={
-                    item.headImage
-                      ? { uri: item.headImage }
-                      : require("../../../../assets/images/avatar_default.webp")
-                  }
-                  style={styles.avatar}
-                  contentFit="cover"
-                />
+                <UserAvatar userId={item.id} source={item.headImage ? { uri: item.headImage } : require("../../../../assets/images/avatar_default.webp")} size={40} imageStyle={styles.avatar} />
                 <View style={styles.targetText}>
                   <Text numberOfLines={1} style={styles.nickname}>
                     <HighlightedText

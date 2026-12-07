@@ -21,6 +21,7 @@ export type InAppNotification = {
   preview: string;
   avatar?: string;
   isSystem: boolean;
+  propGrant?: { title: string; body: string; propName: string };
 };
 
 type InAppNotificationState = {
@@ -47,6 +48,7 @@ export function dispatchInAppNotification(input: {
   preview: string;
   avatar?: string;
   isSystem: boolean;
+  propGrant?: { title: string; body: string; propName: string };
 }) {
   notificationSequence += 1;
   useInAppNotification.getState().show({

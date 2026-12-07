@@ -1,7 +1,6 @@
 import { useAuthStore } from "@esports/auth";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  FlatList,
   Image,
   Pressable,
   StyleSheet,
@@ -19,6 +18,7 @@ import { useMessageStore } from "@/features/message/message-store";
 import { isVisibleMessageConversation } from "@/features/message/message-unread";
 import { getConversationDisplayTitle } from "@/features/message/message-title";
 import { MessageListItem } from "@/features/message/components/MessageListItem";
+import { MessageConversationList } from "@/features/message/components/MessageConversationList";
 import type { MessageListItemModel } from "@/features/message/message.types";
 import {
   isSelfConversationId,
@@ -158,7 +158,7 @@ export function VoiceRoomConversationsSheet({
           <EmptyState message="暂无私聊消息" />
         </View>
       ) : (
-        <FlatList
+        <MessageConversationList
           data={items}
           keyExtractor={(item) => item.id}
           renderItem={({ item, index }) => (

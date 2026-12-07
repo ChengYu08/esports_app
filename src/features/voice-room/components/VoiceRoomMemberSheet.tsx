@@ -1,5 +1,9 @@
+import { UserPrettyNumber } from "@/shared/ui/UserPrettyNumber";
+import { UserNickname } from "@/features/auth/UserNickname";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { useAuthStore } from "@esports/auth";
-import { Dismiss16Regular } from "@fluentui/react-native-icons";
+import { Chat20Regular, PersonAdd20Regular, Person20Regular, Dismiss16Regular } from "@fluentui/react-native-icons";
 import { useMutation, useQueries } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -24,6 +28,11 @@ import { CompanionOrderSheet } from "@/features/mine/components/CompanionOrderSh
 import type { PendingCompanionPayment } from "@/features/mine/api/companion-order.api";
 import { StarPaymentSheet } from "@/features/mine/components/StarPaymentSheet";
 import { useProfileDetail } from "@/features/mine/hooks/use-profile-data";
+import { GiftWallEntry } from "@/features/gift/components/GiftWallEntry";
+import { getCardImageUrl } from "@/features/auth/card-image-url";
+import { getRoomMemberCardFrame, RoomMemberCardArtwork } from "@/shared/ui/RoomMemberCardArtwork";
+import { resolvePropMaterial } from "@/shared/prop-material";
+import { useCardDarkTheme } from "@/features/auth/use-card-theme";
 import {
   useToggleUserFollow,
   useUserFollowState,
@@ -89,7 +98,7 @@ export function VoiceRoomMemberSheet({
   onMemberKicked,
 }: Props) {
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const token = useAuthStore((state) => state.accessToken);
   const viewer = useAuthStore((state) => state.user);
   const viewerId = viewer?.id == null ? undefined : String(viewer.id);
@@ -99,6 +108,14 @@ export function VoiceRoomMemberSheet({
     visible,
   );
   const profile = profileQuery.data;
+  const [failedCardUri, setFailedCardUri] = useState<string | null>(null);
+  const equippedCard = profile?.appearance?.card;
+  const originalCardUri = equippedCard?.coverUrl?.trim();
+  const optimizedCardUri = getCardImageUrl(originalCardUri);
+  const cardUri = failedCardUri === optimizedCardUri ? originalCardUri : optimizedCardUri;
+  const cardMaterialKey = resolvePropMaterial(equippedCard).key;
+  const useDarkMemberCard = useCardDarkTheme(cardUri, visible);
+  const styles = useDarkMemberCard ? darkStyles : lightStyles;
   const games = profile?.games ?? [];
   const clubId = profile?.clubId;
   const memberUserId = member?.userId;
@@ -258,13 +275,14 @@ export function VoiceRoomMemberSheet({
 
   // 弹层最高占屏 85%；关闭 / 头像资料 / 底栏固定，仅服务列表滚动
   const sheetMaxHeight = height * 0.85;
+  const cardFrame = cardMaterialKey ? getRoomMemberCardFrame(width, sheetMaxHeight) : null;
   const serviceListGap = 16;
   // 无列表时资料区与底栏间距 24；有列表时列表与底栏间距 16
   const actionsTopGap = serviceItems.length > 0 ? serviceListGap : 24;
   const actionsBlockHeight = actionsTopGap + 44 + insets.bottom + 16;
   const scrollMaxHeight = Math.max(
     80,
-    sheetMaxHeight - profileBlockHeight - serviceListGap - actionsBlockHeight,
+    sheetMaxHeight - profileBlockHeight - serviceListGap - actionsBlockHeight - (cardFrame ? 2 * cardFrame.inset : 0),
   );
 
   return (
@@ -279,7 +297,13 @@ export function VoiceRoomMemberSheet({
           pendingOrderTargetRef.current = null;
           setOrderTarget(pending);
         }}
-        contentStyle={styles.sheet}
+        contentStyle={[styles.sheet, cardFrame && {
+          width: cardFrame.width,
+          alignSelf: "center",
+          backgroundColor: "transparent",
+          borderRadius: 0,
+          overflow: "visible",
+        }]}
         backdropStyle={styles.backdrop}
         overlay={
           <AppPrompt
@@ -314,16 +338,33 @@ export function VoiceRoomMemberSheet({
           />
         }
       >
-        <View style={[styles.sheetInner, { maxHeight: sheetMaxHeight }]}>
+        <View style={[
+          styles.sheetInner,
+          { maxHeight: sheetMaxHeight },
+          cardFrame && { minHeight: cardFrame.minHeight, padding: cardFrame.inset },
+        ]}>
+          {cardFrame && equippedCard ? (
+            <RoomMemberCardArtwork
+              key={JSON.stringify([memberUserId, cardMaterialKey, cardUri])}
+              frame={cardFrame}
+              material={{ ...equippedCard, coverUrl: cardUri }}
+              fallbackColor={styles.sheet.backgroundColor}
+              onError={() => {
+                if (optimizedCardUri && optimizedCardUri !== originalCardUri) {
+                  setFailedCardUri(optimizedCardUri);
+                }
+              }}
+            />
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="关闭用户资料"
             onPress={onClose}
             hitSlop={8}
-            style={styles.close}
+            style={[styles.close, cardFrame && { top: styles.close.top + cardFrame.inset, right: styles.close.right + cardFrame.inset }]}
           >
             <View style={styles.closeIcon}>
-              <Dismiss16Regular color="#161823" width={16} height={16} />
+              <Dismiss16Regular color={useDarkMemberCard ? "#FFFFFF" : "#161823"} width={16} height={16} />
             </View>
           </Pressable>
 
@@ -337,7 +378,11 @@ export function VoiceRoomMemberSheet({
             }}
           >
             <View style={styles.header}>
-              <LinearGradient
+              {!isSelf ? <View style={styles.headerActions}>
+                <Pressable accessibilityRole="button" accessibilityLabel="聊天" style={styles.headerAction} onPress={() => { onClose(); router.push({ pathname: "/chat/[id]", params: { id: member.userId, title: nickname } }); }}><Chat20Regular color={useDarkMemberCard ? "#FFFFFF" : "#161823"} /></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={followed ? "取消关注" : "关注用户"} disabled={!token || busy || followQuery.isFetching} style={styles.headerAction} onPress={handleFollow}>{toggleFollow.isPending || followQuery.isFetching ? <ActivityIndicator size="small" /> : followed ? <Person20Regular color={useDarkMemberCard ? "#FFFFFF" : "#161823"} /> : <PersonAdd20Regular color={useDarkMemberCard ? "#FFFFFF" : "#161823"} />}</Pressable>
+              </View> : null}
+              {!useDarkMemberCard && !cardFrame ? <><LinearGradient
                 colors={["#FFEFF0", "#F5F4FF"]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0.17 }}
@@ -347,21 +392,14 @@ export function VoiceRoomMemberSheet({
                 colors={["rgba(255,255,255,0)", "#FFFFFF"]}
                 locations={[0.6, 1]}
                 style={StyleSheet.absoluteFill}
-              />
+              /></> : null}
               <View style={styles.avatarShadow}>
-                <Image
-                  source={avatarSource}
-                  contentFit="cover"
-                  style={styles.avatar}
-                  accessibilityLabel={`${nickname}的头像`}
-                />
+                <UserAvatar userId={member.userId} frame={profile?.appearance?.avatarFrame} source={avatarSource} size={80} imageStyle={styles.avatar} accessibilityLabel={`${nickname}的头像`} />
               </View>
             </View>
 
             <View style={styles.info}>
-              <Text numberOfLines={2} style={styles.nickname}>
-                {nickname}
-              </Text>
+              <UserNickname userId={member.userId} numberOfLines={2} style={styles.nickname}>{nickname}</UserNickname>
               <View style={styles.meta}>
                 {gender === 1 || gender === 2 || age ? (
                   <View style={styles.metaItem}>
@@ -384,12 +422,10 @@ export function VoiceRoomMemberSheet({
                   style={styles.metaItem}
                   accessibilityLabel={`用户 ID ${member.userId}`}
                 >
-                  <Image source={idIcon} style={styles.idIcon} />
-                  <Text selectable style={styles.userId}>
-                    {member.userId}
-                  </Text>
+                  {profile?.prettyNo != null ? <UserPrettyNumber value={profile.prettyNo} /> : <><Image source={idIcon} style={styles.idIcon} /><Text selectable style={styles.userId}>{member.userId}</Text></>}
                 </View>
               </View>
+              <SessionUserBadges userId={member.userId} badges={profile?.appearance?.badges} />
               <Pressable
                 disabled={!profileQuery.isError}
                 accessibilityRole={profileQuery.isError ? "button" : undefined}
@@ -407,10 +443,12 @@ export function VoiceRoomMemberSheet({
             </View>
           </View>
 
+          <View style={styles.wallRow}><GiftWallEntry userId={member.userId} active={visible} dark={useDarkMemberCard} onPress={() => { onClose(); router.push({ pathname: "/profile", params: { userId: member.userId, initialTab: "gift" } }); }} /></View>
           {serviceItems.length > 0 ? (
             <ScrollView
+              horizontal
               bounces={false}
-              showsVerticalScrollIndicator={false}
+              showsHorizontalScrollIndicator={false}
               style={[styles.scroll, { maxHeight: scrollMaxHeight }]}
               contentContainerStyle={styles.scrollContent}
             >
@@ -419,6 +457,7 @@ export function VoiceRoomMemberSheet({
                   <MemberServiceCard
                     key={`${item.card.companionServiceId}-${item.card.gameLevelId}`}
                     item={item}
+                    dark={useDarkMemberCard}
                     onOrder={handleOrder}
                   />
                 ))}
@@ -429,6 +468,7 @@ export function VoiceRoomMemberSheet({
           <View
             style={[
               styles.actions,
+              cardFrame && { marginTop: "auto", backgroundColor: "transparent" },
               {
                 paddingTop: actionsTopGap,
                 paddingBottom: insets.bottom + 16,
@@ -470,38 +510,6 @@ export function VoiceRoomMemberSheet({
             >
               <Text style={styles.buttonText}>主页</Text>
             </Pressable>
-            {!isSelf ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={followed ? "取消关注" : "关注用户"}
-                disabled={!token || busy || followQuery.isFetching}
-                onPress={() => void handleFollow()}
-                style={[
-                  styles.button,
-                  styles.followButton,
-                  followed && styles.followedButton,
-                  (!token || busy || followQuery.isFetching) && styles.disabled,
-                ]}
-              >
-                {toggleFollow.isPending || followQuery.isFetching ? (
-                  <ActivityIndicator color={followed ? "#0A0A0A" : "#FFFFFF"} />
-                ) : (
-                  <Text
-                    style={[
-                      styles.buttonText,
-                      styles.followText,
-                      followed && styles.followedText,
-                    ]}
-                  >
-                    {followQuery.isError && !followQuery.data
-                      ? "重试"
-                      : followed
-                        ? "取关"
-                        : "关注"}
-                  </Text>
-                )}
-              </Pressable>
-            ) : null}
             {!isSelf && onSendGift ? (
               <Pressable
                 accessibilityRole="button"
@@ -615,11 +623,14 @@ export function VoiceRoomMemberSheet({
 
 function MemberServiceCard({
   item,
+  dark,
   onOrder,
 }: {
   item: ServiceListItem;
+  dark: boolean;
   onOrder: (item: ServiceListItem) => void;
 }) {
+  const styles = dark ? darkStyles : lightStyles;
   const { card, gameName, gameIconUrl } = item;
   return (
     <View style={styles.serviceCard}>
@@ -667,7 +678,10 @@ function MemberServiceCard({
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
+  headerActions: { position: "absolute", top: 12, right: 48, flexDirection: "row", gap: 8, zIndex: 3 },
+  headerAction: { width: 40, height: 40, borderRadius: 20, backgroundColor: "#F2F2F2", alignItems: "center", justifyContent: "center" },
+  wallRow: { paddingHorizontal: 16, paddingTop: 16 },
   sheet: {
     backgroundColor: "#FFFFFF",
     borderTopLeftRadius: 20,
@@ -763,12 +777,13 @@ const styles = StyleSheet.create({
   serviceList: {
     width: "100%",
     gap: 8,
+    flexDirection: "row",
   },
   serviceCard: {
     minHeight: 67,
     padding: 12,
     borderRadius: 8,
-    backgroundColor: "#F7F7F7",
+    backgroundColor: "rgba(0,0,0,0.05)",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -866,4 +881,28 @@ const styles = StyleSheet.create({
   followedButton: { backgroundColor: "#F2F2F2" },
   followedText: { color: "#0A0A0A" },
   disabled: { opacity: 0.55 },
+});
+
+// 保留浅色皮肤，调整此开关即可恢复。
+const darkStyles = StyleSheet.create({
+  ...lightStyles,
+  sheet: { ...lightStyles.sheet, backgroundColor: "#252525", borderTopLeftRadius: 32, borderTopRightRadius: 32 },
+  header: { ...lightStyles.header, height: 112 },
+  avatarShadow: { ...lightStyles.avatarShadow, borderColor: "#333333", backgroundColor: "#333333" },
+  closeIcon: { ...lightStyles.closeIcon, backgroundColor: "#333333" },
+  nickname: { ...lightStyles.nickname, color: "#FFFFFF", fontSize: 16 },
+  userId: { ...lightStyles.userId, color: "rgba(255,255,255,0.54)" },
+  age: { ...lightStyles.age, color: "rgba(255,255,255,0.6)" },
+  signature: { ...lightStyles.signature, color: "rgba(255,255,255,0.6)" },
+  headerActions: { position: "absolute", top: 12, right: 48, flexDirection: "row", gap: 8, zIndex: 3 },
+  headerAction: { width: 40, height: 40, borderRadius: 20, backgroundColor: "#333333", alignItems: "center", justifyContent: "center" },
+  wallRow: { paddingHorizontal: 16, paddingTop: 16 },
+  serviceCard: { ...lightStyles.serviceCard, width: 260, backgroundColor: "rgba(255,255,255,0.05)", borderRadius: 16 },
+  serviceGameTitle: { ...lightStyles.serviceGameTitle, color: "#FFFFFF" },
+  serviceName: { ...lightStyles.serviceName, color: "rgba(255,255,255,0.54)" },
+  actions: { ...lightStyles.actions, backgroundColor: "transparent" },
+  button: { ...lightStyles.button, backgroundColor: "#333333" },
+  buttonText: { ...lightStyles.buttonText, color: "#FFFFFF" },
+  followedButton: { ...lightStyles.followedButton, backgroundColor: "#333333" },
+  followedText: { ...lightStyles.followedText, color: "#FFFFFF" },
 });

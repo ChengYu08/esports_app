@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useAuthStore } from "@esports/auth";
 import {
   Checkmark16Regular,
@@ -22,6 +23,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EmojiKeyboard, type EmojiType } from "rn-emoji-keyboard";
 
 import { APP_LINKS } from "@/core/config/links";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
+import { UserNickname } from "@/features/auth/UserNickname";
 import {
   activeTriggerDraft,
   applyCircleRefSelection,
@@ -59,6 +62,7 @@ import { SYSTEM_FONT } from "@/shared/theme/typography";
 import { showToast } from "@/shared/ui/app-toast";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
+import type { UserAppearance } from "@/types/user-appearance";
 
 const atIcon = require("../../../../assets/svgs/circle-publish-at.svg");
 const emojiIcon = require("../../../../assets/svgs/circle-publish-emoji.svg");
@@ -76,6 +80,7 @@ type MentionUser = {
   id: string;
   nickname: string;
   avatar?: string;
+  appearance?: UserAppearance | null;
 };
 
 /** 标题/正文的字数按 Unicode 码点计（与后端校验一致）。 */
@@ -183,6 +188,7 @@ export default function CirclePublishScreen() {
             conversation.note,
           ),
           avatar: conversation.avatar,
+          appearance: conversation.appearance,
         })),
     [blacklistedUserIds, conversations, viewerUserId],
   );
@@ -856,14 +862,13 @@ function MentionPanel({
               }}
               style={styles.mentionRow}
             >
-              <Image
-                source={user.avatar ? { uri: user.avatar } : FALLBACK_AVATAR}
-                style={styles.mentionAvatar}
-                contentFit="cover"
-              />
-              <Text style={styles.mentionName} numberOfLines={1}>
-                {user.nickname}
-              </Text>
+              <UserAvatar userId={user.id} frame={user.appearance?.avatarFrame} source={user.avatar ? { uri: user.avatar } : FALLBACK_AVATAR} size={28} imageStyle={styles.mentionAvatar} />
+              <View style={styles.mentionIdentity}>
+                <UserNickname userId={user.id} style={styles.mentionName} numberOfLines={1}>
+                  {user.nickname}
+                </UserNickname>
+                <SessionUserBadges userId={user.id} badges={user.appearance?.badges} />
+              </View>
             </Pressable>
           ))}
         </ScrollView>
@@ -1172,8 +1177,9 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     backgroundColor: "#EBEBEB",
   },
+  mentionIdentity: { flex: 1, flexDirection: "row", alignItems: "center", gap: 4 },
   mentionName: {
-    flex: 1,
+    flexShrink: 1,
     fontFamily: SYSTEM_FONT,
     fontSize: 12,
     color: "#0D0D0F",

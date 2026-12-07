@@ -1,9 +1,13 @@
+import { UserNickname } from "@/features/auth/UserNickname";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { logger } from "@/core/logging/logger";
 import { createImagePreviewParams } from "@/features/mine/image-preview.params";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
+import { ChatBubbleSurface } from "@/features/auth/ChatBubbleBackground";
+import type { AvatarFrame } from "@/types/avatar";
 
 import type { VoiceRoomMemberRole, VoiceRoomMessage } from "./voice-room.types";
 
@@ -13,7 +17,6 @@ const defaultGiftAvatar = require("../../../assets/images/avatar_default.webp");
 
 /**
  * 图片消息渲染（Figma 551:126993 / 组件 51:16950「种类=图片」）：
- * 灰底胶囊（rgba(255,255,255,0.08)、圆角 8、内边距 4/8），
  * 名字与图片同行垂直居中、间距 4，紧挨不换行；图片 80×73 圆角 8、描边 #49494A。
  */
 function ImageMessage({
@@ -29,7 +32,8 @@ function ImageMessage({
     <View style={styles.imageBubble}>
       <View style={styles.imageInline}>
         <MessageRoleTag role={memberRole} />
-        <Text style={styles.chatName}>{`${name}：`}</Text>
+        <SessionUserBadges userId={message.userId} height={10} />
+        <UserNickname userId={message.userId} style={styles.chatName}>{`${name}：`}</UserNickname>
         <Pressable
           accessibilityRole="imagebutton"
           accessibilityLabel="查看图片"
@@ -76,6 +80,7 @@ export function MessageRoleTag({ role }: { role?: VoiceRoomMemberRole }) {
 export function displayMessage(
   message: VoiceRoomMessage,
   memberRole?: VoiceRoomMemberRole,
+  bubble?: AvatarFrame | null,
 ) {
   if (message.kind === "gift" && message.gift) {
     const { sender, recipients, gift, quantity } = message.gift;
@@ -103,7 +108,7 @@ export function displayMessage(
     return (
       <View style={styles.systemBubble}>
         {message.nickname ? (
-          <Text style={styles.systemName}>{message.nickname}</Text>
+          <UserNickname userId={message.userId} style={styles.systemName}>{message.nickname}</UserNickname>
         ) : null}
         <Text style={styles.systemText}>{message.text}</Text>
       </View>
@@ -134,15 +139,16 @@ export function displayMessage(
     );
   }
   return (
-    <View style={styles.chatBubble}>
-      <View style={styles.chatInline}>
+    <ChatBubbleSurface style={styles.chatBubble} userId={message.userId} bubble={bubble} insetDecoration>
+      {(color) => <View style={styles.chatInline}>
         <MessageRoleTag role={memberRole} />
+        <SessionUserBadges userId={message.userId} height={10} />
         <Text style={styles.chatCombined}>
-          <Text style={styles.chatName}>{`${name}：`}</Text>
-          <Text style={styles.chatBody}>{message.text}</Text>
+          <UserNickname userId={message.userId} style={styles.chatName}>{`${name}：`}</UserNickname>
+          <Text style={[styles.chatBody, color ? { color } : undefined]}>{message.text}</Text>
         </Text>
-      </View>
-    </View>
+      </View>}
+    </ChatBubbleSurface>
   );
 }
 
@@ -207,13 +213,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 4,
   },
-  /** Figma 51:16950「种类=图片」：灰底胶囊内边距 4/8、圆角 8 */
   imageBubble: {
     alignSelf: "flex-start",
-    backgroundColor: "rgba(255,255,255,0.08)",
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    maxWidth: "100%",
   },
   /** 名字与图片同行顶部对齐、间距 4，紧挨不换行 */
   imageInline: {

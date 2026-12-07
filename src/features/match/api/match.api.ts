@@ -69,6 +69,7 @@ type ApiGrab = {
 
 type ApiRequestDetail = {
   requestNo?: string;
+  memberOrder?: boolean;
   clubId?: number | string;
   gameId?: number | string;
   gameModeId?: number | string;
@@ -109,7 +110,7 @@ type ApiRequestDetail = {
 
 type ApiPayable = {
   requestNo?: string;
-  orders?: { orderId: string | number; companionNickname?: string; companionAvatar?: string; gameName?: string; gameModeName?: string; gameLevelName?: string; serviceName?: string; quantity?: number; billingUnitName?: string; totalPrice?: number | string; realPayAmount?: number | string }[];
+  orders?: { orderId: string | number; companionUserId?: string | number; companionNickname?: string; companionAvatar?: string; gameName?: string; gameModeName?: string; gameLevelName?: string; serviceName?: string; quantity?: number; billingUnitName?: string; totalPrice?: number | string; realPayAmount?: number | string }[];
   orderCount?: number;
   totalPrice?: number | string;
   discountAmount?: number | string;
@@ -210,6 +211,7 @@ function mapRequestDetail(item: ApiRequestDetail | null | undefined): QuickMatch
   if (!item?.requestNo) return null;
   return {
     requestNo: String(item.requestNo),
+    memberOrder: item.memberOrder,
     clubId: toOptionalString(item.clubId),
     gameId: toOptionalString(item.gameId),
     gameModeId: toOptionalString(item.gameModeId),

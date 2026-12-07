@@ -1,6 +1,7 @@
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
 import { fetchGames } from "@/features/home/api/home.api";
+import { fetchMemberPrivileges } from "@/features/mine/api/member.api";
 import { rankingApi } from "../api/ranking.api";
 import { getRankingParams } from "../api/ranking.contract";
 import type { RankingFilters } from "../api/ranking.types";
@@ -37,5 +38,15 @@ export function useRankingData(filters: RankingFilters, active = true) {
     retry: false,
   });
 
-  return { games, top, myRank, lastWeek, user, isAuthenticated };
+  const privileges = useQuery({
+    queryKey: ["member-privileges", user?.id],
+    queryFn: ({ signal }) => fetchMemberPrivileges(token!, signal),
+    enabled: active && isAuthenticated && filters.boardCode === "GOD",
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: "always",
+    retry: false,
+  });
+  return { games, top, myRank, lastWeek, user, isAuthenticated, privileges };
+
 }

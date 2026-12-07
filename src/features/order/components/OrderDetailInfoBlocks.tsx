@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -52,11 +53,7 @@ export function OrderDetailInfoBlocks({
         ]}
       >
         <View style={[styles.sellerRow, scope === "accept" && styles.acceptSellerRow, multiple && styles.multiSellerRow]}>
-          <CachedImage
-            contentFit="cover"
-            source={order.sellerAvatar}
-            style={[styles.avatar, scope === "accept" && styles.acceptAvatar]}
-          />
+          <UserAvatar userId={scope === "accept" ? order.buyerUserId : order.receiverUserId} source={order.sellerAvatar} size={36} style={{ marginRight: 8 }} />
           <View style={styles.sellerCopy}>
             <Text
               numberOfLines={1}
@@ -91,11 +88,7 @@ export function OrderDetailInfoBlocks({
         </View>
         {scope === "place" && order.companions?.map((companion, index) => (
           <View key={`${companion.userId}-${index}`} style={[styles.sellerRow, styles.multiSellerRow]}>
-            <CachedImage
-              contentFit="cover"
-              source={companion.headImage ? { uri: companion.headImage } : require("../../../../assets/images/avatar_default.webp")}
-              style={styles.avatar}
-            />
+            <UserAvatar userId={companion.userId} source={companion.headImage ? { uri: companion.headImage } : require("../../../../assets/images/avatar_default.webp")} size={36} style={{ marginRight: 8 }} />
             <View style={styles.sellerCopy}>
               <Text numberOfLines={1} style={styles.sellerName}>
                 {companion.nickname || "陪玩师"}

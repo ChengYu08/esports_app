@@ -1,4 +1,4 @@
-import { CachedImage } from "@/shared/ui/CachedImage";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useAuthStore } from "@esports/auth";
 import {
   ChevronRight16Regular,
@@ -184,10 +184,7 @@ export default function EditProfileScreen() {
             disabled={avatarUploading || avatarEditing}
             onPress={() => void changeAvatar()}
           >
-            <CachedImage
-              source={user?.headImage ? { uri: user.headImage } : fallbackAvatar}
-              style={styles.avatar}
-            />
+            <UserAvatar userId={user?.id} source={user?.headImage ? { uri: user.headImage } : fallbackAvatar} size={96} imageStyle={styles.avatar} />
           </Pressable>
           <Pressable
             accessibilityRole="button"

@@ -1,3 +1,4 @@
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
 import { useChannelWindow } from "@/features/channel/channel-window";
 import {
@@ -186,6 +187,9 @@ const ClubMemberRow = memo(function ClubMemberRow({
 
   return (
     <CompanionCard
+      userId={item.userId}
+      showAvatarFrame={false}
+      badgeContent={<SessionUserBadges userId={item.userId} />}
       nickname={item.nickname}
       avatar={item.headImage ?? ""}
       sex={item.sex ?? 0}
@@ -376,22 +380,22 @@ export default function ClubDetailScreen() {
 
   /** 有进行中派单则恢复匹配中页；返回 true 表示已跳转 */
   const restoreActiveOrContinue = useCallback(async (): Promise<boolean> => {
-    if (!accessToken) {
-      showToast("请先登录");
+    const token = useAuthStore.getState().accessToken;
+    if (!requireLogin() || !token) {
       return true;
     }
     if (checkingActiveRef.current) return true;
     checkingActiveRef.current = true;
     // 不用 try/finally：React Compiler 当前不支持带 finally 的 try，会让整个组件跳过编译优化
     try {
-      const restored = await tryRestoreActiveMatch(accessToken, queryClient);
+      const restored = await tryRestoreActiveMatch(token, queryClient);
       checkingActiveRef.current = false;
       return restored;
     } catch (error) {
       checkingActiveRef.current = false;
       throw error;
     }
-  }, [accessToken, queryClient]);
+  }, [queryClient]);
 
   // 每个游戏独立记忆筛选，滑走再滑回来不丢状态（对齐订单页 scopeFilters 口径）
   const [filtersByGame, setFiltersByGame] = useState<Record<string, ClubGameFilters>>(

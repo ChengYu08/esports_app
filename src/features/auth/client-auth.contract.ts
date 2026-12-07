@@ -1,3 +1,7 @@
+import type { AvatarFrame } from '@esports/auth';
+import type { UserBadge } from '@/types/user-badge';
+import type { UserAppearance } from '@/types/user-appearance';
+
 export type ClientApiResponse<T> = {
   success: boolean;
   code: string;
@@ -11,9 +15,11 @@ export type ClientLoginResult = { token: string; register: boolean };
 export type ClientSessionStatus = { voiceReleaseRequired: boolean };
 
 export type ClientUserInfo = {
+  prettyNo?: string | number | null;
   id: number;
   nickname: string;
   headImage: string;
+  memberOverview?: { memberUserBenefits?: { appearance?: { avatarFrame?: AvatarFrame | null; chatBubble?: AvatarFrame | null; badges?: UserBadge[] | null } | null } | null } | null;
   phone?: string;
   gender?: number;
   birth?: string;
@@ -49,9 +55,12 @@ export type ClientOssSts = {
 
 export type ClientImToken = { token: string };
 export type ClientUserProfile = {
+  wealthInvisible?: boolean;
   id: string;
   nickname: string;
   headImage: string;
+  nicknameEffectCode?: string | null;
+  appearance?: UserAppearance | null;
   /** 官方客服标识："1" 是客服；旧后端可能不下发该字段，缺省视为非客服 */
   customerService?: string;
 };

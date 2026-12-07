@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { complaintStyles } from "@/features/court/complaint.styles";
 import { CourtSelectedReviewCard } from "@/features/court/components/CourtSelectedReviewCard";
 import { TICKET_REASONS } from "@/features/court/court-ticket";
@@ -144,14 +145,7 @@ export function CourtCaseFormSection({
           />
         ) : (
           <View style={styles.sourceInfo}>
-            <CachedImage
-              source={
-                selectedSource.companionAvatar
-                  ? { uri: selectedSource.companionAvatar }
-                  : undefined
-              }
-              style={styles.sourceAvatar}
-            />
+            <UserAvatar userId={selectedSource.defendantId} source={selectedSource.companionAvatar ? { uri: selectedSource.companionAvatar } : undefined} size={36} imageStyle={styles.sourceAvatar} />
             <View style={styles.sourceText}>
               <Text style={styles.sourceName}>
                 {selectedSource.companionNickname ||
@@ -267,14 +261,7 @@ export function TicketFormSection({
           <FormLabel label="诉告对象" required />
           <View style={styles.targetValue}>
             {target && (
-              <CachedImage
-                source={
-                  target.headImage
-                    ? { uri: target.headImage }
-                    : require("../../../../assets/images/avatar_default.webp")
-                }
-                style={styles.targetAvatar}
-              />
+              <UserAvatar userId={target.id} source={target.headImage ? { uri: target.headImage } : require("../../../../assets/images/avatar_default.webp")} size={20} imageStyle={styles.targetAvatar} />
             )}
             <Text
               numberOfLines={1}

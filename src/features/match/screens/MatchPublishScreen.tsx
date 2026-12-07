@@ -46,6 +46,8 @@ import { FieldLabel } from "@/features/match/components/FieldLabel";
 import { MatchClubSelectChip } from "@/features/match/components/MatchClubSelectChip";
 import { MatchGameOptionChip } from "@/features/match/components/MatchGameOptionChip";
 import { MatchLinearGradient } from "@/features/match/components/MatchLinearGradient";
+import { PriorityDispatchHint } from "@/features/match/components/PriorityDispatchHint";
+import { usePriorityDispatch } from "@/features/match/hooks/use-priority-dispatch";
 import { MatchOptionChip } from "@/features/match/components/MatchOptionChip";
 import { MatchStepper } from "@/features/match/components/MatchStepper";
 import { openAuditionRoom } from "@/features/match/enter-audition-room";
@@ -106,6 +108,7 @@ export default function MatchPublishScreen() {
     return Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : null;
   }, [rawUserCouponId]);
   const isCouponUse = userCouponId != null;
+  const priorityDispatchEnabled = usePriorityDispatch(!isCouponUse);
 
   const scrollRef = useRef<ScrollView>(null);
   const scrollAreaRef = useRef<View>(null);
@@ -1005,6 +1008,7 @@ export default function MatchPublishScreen() {
                     <ChevronRight16Regular color="#FE1F4C" />
                   </Pressable>
                 ) : null}
+                {priorityDispatchEnabled ? <PriorityDispatchHint preparing /> : null}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="立即发布，匹配陪玩"

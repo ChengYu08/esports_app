@@ -16,7 +16,8 @@ import { acceptOrderWithTeam } from "@/features/order/order-acceptance";
 import { refreshDispatchForRemoteChange } from "@/features/order/order-query";
 import { fetchOrderDetail, mapOrder } from "@/features/order/order.api";
 import { formatServerDateTime, parseServerDateTime } from "@/shared/time/server-date";
-import { actionNotice } from "@/shared/ui/action-notice/action-notice-store";
+import { actionNotice, useActionNoticeStore } from "@/shared/ui/action-notice/action-notice-store";
+import { fetchDispatchDetail } from "@/features/order/dispatch.api";
 import { TRADE_NOTICE_ICON } from "@/shared/ui/action-notice/trade-notice-icon";
 
 const QUICK_MATCH_NOTICE = "QUICK_MATCH_NOTICE";
@@ -171,6 +172,16 @@ export function handleQuickMatchNotice(command: RongCommand, now = Date.now()) {
       },
     },
   );
+  const token = useAuthStore.getState().accessToken;
+  if (token) {
+    fetchDispatchDetail(payload.requestNo, token).then((detail) => {
+      if (detail.memberOrder === true && useAuthStore.getState().accessToken === token) {
+        useActionNoticeStore.setState((state) => ({
+          items: state.items.map((item) => item.id === noticeId ? { ...item, memberOrder: true } : item),
+        }));
+      }
+    }).catch(() => undefined);
+  }
 }
 
 /**

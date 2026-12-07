@@ -95,6 +95,7 @@ export type QuickMatchCardItem = {
 
 export type QuickMatchRequestDetail = {
   requestNo: string;
+  memberOrder?: boolean;
   clubId?: string;
   gameId?: string;
   gameModeId?: string;
@@ -143,7 +144,7 @@ export type QuickMatchRequestDetail = {
 
 export type QuickMatchPayable = {
   requestNo?: string;
-  orders?: { orderId: string; companionNickname?: string; companionAvatar?: string; gameName?: string; gameModeName?: string; gameLevelName?: string; serviceName?: string; quantity?: number; billingUnitName?: string; totalPrice?: number | string; realPayAmount?: number | string }[];
+  orders?: { orderId: string; companionUserId?: string | number; companionNickname?: string; companionAvatar?: string; gameName?: string; gameModeName?: string; gameLevelName?: string; serviceName?: string; quantity?: number; billingUnitName?: string; totalPrice?: number | string; realPayAmount?: number | string }[];
   orderCount: number;
   /** 订单原价合计 */
   totalPrice: number;

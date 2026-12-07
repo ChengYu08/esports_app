@@ -5,6 +5,7 @@ import {
 } from "@/features/circle/circle.api";
 import type { CircleContentRef } from "@/features/circle/circle-publish.api";
 import { formatRelativeTime } from "@/shared/time/relative-time";
+import type { UserAppearance } from "@/types/user-appearance";
 
 const COMMENT_PAGE_SIZE = 10;
 
@@ -12,6 +13,7 @@ const COMMENT_PAGE_SIZE = 10;
 export type CircleComment = {
   id: string;
   userId?: string;
+  appearance?: UserAppearance | null;
   nickname: string;
   avatar: number | { uri: string };
   content: string;
@@ -29,6 +31,7 @@ export type CircleComment = {
   deleted: boolean;
   /** 回复二级评论时被回复的用户昵称。 */
   replyNickname?: string;
+  replyUserId?: string;
   /** 正文中的 @用户 引用（带位置优先，字典为 id→昵称）。 */
   mentions?: CircleContentRef[] | Record<string, string>;
   replies: CircleComment[];
@@ -43,7 +46,7 @@ export type CircleCommentPage = {
 };
 
 /** CommentVO 后端字段名未定型，多种候选形状都做映射。 */
-type ApiCircleUser = { id?: string | number; userId?: string | number; nickname?: string; headImage?: string };
+type ApiCircleUser = { id?: string | number; userId?: string | number; nickname?: string; headImage?: string; appearance?: UserAppearance | null };
 
 type ApiCircleComment = {
   commentId?: string | number;
@@ -89,6 +92,7 @@ function toCircleComment(item: ApiCircleComment): CircleComment {
   return {
     id,
     userId: userId != null ? String(userId) : undefined,
+    appearance: author?.appearance,
     nickname: nickname || "盼友",
     avatar: headImage ? { uri: headImage } : FALLBACK_AVATAR,
     content: item.content ?? "",
@@ -100,6 +104,7 @@ function toCircleComment(item: ApiCircleComment): CircleComment {
     authorLiked: Boolean(item.authorLiked ?? item.authorLike),
     deleted: (item.status ?? "").toUpperCase() === "DELETED",
     replyNickname: (item.replyNickname ?? item.targetAuthorInfo?.nickname) || undefined,
+    replyUserId: item.targetAuthorInfo?.userId != null || item.targetAuthorInfo?.id != null ? String(item.targetAuthorInfo?.userId ?? item.targetAuthorInfo?.id) : undefined,
     mentions: item.mentionRefs?.length ? item.mentionRefs : item.mentionUsers,
     replies: (item.childComments ?? []).map(toCircleComment),
   };

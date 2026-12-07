@@ -1,4 +1,5 @@
 import type { ChatMessage } from "./chat-message";
+import type { UserAppearance } from "@/types/user-appearance";
 
 export type MessageDeliveryStatus = "pending" | "sent" | "failed";
 
@@ -22,6 +23,7 @@ export type MessageConversation = {
   preview: string;
   time: string;
   avatar?: string;
+  appearance?: UserAppearance | null;
   unreadCount: number;
   updatedAt: number;
   isOnline?: boolean;
@@ -49,6 +51,7 @@ export function mergeConversationPair(
   return {
     ...current,
     ...updated,
+    appearance: updated.appearance === undefined ? current?.appearance : updated.appearance,
     title:
       current?.isCustomerService && updated.isCustomerService === undefined
         ? current.title
@@ -99,6 +102,7 @@ export function isConversationContentEqual(
     && current.preview === merged.preview
     && current.time === merged.time
     && current.avatar === merged.avatar
+    && JSON.stringify(current.appearance) === JSON.stringify(merged.appearance)
     && current.unreadCount === merged.unreadCount
     && current.updatedAt === merged.updatedAt
     && current.isOnline === merged.isOnline

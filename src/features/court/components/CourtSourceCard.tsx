@@ -61,6 +61,7 @@ export const CourtSourceCard = memo(function CourtSourceCard({
       <View style={styles.main}>
         <View style={styles.header}>
           <CourtAvatar
+            userId={source.defendantId}
             uri={source.companionAvatar || source.defendantAvatar}
             size={20}
           />
