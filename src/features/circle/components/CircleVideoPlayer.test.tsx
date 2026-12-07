@@ -8,6 +8,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const events = vi.hoisted(() => new Map<string, (...args: never[]) => void>());
 const holdsSource = vi.hoisted(() => vi.fn(() => true));
+const setPlaying = vi.hoisted(() => vi.fn());
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   StyleSheet: { absoluteFill: {} },
@@ -24,7 +25,7 @@ vi.mock("react-native-video", async () => {
     },
   };
 });
-vi.mock("@/features/circle/circle-player-pool", () => ({ circlePlayerPool: { holdsSource } }));
+vi.mock("@/features/circle/circle-player-pool", () => ({ circlePlayerPool: { holdsSource, setPlaying } }));
 vi.mock("@/features/circle/circle.api", () => ({ reportCircleVideoPlay: vi.fn() }));
 
 function emit(name: string, ...args: unknown[]) {
@@ -35,6 +36,7 @@ describe("CircleVideoPlayer 首帧交接", () => {
   beforeEach(() => {
     events.clear();
     holdsSource.mockReturnValue(true);
+    setPlaying.mockClear();
   });
 
   async function setup(
@@ -54,6 +56,7 @@ describe("CircleVideoPlayer 首帧交接", () => {
       <CircleVideoPlayer
         player={player as unknown as Parameters<typeof CircleVideoPlayer>[0]["player"]}
         slot={0}
+        feedId="feed-a"
         post={{ id: "video" } as CircleVideoPost}
         active={nextActive}
         shouldPlay={nextActive}
@@ -73,7 +76,7 @@ describe("CircleVideoPlayer 首帧交接", () => {
     const view = await setup(true, true);
     expect(view.player.muted).toBe(false);
     expect(view.player.mixAudioMode).toBe("mixWithOthers");
-    expect(view.player.play).toHaveBeenCalledTimes(1);
+    expect(setPlaying).toHaveBeenCalledWith(0, "feed-a", "video", true);
     await view.unmount();
   });
 
@@ -101,7 +104,7 @@ describe("CircleVideoPlayer 首帧交接", () => {
   it("登录返回复用已有进度的播放器时无需等待新的首帧事件", async () => {
     const view = await setup(true, false, 4.2);
 
-    expect(view.player.play).toHaveBeenCalledTimes(1);
+    expect(setPlaying).toHaveBeenCalledWith(0, "feed-a", "video", true);
     expect(view.onFirstFrame).toHaveBeenCalledTimes(1);
 
     await view.unmount();

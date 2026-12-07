@@ -10,6 +10,7 @@ type CircleVideoPlayerProps = {
   /** 池分配的播放器实例；父级保证非空才渲染本组件。 */
   player: NonNullable<ReturnType<typeof circlePlayerPool.getPlayer>>;
   slot: CirclePoolSlot;
+  feedId: string;
   post: CircleVideoPost;
   active: boolean;
   shouldPlay: boolean;
@@ -33,6 +34,7 @@ function applyPlayerAudioPolicy(
 export function CircleVideoPlayer({
   player,
   slot,
+  feedId,
   post,
   active,
   shouldPlay,
@@ -124,14 +126,14 @@ export function CircleVideoPlayer({
 
   useEffect(() => {
     // 语聊房存续时让视频与 RTC 混音，两路声音同时保留。
-    applyPlayerAudioPolicy(player, mixWithVoiceRoom);
     if (active && shouldPlay) {
-      player.play();
+      applyPlayerAudioPolicy(player, mixWithVoiceRoom);
+      circlePlayerPool.setPlaying(slot, feedId, post.id, true);
     } else {
-      player.pause();
+      circlePlayerPool.setPlaying(slot, feedId, post.id, false);
       lastProgressAt.current = null;
     }
-  }, [active, mixWithVoiceRoom, player, shouldPlay]);
+  }, [active, feedId, mixWithVoiceRoom, player, post.id, shouldPlay, slot]);
 
   useEffect(
     () => () => {

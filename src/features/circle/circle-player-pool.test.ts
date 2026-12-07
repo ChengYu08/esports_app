@@ -166,6 +166,58 @@ describe("CirclePlayerPool", () => {
     expect((pool.getPlayer(slot!) as FakePlayer).preloadCount).toBeGreaterThan(0);
   });
 
+  it("切换播放时停止其他播放器，失去持有权的卡片不能再播放或暂停", () => {
+    const { pool } = setup();
+    pool.activateFeed("feed-a");
+    const first = pool.claim("feed-a", post("1"))!;
+    const second = pool.claim("feed-a", post("2"))!;
+    const firstPlayer = pool.getPlayer(first)!;
+    const secondPlayer = pool.getPlayer(second)!;
+    pool.setPlaying(first, "feed-a", "1", true);
+    pool.setPlaying(second, "feed-a", "2", true);
+    expect(firstPlayer.pauseCount).toBeGreaterThan(0);
+    pool.release(first, "feed-a", "1");
+    pool.setPlaying(first, "feed-a", "1", true);
+    expect(firstPlayer.playCount).toBe(1);
+    const pauses = secondPlayer.pauseCount;
+    pool.setPlaying(second, "feed-a", "1", false);
+    expect(secondPlayer.pauseCount).toBe(pauses);
+    pool.setPlaying(second, "feed-b", "2", false);
+    expect(secondPlayer.pauseCount).toBe(pauses);
+  });
+
+  it("换源完成后只播放仍有播放资格的新视频", async () => {
+    const { pool } = setup();
+    pool.activateFeed("feed-a");
+    const slot = pool.claim("feed-a", post("1"))!;
+    pool.claim("feed-a", post("2"));
+    pool.claim("feed-a", post("3"));
+    pool.claim("feed-a", post("4"));
+    const player = pool.getPlayer(slot)!;
+    pool.setPlaying(slot, "feed-a", "4", true);
+    expect(player.playCount).toBe(0);
+    await flush();
+    expect(player.playCount).toBe(1);
+    expect(pool.holdsSource(slot, "4")).toBe(true);
+  });
+
+  it("换源完成前不播放旧视频，暂停后换源完成也不会自动播放", async () => {
+    const { pool } = setup();
+    pool.activateFeed("feed-a");
+    const slot = pool.claim("feed-a", post("1"))!;
+    pool.claim("feed-a", post("2"));
+    pool.claim("feed-a", post("3"));
+    pool.claim("feed-a", post("4"));
+    const player = pool.getPlayer(slot)!;
+    pool.setPlaying(slot, "feed-a", "4", true);
+    expect(player.playCount).toBe(0);
+    pool.setPlaying(slot, "feed-a", "4", false);
+    await flush();
+    expect(player.playCount).toBe(0);
+    pool.setPlaying(slot, "feed-a", "4", true);
+    expect(player.playCount).toBe(1);
+  });
+
   it("播放器懒创建：未 claim 前不实例化", () => {
     const { pool, factory } = setup();
     pool.activateFeed("feed-a");

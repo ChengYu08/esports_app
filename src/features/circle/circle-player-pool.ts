@@ -39,6 +39,7 @@ export class CirclePlayerPool<Player extends PoolableVideoPlayer> {
   private sourcePostIds: (string | null)[] = [null, null, null];
   private sourceVersions = [0, 0, 0];
   private sourceTasks: Promise<void>[] = [Promise.resolve(), Promise.resolve(), Promise.resolve()];
+  private playingSlot: CirclePoolSlot | null = null;
   /** FIFO 驱逐依据，只含当前被持有的 slot。 */
   private claimOrder: CirclePoolSlot[] = [];
 
@@ -59,7 +60,7 @@ export class CirclePlayerPool<Player extends PoolableVideoPlayer> {
     }
     this.forEachHolder((holder, slot) => {
       if (holder && holder.feedId !== feedId) {
-        this.players[slot]?.pause();
+        this.pauseSlot(slot);
         this.setHolder(slot, null);
       }
     });
@@ -89,7 +90,7 @@ export class CirclePlayerPool<Player extends PoolableVideoPlayer> {
     const slot = this.pickSlot(post.id);
     const evicted = this.store.getState().holders[slot];
     if (evicted) {
-      this.players[slot]?.pause();
+      this.pauseSlot(slot);
     }
     this.setHolder(slot, { feedId, postId: post.id });
     this.load(slot, post);
@@ -101,7 +102,7 @@ export class CirclePlayerPool<Player extends PoolableVideoPlayer> {
     if (!holder || holder.feedId !== feedId || holder.postId !== postId) {
       return;
     }
-    this.players[slot]?.pause();
+    this.pauseSlot(slot);
     this.setHolder(slot, null);
   }
 
@@ -118,10 +119,39 @@ export class CirclePlayerPool<Player extends PoolableVideoPlayer> {
     return this.players[slot];
   }
 
+  /** 只有当前持有者可以控制播放；新视频播放前先停止其他播放器。 */
+  setPlaying(slot: CirclePoolSlot, feedId: string, postId: string, playing: boolean) {
+    const holder = this.store.getState().holders[slot];
+    if (!holder || holder.postId !== postId || holder.feedId !== feedId || feedId !== this.store.getState().activeFeedId) {
+      return;
+    }
+    if (!playing) {
+      this.pauseSlot(slot);
+      return;
+    }
+    this.players.forEach((player, index) => {
+      if (index !== slot) {
+        player?.pause();
+      }
+    });
+    this.playingSlot = slot;
+    if (this.holdsSource(slot, postId)) {
+      this.players[slot]?.play();
+    }
+  }
+
   pauseAll() {
+    this.playingSlot = null;
     this.players.forEach((player) => {
       player?.pause();
     });
+  }
+
+  private pauseSlot(slot: CirclePoolSlot) {
+    if (this.playingSlot === slot) {
+      this.playingSlot = null;
+    }
+    this.players[slot]?.pause();
   }
 
   private pickSlot(postId: string): CirclePoolSlot {
@@ -188,6 +218,10 @@ export class CirclePlayerPool<Player extends PoolableVideoPlayer> {
         if (version === this.sourceVersions[slot]) {
           this.sourcePostIds[slot] = post.id;
           this.applyPlaybackConfig(player);
+          const holder = this.store.getState().holders[slot];
+          if (this.playingSlot === slot && holder?.postId === post.id && holder.feedId === this.store.getState().activeFeedId) {
+            player.play();
+          }
         }
       });
     void this.sourceTasks[slot].catch(() => undefined);
