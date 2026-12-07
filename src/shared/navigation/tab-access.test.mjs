@@ -10,14 +10,16 @@ import {
 test("only order, message, and mine require authentication", () => {
   assert.equal(isProtectedTab("index"), false);
   assert.equal(isProtectedTab("ranking"), false);
+  assert.equal(isProtectedTab("circle"), false);
   assert.equal(isProtectedTab("order"), true);
   assert.equal(isProtectedTab("message"), true);
   assert.equal(isProtectedTab("mine"), true);
 });
 
-test("unauthenticated users can open home and ranking but not protected tabs", () => {
+test("unauthenticated users can open public tabs", () => {
   assert.equal(canOpenTab("index", false), true);
   assert.equal(canOpenTab("ranking", false), true);
+  assert.equal(canOpenTab("circle", false), true);
   assert.equal(canOpenTab("order", false), false);
   assert.equal(canOpenTab("message", false), false);
   assert.equal(canOpenTab("mine", false), false);

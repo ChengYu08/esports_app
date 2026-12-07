@@ -56,10 +56,9 @@ export default function TabsLayout() {
           options={{ title: "排行榜", href: null }}
         />
         <Tabs.Screen name="circle" />
-        <Tabs.Protected guard={isAuthenticated}>
-          <Tabs.Screen name="message" />
-          <Tabs.Screen name="mine" />
-        </Tabs.Protected>
+        <Tabs.Screen name="message" />
+        <Tabs.Screen name="mine" />
+        <Tabs.Screen name="order" options={{ href: null }} />
       </Tabs>
       <AppPrompt
         visible={exitPromptVisible}
