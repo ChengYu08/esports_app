@@ -212,7 +212,7 @@ export function useMemberPage(gradeId?: string): {
   });
 
   // 下一等级的完整权益清单：设计稿「XX会员可解锁」横滑列表
-  const previewEnabled = hasAuth && !selectedIsLocked && nextGrade !== null;
+  const previewEnabled = hasAuth && nextGrade !== null;
   const previewQuery = useQuery({
     queryKey: memberBenefitsQueryKey(userId, nextGrade ? String(nextGrade.id) : ""),
     queryFn: ({ signal }) => fetchGradeBenefits(String(nextGrade?.id), token ?? undefined, signal),

@@ -1,4 +1,4 @@
-import { EyeOff16Regular } from "@fluentui/react-native-icons";
+import { Image } from "expo-image";
 import { UserNickname } from "@/features/auth/UserNickname";
 import { useAuthStore } from "@esports/auth";
 import { getDDinProStyle, SYSTEM_FONT } from "@/shared/theme/typography";
@@ -6,6 +6,8 @@ import { StyleSheet, Text, View } from "react-native";
 import type { MyRanking, RankingBoard } from "../api/ranking.types";
 import { formatRankingMetric } from "../ranking.config";
 import { RankingAvatar } from "./RankingAvatar";
+
+const wealthInvisibleIcon = require("../../../../assets/svgs/member/member-icon-wealth.svg");
 
 export function MyRankingCard({
   rank,
@@ -21,22 +23,27 @@ export function MyRankingCard({
   wealthInvisible?: boolean;
 }) {
   const userId = useAuthStore((state) => state.user?.id);
+  const rankNo = board === "GOD" && rank.rankNo != null && rank.rankNo > 30 ? null : rank.rankNo;
   return (
     <View style={styles.card}>
       <View style={styles.rankColumn}>
-        <Text numberOfLines={1} adjustsFontSizeToFit style={styles.rank}>
-          {rank.rankNo == null
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.rank, board === "GOD" && styles.godRank, board === "GOD" && rankNo == null && styles.unranked]}>
+          {rankNo == null
             ? "未上榜"
-            : String(rank.rankNo).padStart(2, "0")}
+            : board === "GOD" ? String(rankNo) : String(rankNo).padStart(2, "0")}
         </Text>
         <Text style={styles.rankLabel}>我的排名</Text>
       </View>
       <View style={styles.identity}>
         <RankingAvatar userId={userId} uri={avatar} size={32} />
-        <UserNickname userId={userId} numberOfLines={1} style={styles.nickname}>
-          {nickname || "我"}
-        </UserNickname>
-        {wealthInvisible ? <View accessible accessibilityLabel="财富隐身权益已开启"><EyeOff16Regular color="#979799" width={16} height={16} /></View> : null}
+        <View style={styles.identityText}>
+          <View style={styles.nameRow}>
+            <UserNickname userId={userId} numberOfLines={1} style={styles.nickname}>
+              {nickname || "我"}
+            </UserNickname>
+            {wealthInvisible ? <View accessible accessibilityLabel="财富隐身权益已开启"><Image source={wealthInvisibleIcon} tintColor="#FE1F4C" contentFit="contain" style={styles.invisibleIcon} /></View> : null}
+          </View>
+        </View>
       </View>
       <Text
         numberOfLines={1}
@@ -44,7 +51,7 @@ export function MyRankingCard({
         minimumFontScale={0.75}
         style={styles.metric}
       >
-        {rank.metricValue === 0
+        {rank.metricValue === 0 && board !== "GOD"
           ? "—"
           : formatRankingMetric(rank.metricValue, board)}
       </Text>
@@ -83,6 +90,8 @@ const styles = StyleSheet.create({
     textAlign: "center",
     ...getDDinProStyle(600),
   },
+  godRank: { color: "#FE1F4C" },
+  unranked: { fontFamily: SYSTEM_FONT, fontSize: 12, lineHeight: 18, fontWeight: "500" },
   rankLabel: {
     width: "100%",
     fontFamily: SYSTEM_FONT,
@@ -106,6 +115,9 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: "#0D0D0F",
   },
+  identityText: { flex: 1, minWidth: 0, gap: 2 },
+  nameRow: { flexDirection: "row", alignItems: "center", gap: 2 },
+  invisibleIcon: { width: 14, height: 14 },
   metric: {
     width: 64,
     fontSize: 16,

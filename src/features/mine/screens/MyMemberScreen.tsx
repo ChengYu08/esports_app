@@ -316,7 +316,7 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
 
   const scale = canvasWidth / DESIGN_WIDTH;
   // 状态栏比设计稿（44）高/低时，头部整体随导航栏下沿平移，保持与导航的相对位置
-  const heroShift = insets.top - DESIGN_STATUS_BAR_HEIGHT;
+  const heroShift = insets.top - DESIGN_STATUS_BAR_HEIGHT + Math.max(0, 88 - 78 * scale) + 4 * scale;
 
   const selectedVisibleIndex = page.selectedIndex - 1;
   const selectedIsCurrent = !page.selectedIsLocked && page.selectedIndex === page.currentIndex;
@@ -392,35 +392,31 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
       // 浏览未解锁等级时展示该等级的完整权益，均保持未解锁样式。
       return (
         <>
-          <Pressable accessibilityRole="button" onPress={() => setSettingsVisible(true)} style={{ alignSelf: "flex-end", flexDirection: "row", alignItems: "center", marginHorizontal: 16, paddingVertical: 8 }}>
-            <Text style={{ color: theme.settingsColor, fontSize: 12, lineHeight: 18, fontWeight: "500" }}>权益设置</Text>
-            <ChevronRight20Regular color={theme.settingsColor} width={16} height={16} />
-          </Pressable>
+          <View style={styles.sectionWrap}>
+          <View style={styles.lockedHeader}>
+            <Text numberOfLines={1} style={[styles.groupTitle, styles.lockedTitle, { color: theme.sectionTitleColor }]}>
+              {`${page.selectedGrade?.gradeName ?? ""}权益`}
+            </Text>
+            <Pressable accessibilityRole="button" onPress={() => setSettingsVisible(true)} style={styles.lockedSettings}>
+              <Text style={{ color: theme.settingsColor, fontSize: 12, lineHeight: 18, fontWeight: "500" }}>权益设置</Text>
+              <ChevronRight20Regular color={theme.settingsColor} width={16} height={16} />
+            </Pressable>
+          </View>
           {benefits.gradeBenefits.length > 0 ? (
-            <View style={styles.sectionWrap}>
-              <Text style={[styles.groupTitle, { color: theme.sectionTitleColor }]}>
-                {`${page.selectedGrade?.gradeName ?? ""}权益`}
-              </Text>
               <MemberBenefitGrid
                 items={benefits.gradeBenefits}
                 litCount={0}
                 theme={theme}
                 onPressItem={(benefit) => openBenefit([...benefits.gradeBenefits, ...benefits.otherBenefits], benefit)}
               />
-            </View>
           ) : null}
-          {benefits.otherBenefits.length > 0 ? (
-            <View style={styles.sectionWrap}>
-              <Text style={[styles.groupTitle, { color: theme.sectionTitleColor }]}>
-                更高等级可解锁
-              </Text>
-              <MemberBenefitGrid
-                items={benefits.otherBenefits}
-                litCount={0}
-                theme={theme}
-                onPressItem={(benefit) => openBenefit([...benefits.gradeBenefits, ...benefits.otherBenefits], benefit)}
-              />
-            </View>
+          </View>
+          {page.nextGrade ? (
+            <MemberBenefitPreview
+              title={`${page.nextGrade.gradeName}可解锁`}
+              items={page.previewItems}
+              theme={theme}
+            />
           ) : null}
         </>
       );
@@ -454,7 +450,7 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
 
   return (
     <View
-      style={styles.screen}
+      style={[styles.screen, { backgroundColor: themeReady ? theme.pageBg : NEUTRAL_BG, overflow: "hidden" }]}
       onLayout={(event) => setCanvasWidth(event.nativeEvent.layout.width)}
     >
       {theme.pageBgGradient && themeReady ? (
@@ -539,7 +535,6 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
             </Pressable>
           }
         />
-        <View pointerEvents="none" style={styles.headerDivider} />
       </View>
       <MemberSettingsSheet visible={settingsVisible} onClose={() => setSettingsVisible(false)} themeKey={theme.key} />
       {carousel ? (
@@ -594,7 +589,6 @@ const styles = StyleSheet.create({
   bgImage: { position: "absolute", top: 0, left: 0, right: 0, aspectRatio: 375 / 475 },
   stage: { flexGrow: 1 },
   headerOverlay: { position: "absolute", top: 0, left: 0, right: 0, overflow: "hidden" },
-  headerDivider: { position: "absolute", bottom: 0, left: 0, right: 0, height: 0.5, backgroundColor: "rgba(0, 0, 0, 0.06)" },
   heroText: { includeFontPadding: false },
   heroMedium: { fontWeight: "500" },
   titleFallback: { fontWeight: "700" },
@@ -602,6 +596,9 @@ const styles = StyleSheet.create({
   progressTrack: { overflow: "hidden" },
   content: { marginTop: 16, gap: 16 },
   sectionWrap: { paddingHorizontal: 16 },
+  lockedHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  lockedTitle: { flexShrink: 1 },
+  lockedSettings: { flexDirection: "row", alignItems: "center", flexShrink: 0 },
   groupTitle: { fontSize: 14, fontWeight: "600", lineHeight: 20, paddingVertical: 8 },
   feedback: {
     flex: 1,

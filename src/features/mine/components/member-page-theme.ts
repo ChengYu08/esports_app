@@ -1,7 +1,7 @@
 import type { ImageSource } from "expo-image";
 
 const bgGold = require("../../../../assets/mine/member/page-bg-gold.webp");
-const bgPlatinum = require("../../../../assets/mine/member/page-bg-platinum.webp");
+const bgPlatinum = require("../../../../assets/mine/member/page-bg-platinum.png");
 const bgBlue = require("../../../../assets/mine/member/page-bg-blue.webp");
 const bgPurple = require("../../../../assets/mine/member/page-bg-purple.webp");
 const bgBlack = require("../../../../assets/mine/member/page-bg-black.webp");
@@ -137,7 +137,7 @@ export const MEMBER_PAGE_THEMES: MemberPageTheme[] = [
     settingsColor: "rgba(64, 31, 23, 0.6)",
     navTitleColor: "#0A0A0A",
     navRuleColor: "#7F7F80",
-    arrowColor: "#401F17",
+    arrowColor: "rgba(0, 0, 0, 0.4)",
     iconNameColor: "#401F17",
     iconSubColor: "#89746B",
     unlitNameOpacity: 0.25,
@@ -175,7 +175,7 @@ export const MEMBER_PAGE_THEMES: MemberPageTheme[] = [
     settingsColor: "rgba(26, 34, 51, 0.54)",
     navTitleColor: "#FFFFFF",
     navRuleColor: "#CCCCCC",
-    arrowColor: "#1A2233",
+    arrowColor: "rgba(255, 255, 255, 0.4)",
     iconNameColor: "#1A2233",
     iconSubColor: "#667380",
     unlitNameOpacity: 0.25,
@@ -212,7 +212,7 @@ export const MEMBER_PAGE_THEMES: MemberPageTheme[] = [
     settingsColor: "#7F7F80",
     navTitleColor: "#FFFFFF",
     navRuleColor: "#CCCCCC",
-    arrowColor: "#9395A6",
+    arrowColor: "rgba(255, 255, 255, 0.4)",
     iconNameColor: "#E1E9FA",
     iconSubColor: "#9395A6",
     unlitNameOpacity: 0.3,
@@ -253,7 +253,7 @@ export const MEMBER_PAGE_THEMES: MemberPageTheme[] = [
     settingsColor: "#7F7F80",
     navTitleColor: "#FFFFFF",
     navRuleColor: "#CCCCCC",
-    arrowColor: "#958FA6",
+    arrowColor: "rgba(255, 255, 255, 0.4)",
     iconNameColor: "#D8CEF5",
     iconSubColor: "#958FA6",
     unlitNameOpacity: 0.3,
@@ -290,12 +290,12 @@ export const MEMBER_PAGE_THEMES: MemberPageTheme[] = [
     heroLabelColor: "#ADADA6",
     heroAccumulateColor: "#F8DCC7",
     progressTrack: "rgba(243, 245, 253, 0.1)",
-    progressFill: ["#9793FE", "#F9F3EC"],
+    progressFill: ["#EACBAB", "#FFFBF6"],
     sectionTitleColor: "#FAEFE4",
     settingsColor: "#7F7F80",
     navTitleColor: "#FFFFFF",
     navRuleColor: "#CCCCCC",
-    arrowColor: "#ADADA6",
+    arrowColor: "rgba(255, 255, 255, 0.4)",
     iconNameColor: "#FAEFE4",
     iconSubColor: "#80756B",
     unlitNameOpacity: 0.25,

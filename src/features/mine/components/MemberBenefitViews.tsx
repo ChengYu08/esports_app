@@ -1,8 +1,9 @@
 import { ChevronRight16Regular } from "@fluentui/react-native-icons";
+import MaskedView from "@react-native-masked-view/masked-view";
 import { Image, type ImageSource } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useId } from "react";
-import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
+import Svg, { Defs, LinearGradient as SvgLinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
 import {
   Pressable,
   ScrollView,
@@ -21,6 +22,14 @@ import type { MemberPageTheme } from "./member-page-theme";
 // 宫格列数：设计稿一行 4 个权益
 const GRID_COLUMNS = 4;
 
+const ICON_HIGHLIGHTS = {
+  gold: "#F2C27C",
+  platinum: "#7CB7F2",
+  blue: "#7CA3F2",
+  purple: "#72559B",
+  black: "#FDF4E8",
+} as const;
+
 // 远程图标是否为 SVG：路径以 .svg 结尾，忽略 query 与 hash（口径同 PC 端 getSvgUrl）
 function isSvgUrl(url: string): boolean {
   return /\.svg$/i.test(url.split(/[?#]/, 1)[0] ?? "");
@@ -28,7 +37,7 @@ function isSvgUrl(url: string): boolean {
 
 /**
  * 权益图标，渲染口径同 PC 端 MembershipBenefitIcon：
- * - SVG 是单色模板图，按主题色填充（点亮 / 未点亮两套色）；
+ * - SVG 是模板图，点亮时按主题绘制渐变，未点亮时使用主题灰色；
  * - 位图原样展示，未点亮时降低不透明度（PC 用 grayscale 滤镜去色，RN 无原生去色）；
  * - 接口未下发图标时用本地同名兜底 SVG，同样按主题色填充。
  * 点亮与未点亮复用同一份图片资源，只切换着色。
@@ -52,6 +61,37 @@ function BenefitIcon({
   const style: StyleProp<ImageStyle>[] = [{ width: size, height: size }];
   if (!lit && (!isSvg || theme.iconUnlitOpacity < 1)) {
     style.push({ opacity: theme.iconUnlitOpacity });
+  }
+  const id = useId().replace(/[^a-zA-Z0-9]/g, "");
+  if (isSvg && lit) {
+    const purple = theme.key === "purple";
+    const highlight = ICON_HIGHLIGHTS[theme.key];
+    return (
+      <MaskedView
+        style={{ width: size, height: size }}
+        maskElement={<Image source={source} contentFit="contain" tintColor="#FFFFFF" style={{ width: size, height: size }} />}
+      >
+        <Svg width={size} height={size} viewBox="0 0 24 24">
+          <Defs>
+            <SvgLinearGradient id={`${id}base`} gradientUnits="userSpaceOnUse" x1="18.1293" y1="2.27688" x2="2.55485" y2="21.1045">
+              <Stop offset="0" stopColor="#F4F0FF" />
+              <Stop offset="1" stopColor="#8887B3" />
+            </SvgLinearGradient>
+            <RadialGradient id={`${id}low`} gradientUnits="userSpaceOnUse" cx={purple ? 4.33479 : 3} cy={purple ? 0.0618647 : 21.3814} rx={purple ? 9.74 : 13} ry={purple ? 10.3 : 13}>
+              <Stop offset="0" stopColor={highlight} stopOpacity={purple ? 0.5 : 0.6} />
+              <Stop offset="1" stopColor={highlight} stopOpacity={0} />
+            </RadialGradient>
+            <RadialGradient id={`${id}high`} gradientUnits="userSpaceOnUse" cx="20.3203" cy="2" rx="13" ry="13">
+              <Stop offset="0" stopColor={highlight} />
+              <Stop offset="1" stopColor={highlight} stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
+          <Rect width="24" height="24" fill={purple ? `url(#${id}base)` : theme.iconLitColor} />
+          <Rect width="24" height="24" fill={`url(#${id}low)`} />
+          {theme.key !== "blue" && !purple ? <Rect width="24" height="24" fill={`url(#${id}high)`} /> : null}
+        </Svg>
+      </MaskedView>
+    );
   }
   return (
     <Image
@@ -160,8 +200,6 @@ export function MemberBenefitGrid({
           end={{ x: 0.5, y: 1 }}
           style={StyleSheet.absoluteFill}
         />
-        {/* 描边为「自上而下渐隐」的渐变描边，RN 以顶部发丝线近似 */}
-        <View style={[styles.cardHairline, { backgroundColor: theme.gridBorderTop }]} />
         {rows.map((row, rowIndex) => (
           <View key={rowIndex} style={styles.gridRow}>
             {row.map((benefit, colIndex) => {
