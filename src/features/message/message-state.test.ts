@@ -14,6 +14,12 @@ const pending: ManagedMessage = {
 };
 
 describe("message state helpers", () => {
+  it("会话装扮随接口更新，缺省时保留，明确为空时清除", () => {
+    const current = { id: "1", title: "Peer", preview: "", time: "", unreadCount: 0, updatedAt: 1, appearance: { avatarFrame: { propId: "old" }, badges: [{ propId: "2" }] } };
+    const basic = { id: "1", title: "Peer", preview: "", time: "", unreadCount: 0, updatedAt: 1 };
+    expect(mergeConversations([current], basic)[0].appearance).toEqual(current.appearance);
+    expect(mergeConversations([current], { ...basic, appearance: { avatarFrame: null, badges: [] } })[0].appearance).toEqual({ avatarFrame: null, badges: [] });
+  });
   it("moves an updated peer to the top without duplicating it", () => {
     const updated = { id: "1", title: "Peer", preview: "latest", time: "10:00", unreadCount: 4, updatedAt: 4 };
     expect(mergeConversations([

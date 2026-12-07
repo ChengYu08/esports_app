@@ -1,3 +1,4 @@
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { checkChannelEntryCapacity } from "@/features/channel/channel-entry-capacity";
 import { useChannelWindow } from "@/features/channel/channel-window";
 import {
@@ -186,6 +187,9 @@ const ClubMemberRow = memo(function ClubMemberRow({
 
   return (
     <CompanionCard
+      userId={item.userId}
+      showAvatarFrame={false}
+      badgeContent={<SessionUserBadges userId={item.userId} />}
       nickname={item.nickname}
       avatar={item.headImage ?? ""}
       sex={item.sex ?? 0}

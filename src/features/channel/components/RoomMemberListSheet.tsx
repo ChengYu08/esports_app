@@ -1,3 +1,7 @@
+import type { AvatarFrame } from "@/types/avatar";
+import { UserNickname } from "@/features/auth/UserNickname";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import { Dismiss24Regular, ChevronRight16Regular } from "@fluentui/react-native-icons";
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
@@ -15,7 +19,7 @@ const defaultAvatar = require("../../../../assets/images/avatar_default.webp");
 const femaleIcon = require("../../../../assets/svgs/gender-female.svg");
 const maleIcon = require("../../../../assets/svgs/gender-male.svg");
 
-type Member = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; roleWeight: number };
+type Member = { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null; roleName?: string; roleCode?: string; roleWeight: number };
 
 type Props = {
   visible: boolean;
@@ -24,7 +28,7 @@ type Props = {
   onlineCount: number | null;
   members: Member[];
   /** 行点击：交由父级关闭弹层后弹成员信息卡（iOS 无法叠加两个原生 Modal） */
-  onMemberPress?: (member: { userId: string; nickname?: string; headImage?: string }) => void;
+  onMemberPress?: (member: { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null }) => void;
   /** 弹层退场动画结束后的回调：父级在此时挂下一个弹窗 */
   onExited?: () => void;
   onClose: () => void;
@@ -45,6 +49,7 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onM
 
   const sexes = new Map((snapshotQuery.data ?? []).map((item) => [String(item.userId), item.sex]));
   const births = new Map((snapshotQuery.data ?? []).map((item) => [String(item.userId), item.birth]));
+  const badgeMap = new Map((snapshotQuery.data ?? []).map((item) => [String(item.userId), item.appearance?.badges]));
   // 排序：自己置顶，其余按岗位权重降序（无岗位在后），与 PC 端一致
   const rows = [...members].sort((a, b) => {
     const selfFirst = (String(a.userId) === String(viewerId) ? 1 : 0) - (String(b.userId) === String(viewerId) ? 1 : 0);
@@ -79,14 +84,16 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onM
                 accessibilityLabel={`查看成员 ${item.nickname || item.userId}`}
                 onPress={() => {
                   // 行点击不再跳主页：交给父级收起弹层后弹成员信息卡
-                  onMemberPress?.({ userId: item.userId, nickname: item.nickname, headImage: item.headImage });
+                  onMemberPress?.({ userId: item.userId, nickname: item.nickname, headImage: item.headImage, avatarFrame: item.avatarFrame });
                 }}
                 style={styles.row}
               >
-                <Image source={item.headImage ? { uri: item.headImage } : defaultAvatar} style={styles.avatar} contentFit="cover" />
+                <View style={styles.avatarSlot}>
+                  <UserAvatar userId={item.userId} frame={item.avatarFrame} source={item.headImage ? { uri: item.headImage } : defaultAvatar} size={42} style={styles.avatarPosition} imageStyle={styles.avatar} />
+                </View>
                 <View style={styles.info}>
                   <View style={styles.nameRow}>
-                    <Text numberOfLines={1} style={styles.nickname}>{item.nickname || `用户${item.userId}`}</Text>
+                    <UserNickname userId={item.userId} numberOfLines={1} style={styles.nickname}>{item.nickname || `用户${item.userId}`}</UserNickname>
                     {sex === 1 || sex === 2 || age ? (
                       <View style={styles.genderRow}>
                         {sex === 1 || sex === 2 ? <Image source={sex === 2 ? femaleIcon : maleIcon} style={styles.genderIcon} /> : null}
@@ -94,6 +101,7 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onM
                       </View>
                     ) : null}
                   </View>
+                  <SessionUserBadges userId={item.userId} badges={badgeMap.get(userId)} />
                   {roleColor && item.roleName ? (
                     <View style={[styles.roleTag, { backgroundColor: roleColor.bg }]}>
                       <Text style={[styles.roleText, { color: roleColor.text }]}>{item.roleName}</Text>
@@ -121,6 +129,8 @@ const styles = StyleSheet.create({
   list: { flexGrow: 0 },
   row: { flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 16, paddingVertical: 12 },
   avatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: "#F2F2F2" },
+  avatarSlot: { width: 42, height: 42, flexShrink: 0, flexGrow: 0, overflow: "visible" },
+  avatarPosition: { position: "absolute", left: 0, top: 0 },
   info: { flex: 1, minWidth: 0, gap: 2 },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   nickname: { color: "#0D0D0F", fontSize: 14, lineHeight: 22, fontWeight: "600", flexShrink: 1 },

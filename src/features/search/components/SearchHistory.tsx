@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { Delete16Regular } from "@fluentui/react-native-icons";
 import { useQuery } from "@tanstack/react-query";
 import { memo } from "react";
@@ -6,7 +7,6 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { Club } from "@/features/home/api/home.types";
 import { colors, spacing } from "@/shared/theme/tokens";
 import { EmptyState } from "@/shared/ui/AsyncStates";
-import { CachedImage } from "@/shared/ui/CachedImage";
 import { searchClubs, searchUsers, type SearchUser } from "../api/search.api";
 import { getSearchHistoryEntry, type SearchHistoryEntry } from "../search-history";
 import { searchTypography } from "../search-typography";
@@ -39,11 +39,7 @@ const HistoryChip = memo(function HistoryChip({
 
   return (
     <Pressable accessibilityRole="button" onPress={handlePress} style={styles.chip}>
-      <CachedImage
-        source={avatarUrl ? { uri: avatarUrl } : defaultAvatar}
-        contentFit="cover"
-        style={styles.avatar}
-      />
+      <UserAvatar userId={category === "user" ? (entry.entityId || resolved.entityId) : undefined} source={avatarUrl ? { uri: avatarUrl } : defaultAvatar} size={24} imageStyle={styles.avatar} />
       <Text numberOfLines={1} style={styles.keyword}>{entry.keyword}</Text>
     </Pressable>
   );

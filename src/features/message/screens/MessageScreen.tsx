@@ -4,13 +4,14 @@ import { Image } from "expo-image";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo } from "react";
-import { AppState, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { layout } from "@/shared/theme/tokens";
 import { stripCustomerServiceTitlePrefix } from "../customer-service.api";
 import { MessageHeader } from "../components/MessageHeader";
 import { MessageListItem } from "../components/MessageListItem";
+import { MessageConversationList } from "../components/MessageConversationList";
 import type { MessageConversation } from "../message-state";
 import {
   getConversationAvatarUri,
@@ -242,7 +243,7 @@ export default function MessageScreen() {
           <EmptyState illustration={messagePromptIllustration} message="暂无消息" />
         </View>
       ) : (
-        <FlatList
+        <MessageConversationList
           contentContainerStyle={listContentStyle}
           data={items}
           // 33301 需要服务端开通权限，用户在 App 内重试无法解决，因此不展示顶部重试提示。

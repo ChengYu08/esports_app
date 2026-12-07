@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { showToast } from "@/shared/ui/app-toast";
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
@@ -143,15 +144,7 @@ export function DispatchDetailScreen({ requestNo }: { requestNo: string }) {
 
         <View style={styles.section}>
           <View style={styles.userRow}>
-            <CachedImage
-              source={
-                request.buyerHeadImage
-                  ? { uri: request.buyerHeadImage }
-                  : DEFAULT_AVATAR
-              }
-              contentFit="cover"
-              style={styles.avatar}
-            />
+            <UserAvatar userId={request.buyerUserId} source={request.buyerHeadImage ? { uri: request.buyerHeadImage } : DEFAULT_AVATAR} size={42} imageStyle={styles.avatar} />
             <View style={styles.userCopy}>
               <Text style={styles.userName}>
                 {request.buyerNickname || "老板"}

@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { fetchClubDetail } from "@/features/home/api/home.api";
 import { extractGroupIdFromPageUrl } from "@/features/home/page-config-link";
 import { fetchDispatchActiveQuickMatch, fetchQuickMatchGames, publishQuickMatch } from "@/features/match/api/match.api";
@@ -479,7 +480,7 @@ export default function ChannelDispatchScreen() {
       <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{picker?.title}</Text><Pressable accessibilityLabel="关闭" onPress={closePicker} hitSlop={8}><Dismiss24Regular width={24} height={24} color="#656566" /></Pressable></View>
       <ScrollView style={{ flexShrink: 1 }}>{picker?.loading ? <View style={styles.pickerLoading}><ActivityIndicator color="#FE1F4C" /></View> : picker?.options.map((item) => <Pressable key={item.value} disabled={item.disabled} style={styles.option} onPress={() => { picker.choose(item.value); closePicker(); }}>
         {/* 用户行无头像时保留灰圆兜底；游戏/模式行仅在传了图标时展示（游戏图标-间距-名称） */}
-        {item.avatar || picker.title === "选择用户" ? <View style={styles.optionAvatar}>{item.avatar ? <CachedImage source={{ uri: item.avatar }} style={styles.optionAvatarImage} /> : <View style={styles.optionAvatarFallback} />}</View> : null}
+        {item.avatar || picker.title === "选择用户" ? <View style={styles.optionAvatar}>{item.avatar ? <UserAvatar userId={picker.title === "选择用户" ? item.value : undefined} source={{ uri: item.avatar }} size={32} frameScale={1} imageStyle={styles.optionAvatarImage} /> : <View style={styles.optionAvatarFallback} />}</View> : null}
         <Text style={[styles.optionLabel, item.disabled && styles.disabled]} numberOfLines={1}>{item.label}</Text>
         <View style={[styles.radio, picker.selected === item.value && styles.radioSelected]}>{picker.selected === item.value ? <View style={styles.radioDot} /> : null}</View>
       </Pressable>)}</ScrollView>
@@ -493,12 +494,12 @@ function FieldTitle({ label, centered, required = true }: { label: string; cente
 }
 
 /** 下拉选择行：左侧 65 宽标题，右侧灰底选择框（可带头像）+ 下箭头 */
-function FieldSelect({ label, value, avatar, disabled, onPress }: { label: string; value?: string; avatar?: string | null; disabled: boolean; onPress: () => void }) {
+function FieldSelect({ label, value, avatar, userId, disabled, onPress }: { label: string; value?: string; avatar?: string | null; userId?: string | number; disabled: boolean; onPress: () => void }) {
   return <View style={styles.field}>
     <FieldTitle label={label} />
     <Pressable disabled={disabled} onPress={onPress} style={styles.select}>
       <View style={styles.selectMain}>
-        {avatar ? <CachedImage source={{ uri: avatar }} style={styles.selectAvatar} /> : null}
+        {avatar ? <UserAvatar userId={userId} source={{ uri: avatar }} size={24} imageStyle={styles.selectAvatar} /> : null}
         <Text style={value ? styles.value : styles.placeholder} numberOfLines={1}>{value || "请选择"}</Text>
       </View>
       <ChevronDown16Regular color="#0D0D0F" width={16} height={16} />
@@ -547,7 +548,7 @@ function MatchFormPage({ form, patch, games, disabled, keyboardVisible, clubId, 
   return <View ref={kb.scrollAreaRef} style={styles.page} collapsable={false}>
     <ScrollView style={styles.page} ref={kb.scrollRef} contentContainerStyle={[styles.content, keyboardVisible && styles.contentKeyboard]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" scrollEventThrottle={16} onScroll={kb.onScroll}>
       <View style={styles.card}>
-        <FieldSelect label="下单用户" value={form.buyer?.nickname} avatar={form.buyer?.avatar} disabled={disabled} onPress={onSelectBuyer} />
+        <FieldSelect userId={form.buyer?.userId} label="下单用户" value={form.buyer?.nickname} avatar={form.buyer?.avatar} disabled={disabled} onPress={onSelectBuyer} />
         <GameField games={games} game={form.game} disabled={disabled} onOpen={onOpenGamePicker} />
         <ChannelMatchForm key={form.game} clubId={clubId} gameId={form.game} token={token} disabled={disabled} onChange={onMatchChange} />
         <RemarkField value={form.remark} disabled={disabled} onChange={(remark) => patch({ remark })} fieldRef={kb.remarkRef} onFocus={kb.onRemarkFocus} onBlur={kb.onRemarkBlur} />
@@ -580,7 +581,7 @@ function DesignatedFormPage({ form, patch, games, disabled, keyboardVisible, max
     {/* 设计稿结构：公共字段一张白卡，每个订单独立白卡，块间 8px 灰色间隔 */}
     <View style={styles.cardStack}>
       <View style={styles.card}>
-        <FieldSelect label="下单用户" value={form.buyer?.nickname} avatar={form.buyer?.avatar} disabled={disabled} onPress={onSelectBuyer} />
+        <FieldSelect userId={form.buyer?.userId} label="下单用户" value={form.buyer?.nickname} avatar={form.buyer?.avatar} disabled={disabled} onPress={onSelectBuyer} />
         <GameField games={games} game={form.game} disabled={disabled} onOpen={onOpenGamePicker} />
       </View>
       {form.cards.map((card, index) => <View key={card.key} style={styles.card}>
@@ -592,7 +593,7 @@ function DesignatedFormPage({ form, patch, games, disabled, keyboardVisible, max
         </View>
         <View style={styles.orderDivider} />
         {/* 未选游戏时点击陪玩行直接提示「请先选择游戏」并阻止唤起选择框（chooseCompanion 内校验），不再静默置灰 */}
-        <FieldSelect label="陪玩" value={card.member?.nickname} avatar={card.member?.avatar} disabled={disabled} onPress={() => onPickCompanion(card)} />
+        <FieldSelect userId={card.member?.userId} label="陪玩" value={card.member?.nickname} avatar={card.member?.avatar} disabled={disabled} onPress={() => onPickCompanion(card)} />
         <FieldSelect label="模式" value={card.service?.displayName} disabled={disabled} onPress={() => onPickService(card)} />
         <View style={styles.fieldCenter}>
           <FieldTitle label="数量" centered />

@@ -17,7 +17,7 @@ export function CourtSelectedReviewCard({ source, disabled }: { source: CourtSou
       <View style={styles.content}>
         <View style={styles.header}>
           <View style={styles.author}>
-            <CourtAvatar uri={source.companionAvatar || source.defendantAvatar} size={16} />
+            <CourtAvatar userId={source.defendantId} uri={source.companionAvatar || source.defendantAvatar} size={16} />
             <Text numberOfLines={1} style={styles.name}>{source.companionNickname || source.defendantNickname || "服务用户"}</Text>
           </View>
           {rating == null ? <Text style={styles.name}>暂无评分</Text> : (

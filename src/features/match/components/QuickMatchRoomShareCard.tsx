@@ -50,7 +50,7 @@ export function QuickMatchRoomShareCard({ card }: { card: QuickMatchRoomShareCar
   };
   const statusColor = status === "MATCHING" ? "#F7AF46" : status === "ORDERED" ? "#68C58C" : "#A6A6A8";
   return <View style={styles.card}>
-    <View style={styles.header}><View style={styles.heading}><Text style={styles.title}>快速匹配派单</Text><Text style={styles.typeTag}>{requestType}</Text></View><Text style={[styles.status, { color: statusColor }]}>● {labels[status] || "—"}</Text></View>
+    <View style={styles.header}><View style={styles.heading}><Text style={styles.title}>快速匹配派单</Text><Text style={styles.typeTag}>{requestType}</Text>{data?.memberOrder === true ? <Text style={styles.memberOrder}>会员订单</Text> : null}</View><Text style={[styles.status, { color: statusColor }]}>● {labels[status] || "—"}</Text></View>
     <Text style={styles.copy}>{match ? <>{content.slice(0, match.index)}<Text style={styles.strong}>{match[0]}</Text>{content.slice(match.index + match[0].length)}</> : content}</Text>
     <View style={styles.details}>
       <Text style={styles.activity}>{card.activityName || "快速匹配需求"}</Text>
@@ -68,6 +68,7 @@ const styles = StyleSheet.create({
   card: { maxWidth: 400, padding: 12, borderRadius: 10, backgroundColor: "#202022" },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
   heading: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, flexShrink: 1 },
+  memberOrder: { overflow: "hidden", borderRadius: 4, backgroundColor: "#FFE5EB", color: "#FE1F4C", fontSize: 11, fontWeight: "500", lineHeight: 16, paddingHorizontal: 4, paddingVertical: 1 },
   typeTag: { color: "#B9B9BB", backgroundColor: "#3B3B3E", borderRadius: 4, paddingHorizontal: 6, paddingVertical: 1, fontSize: 11, lineHeight: 18 },
   title: { color: "#F4F4F5", fontSize: 14, fontWeight: "600" }, status: { fontSize: 11 },
   copy: { marginTop: 10, marginBottom: 12, color: "#E3E3E4", fontSize: 12, lineHeight: 20 }, strong: { fontWeight: "700" },

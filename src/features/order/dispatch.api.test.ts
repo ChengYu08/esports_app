@@ -179,3 +179,10 @@ it("派单列表总价包含每位陪玩的加价", async () => {
   const result = await fetchDispatchPage("grabbing", "token", 1);
   expect(result.items[0]).toMatchObject({ surchargeAmount: 10.01, totalPrice: "29.99" });
 });
+
+
+it("根据服务端会员身份标记展示会员订单标识", async () => {
+  vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS", data: { records: [{ requestNo: "1", memberOrder: true }, { requestNo: "2", memberOrder: false }, { requestNo: "3" }], total: 3 } });
+  const result = await fetchDispatchPage("grabbing", "token", 1);
+  expect(result.items.map((item) => item.memberOrder)).toEqual([true, false, false]);
+});

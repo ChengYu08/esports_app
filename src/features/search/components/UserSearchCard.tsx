@@ -1,3 +1,5 @@
+import { UserPrettyNumber } from "@/shared/ui/UserPrettyNumber";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { memo } from "react";
@@ -5,7 +7,6 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { calculateAge } from "@/features/mine/profile-utils";
 import { colors, spacing } from "@/shared/theme/tokens";
-import { CachedImage } from "@/shared/ui/CachedImage";
 import type { SearchUser } from "../api/search.api";
 import { useSearchUserProfile } from "../hooks/use-user-search";
 import { getSearchUserStatus } from "../search-user-status";
@@ -31,6 +32,7 @@ export const UserSearchCard = memo(function UserSearchCard({
   const { data: profile } = useSearchUserProfile(user);
   const userId = String(user.userId);
   const matchesUserId = /^\d+$/.test(keyword) && userId.includes(keyword);
+  const prettyNo = user.prettyNo === undefined ? profile?.prettyNo : user.prettyNo;
   const birth = user.birth || profile?.birth;
   const age = birth ? calculateAge(birth) : "";
   const sex = user.sex ?? profile?.sex;
@@ -64,11 +66,7 @@ export const UserSearchCard = memo(function UserSearchCard({
     >
       <View style={styles.avatar}>
         {user.headImage ? (
-          <CachedImage
-            contentFit="cover"
-            source={{ uri: user.headImage }}
-            style={styles.avatarImage}
-          />
+          <UserAvatar userId={user.userId} source={{ uri: user.headImage }} size={44} frameScale={1} imageStyle={styles.avatarImage} />
         ) : (
           <Text style={styles.avatarText}>{user.nickname.slice(0, 1)}</Text>
         )}
@@ -77,6 +75,7 @@ export const UserSearchCard = memo(function UserSearchCard({
         <View style={styles.titleRow}>
           <View style={styles.identity}>
             <HighlightedSearchText text={user.nickname} keyword={keyword} style={styles.name} />
+            {prettyNo != null ? <UserPrettyNumber value={prettyNo} /> : null}
             {sex === 1 || sex === 2 || age ? (
               <View style={styles.gender}>
                 {sex === 1 || sex === 2 ? (

@@ -44,6 +44,15 @@ export function showGlobalToast(message: string, options?: ToastOptions) {
   pushGlobalToast(message, getToastOptions({ duration: toastDurations.LONG, ...options }));
 }
 
+/**
+ * 原生 Modal（BottomSheet 等）打开期间的提示：根布局宿主会被 Modal 挡住，
+ * 这里直接挂到弹窗内的 RootSiblingParent（BottomSheet 已包裹）上展示。
+ * 仅在弹窗存活期间调用，弹窗卸载后提示随之消失。
+ */
+export function showOverlayToast(message: string, options?: ToastOptions) {
+  Toast.show(message, getToastOptions(options));
+}
+
 /** 带成功标志的提示（图标 + 文案），同样交由根布局展示。 */
 export function showSuccessToast(message: string, options?: ToastOptions) {
   pushGlobalToast(message, getToastOptions({ duration: toastDurations.LONG, ...options }), "success");

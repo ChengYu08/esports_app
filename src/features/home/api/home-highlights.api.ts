@@ -1,6 +1,6 @@
 import { apiClient } from "@/core/network/api-client";
 
-export type HomeBroadcast = { id: string; avatar: string; nickname: string; amount: number };
+export type HomeBroadcast = { id: string; userId?: string; avatar: string; nickname: string; amount: number };
 export type HomeHighlightPerson = { id: string; avatar: string; name: string };
 export type HomeHighlightClub = { id: string | null; avatar: string; name: string };
 type RankRow = { rankNo?: number; userId?: number | string | null; avatar?: string | null; nickname?: string | null; metricValue?: number | string | null };
@@ -37,7 +37,7 @@ export async function fetchHomeBroadcasts(signal?: AbortSignal): Promise<HomeBro
     if (!Number.isFinite(amount) || Math.round(amount) <= 0) {
       return [];
     }
-    return [{ id: `${row.rankNo ?? index}-${row.userId ?? index}`, avatar: row.avatar || "", nickname: row.nickname?.trim() || "用户", amount: Math.round(amount) }];
+    return [{ id: `${row.rankNo ?? index}-${row.userId ?? index}`, userId: positiveId(row.userId) ?? undefined, avatar: row.avatar || "", nickname: row.nickname?.trim() || "用户", amount: Math.round(amount) }];
   });
 }
 

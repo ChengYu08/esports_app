@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, usePathname, useRootNavigationState } from 'expo-router';
@@ -163,11 +164,7 @@ export function VoiceRoomMiniPlayer() {
               style={styles.background}
             >
               <View style={styles.avatarWrap}>
-                <Image
-                  source={avatar ? { uri: avatar.startsWith('//') ? `https:${avatar}` : avatar } : fallbackAvatar}
-                  contentFit="cover"
-                  style={styles.avatar}
-                />
+                <UserAvatar userId={room.creatorUserId} source={avatar ? { uri: avatar.startsWith('//') ? `https:${avatar}` : avatar } : fallbackAvatar} size={36} frameScale={1} />
                 <View style={styles.avatarOverlay} />
                 {microphoneMuted ? (
                   <Image source={recordingIcon} contentFit="contain" style={styles.recordingIcon} />

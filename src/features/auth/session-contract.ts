@@ -1,4 +1,4 @@
-export type PersistedAuthSession = { accessToken: string; user: { id: string; [key: string]: unknown } };
+export type PersistedAuthSession = { accessToken: string; user: { id: string; [key: string]: unknown }; installIdentity?: string };
 
 export type SessionStorage = {
   get: (key: string) => Promise<string | null>;
@@ -15,12 +15,18 @@ const isAuthSession = (value: unknown): value is PersistedAuthSession =>
   && Boolean((value as PersistedAuthSession).accessToken)
   && typeof (value as PersistedAuthSession).user?.id === 'string';
 
-export async function readPersistedAuthSession(storage: SessionStorage): Promise<PersistedAuthSession | null> {
+export async function readPersistedAuthSession(storage: SessionStorage, installIdentity?: string): Promise<PersistedAuthSession | null> {
   const value = await storage.get(SESSION_KEY);
   if (!value) return null;
   try {
     const session: unknown = JSON.parse(value);
-    return isAuthSession(session) ? session : null;
+    if (!isAuthSession(session)) {
+      return null;
+    }
+    if (installIdentity && session.installIdentity !== installIdentity) {
+      return null;
+    }
+    return session;
   } catch {
     return null;
   }

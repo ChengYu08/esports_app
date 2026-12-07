@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
 import { Dismiss16Regular } from "@fluentui/react-native-icons";
@@ -6,7 +7,6 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MatchLinearGradient } from "@/features/match/components/MatchLinearGradient";
 import { BottomSheet } from "@/shared/ui/BottomSheet";
-import { CachedImage } from "@/shared/ui/CachedImage";
 import { showToast } from "@/shared/ui/app-toast";
 import { refreshOrdersForRemoteChange } from "../order-query";
 import { applyOrderTransfer, fetchTransferSupport } from "../order-transfer.api";
@@ -115,8 +115,7 @@ export function OrderTransferApplySheet({ orderId, onClose }: { orderId: string;
               return (
                 <TransferOption key={member.userId} selected={memberId === member.userId} disabled={submitting}
                   label={`${member.nickname || "售后客服"}，${online ? "在线" : "离线"}`} onPress={() => setSelectedId(member.userId)}>
-                  <CachedImage source={member.headImage ? { uri: member.headImage } : require("../../../../assets/images/avatar_default.webp")}
-                    placeholder={require("../../../../assets/images/avatar_default.webp")} contentFit="cover" style={styles.avatar} />
+                  <UserAvatar userId={member.userId} source={member.headImage ? { uri: member.headImage } : require("../../../../assets/images/avatar_default.webp")} size={36} imageStyle={styles.avatar} imageProps={{ placeholder: require("../../../../assets/images/avatar_default.webp") }} />
                   <View style={styles.memberInfo}>
                     <View style={styles.memberHeading}>
                       <Text numberOfLines={1} style={styles.memberName}>{member.nickname || "售后客服"}</Text>

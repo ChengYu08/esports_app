@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import {
   ChevronDoubleRight16Regular,
   Dismiss16Regular,
@@ -180,11 +181,13 @@ export function OrderCompleteConfirmSheet({
         >
           <View style={styles.participants}>
             <Participant
+              userId={order.buyerUserId}
               label="点单玩家"
               name={buyerName || order.sellerName || "老板"}
               avatar={buyerAvatar ?? order.sellerAvatar}
             />
             <Participant
+              userId={order.receiverUserId}
               label="接单陪玩"
               name={companionName}
               avatar={companionAvatar ?? fallbackAvatar}
@@ -324,7 +327,9 @@ function Participant({
   label,
   name,
   avatar,
+  userId,
 }: {
+  userId?: string;
   label: string;
   name: string;
   avatar: OrderItemModel["sellerAvatar"];
@@ -332,7 +337,7 @@ function Participant({
   return (
     <View style={styles.participant}>
       <Text style={styles.participantLabel}>{label}</Text>
-      <CachedImage contentFit="cover" source={avatar} style={styles.avatar} />
+      <UserAvatar userId={userId} source={avatar} size={40} imageStyle={styles.avatar} />
       <Text numberOfLines={1} style={styles.participantName}>
         {name}
       </Text>

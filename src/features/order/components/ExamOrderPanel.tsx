@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { StarPaymentSheet } from "@/features/mine/components/StarPaymentSheet";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
 import { showToast } from "@/shared/ui/app-toast";
@@ -8,7 +9,6 @@ import {
   CheckmarkCircle20Filled,
   DismissCircle20Filled,
 } from "@fluentui/react-native-icons";
-import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useState } from "react";
 import {
@@ -279,10 +279,7 @@ export function ExamOrderPanel({
         >
           <View style={styles.top}>
             <View style={styles.peer}>
-              <Image
-                source={avatar ? { uri: avatar } : undefined}
-                style={styles.avatar}
-              />
+              <UserAvatar userId={role === "EXAMINEE" ? item.receiverUserId : item.buyerUserId} source={avatar ? { uri: avatar } : undefined} size={24} imageStyle={styles.avatar} />
               <Text numberOfLines={1} style={styles.name}>
                 {name || (role === "EXAMINEE" ? "考官" : "考生")}
               </Text>

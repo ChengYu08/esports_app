@@ -232,12 +232,14 @@ export default function CourtDetailScreen() {
               </View>
               <View style={styles.parties}>
                 <Profile
+                  userId={item.plaintiff?.userId}
                   name={item.plaintiff?.nickname || "未知用户"}
                   avatar={item.plaintiff?.avatar}
                   role="原告"
                 />
                 <CachedImage source={require("../../../../assets/svgs/versus.svg")} contentFit="contain" style={styles.vs} />
                 <Profile
+                  userId={item.defendant?.userId}
                   name={item.defendant?.nickname || "未知用户"}
                   avatar={item.defendant?.avatar}
                   role="被告"
@@ -456,11 +458,13 @@ function Metadata({
 }
 
 function Profile({
+  userId,
   name,
   avatar,
   role,
   right,
 }: {
+  userId?: string | number;
   name: string;
   avatar?: string;
   role: string;
@@ -469,7 +473,7 @@ function Profile({
   return (
     <View style={styles.profile}>
       <Text style={[styles.role, right ? styles.defendant : styles.plaintiff]}>{role}</Text>
-      <CourtAvatar uri={avatar} size={40} />
+      <CourtAvatar userId={userId} uri={avatar} size={40} />
       <Text numberOfLines={1} style={styles.name}>{name}</Text>
     </View>
   );

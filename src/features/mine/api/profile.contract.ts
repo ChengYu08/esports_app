@@ -5,6 +5,7 @@ import type {
   ProfileReviewPage,
   ProfileRouteParams,
 } from "./profile.types";
+import type { UserAppearance } from "@/types/user-appearance";
 
 type ApiEnvelope<T> = {
   success?: boolean;
@@ -28,6 +29,8 @@ type ApiProfileGame = {
 
 type ApiProfileDetail = {
   userId?: number;
+  prettyNo?: string | number | null;
+  appearance?: UserAppearance | null;
   nickname?: string;
   signature?: string;
   headImage?: string;
@@ -40,6 +43,7 @@ type ApiProfileDetail = {
   clubName?: string;
   logoUrl?: string;
   orderCount?: number;
+  goodRate?: number | string | null;
   onlineStatus?: number;
   gameStatus?: number;
   tagId?: number;
@@ -88,7 +92,10 @@ type ApiProfileReview = {
   id?: number;
   orderNo?: string;
   buyerNickname?: string;
+  buyerUserId?: string | number;
   buyerAvatar?: string;
+  buyerAppearance?: UserAppearance | null;
+  buyerNicknameEffectCode?: string | null;
   anonymous?: boolean;
   rating?: number;
   content?: string;
@@ -120,6 +127,8 @@ function toId(value: string, field: string): number {
 function mapProfileDetail(data: ApiProfileDetail): ProfileDetail {
   return {
     userId: data.userId ?? 0,
+    prettyNo: data.prettyNo,
+    appearance: data.appearance,
     nickname: data.nickname || "未命名用户",
     signature: data.signature || "",
     headImage: data.headImage,
@@ -132,6 +141,7 @@ function mapProfileDetail(data: ApiProfileDetail): ProfileDetail {
     clubName: data.clubName || "未命名俱乐部",
     logoUrl: data.logoUrl,
     orderCount: data.orderCount ?? 0,
+    goodRate: data.goodRate == null || !Number.isFinite(Number(data.goodRate)) ? null : Number(data.goodRate),
     onlineStatus: data.onlineStatus ?? 0,
     gameStatus: data.gameStatus ?? 0,
     tagName: data.tagName || "",
@@ -197,7 +207,10 @@ function mapReviews(data: ApiProfileReviewPage): ProfileReviewPage {
       id: review.id ?? 0,
       orderNo: review.orderNo,
       buyerNickname: review.anonymous ? "匿名" : review.buyerNickname || "匿名",
+      buyerUserId: review.anonymous ? undefined : review.buyerUserId,
       buyerAvatar: review.anonymous ? undefined : review.buyerAvatar,
+      buyerAppearance: review.anonymous ? null : review.buyerAppearance,
+      buyerNicknameEffectCode: review.anonymous ? null : review.buyerNicknameEffectCode,
       anonymous: review.anonymous ?? false,
       rating: Math.max(0, Math.min(5, review.rating ?? 0)),
       content: review.content || "",

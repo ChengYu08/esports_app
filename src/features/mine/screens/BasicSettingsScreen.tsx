@@ -16,6 +16,8 @@ import {
 } from "react-native";
 import { showToast } from "@/shared/ui/app-toast";
 import { useAppConfirm } from "@/shared/ui/app-confirm";
+import { clearPropResources, getPropResourcesSize } from "@/shared/prop-resource-cache";
+import { clearPrefetchedBubbleResources } from "@/features/auth/chat-bubble-preload";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -35,7 +37,7 @@ const arrowIcon = require("../../../../assets/svgs/mine-arrow-right.svg");
 function readCacheSize() {
   if (Platform.OS === "web") return 0;
   try {
-    return Math.max(0, Paths.cache.size ?? 0);
+    return Math.max(0, Paths.cache.size ?? 0) + getPropResourcesSize();
   } catch {
     return null;
   }
@@ -109,6 +111,8 @@ export default function BasicSettingsScreen() {
           const cleared = await Image.clearDiskCache();
           await Image.clearMemoryCache();
           if (!cleared) throw new Error("图片缓存暂时无法清理");
+          clearPropResources();
+          clearPrefetchedBubbleResources();
         }
         // 只丢没有观察者的页面级缓存（已卸载堆栈页的数据；iOS native-stack 会冻结
         // 保留前序页面，这些页同样视为有观察者而保留）；常驻 tab（首页/订单/消息）

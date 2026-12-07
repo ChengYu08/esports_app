@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -15,7 +16,6 @@ import {
   type BlacklistEntry,
 } from "@/features/mine/blacklist";
 import { EmptyState } from "@/shared/ui/AsyncStates";
-import { CachedImage } from "@/shared/ui/CachedImage";
 import { ScreenHeader } from "@/shared/ui/ScreenHeader";
 import { requireLogin } from "@/shared/navigation/require-login";
 
@@ -108,11 +108,7 @@ function BlacklistRow({
         rightThreshold={REMOVE_ACTION_WIDTH / 2}
       >
         <View style={styles.row}>
-          <CachedImage
-            source={entry.headImage ? { uri: entry.headImage } : fallbackAvatar}
-            style={styles.avatar}
-            contentFit="cover"
-          />
+          <UserAvatar userId={entry.userId} source={entry.headImage ? { uri: entry.headImage } : fallbackAvatar} size={48} imageStyle={styles.avatar} />
           <View style={styles.copy}>
             <Text numberOfLines={1} style={styles.nickname}>
               {entry.nickname || "未命名用户"}

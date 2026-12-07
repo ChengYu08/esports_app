@@ -1,5 +1,7 @@
 import {
   ChevronDown16Regular,
+  ChevronLeft24Regular,
+  ChevronRight16Regular,
   Dismiss24Regular,
 } from "@fluentui/react-native-icons";
 import { Image } from "expo-image";
@@ -31,6 +33,8 @@ import {
   setVoiceSpeakerphone,
 } from "@/features/voice-room/voice-room-rtc";
 
+import type { EffectBlockItem, EffectBlocking } from "../api/effect-blocking.api";
+import { blockedChannelEffects } from "../effect-blocking";
 import { ChannelSheet } from "./ChannelSheet";
 import { VolumeSlider } from "./VolumeSlider";
 
@@ -62,13 +66,13 @@ function deviceLabel(value: VoiceAudioDevice) {
 }
 
 /** 设计稿 3308-141517 降噪开关（Switch/Large-38）：轨道 38×20、圆钮 16、四周内边距 2；关态 #CCCCCC，开态品牌红 */
-function VoiceSwitch({ value, onToggle }: { value: boolean; onToggle: (next: boolean) => void }) {
+function VoiceSwitch({ value, onToggle, dark = false, disabled = false }: { value: boolean; onToggle: (next: boolean) => void; dark?: boolean; disabled?: boolean }) {
   const progress = useSharedValue(value ? 1 : 0);
   useEffect(() => {
     progress.value = withTiming(value ? 1 : 0, { duration: 160, easing: Easing.out(Easing.quad) });
   }, [progress, value]);
   const trackStyle = useAnimatedStyle(() => ({
-    backgroundColor: interpolateColor(progress.value, [0, 1], ["#CCCCCC", "#FE1F4C"]),
+    backgroundColor: interpolateColor(progress.value, [0, 1], [dark ? "#595959" : "#CCCCCC", disabled ? "#FF708D" : "#FE1F4C"]),
   }));
   const knobStyle = useAnimatedStyle(() => ({
     // 圆钮行程 = 轨道宽 38 − 左右内边距 2×2 − 圆钮宽 16，两端都停在内边距里
@@ -77,7 +81,8 @@ function VoiceSwitch({ value, onToggle }: { value: boolean; onToggle: (next: boo
   return (
     <Pressable
       accessibilityRole="switch"
-      accessibilityState={{ checked: value }}
+      accessibilityState={{ checked: value, disabled }}
+      disabled={disabled}
       hitSlop={10}
       onPress={() => onToggle(!value)}
       style={styles.switch}
@@ -112,7 +117,7 @@ function DeviceRow({ label, value, open, onOpenChange, onSelect }: DeviceRowProp
         <View style={styles.deviceValue}>
           <Text style={styles.deviceValueText}>{deviceLabel(value)}</Text>
           {/* 设计稿下拉箭头 18×18（fluent 基础字形 16，显式放大对齐） */}
-          <ChevronDown16Regular color="#0A0A0A" width={18} height={18} />
+          <ChevronDown16Regular color="#FFFFFF" width={18} height={18} />
         </View>
       </Pressable>
       {open ? (
@@ -151,25 +156,31 @@ function StaticDeviceRow({ label, value }: { label: string; value: string }) {
 type ChannelVoiceSettingsSheetProps = {
   visible: boolean;
   onClose: () => void;
+  effectSettings?: EffectBlocking;
+  effectLoading: boolean;
+  effectError: boolean;
+  onRetryEffects: () => void;
+  onChangeEffect: (item: EffectBlockItem | "all", value: boolean) => void;
 };
 
 /**
  * 频道大厅「更多设置」语音设置面板（设计稿 3308-141517，无底部按钮）。
  * 语义对齐 PC 端 ChannelAudioSettings：音量/降噪/路由调节即实时生效并落盘本地偏好，无需确认按钮。
  */
-export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSettingsSheetProps) {
+export function ChannelVoiceSettingsSheet({ visible, onClose, effectSettings, effectLoading, effectError, onRetryEffects, onChangeEffect }: ChannelVoiceSettingsSheetProps) {
   const [prefs, setPrefs] = useState<VoiceAudioPrefs | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [openDropdown, setOpenDropdown] = useState<"speaker" | null>(null);
+  const [effectPage, setEffectPage] = useState(false);
 
   useEffect(() => {
     if (!visible) {
       return;
     }
     let active = true;
-    setOpenDropdown(null);
     loadVoiceAudioPrefs().then((loaded) => {
       if (!active) return;
+      setOpenDropdown(null);
       setPrefs(loaded);
     });
     return () => {
@@ -177,6 +188,11 @@ export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSett
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
   }, [visible]);
+
+  function closeSettings() {
+    setEffectPage(false);
+    onClose();
+  }
 
   /** 立即落盘（开关/设备选择类低频操作） */
   function persistNow(next: VoiceAudioPrefs) {
@@ -229,11 +245,38 @@ export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSett
   return (
     <ChannelSheet
       visible={visible && prefs !== null}
-      onClose={onClose}
-      contentStyle={styles.sheet}
+      onClose={closeSettings}
+      contentStyle={[styles.sheet, effectPage && styles.effectSheet]}
       scrollable
     >
-      {prefs ? (
+      {prefs && effectPage ? (
+        <View style={styles.effectContainer}>
+          <View style={styles.effectHeader}>
+            <Pressable accessibilityRole="button" accessibilityLabel="返回更多设置" hitSlop={8} onPress={() => setEffectPage(false)}><ChevronLeft24Regular color="#FFFFFF" /></Pressable>
+            <Text style={styles.effectTitle}>特效屏蔽</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="关闭特效屏蔽" hitSlop={8} onPress={closeSettings}><Dismiss24Regular color="#FFFFFF" /></Pressable>
+          </View>
+          {effectLoading && !effectSettings ? (
+            <View style={styles.effectRow}><Text style={styles.effectLabel}>正在加载特效屏蔽设置…</Text></View>
+          ) : effectError && !effectSettings ? (
+            <Pressable accessibilityRole="button" onPress={onRetryEffects} style={styles.effectRow}>
+              <Text style={styles.effectLabel}>加载失败，点击重试</Text>
+            </Pressable>
+          ) : ([
+            { label: "频道特效展示", key: "all" },
+            { label: "送礼横幅滚动特效", key: "giftBanner" },
+            { label: "礼物动画特效", key: "giftAnimation" },
+            { label: "礼物轨迹特效", key: "giftTrajectory" },
+            { label: "进场横幅", key: "entryEffect" },
+            { label: "专属坐骑动画", key: "mountAnimation" },
+          ] as const).map(({ label, key }, index, rows) => (
+            <View key={key} style={[styles.effectRow, index === 0 ? styles.effectFirst : undefined, index === 1 ? styles.effectGroupFirst : undefined, index === rows.length - 1 ? styles.effectLast : undefined]}>
+              <Text style={styles.effectLabel}>{label}</Text>
+              <VoiceSwitch dark disabled={effectLoading || (key !== "all" && !effectSettings?.enabled)} value={key === "all" ? Boolean(!effectSettings?.eligible || effectSettings.enabled) : !blockedChannelEffects(effectSettings)[key]} onToggle={(value) => { if (!effectLoading) { onChangeEffect(key, !value); } }} />
+            </View>
+          ))}
+        </View>
+      ) : prefs ? (
         <View style={styles.container}>
           {/* 下拉气泡展开时拦截内容区的点击，点外部收起气泡（底部操作区在其外，按钮可直接点） */}
           {openDropdown ? (
@@ -242,12 +285,16 @@ export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSett
 
           <View style={styles.titleRow}>
             <Text style={styles.title}>更多设置</Text>
-            <Pressable accessibilityLabel="关闭更多设置" hitSlop={8} onPress={onClose} style={styles.closeButton}>
-              <Dismiss24Regular color="#0D0D0F" />
+            <Pressable accessibilityRole="button" accessibilityLabel="关闭更多设置" hitSlop={8} onPress={closeSettings} style={styles.closeButton}>
+              <Dismiss24Regular color="#FFFFFF" />
             </Pressable>
           </View>
 
           <View style={styles.contentGap}>
+            <View style={styles.noiseRow}>
+              <Text style={styles.noiseLabel}>降噪</Text>
+              <VoiceSwitch dark value={prefs.noiseSuppression} onToggle={changeNoiseSuppression} />
+            </View>
             <View style={styles.card}>
               {/* 采集设备由系统路由管理、选项无实际效果，先静态展示；待 A 方案（bug_todo.md 第 8 条）原生检测落地后恢复可选 */}
               <StaticDeviceRow label="麦克风设备" value="跟随系统" />
@@ -287,10 +334,9 @@ export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSett
               </View>
             </View>
 
-            <View style={styles.noiseRow}>
-              <Text style={styles.noiseLabel}>降噪</Text>
-              <VoiceSwitch value={prefs.noiseSuppression} onToggle={changeNoiseSuppression} />
-            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel="特效屏蔽" onPress={() => { setEffectPage(true); if (!effectLoading) { onRetryEffects(); } }} style={styles.noiseRow}>
+              <Text style={styles.noiseLabel}>特效屏蔽</Text><ChevronRight16Regular color="#FFFFFF" />
+            </Pressable>
           </View>
         </View>
       ) : null}
@@ -299,10 +345,19 @@ export function ChannelVoiceSettingsSheet({ visible, onClose }: ChannelVoiceSett
 }
 
 const styles = StyleSheet.create({
+  effectSheet: { backgroundColor: "#252525", borderTopLeftRadius: 32, borderTopRightRadius: 32 },
+  effectContainer: { paddingHorizontal: 16 },
+  effectHeader: { height: 56, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  effectTitle: { color: "#FFFFFF", fontSize: 16, lineHeight: 24, fontWeight: "500" },
+  effectRow: { backgroundColor: "#333333", minHeight: 54, paddingVertical: 16, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#454545" },
+  effectFirst: { borderTopLeftRadius: 16, borderTopRightRadius: 16 },
+  effectGroupFirst: {},
+  effectLast: { borderBottomLeftRadius: 16, borderBottomRightRadius: 16, borderBottomWidth: 0 },
+  effectLabel: { color: "#FFFFFF", fontSize: 14, lineHeight: 22, fontWeight: "500" },
   sheet: {
-    backgroundColor: "#F5F6F7",
-    borderTopLeftRadius: 12,
-    borderTopRightRadius: 12,
+    backgroundColor: "#252525",
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
   },
   container: {
     position: "relative",
@@ -318,19 +373,21 @@ const styles = StyleSheet.create({
   },
   // 标题区白底 + 顶部圆角（设计稿 3308-141517：标题条白色、面板主体灰底 #F5F6F7），高 56 = 16 + 24 + 16
   titleRow: {
+    zIndex: 3,
     height: 56,
     justifyContent: "center",
+    alignItems: "center",
     paddingLeft: 16,
     paddingRight: 12,
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 12,
-    borderTopRightRadius: 12,
+    backgroundColor: "#252525",
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
   },
   title: {
-    color: "#0D0D0F",
+    color: "#FFFFFF",
     fontSize: 16,
     lineHeight: 24,
-    fontWeight: "600",
+    fontWeight: "500",
   },
   closeButton: {
     position: "absolute",
@@ -344,13 +401,17 @@ const styles = StyleSheet.create({
   contentGap: {
     gap: 8,
     zIndex: 2,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 34,
   },
   // 卡片白底、左右内边距 16，上下不留内边距（设备行、滑条行各自带上下内边距 16，行高 54，设计稿 3308-141517）；
   // zIndex 让卡片内向下溢出的设备下拉气泡盖住后面绘制的降噪行（RN 的 zIndex 只在同一父节点的兄弟间排序）
   card: {
     zIndex: 1,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#333333",
     paddingHorizontal: 16,
+    borderRadius: 16,
   },
   deviceRow: {
     flexDirection: "row",
@@ -360,7 +421,7 @@ const styles = StyleSheet.create({
     minHeight: 54,
   },
   deviceLabel: {
-    color: "#0A0A0A",
+    color: "#FFFFFF",
     fontSize: 14,
     lineHeight: 22,
     fontWeight: "500",
@@ -371,7 +432,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   deviceValueText: {
-    color: "#0A0A0A",
+    color: "rgba(255,255,255,0.6)",
     fontSize: 14,
     lineHeight: 22,
     fontWeight: "400",
@@ -383,7 +444,7 @@ const styles = StyleSheet.create({
     right: 0,
     top: 42,
     width: DROPDOWN_WIDTH,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#333333",
     borderRadius: 16,
     paddingVertical: 8,
     zIndex: 3,
@@ -403,7 +464,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   dropdownOptionText: {
-    color: "#0A0A0A",
+    color: "#FFFFFF",
     fontSize: 14,
     lineHeight: 22,
     fontWeight: "400",
@@ -414,7 +475,7 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: "#E9E9EB",
+    backgroundColor: "rgba(255,255,255,0.15)",
   },
   sliderRow: {
     flexDirection: "row",
@@ -430,15 +491,16 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   noiseRow: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#333333",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
     paddingVertical: 16,
+    borderRadius: 16,
   },
   noiseLabel: {
-    color: "#0D0D0F",
+    color: "#FFFFFF",
     fontSize: 14,
     lineHeight: 22,
     fontWeight: "500",

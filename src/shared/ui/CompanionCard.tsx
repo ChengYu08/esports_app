@@ -1,11 +1,14 @@
+import { UserNickname } from "@/features/auth/UserNickname";
 import { requireOptionalNativeModule } from "expo";
 import { BlurTargetView, BlurView } from "expo-blur";
-import { memo, useRef } from "react";
+import { memo, useRef, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { VoicePlayButton } from "@/shared/audio/VoicePlayButton";
 import { getDDinProStyle } from "@/shared/theme/typography";
 import { CachedImage } from "@/shared/ui/CachedImage";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { UserAvatar as PlainUserAvatar } from "@/shared/ui/UserAvatar";
 import { FadeInImage } from "@/shared/ui/FadeInImage";
 
 const blurAvailable = requireOptionalNativeModule("ExpoBlur") != null;
@@ -19,6 +22,9 @@ const statusIdleIcon = require("../../../assets/svgs/club-status-idle.svg");
 export type CompanionCardProps = {
   nickname: string;
   avatar: string;
+  userId?: string | number;
+  showAvatarFrame?: boolean;
+  badgeContent?: ReactNode;
   sex: number;
   age: number | null;
   /** 第三行标签文案：空则不渲染标签，取值由业务侧决定 */
@@ -46,6 +52,9 @@ export type CompanionCardProps = {
 export const CompanionCard = memo(function CompanionCard({
   nickname,
   avatar,
+  userId,
+  showAvatarFrame = true,
+  badgeContent,
   sex,
   age,
   introTagText,
@@ -85,11 +94,11 @@ export const CompanionCard = memo(function CompanionCard({
       <View style={styles.cardLeft}>
         <AvatarTarget ref={blurTargetRef} style={styles.avatar}>
           {/* 头像走原生渐入：网络图加载完成后在 UI 线程渐入，避免长列表滑动时大量头像突兀弹出 */}
-          <FadeInImage
-            source={avatar ? { uri: avatar } : emptyAvatar}
-            style={styles.avatar}
-            contentFit="cover"
-          />
+          {showAvatarFrame ? (
+            <UserAvatar userId={userId} source={avatar ? { uri: avatar } : emptyAvatar} size={100} imageStyle={styles.avatar} fadeIn />
+          ) : (
+            <PlainUserAvatar source={avatar ? { uri: avatar } : emptyAvatar} size={100} imageStyle={styles.avatar} fadeIn />
+          )}
         </AvatarTarget>
         {voiceUrl && (blurAvailable ? (
           <BlurView
@@ -111,9 +120,7 @@ export const CompanionCard = memo(function CompanionCard({
       <View style={styles.cardRight}>
         <View style={styles.cardContent}>
           <View style={styles.nameRow}>
-            <Text numberOfLines={1} style={styles.name}>
-              {nickname}
-            </Text>
+            <UserNickname userId={userId} numberOfLines={1} style={styles.name}>{nickname}</UserNickname>
             {sex === 1 || sex === 2 ? (
               <CachedImage
                 source={sex === 1 ? maleIcon : femaleIcon}
@@ -158,6 +165,7 @@ export const CompanionCard = memo(function CompanionCard({
               </View>
             ) : null}
           </View>
+          {badgeContent}
           {gameName ? (
             <View style={styles.gameTag}>
               {gameIconUrl ? (

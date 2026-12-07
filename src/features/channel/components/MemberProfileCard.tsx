@@ -1,26 +1,39 @@
+import { UserPrettyNumber } from "@/shared/ui/UserPrettyNumber";
+import { UserNickname } from "@/features/auth/UserNickname";
+import type { AvatarFrame } from "@/types/avatar";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import Svg, { Circle, Path } from "react-native-svg";
 import { Image } from "expo-image";
+import { requireOptionalNativeModule } from "expo";
+import { BlurView } from "expo-blur";
 import { router } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   ActivityIndicator,
+  BackHandler,
   Animated,
   Easing,
-  Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { RootSiblingParent } from "react-native-root-siblings";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { ChevronLeft16Regular, ChevronRight16Regular } from "@fluentui/react-native-icons";
+import { Chat20Regular, Heart24Regular, Heart24Filled } from "@fluentui/react-native-icons";
 
+import { fetchClubDetail } from "@/features/home/api/home.api";
+import { getDDinProStyle } from "@/shared/theme/typography";
 import { GiftWallEntry } from "@/features/gift/components/GiftWallEntry";
 import { fetchProfileDetail, fetchProfileGameDetail } from "@/features/mine/api/profile.api";
+import { getCardImageUrl } from "@/features/auth/card-image-url";
+import { getRoomMemberCardFrame, RoomMemberCardArtwork } from "@/shared/ui/RoomMemberCardArtwork";
+import { resolvePropMaterial } from "@/shared/prop-material";
+import { useCardDarkTheme } from "@/features/auth/use-card-theme";
 import type { ProfileDetail } from "@/features/mine/api/profile.types";
 import {
   fetchUserFollowState,
@@ -35,6 +48,30 @@ import { useAuthStore } from "@esports/auth";
 
 import { channelRoomApi, type ChannelMicState, type ChannelRoomPermissions } from "../api/channel.api";
 
+
+const blurAvailable = requireOptionalNativeModule("ExpoBlur") != null;
+
+const diamondIcon = require("../../../../assets/gift/gift-diamond.png");
+
+/** 弹层与房间背景位于同一窗口，保证模糊可以采样底层画面。 */
+function MemberCardModal({ visible, onRequestClose, onShow, children }: { visible: boolean; onRequestClose: () => void; onShow: () => void; children: ReactNode }) {
+  const callbacks = useRef({ onShow, onRequestClose });
+  useEffect(() => { callbacks.current = { onShow, onRequestClose }; }, [onShow, onRequestClose]);
+  useEffect(() => {
+    if (!visible) {
+      return;
+    }
+    callbacks.current.onShow();
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      callbacks.current.onRequestClose();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [visible]);
+  return visible ? <View style={inlineModalStyle} accessibilityViewIsModal>{children}</View> : null;
+}
+
+const inlineModalStyle = { ...StyleSheet.absoluteFill, zIndex: 100, elevation: 100 };
 
 /** 性别图标：设计稿 semi-icons，fluentui 无对应样式故本地实现 */
 function GenderIcon({ sex }: { sex?: number }) {
@@ -63,6 +100,7 @@ export type MemberProfileCardMember = {
   userId: string;
   nickname?: string;
   avatar?: string;
+  avatarFrame?: AvatarFrame | null;
   micId?: string;
   /** 房内岗位码（COMPANION=陪玩师 等）：下单入口只认陪玩师岗位 */
   roleCode?: string;
@@ -86,13 +124,14 @@ type MemberProfileCardProps = {
   /** 本卡退场动画结束后的回调：父级在此时挂下一个弹窗 */
   onExited?: () => void;
   onClose: () => void;
+  blurTarget?: RefObject<View | null>;
 };
 
 /** 管理操作按钮（踢出/移动/强制下麦）；disabled 时文字置灰且不可点击 */
 function AdminActionButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} style={styles.adminButton}>
-      <Text style={[styles.adminButtonText, disabled && styles.adminButtonTextDisabled]}>{label}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} style={lightStyles.adminButton}>
+      <Text style={[lightStyles.adminButtonText, disabled && lightStyles.adminButtonTextDisabled]}>{label}</Text>
     </Pressable>
   );
 }
@@ -106,8 +145,9 @@ function AdminActionButton({ label, onPress, disabled }: { label: string; onPres
  * - 有在售服务的成员（陪玩师/普通陪玩）：游戏列表 + 主页+下单（从房间选择游戏与服务）
  * - 管理员看成员：另出踢出/移动/强制下麦
  */
-export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, micState, operate, onMove, onSendGift, onExited, onClose }: MemberProfileCardProps) {
+export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, micState, operate, onMove, onSendGift, onExited, onClose, blurTarget }: MemberProfileCardProps) {
   const insets = useSafeAreaInsets();
+  const window = useWindowDimensions();
   const [cardEntrance] = useState(() => new Animated.Value(0));
   const [adminConfirm, setAdminConfirm] = useState<{ type: "kick" | "down"; userId: string; nickname: string; micId?: string } | null>(null);
   const [orderData, setOrderData] = useState<RoomCompanionOrderData | null>(null);
@@ -119,20 +159,11 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
     setLastMember(member);
   }
   const current = member ?? lastMember;
-  // 退场回调经 ref 读最新引用：iOS 在 Modal onDismiss（淡出完成）派发，避免闭包拿到旧回调
+  // 退场回调经 ref 读最新引用，避免闭包拿到旧回调。
   const onExitedRef = useRef(onExited);
   useEffect(() => {
     onExitedRef.current = onExited;
   }, [onExited]);
-  // Android 无 Modal onDismiss 事件：Modal 卸载即退场完成，下一帧派发 onExited（与 iOS 时机对齐）
-  useEffect(() => {
-    if (Platform.OS === "ios" || member) {
-      return;
-    }
-    const raf = requestAnimationFrame(handleCardDismissed);
-    return () => cancelAnimationFrame(raf);
-  }, [member]);
-  // iOS 淡出完成后由 Modal onDismiss 触发本回调
   function handleCardDismissed() {
     setAdminConfirm(null);
     if (pendingOrder.current) {
@@ -141,6 +172,14 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
     }
     onExitedRef.current?.();
   }
+  // 弹层卸载后下一帧再打开其他浮层。
+  useEffect(() => {
+    if (member) {
+      return;
+    }
+    const raf = requestAnimationFrame(handleCardDismissed);
+    return () => cancelAnimationFrame(raf);
+  }, [member]);
 
   const targetUserId = current?.userId ?? "";
   const active = Boolean(member);
@@ -164,6 +203,19 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
     staleTime: 30_000,
   });
   const detail: ProfileDetail | undefined = detailQuery.data;
+  const [cardSize, setCardSize] = useState({ width: 0, height: 0 });
+  const [failedCardUri, setFailedCardUri] = useState<string | null>(null);
+  const equippedCard = detail?.appearance?.card;
+  const cardMaterialKey = resolvePropMaterial(equippedCard).key;
+  const cardFrame = cardMaterialKey ? getRoomMemberCardFrame(
+    window.width,
+    Math.max(0, window.height - insets.top - insets.bottom - 48 - (showAdminRow ? 60 : 0)),
+  ) : null;
+  const originalCardUri = equippedCard?.coverUrl?.trim();
+  const optimizedCardUri = cardSize.width > 0 && cardSize.height > 0 ? getCardImageUrl(originalCardUri, cardSize) : undefined;
+  const cardUri = failedCardUri === optimizedCardUri ? originalCardUri : optimizedCardUri;
+  const useDarkMemberCard = useCardDarkTheme(cardUri, active);
+  const styles = useDarkMemberCard ? darkStyles : lightStyles;
 
   // 语聊接待不出游戏列表与下单：接待可能同时有陪玩资料与在售服务（资料接口照常返回 games），
   // 但产品上接待不下单，按房内岗位（CLUB_SERVICE）整段隐藏；其余成员按「有在售服务」出
@@ -184,6 +236,12 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
       enabled: Boolean(clubId && targetUserId && game.gameId) && !isReceptionist && !isExternalCompanion,
       staleTime: 30_000,
     })),
+  });
+  const clubQuery = useQuery({
+    queryKey: ["club-detail", String(detail?.clubId ?? "")],
+    queryFn: ({ signal }) => fetchClubDetail(String(detail!.clubId), signal),
+    enabled: active && Boolean(detail?.clubId && detail.games.length),
+    staleTime: 30_000,
   });
   const serviceCards = useMemo(() => {
     return gameDetailQueries
@@ -219,10 +277,8 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   }, [active, targetUserId, isSelf, token]);
 
   const [busy, setBusy] = useState(false);
-  // 服务卡横滑轨道宽度：用于计算两列卡宽（单卡时铺满单列）
+  // 服务卡横滑区域宽度，用于限制窄屏上的卡片尺寸。
   const [servicesTrackWidth, setServicesTrackWidth] = useState(0);
-  const [servicesOffset, setServicesOffset] = useState(0);
-  const servicesRef = useRef<ScrollView>(null);
 
   function toggleFollow() {
     if (followBusy || !token) {
@@ -253,21 +309,22 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
     router.push({ pathname: "/profile", params: { userId: targetUserId, initialTab: "gift", ...(clubId ? { clubId } : {}) } });
   }
 
-  function goOrder() {
+  function goOrder(selectedCard?: (typeof serviceCards)[number]) {
     if (!token) {
       onClose();
       router.push("/login");
       return;
     }
-    if (gameDetailQueries.some((query) => query.isLoading)) {
+    if (!selectedCard && gameDetailQueries.some((query) => query.isLoading)) {
       showToast("服务加载中，请稍后再试");
       return;
     }
-    if (!detail || gameDetailQueries.some((query) => query.isError)) {
+    if (!detail || (!selectedCard && gameDetailQueries.some((query) => query.isError))) {
       showToast("服务加载失败，请稍后重试");
       return;
     }
-    const choices = serviceCards.map((card) => ({ gameId: card.orderGameId, gameName: card.gameName, iconUrl: card.iconUrl, card }));
+    const orderedCards = selectedCard ? [selectedCard, ...serviceCards.filter((card) => card !== selectedCard)] : serviceCards;
+    const choices = orderedCards.map((card) => ({ gameId: card.orderGameId, gameName: card.gameName, iconUrl: card.iconUrl, card }));
     if (!choices.length) {
       showToast("该陪玩师暂无可下单服务");
       return;
@@ -347,7 +404,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
       return;
     }
     // 带上实时资料交给父级：先收本卡，退场结束后拉起移动人员弹层（对齐 Figma 3322-20886 流程）
-    onMove({ userId: target.userId, nickname: detail?.nickname || target.nickname, avatar: detail?.headImage || target.avatar });
+    onMove({ userId: target.userId, nickname: detail?.nickname || target.nickname, avatar: detail?.headImage || target.avatar, avatarFrame: target.avatarFrame });
   }
 
   const visible = Boolean(member) && Boolean(current);
@@ -357,41 +414,75 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
 
   return (
     <>
-    <Modal transparent visible={visible} animationType="fade" statusBarTranslucent onRequestClose={() => { if (adminConfirm) { setAdminConfirm(null); } else { onClose(); } }} onDismiss={handleCardDismissed} onShow={() => { cardEntrance.setValue(0); Animated.timing(cardEntrance, { toValue: 1, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }}>
+    <MemberCardModal visible={visible} onRequestClose={() => { if (adminConfirm) { setAdminConfirm(null); } else { onClose(); } }} onShow={() => { cardEntrance.setValue(0); Animated.timing(cardEntrance, { toValue: 1, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }}>
       <RootSiblingParent>
         <View style={styles.backdrop}>
           <Pressable accessibilityLabel="关闭成员信息" style={StyleSheet.absoluteFill} onPress={onClose} />
           {/* 底部对齐（设计稿 3308-142922：卡片底边贴房间底部操作栏上方）：bottom 间距 = 安全区 + 操作栏高（12 顶距 + 36 按钮） */}
-          <View style={[styles.centerWrap, { paddingBottom: insets.bottom + 48 }]} pointerEvents="box-none">
-            <Animated.View style={[styles.card, styles.cardWidth, showAdminRow && styles.cardWithAdminRow, { opacity: cardEntrance, transform: [{ translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
+          <View style={[styles.centerWrap, { paddingBottom: insets.bottom + 48 }, cardFrame && { paddingHorizontal: 0 }]} pointerEvents="box-none">
+            <Animated.View
+              onLayout={cardFrame ? ({ nativeEvent }) => {
+                const { width, height } = nativeEvent.layout;
+                setCardSize((previous) => previous.width === width && previous.height === height ? previous : { width, height });
+              } : undefined}
+              style={[
+                styles.card,
+                styles.cardWidth,
+                cardFrame && {
+                  width: cardFrame.width,
+                  maxWidth: "100%",
+                  minHeight: cardFrame.minHeight,
+                  paddingHorizontal: cardFrame.inset,
+                  paddingTop: styles.card.paddingTop + cardFrame.inset,
+                  paddingBottom: styles.card.paddingBottom + cardFrame.inset,
+                  backgroundColor: "transparent",
+                },
+                { opacity: cardEntrance, transform: [{ translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] },
+              ]}
+            >
+              {blurAvailable && !cardFrame ? <View pointerEvents="none" style={styles.blurClip}><BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" intensity={80} tint={useDarkMemberCard ? "dark" : "light"} style={StyleSheet.absoluteFill} /><View style={[StyleSheet.absoluteFill, { backgroundColor: useDarkMemberCard ? "rgba(37,37,37,0.5)" : "rgba(255,255,255,0.7)" }]} /></View> : null}
+              {cardFrame && equippedCard ? (
+                <RoomMemberCardArtwork
+                  key={JSON.stringify([targetUserId, cardMaterialKey, cardUri])}
+                  frame={cardFrame}
+                  material={{ ...equippedCard, coverUrl: cardUri }}
+                  fallbackColor={styles.card.backgroundColor}
+                  onError={() => {
+                    if (optimizedCardUri && optimizedCardUri !== originalCardUri) {
+                      setFailedCardUri(optimizedCardUri);
+                    }
+                  }}
+                />
+              ) : <View pointerEvents="none" style={[styles.cardBorder, useDarkMemberCard && styles.darkCardBorder]} />}
               {/* 头部：头像/昵称/性别年龄/ID/签名，右上角悬浮聊天+关注 */}
               <View style={styles.header}>
                 <View style={styles.hoverRow}>
                   {!selfView ? (
                     <>
-                      <Pressable accessibilityRole="button" accessibilityLabel="聊天" onPress={goChat} style={styles.miniButton}>
-                        <Text style={styles.miniButtonText}>聊天</Text>
+                      <Pressable accessibilityRole="button" accessibilityLabel="聊天" onPress={goChat} style={[styles.miniButton, styles.followButton]}>
+                        <Chat20Regular color={useDarkMemberCard ? "#FFFFFF" : "#0D0D0F"} />
                       </Pressable>
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={followed ? "取消关注" : "关注"}
                         disabled={followBusy}
                         onPress={toggleFollow}
-                        style={styles.miniButton}
+                        style={[styles.miniButton, styles.followButton]}
                       >
-                        <Text style={styles.miniButtonText}>{followBusy ? "…" : followed ? "已关注" : "关注"}</Text>
+                        {followBusy ? <ActivityIndicator size="small" color={followed ? "#FE1F4C" : "#FFFFFF"} /> : followed ? <Heart24Filled color="#FE1F4C" /> : <Heart24Regular color="#FFFFFF" />}
                       </Pressable>
                     </>
                   ) : null}
                 </View>
-                {avatar ? <Image source={{ uri: avatar }} style={styles.avatar} contentFit="cover" /> : <View style={[styles.avatar, styles.avatarFallback]}><Text style={styles.avatarFallbackText}>{nickname.slice(0, 1)}</Text></View>}
-                <Text numberOfLines={1} style={styles.nickname}>{nickname}</Text>
+                {avatar ? <UserAvatar userId={targetUserId} frame={detail?.appearance === null ? null : detail?.appearance?.avatarFrame !== undefined ? detail.appearance.avatarFrame : current?.avatarFrame} source={{ uri: avatar }} size={64} imageStyle={styles.avatar} /> : <View style={[styles.avatar, styles.avatarFallback]}><Text style={styles.avatarFallbackText}>{nickname.slice(0, 1)}</Text></View>}
+                <UserNickname userId={targetUserId} numberOfLines={1} style={styles.nickname}>{nickname}</UserNickname>
                 <View style={styles.metaRow}>
                   {detail?.sex ? <GenderIcon sex={detail.sex} /> : null}
                   {age ? <Text style={styles.ageText}>{age}</Text> : null}
                   {detail?.sex && age ? <View style={styles.metaDivider} /> : null}
-                  <Text style={styles.idText}>ID {detail?.userId ?? current?.userId}</Text>
+                  {detail?.prettyNo != null ? <UserPrettyNumber value={detail.prettyNo} /> : <Text style={styles.idText}>ID {detail?.userId ?? current?.userId}</Text>}
                 </View>
+                <SessionUserBadges userId={targetUserId} badges={detail?.appearance?.badges} />
                 {detail?.signature ? (
                   <Text numberOfLines={2} style={styles.signature}>{detail.signature}</Text>
                 ) : null}
@@ -399,50 +490,50 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
 
               <View style={styles.memberContent}>
                 <View style={styles.giftWallRow}>
-                  <GiftWallEntry userId={targetUserId} active={active} onPress={goGiftWall} />
+                  <GiftWallEntry expanded userId={targetUserId} active={active} onPress={goGiftWall} dark={useDarkMemberCard} />
                 </View>
-                {/* 服务卡区：全部游戏的技能卡按价格升序，默认两列、可右滑查看更多；单卡时单列铺满；自己/语聊接待/外部陪玩视角不展示 */}
+                {/* 服务卡区：游戏技能卡按价格升序排列，横向滑动查看更多。 */}
                 {!selfView && !isReceptionist && !isExternalCompanion && serviceCards.length > 0 ? (
                   <View style={styles.servicesRow}>
+                    <View style={styles.clubRow}>
+                      <View style={styles.clubNameRow}><Text numberOfLines={1} style={styles.clubName}>{detail?.clubName}</Text>{clubQuery.data?.clubTag ? <Text numberOfLines={1} style={styles.clubTag}>{clubQuery.data.clubTag}</Text> : null}</View>
+                      <View style={styles.clubStatsRow}><Text style={styles.clubStats}>接单 <Text style={styles.clubStatValue}>{detail?.orderCount ?? 0}</Text></Text><Text style={styles.clubStats}>好评 <Text style={styles.clubStatValue}>{detail?.goodRate == null ? "暂无" : `${detail.goodRate}%`}</Text></Text></View>
+                    </View>
                     <ScrollView
                       key={targetUserId}
-                      ref={servicesRef}
                       horizontal
                       style={styles.servicesViewport}
                       nestedScrollEnabled
                       showsHorizontalScrollIndicator={false}
                       onLayout={(event) => setServicesTrackWidth(event.nativeEvent.layout.width)}
-                      onScroll={(event) => setServicesOffset(event.nativeEvent.contentOffset.x)}
-                      scrollEventThrottle={32}
                       contentContainerStyle={styles.servicesTrack}
                     >
                       {serviceCards.map((card) => {
                         const label = [card.modeName, card.levelName].filter(Boolean).join("-") || "服务";
                         return (
-                          <View
+                          <Pressable
                             key={`${card.companionServiceId ?? `${card.gameModeId}-${card.gameLevelId}`}`}
-                            style={[styles.serviceCard, { width: servicesTrackWidth > 0 ? (serviceCards.length === 1 ? servicesTrackWidth : (servicesTrackWidth - 8) / 2) : undefined, minWidth: servicesTrackWidth > 0 ? undefined : 140 }]}
+                            accessibilityRole="button"
+                            accessibilityLabel={`下单${card.gameName}${label}`}
+                            onPress={() => goOrder(card)}
+                            style={[styles.serviceCard, { width: servicesTrackWidth > 32 ? Math.min(260, servicesTrackWidth - 32) : undefined, minWidth: servicesTrackWidth > 32 ? undefined : 140 }]}
                           >
-                            <View style={styles.serviceGameRow}>
-                              {card.iconUrl ? <Image source={{ uri: card.iconUrl }} style={styles.serviceLogo} contentFit="cover" /> : null}
+                            {card.iconUrl ? <Image source={{ uri: card.iconUrl }} style={styles.serviceLogo} contentFit="cover" /> : null}
+                            <View style={styles.serviceInfo}>
                               <Text numberOfLines={1} style={styles.serviceGameName}>{card.gameName}</Text>
-                            </View>
-                            <View style={styles.servicePriceRow}>
                               <Text numberOfLines={1} ellipsizeMode="tail" style={styles.serviceLabel}>{label}</Text>
-                              <Text style={styles.servicePriceText}>{card.price}</Text>
                             </View>
-                          </View>
+                            <View style={styles.servicePriceRow}><Text style={[styles.servicePriceText, getDDinProStyle(600)]}>{card.price}</Text><Image source={diamondIcon} style={styles.serviceDiamond} contentFit="contain" /><Text style={styles.servicePriceSuffix}>起</Text></View>
+                          </Pressable>
                         );
                       })}
                     </ScrollView>
-                    {serviceCards.length > 2 && servicesTrackWidth > 0 && servicesOffset > 2 ? <Pressable accessibilityRole="button" accessibilityLabel="查看上一个服务" onPress={() => servicesRef.current?.scrollTo({ x: Math.max(0, servicesOffset - (servicesTrackWidth + 8) / 2), animated: true })} style={[styles.serviceArrow, styles.serviceArrowLeft]}><ChevronLeft16Regular color="#656566" /></Pressable> : null}
-                    {serviceCards.length > 2 && servicesTrackWidth > 0 && servicesOffset < (serviceCards.length - 2) * (servicesTrackWidth + 8) / 2 - 2 ? <Pressable accessibilityRole="button" accessibilityLabel="查看更多服务" onPress={() => servicesRef.current?.scrollTo({ x: Math.min((serviceCards.length - 2) * (servicesTrackWidth + 8) / 2, servicesOffset + (servicesTrackWidth + 8) / 2), animated: true })} style={[styles.serviceArrow, styles.serviceArrowRight]}><ChevronRight16Regular color="#656566" /></Pressable> : null}
                   </View>
                 ) : null}
               </View>
 
               {/* 主操作区：有在售服务（陪玩师/普通陪玩）显示主页+下单；自己/语聊接待/其他仅主页 */}
-              <View style={styles.actionRow}>
+              <View style={[styles.actionRow, cardFrame && { marginTop: "auto" }]}>
                 <Pressable accessibilityRole="button" accessibilityLabel="主页" onPress={goProfile} style={[styles.actionButton, styles.homeButton]}>
                   <Text style={styles.homeButtonText}>主页</Text>
                 </Pressable>
@@ -452,15 +543,23 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                   </Pressable>
                 ) : null}
                 {!selfView && isCompanion ? (
-                  <Pressable accessibilityRole="button" accessibilityLabel="下单" onPress={goOrder} style={[styles.actionButton, styles.orderButton]}>
-                    <Text style={styles.orderButtonText}>下单</Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel="下单" onPress={() => goOrder()} style={[styles.actionButton, styles.homeButton]}>
+                    <Text style={styles.homeButtonText}>下单</Text>
                   </Pressable>
                 ) : null}
               </View>
 
+              {busy || detailQuery.isLoading ? (
+                <View style={styles.loadingRow}>
+                  <ActivityIndicator size="small" color="#FE1F4C" />
+                </View>
+              ) : null}
+            </Animated.View>
               {/* 管理操作区：踢出/强下麦按房间管理权，移动按移动权，均以后端实时权限为准 */}
               {showAdminRow ? (
-                <View style={styles.adminRow}>
+                <View style={[styles.adminRow, cardFrame && { width: cardFrame.width - 2 * cardFrame.inset, maxWidth: "100%" }, cardFrame && permissions?.canDispatchOrder && { marginTop: 0 }]}>
+                  {blurAvailable ? <View pointerEvents="none" style={styles.blurClip}><BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" intensity={80} tint={useDarkMemberCard ? "dark" : "light"} style={StyleSheet.absoluteFill} /></View> : null}
+                  <View pointerEvents="none" style={[styles.cardBorder, useDarkMemberCard && styles.darkCardBorder]} />
                   {isAdmin ? <AdminActionButton label="踢出" onPress={kickOutMember} /> : null}
                   {isAdmin && canMoveMembers ? <View style={styles.adminDivider} /> : null}
                   {canMoveMembers ? <AdminActionButton label="移动" onPress={moveMember} /> : null}
@@ -470,12 +569,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                 </View>
               ) : null}
 
-              {busy || detailQuery.isLoading ? (
-                <View style={styles.loadingRow}>
-                  <ActivityIndicator size="small" color="#FE1F4C" />
-                </View>
-              ) : null}
-            </Animated.View>
+
           </View>
         </View>
         <AppPrompt
@@ -489,13 +583,13 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
           onConfirm={confirmAdminAction}
         />
       </RootSiblingParent>
-    </Modal>
+    </MemberCardModal>
     {orderData ? <RoomCompanionOrderFlow data={orderData} token={token} buyerUserId={Number(user?.id) || 0} onClose={() => setOrderData(null)} /> : null}
     </>
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.7)",
@@ -509,8 +603,8 @@ const styles = StyleSheet.create({
   },
   card: {
     maxWidth: 430,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
+    backgroundColor: "rgba(255,255,255,0.88)",
+    borderRadius: 32,
     // 设计稿卡片根容器 gap 16：签名/服务卡/按钮区/管理行之间的统一间距
     gap: 16,
     paddingTop: 24,
@@ -520,6 +614,9 @@ const styles = StyleSheet.create({
   cardWithAdminRow: {
     paddingBottom: 0,
   },
+  cardBorder: { ...StyleSheet.absoluteFill, borderRadius: 32, borderWidth: 0.5, borderColor: "rgba(0,0,0,0.12)" },
+  darkCardBorder: { borderColor: "rgba(255,255,255,0.25)" },
+  blurClip: { ...StyleSheet.absoluteFill, borderRadius: 32, overflow: "hidden" },
   cardWidth: {
     width: "100%",
   },
@@ -537,8 +634,9 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   miniButton: {
-    height: 22,
-    borderRadius: 4,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     borderWidth: 0.5,
     borderColor: "#CACACC",
     backgroundColor: "#FFFFFF",
@@ -551,10 +649,14 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 16,
   },
+  followButton: {
+    backgroundColor: "rgba(255,255,255,0.1)",
+    borderColor: "rgba(255,255,255,0.12)",
+  },
   avatar: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
   },
   avatarFallback: {
     backgroundColor: "#4D88FF",
@@ -605,34 +707,40 @@ const styles = StyleSheet.create({
   giftWallRow: {
     paddingHorizontal: 16,
   },
-  servicesRow: {
-    paddingHorizontal: 16,
-  },
+  servicesRow: {},
+  clubRow: { height: 38, paddingHorizontal: 22, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  clubNameRow: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
+  clubName: { color: "#0D0D0F", fontSize: 14, lineHeight: 22, fontWeight: "500", flexShrink: 1 },
+  clubTag: { color: "#FFFFFF", backgroundColor: "#D19643", fontSize: 10, lineHeight: 14, paddingHorizontal: 2, borderRadius: 2, overflow: "hidden" },
+  clubStatsRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  clubStats: { color: "#656566", fontSize: 12, lineHeight: 18 },
+  clubStatValue: { color: "#0D0D0F" },
   servicesViewport: { width: "100%", flexGrow: 0, flexShrink: 1 },
-  serviceArrow: { position: "absolute", top: "50%", marginTop: -16, width: 16, height: 32, alignItems: "center", justifyContent: "center" },
-  serviceArrowLeft: { left: 0 },
-  serviceArrowRight: { right: 0 },
   servicesTrack: {
     flexDirection: "row",
     gap: 8,
+    paddingHorizontal: 16,
   },
   serviceCard: {
-    backgroundColor: "#F5F6F7",
+    backgroundColor: "rgba(0,0,0,0.05)",
     borderRadius: 8,
-    paddingVertical: 8,
+    paddingVertical: 12,
     paddingHorizontal: 12,
-    gap: 4,
+    gap: 8,
+    flexDirection: "row",
+    alignItems: "center",
     flexShrink: 0,
   },
+  serviceInfo: { flex: 1, minWidth: 0 },
   serviceGameRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
   },
   serviceLogo: {
-    width: 16,
-    height: 16,
-    borderRadius: 2,
+    width: 40,
+    height: 40,
+    borderRadius: 8,
   },
   serviceGameName: {
     color: "#0D0D0F",
@@ -644,7 +752,7 @@ const styles = StyleSheet.create({
   servicePriceRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: 2,
     minWidth: 0,
   },
   serviceLabel: {
@@ -662,6 +770,8 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     flexShrink: 0,
   },
+  serviceDiamond: { width: 12, height: 12 },
+  servicePriceSuffix: { color: "#FE1F4C", fontSize: 10, lineHeight: 14, fontWeight: "500" },
   actionRow: {
     flexDirection: "row",
     gap: 8,
@@ -675,7 +785,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   homeButton: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "rgba(255,255,255,0.1)",
     borderWidth: 1,
     borderColor: "#E9E9EB",
   },
@@ -700,8 +810,11 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 16,
     paddingVertical: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "#E9E9EB",
+    width: "100%",
+    maxWidth: 430,
+    marginTop: 8,
+    borderRadius: 32,
+    backgroundColor: "rgba(255,255,255,0.88)",
   },
   adminButton: {
     flex: 1,
@@ -727,4 +840,26 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 8,
   },
+});
+
+// 保留浅色皮肤，调整此开关即可恢复。
+const darkStyles = StyleSheet.create({
+  ...lightStyles,
+  card: { ...lightStyles.card, backgroundColor: "rgba(37,37,37,0.5)", borderRadius: 32 },
+  nickname: { ...lightStyles.nickname, color: "#FFFFFF" },
+  idText: { ...lightStyles.idText, color: "rgba(255,255,255,0.54)" },
+  signature: { ...lightStyles.signature, color: "rgba(255,255,255,0.6)" },
+  metaDivider: { ...lightStyles.metaDivider, backgroundColor: "rgba(255,255,255,0.15)" },
+  miniButton: { ...lightStyles.miniButton, width: 40, height: 40, borderRadius: 20, paddingHorizontal: 0, backgroundColor: "#333333", borderColor: "#333333" },
+  miniButtonText: { ...lightStyles.miniButtonText, color: "#FFFFFF" },
+  clubName: { ...lightStyles.clubName, color: "#FFFFFF" },
+  clubStats: { ...lightStyles.clubStats, color: "rgba(255,255,255,0.54)" },
+  clubStatValue: { color: "#FFFFFF" },
+  serviceCard: { ...lightStyles.serviceCard, backgroundColor: "rgba(255,255,255,0.05)", borderRadius: 16 },
+  serviceGameName: { ...lightStyles.serviceGameName, color: "#FFFFFF" },
+  serviceLabel: { ...lightStyles.serviceLabel, color: "rgba(255,255,255,0.54)" },
+  homeButton: { ...lightStyles.homeButton, backgroundColor: "rgba(255,255,255,0.1)", borderColor: "rgba(255,255,255,0.1)" },
+  homeButtonText: { ...lightStyles.homeButtonText, color: "#FFFFFF" },
+  adminRow: { ...lightStyles.adminRow, backgroundColor: "rgba(37,37,37,0.5)" },
+  adminDivider: { ...lightStyles.adminDivider, backgroundColor: "rgba(255,255,255,0.15)" },
 });

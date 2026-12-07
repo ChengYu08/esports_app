@@ -10,6 +10,7 @@ export type SearchUser = {
   userId: number;
   clubName?: string;
   nickname: string;
+  prettyNo?: string | number | null;
   headImage?: string;
   signature?: string;
   sex?: number;
@@ -54,6 +55,7 @@ export async function searchUsers(keyword: string, page = 1, pageSize = 20, sign
       userId: Number(user.userId ?? user.profileId),
       clubName: user.clubName,
       nickname: user.nickname || "未命名用户",
+      prettyNo: user.prettyNo,
       headImage: user.headImage,
       signature: user.signature,
       sex: user.sex,

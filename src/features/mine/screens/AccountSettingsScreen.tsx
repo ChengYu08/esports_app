@@ -1,4 +1,4 @@
-import { CachedImage } from "@/shared/ui/CachedImage";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { useAuthStore } from "@esports/auth";
 import {
   ChevronRight16Regular,
@@ -250,10 +250,7 @@ export default function AccountSettingsScreen() {
               label={avatarUploading ? "头像上传中" : "头像"}
               onPress={() => void changeAvatar()}
             >
-              <CachedImage
-                source={user?.headImage ? { uri: user.headImage } : avatar}
-                style={styles.avatar}
-              />
+              <UserAvatar userId={user?.id} source={user?.headImage ? { uri: user.headImage } : avatar} size={44} imageStyle={styles.avatar} />
             </SettingRow>
           </Section>
           <Section title="个人信息">

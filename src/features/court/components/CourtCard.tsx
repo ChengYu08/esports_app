@@ -161,7 +161,7 @@ function Party({
 }) {
   return (
     <View style={styles.party}>
-      <CourtAvatar uri={party?.avatar} />
+      <CourtAvatar userId={party?.userId} uri={party?.avatar} />
       <View style={styles.partyMeta}>
         <Text style={[styles.role, { color: COURT_COLORS[side] }]}>
           {side === "plaintiff" ? "原告" : "被告"}

@@ -5,6 +5,7 @@ import { logger } from "@/core/logging/logger";
 
 import { apiAxios } from "./axios-instance";
 import { getDeviceHeaders } from "./device-headers";
+import { selectAppPropMaterials } from "./app-prop-materials";
 
 /** 显式传入优先；未传时回落当前登录态 token（有则带上，无则匿名）。 */
 function resolveRequestToken(explicit?: string): string | undefined {
@@ -147,6 +148,7 @@ async function processResponse<T>(
     await triggerRealNameRequiredIfNeed(errorPayload);
   }
   if (status < 200 || status >= 300) throw requestError;
+  selectAppPropMaterials(payload);
   return payload as T;
 }
 
@@ -174,6 +176,10 @@ export async function apiClient<T>(path: string, options: RequestOptions = {}): 
       headers: {
         ...getDeviceHeaders(),
         ...(resolvedToken ? { token: resolvedToken } : {}),
+        // 服务端未下发缓存控制头，iOS 系统缓存（fsCachedData）会启发式缓存 GET
+        // 响应导致昵称等基础资料读到旧快照，这里统一禁用请求级缓存
+        'Cache-Control': 'no-cache',
+        Pragma: 'no-cache',
         ...(options.headers as Record<string, string> | undefined),
       },
       timeout: timeoutMs,

@@ -288,3 +288,9 @@ it("保留代客匹配发单返回的邀请 ID", async () => {
   const result = await publishQuickMatch({ clubId: 1, publishType: "RECEPTION", gameId: 2, gameModeId: 3, gameLevelId: 4, gameServiceId: 5, genderRequirement: 0, quantity: 1, needVoice: false }, "token");
   expect(result.inviteId).toBe("321");
 });
+
+
+it("派单详情保留会员订单标记", async () => {
+  vi.mocked(apiClient).mockResolvedValue({ code: "SUCCESS", data: { requestNo: "QM1", memberOrder: true } });
+  expect((await fetchQuickMatchDetail("QM1", "token")).memberOrder).toBe(true);
+});

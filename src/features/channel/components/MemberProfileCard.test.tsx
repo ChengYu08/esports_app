@@ -5,6 +5,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  windowWidth: 375,
   auth: { accessToken: "token", user: { id: "52" } },
   fetchWall: vi.fn(),
   fetchProfile: vi.fn(),
@@ -21,22 +22,38 @@ vi.mock("@/features/mine/room-companion-order-flow", () => ({ RoomCompanionOrder
 vi.mock("../api/channel.api", () => ({ channelRoomApi: {} }));
 vi.mock("@/shared/ui/app-toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/shared/ui/AppPrompt", () => ({ AppPrompt: "AppPrompt" }));
+vi.mock("@/features/home/api/home.api", () => ({ fetchClubDetail: async () => ({}) }));
+vi.mock("@/features/auth/UserNickname", () => ({ UserNickname: "Text" }));
+vi.mock("@/features/auth/SessionUserBadges", () => ({ SessionUserBadges: "Badges" }));
+vi.mock("@/shared/ui/SessionUserAvatar", () => ({ SessionUserAvatar: "Avatar" }));
+vi.mock("@/features/auth/use-card-theme", () => ({ useCardDarkTheme: () => true }));
+vi.mock("@/shared/ui/PropMaterialBackground", () => ({ PropMaterialBackground: "PropMaterialBackground" }));
+vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
+vi.mock("expo-blur", () => ({ BlurView: "Blur" }));
 vi.mock("expo-router", () => ({ router: { push: mocks.push } }));
 vi.mock("expo-image", () => ({ Image: "Image" }));
 vi.mock("react-native-svg", () => ({ default: "Svg", Circle: "Circle", Path: "Path" }));
-vi.mock("@fluentui/react-native-icons", () => ({ ChevronLeft16Regular: "LeftIcon", ChevronRight16Regular: "RightIcon", Gift24Regular: "GiftIcon" }));
+vi.mock("@fluentui/react-native-icons", () => ({
+  ChevronLeft16Regular: "LeftIcon", ChevronRight16Regular: "RightIcon", Gift24Regular: "GiftIcon",
+  Chat20Regular: "ChatIcon", Heart24Regular: "HeartIcon", Heart24Filled: "FilledHeartIcon",
+}));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 44, bottom: 34 }) }));
 vi.mock("react-native-root-siblings", () => ({ RootSiblingParent: "RootSiblingParent" }));
 vi.mock("react-native", () => ({
   ActivityIndicator: "ActivityIndicator", Modal: "Modal", Pressable: "Pressable", ScrollView: "ScrollView", Text: "Text", View: "View",
-  Platform: { OS: "ios" },
+  Platform: { OS: "ios", select: ({ ios }: { ios: unknown }) => ios },
+  useWindowDimensions: () => ({ width: mocks.windowWidth, height: 812 }),
+  BackHandler: { addEventListener: () => ({ remove: vi.fn() }) },
   StyleSheet: { create: <T,>(styles: T) => styles, absoluteFill: {}, hairlineWidth: 0.5 },
   Easing: { out: vi.fn(), cubic: vi.fn() },
-  Animated: { View: "AnimatedView", Value: class { interpolate() { return 0; } }, timing: () => ({ start: vi.fn() }) },
+  Animated: { View: "AnimatedView", Value: class { setValue() {} interpolate() { return 0; } }, timing: () => ({ start: vi.fn() }) },
 }));
 
 const requireAsset = createRequire(import.meta.url);
 requireAsset.extensions[".png"] = (module) => { module.exports = 1; };
+requireAsset.extensions[".ttf"] = (module) => { module.exports = 1; };
+vi.stubGlobal("requestAnimationFrame", (callback: () => void) => setTimeout(callback, 0));
+vi.stubGlobal("cancelAnimationFrame", (id: ReturnType<typeof setTimeout>) => clearTimeout(id));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const { MemberProfileCard } = await import("./MemberProfileCard");
 type CardProps = ComponentProps<typeof MemberProfileCard>;
@@ -60,6 +77,10 @@ function button(label: string) {
   return renderer!.root.findAllByType(PressableHost).find((node) => node.props.accessibilityLabel === label);
 }
 
+function cardStyles() {
+  return Object.assign({}, ...renderer!.root.findByType("AnimatedView" as ElementType).props.style.filter(Boolean));
+}
+
 async function render(props: Partial<CardProps> = {}) {
   await act(async () => {
     const tree = <QueryClientProvider client={client}><MemberProfileCard member={member} clubId="club-1" onClose={mocks.close} onSendGift={vi.fn()} {...props} /></QueryClientProvider>;
@@ -80,6 +101,7 @@ async function settle(check: () => void) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.windowWidth = 375;
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: 30_000 } } });
   mocks.auth.accessToken = "token";
   mocks.fetchWall.mockReset().mockResolvedValue(wall);
@@ -195,5 +217,60 @@ describe("大厅账号卡片礼物墙", () => {
     mocks.fetchWall.mockResolvedValue({ ...wall, gifts: wall.gifts.map((item) => ({ ...item, lit: true })) });
     await render();
     await settle(() => expect(textValues()).toContain("点亮 3/3"));
+  });
+});
+
+describe("频道大厅名片外框", () => {
+  it.each([
+    [true, true, 0],
+    [false, true, 8],
+    [true, false, 8],
+  ])("仅接待查看已装备名片的成员时贴合管理栏：接待=%s，名片=%s", async (receptionist, equipped, expectedMargin) => {
+    mocks.fetchProfile.mockResolvedValue({
+      userId: 71, nickname: "小菲", games: [],
+      appearance: equipped ? { card: { coverUrl: "https://example.com/card.png" } } : null,
+    });
+    await render({ permissions: { canManageRoom: true, canMoveMembers: true, canDispatchOrder: receptionist, canApproveMic: true } });
+    await settle(() => expect(button("踢出")).toBeTruthy());
+    await settle(() => {
+      const row = renderer!.root.findAllByType("View" as ElementType).find((view) =>
+        Array.isArray(view.props.style) && view.props.style.some((style: { marginTop?: number } | null) => style?.marginTop === 8),
+      );
+      expect(row).toBeTruthy();
+      expect(Object.assign({}, ...row!.props.style.filter(Boolean)).marginTop).toBe(expectedMargin);
+    });
+  });
+
+  it("没有装备名片时沿用原卡片的宽度、内边距和背景", async () => {
+    await render();
+    await settle(() => expect(textValues()).toContain("这是签名"));
+    expect(cardStyles()).toMatchObject({
+      width: "100%",
+      maxWidth: 430,
+      paddingTop: 24,
+      paddingBottom: 24,
+      backgroundColor: "rgba(37,37,37,0.5)",
+    });
+    expect(renderer!.root.findAllByType("PropMaterialBackground" as ElementType)).toHaveLength(0);
+  });
+
+  it.each([300, 375, 450])("装备名片时素材铺满 %ipt 屏宽，按比例保留留白", async (width) => {
+    mocks.windowWidth = width;
+    const scale = width / 375;
+    mocks.fetchProfile.mockResolvedValue({
+      userId: 71, nickname: "小菲", games: [],
+      appearance: { card: { animationUrl: "https://example.com/member.svga", animationType: "SVGA" } },
+    });
+    await render();
+    await settle(() => expect(cardStyles()).toMatchObject({
+      width,
+      maxWidth: "100%",
+      minHeight: 446 * scale,
+      paddingHorizontal: 12 * scale,
+      paddingTop: 24 + 12 * scale,
+      paddingBottom: 24 + 12 * scale,
+    }));
+    expect(renderer!.root.findByType("PropMaterialBackground" as ElementType).props.fill).toBe(true);
+    expect(button("主页")).toBeTruthy();
   });
 });

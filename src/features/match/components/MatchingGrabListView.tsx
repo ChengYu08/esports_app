@@ -1,3 +1,4 @@
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
 import { Image } from "expo-image";
 import { useEffect } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -16,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { QuickMatchGrabItem } from "@/features/match/api/match.types";
 import { MatchLinearGradient } from "@/features/match/components/MatchLinearGradient";
 import { MatchingCountdownText } from "@/features/match/components/MatchingCountdownText";
+import { PriorityDispatchHint } from "@/features/match/components/PriorityDispatchHint";
 import { useMatchCandidateProfile } from "@/features/match/hooks/use-match-candidate-profile";
 import { calculateAge } from "@/features/mine/profile-utils";
 
@@ -46,6 +48,7 @@ type MatchingGrabListViewProps = {
   submitting: boolean;
   /** 技能类型为一陪多单时展示选人提示文案 */
   multiCompanion?: boolean;
+  priorityDispatchEnabled?: boolean;
   onSelect: (grabId: string) => void;
   onConfirm: () => void;
 };
@@ -145,11 +148,7 @@ function AnimatedGrabCard({
         pressRetentionOffset={8}
         style={[styles.card, selected && styles.cardSelected]}
       >
-        <Image
-          source={item.headImage ? { uri: item.headImage } : defaultAvatar}
-          style={styles.avatar}
-          contentFit="cover"
-        />
+        <UserAvatar userId={item.companionUserId} frame={profile?.appearance?.avatarFrame} source={item.headImage ? { uri: item.headImage } : defaultAvatar} size={36} imageStyle={styles.avatar} />
         <View style={styles.meta}>
           <View style={styles.nameRow}>
             <Text style={styles.name} numberOfLines={1}>
@@ -180,6 +179,7 @@ export function MatchingGrabListView({
   selectedGrabIds,
   submitting,
   multiCompanion,
+  priorityDispatchEnabled,
   onSelect,
   onConfirm,
 }: MatchingGrabListViewProps) {
@@ -196,6 +196,7 @@ export function MatchingGrabListView({
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.textBlock}>
+          {priorityDispatchEnabled ? <PriorityDispatchHint /> : null}
           <Text style={styles.title}>选择你的陪玩大神</Text>
           <MatchingCountdownText
             countdownText={countdownText}

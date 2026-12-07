@@ -45,6 +45,8 @@ vi.mock("react-native-keyboard-controller", () => ({
   KeyboardController: { setInputMode: vi.fn(), setDefaultMode: vi.fn() },
 }));
 vi.mock("./GiftPanelBackdrop", () => ({ GiftPanelBackdrop: "GiftPanelBackdrop" }));
+// VAP 播放器依赖 expo 原生模块封装，node 测试环境用桩组件替代
+vi.mock("@/shared/ui/VapPropPlayer", () => ({ VapPropPlayer: "VapPropPlayer" }));
 vi.mock("../svga-gift-disk-cache", () => ({ openSvgaDiskCache: async () => undefined }));
 vi.mock("../svga-gift-cache", async (importOriginal) => ({
   ...await importOriginal<typeof import("../svga-gift-cache")>(), preloadSvgaGift,

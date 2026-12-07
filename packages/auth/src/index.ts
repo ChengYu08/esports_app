@@ -7,7 +7,7 @@ export type {
 } from "./LoginScreen";
 export type { ForgotPasswordScreenProps } from "./ForgotPasswordScreen";
 export { useAuthStore } from "./auth-store";
-export type { AuthUser } from "./auth-store";
+export type { AuthUser, AvatarFrame } from "./auth-store";
 export { createAuthSsoAdapter } from "./sso-adapter";
 export type { ForgotPasswordPayload } from "./sso-adapter";
 export {

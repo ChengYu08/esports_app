@@ -21,7 +21,7 @@ describe("companion search metadata", () => {
         totalPages: 1,
         records: [{
           profileId: 16, userId: 50100028, clubId: 1000003,
-          nickname: "成都吴彦祖", birth: "2002-10-28", sex: 1,
+          nickname: "成都吴彦祖", prettyNo: 88, birth: "2002-10-28", sex: 1,
           onlineStatus: 1, gameStatus: 1,
         }],
       },
@@ -32,7 +32,7 @@ describe("companion search metadata", () => {
     const { items } = await searchUsers("成都");
 
     expect(items[0]).toMatchObject({
-      userId: 50100028, birth: "2002-10-28", sex: 1, onlineStatus: 1, gameStatus: 1,
+      userId: 50100028, prettyNo: 88, birth: "2002-10-28", sex: 1, onlineStatus: 1, gameStatus: 1,
     });
     expect(calculateAge(items[0].birth!)).toBe("23");
     expect(getSearchUserStatus(items[0].onlineStatus, items[0].gameStatus)).toBe("playing");

@@ -2,7 +2,7 @@
   "expo": {
     "name": "盼之电竞",
     "slug": "esportsapp",
-    "version": "1.0.6",
+    "version": "1.0.7",
     "orientation": "portrait",
     "scheme": "esportsapp",
     "userInterfaceStyle": "light",
@@ -69,6 +69,7 @@
       "./plugins/withUmengAndroid",
       "./plugins/withRongCloudAndroidPushClick",
       "./plugins/withRongCloudIosPush",
+      "./plugins/withSvgaFabricRegister",
       [
         "expo-media-library",
         {

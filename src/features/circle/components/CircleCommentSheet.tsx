@@ -1,3 +1,6 @@
+import { UserNickname } from "@/features/auth/UserNickname";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import {
   ChevronDown16Regular,
   Dismiss24Regular,
@@ -457,10 +460,10 @@ export function CircleCommentSheet({
     >
       <View style={styles.header}>
         <View style={styles.headerRow}>
-          <Image source={post.avatar} style={styles.headerAvatar} contentFit="cover" />
-          <Text style={styles.headerNickname} numberOfLines={1}>
+          <UserAvatar userId={post.authorId} frame={post.appearance?.avatarFrame} source={post.avatar} size={20} imageStyle={styles.headerAvatar} />
+          <UserNickname userId={post.authorId} style={styles.headerNickname} numberOfLines={1}>
             {nickname}
-          </Text>
+          </UserNickname>
           {!isOwnPost ? (
             <Pressable
               accessibilityRole="button"
@@ -876,14 +879,14 @@ function MentionUserList({
             >
               <View style={styles.mentionAvatar}>
                 {user.avatar ? (
-                  <Image source={{ uri: user.avatar }} style={styles.mentionAvatarImage} contentFit="cover" />
+                  <UserAvatar userId={user.id} source={{ uri: user.avatar }} size={32} frameScale={1} imageStyle={styles.mentionAvatarImage} />
                 ) : (
                   <Text style={styles.mentionAvatarFallback}>{user.nickname.slice(0, 1)}</Text>
                 )}
               </View>
-              <Text numberOfLines={1} style={styles.mentionNickname}>
+              <UserNickname userId={user.id} numberOfLines={1} style={styles.mentionNickname}>
                 {user.nickname}
-              </Text>
+              </UserNickname>
             </Pressable>
           ))}
         </ScrollView>
@@ -955,13 +958,11 @@ function CommentRow({
             onOpenProfile(comment);
           }}
         >
-          <Image source={comment.avatar} style={styles.commentAvatar} contentFit="cover" />
+          <UserAvatar userId={comment.userId} frame={comment.appearance?.avatarFrame} source={comment.avatar} size={32} imageStyle={styles.commentAvatar} />
         </Pressable>
         <View style={styles.commentBody}>
           <View style={styles.commentNameRow}>
-            <Text style={styles.commentNickname} numberOfLines={1}>
-              {comment.nickname}
-            </Text>
+            <UserNickname userId={comment.userId} style={styles.commentNickname} numberOfLines={1}>{comment.nickname}</UserNickname>
             {comment.isAuthor || (Boolean(postAuthorId) && comment.userId === postAuthorId) ? (
               <View style={styles.authorTag}>
                 <Text style={styles.authorTagText}>作者</Text>
@@ -969,6 +970,7 @@ function CommentRow({
             ) : null}
             <CommentMoreButton comment={comment} onOpenReport={onOpenReport} />
           </View>
+          <SessionUserBadges userId={comment.userId} badges={comment.appearance?.badges} />
           <Text style={styles.commentContent}>
             {comment.deleted ? "该评论已删除" : (
               <CircleContentText
@@ -1094,13 +1096,11 @@ function ReplyRow({
           onOpenProfile(reply);
         }}
       >
-        <Image source={reply.avatar} style={styles.replyAvatar} contentFit="cover" />
+        <UserAvatar userId={reply.userId} frame={reply.appearance?.avatarFrame} source={reply.avatar} size={24} imageStyle={styles.replyAvatar} />
       </Pressable>
       <View style={styles.commentBody}>
         <View style={styles.commentNameRow}>
-          <Text style={styles.commentNickname} numberOfLines={1}>
-            {reply.nickname}
-          </Text>
+          <UserNickname userId={reply.userId} style={styles.commentNickname} numberOfLines={1}>{reply.nickname}</UserNickname>
           {reply.isAuthor || (Boolean(postAuthorId) && reply.userId === postAuthorId) ? (
             <View style={styles.authorTag}>
               <Text style={styles.authorTagText}>作者</Text>
@@ -1108,10 +1108,11 @@ function ReplyRow({
           ) : null}
           <CommentMoreButton comment={reply} onOpenReport={onOpenReport} />
         </View>
+        <SessionUserBadges userId={reply.userId} badges={reply.appearance?.badges} />
         <Text style={styles.commentContent}>
           {reply.replyNickname ? (
             <Text style={styles.replyPrefix}>
-              回复 {reply.replyNickname}：
+              回复 <UserNickname userId={reply.replyUserId}>{reply.replyNickname}</UserNickname>：
             </Text>
           ) : null}
           <CircleContentText

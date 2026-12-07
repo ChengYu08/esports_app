@@ -36,7 +36,7 @@ export function CourtJudgmentResult({ item }: CourtJudgmentResultProps) {
         <View style={styles.resultRow}>
           <Text style={styles.resultText}>本次裁决结果为{winnerRole}</Text>
           <View style={styles.winner}>
-            <CourtAvatar uri={winner?.avatar} size={18} />
+            <CourtAvatar userId={winner?.userId} uri={winner?.avatar} size={18} />
             <Text numberOfLines={1} style={styles.winnerName}>
               {winner?.nickname?.trim() || "未知用户"}
             </Text>

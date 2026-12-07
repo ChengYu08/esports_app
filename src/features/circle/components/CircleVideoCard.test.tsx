@@ -58,6 +58,7 @@ vi.mock("@esports/auth", () => ({
 }));
 vi.mock("@fluentui/react-native-icons", () => ({ Add16Filled: () => null }));
 vi.mock("expo-image", () => ({ Image: "Image" }));
+vi.mock("rn-newarch-svga-player", () => ({ RNSvgaPlayer: "Svga" }));
 vi.mock("expo-linear-gradient", () => ({ LinearGradient: "LinearGradient" }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
 vi.mock("@/features/circle/circle-player-pool", () => ({

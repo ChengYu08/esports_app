@@ -1,3 +1,4 @@
+import type { AvatarFrame } from "@/types/avatar";
 import { Dismiss24Regular } from "@fluentui/react-native-icons";
 import { useAuthStore } from "@esports/auth";
 import { useQuery } from "@tanstack/react-query";
@@ -9,7 +10,7 @@ import { channelRoomApi, type ChannelMicState } from "../api/channel.api";
 import { ChannelQueueRow } from "./ChannelQueueRow";
 import { ChannelSheet } from "./ChannelSheet";
 
-type LobbyMember = { userId: string; nickname?: string; headImage?: string; roleName?: string; roleCode?: string; roleWeight: number };
+type LobbyMember = { userId: string; nickname?: string; headImage?: string; avatarFrame?: AvatarFrame | null; roleName?: string; roleCode?: string; roleWeight: number };
 
 type ChannelQueueSheetProps = {
   visible: boolean;
@@ -97,6 +98,7 @@ export function ChannelQueueSheet({ visible, mic, members, selfUserId, refreshMi
                   userId={String(item.userId)}
                   nickname={member?.nickname || `用户${item.userId}`}
                   avatar={member?.headImage}
+                  avatarFrame={member?.avatarFrame}
                   sex={sexes.get(String(item.userId))}
                   birth={births.get(String(item.userId))}
                   roleName={member?.roleName}

@@ -1,7 +1,10 @@
+import { UserNickname } from "@/features/auth/UserNickname";
+import { isSystemConversationId } from "../system-conversations";
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { CachedImage } from "@/shared/ui/CachedImage";
+import { SessionUserAvatar as UserAvatar } from "@/shared/ui/SessionUserAvatar";
+import { SessionUserBadges } from "@/features/auth/SessionUserBadges";
 import type { MessageListItemModel } from "../message.types";
 import { formatUnreadCount } from "../message-unread";
 
@@ -32,7 +35,7 @@ export const MessageListItem = memo(function MessageListItem({
       ]}
     >
       <View style={styles.avatarWrap}>
-        <CachedImage source={item.avatar} style={styles.avatar} contentFit="cover" />
+        <UserAvatar userId={item.id} frame={item.appearance?.avatarFrame} source={item.avatar} size={40} imageStyle={styles.avatar} />
         {item.isOnline ? (
           <View style={styles.onlineDot}>
             <View style={styles.onlineDotCore} />
@@ -42,14 +45,13 @@ export const MessageListItem = memo(function MessageListItem({
       <View style={styles.content}>
         <View style={styles.heading}>
           <View style={styles.titleRow}>
-            <Text numberOfLines={1} style={styles.title}>
-              {item.title}
-            </Text>
+            <UserNickname userId={item.kind === "conversation" && !item.note && !isSystemConversationId(item.id) ? item.id : undefined} numberOfLines={1} style={styles.title}>{item.title}</UserNickname>
             {item.isCustomerService ? (
               <View style={styles.csTag}>
                 <Text style={styles.csTagText}>官方客服</Text>
               </View>
             ) : null}
+            {item.kind === "conversation" ? <SessionUserBadges userId={item.id} badges={item.appearance?.badges} height={10} /> : null}
           </View>
           <Text style={styles.time}>{item.time}</Text>
         </View>

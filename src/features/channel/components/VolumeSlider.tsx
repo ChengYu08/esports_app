@@ -136,7 +136,7 @@ const styles = StyleSheet.create({
   track: {
     height: TRACK_HEIGHT,
     borderRadius: TRACK_RADIUS,
-    backgroundColor: "#E9E9EB",
+    backgroundColor: "#4D4D4D",
     justifyContent: "center",
     overflow: "hidden",
   },

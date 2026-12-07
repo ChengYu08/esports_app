@@ -9,6 +9,8 @@ export type RankingFilters = {
 
 export type RankingItem = {
   rankNo: number;
+  wealthInvisible?: boolean;
+  nicknameEffectCode?: string | null;
   userId: string;
   nickname: string;
   avatar?: string;
