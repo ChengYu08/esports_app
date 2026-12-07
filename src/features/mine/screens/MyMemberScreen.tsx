@@ -71,6 +71,7 @@ type MemberHeroProps = {
   scale: number;
   /** 随状态栏高度的平移量 */
   shift: number;
+  heightAdjustment: number;
   label: string;
   copy: HeroCopy;
   /** 是否有标题艺术字切图（未收录等级回退为文字） */
@@ -87,11 +88,13 @@ function HeroArrow({
   direction,
   color,
   scale,
+  top = 144,
   onPress,
 }: {
   direction: "prev" | "next";
   color: string;
   scale: number;
+  top?: number;
   onPress: () => void;
 }) {
   // 设计坐标：图标 20x20，距屏幕左右各 8；四周各外扩 12，热区恰好 44pt
@@ -106,7 +109,7 @@ function HeroArrow({
       style={{
         position: "absolute",
         left: iconLeft - HIT_SLOP,
-        top: 144 * scale - HIT_SLOP,
+        top: top * scale - HIT_SLOP,
         width: ICON * scale + HIT_SLOP * 2,
         height: ICON * scale + HIT_SLOP * 2,
         alignItems: "center",
@@ -130,6 +133,7 @@ function MemberHero({
   theme,
   scale,
   shift,
+  heightAdjustment,
   label,
   copy,
   hasTitleArt,
@@ -220,9 +224,9 @@ function MemberHero({
                 `已达到${copy.targetName}`
               ) : (
                 <>
-                  {"还差 "}
+                  {theme.key === "silver" ? "还差" : "还差 "}
                   <Text style={getDDinProStyle(400)}>{copy.remaining}</Text>
-                  {copy.locked ? " 元可解锁该等级" : ` 元进阶到${copy.targetName}`}
+                  {theme.key === "silver" ? `元进阶到${copy.targetName}` : copy.locked ? " 元可解锁该等级" : ` 元进阶到${copy.targetName}`}
                 </>
               )}
             </Text>
@@ -252,7 +256,7 @@ function MemberHero({
   };
 
   return (
-    <View style={{ height: HERO_HEIGHT * scale, marginTop: shift }}>
+    <View style={{ height: HERO_HEIGHT * scale + heightAdjustment, marginTop: shift }}>
       <Image
         source={theme.glowImage}
         cachePolicy="none"
@@ -286,7 +290,7 @@ function MemberHero({
         <HeroArrow direction="prev" color={theme.arrowColor} scale={scale} onPress={onPrev} />
       ) : null}
       {showNext ? (
-        <HeroArrow direction="next" color={theme.arrowColor} scale={scale} onPress={onNext} />
+        <HeroArrow direction="next" color={theme.arrowColor} scale={scale} top={theme.key === "silver" ? 149 : undefined} onPress={onNext} />
       ) : null}
     </View>
   );
@@ -316,9 +320,16 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
 
   const scale = canvasWidth / DESIGN_WIDTH;
   // 状态栏比设计稿（44）高/低时，头部整体随导航栏下沿平移，保持与导航的相对位置
-  const heroShift = insets.top - DESIGN_STATUS_BAR_HEIGHT + Math.max(0, 88 - 78 * scale) + 4 * scale;
+  const isSilver = theme.key === "silver";
+  const standardHeroShift = insets.top - DESIGN_STATUS_BAR_HEIGHT + Math.max(0, 88 - 78 * scale) + 4 * scale;
+  const heroShift = isSilver
+    ? insets.top + 44 - 88 * scale
+    : standardHeroShift;
+  const headerActionLabel = isSilver ? "权益使用" : "等级规则";
+  const openGradeRules = () => openInAppWebView(APP_LINKS.memberGradeRules, "等级规则");
+  const openSettings = () => setSettingsVisible(true);
 
-  const selectedVisibleIndex = page.selectedIndex - 1;
+  const selectedVisibleIndex = page.selectedIndex;
   const selectedIsCurrent = !page.selectedIsLocked && page.selectedIndex === page.currentIndex;
 
   const goOffset = (offset: number) => {
@@ -430,13 +441,13 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
             litCount={benefits.gradeBenefits.length}
             theme={theme}
             showHeader
-            onPressSettings={() => setSettingsVisible(true)}
+            onPressSettings={openSettings}
             onPressItem={(benefit) => openBenefit([...benefits.gradeBenefits, ...benefits.otherBenefits], benefit)}
           />
         </View>
         {page.nextGrade ? (
           <MemberBenefitPreview
-            title={`${page.nextGrade.gradeName}可解锁`}
+            title={isSilver ? "黄金会员可以解锁" : `${page.nextGrade.gradeName}可解锁`}
             items={page.previewItems}
             theme={theme}
           />
@@ -480,6 +491,7 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
                   theme={theme}
                   scale={scale}
                   shift={heroShift}
+                  heightAdjustment={standardHeroShift - heroShift}
                   label={heroLabel}
                   copy={heroCopy}
                   hasTitleArt={resolved !== null}
@@ -494,7 +506,7 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
               <MemberGradeNav
                 visibleGrades={page.visibleGrades}
                 selectedIndex={selectedVisibleIndex}
-                currentIndex={page.currentIndex - 1}
+                currentIndex={page.currentIndex}
                 theme={theme}
                 width={canvasWidth}
                 onSelect={onSelectGrade}
@@ -528,9 +540,9 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
           titleStyle={{ color: navTitleColor }}
           style={{ paddingTop: insets.top, height: 44 + insets.top }}
           right={
-            <Pressable accessibilityRole="button" accessibilityLabel="等级规则" onPress={() => openInAppWebView(APP_LINKS.memberGradeRules, "等级规则")} style={styles.ruleWrap}>
+            <Pressable accessibilityRole="button" accessibilityLabel={headerActionLabel} onPress={isSilver ? openSettings : openGradeRules} style={[styles.ruleWrap, isSilver && styles.silverRuleWrap]}>
               <Text style={[styles.ruleText, { color: themeReady ? theme.navRuleColor : "#999999" }]}>
-                等级规则
+                {headerActionLabel}
               </Text>
             </Pressable>
           }
@@ -561,7 +573,7 @@ export default function MyMemberScreen() {
         <PagerView
           ref={pagerRef}
           style={styles.screen}
-          initialPage={Math.max(0, page.selectedIndex - 1)}
+          initialPage={Math.max(0, page.selectedIndex)}
           onPageSelected={(event) => {
             const grade = page.visibleGrades[event.nativeEvent.position];
             if (grade) {
@@ -618,5 +630,6 @@ const styles = StyleSheet.create({
   },
   feedbackButtonText: { color: "#666666", fontSize: 12, lineHeight: 18 },
   ruleWrap: { paddingRight: 16 },
+  silverRuleWrap: { paddingRight: 26 },
   ruleText: { fontSize: 12, lineHeight: 18, fontWeight: "500" },
 });

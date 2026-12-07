@@ -20,13 +20,11 @@ export type MemberPageStatus = "loading" | "error" | "relogin" | "ready";
 
 const STALE_TIME = MEMBER_CACHE_STALE_TIME;
 
-/** 默认选中等级：当前为首级白银时选中下一级，否则选中当前等级；等级标识非法时返回空串 */
+/** 默认选中当前等级；等级标识非法时返回空串。 */
 function defaultSelectedId(info: MemberInfo): string {
   try {
     const currentId = memberId(info.currentGrade.id);
-    const firstId = memberId(info.grades[0]?.id ?? 0);
-    const fallbackId = info.grades[1] ? memberId(info.grades[1].id) : currentId;
-    return currentId === firstId ? fallbackId : currentId;
+    return currentId;
   } catch {
     return "";
   }
@@ -35,7 +33,7 @@ function defaultSelectedId(info: MemberInfo): string {
 /**
  * 「我的会员」页面数据源，状态机与 PC 端 useMemberPage 一致：
  * - getMemberInfo 后默认选中当前等级（当前为目录首级白银时默认选中下一级）；
- * - visibleGrades = grades.slice(1)：白银仅作等级计算基准，页面不展示；
+ * - visibleGrades 包含白银及全部会员等级；
  * - 选中 ≤ 当前：拉该等级 benefits，进度按 targetGrade（选中=当前时为下一级）请求；
  * - 选中 > 当前（锁定）：展示所选等级全部权益，并列出更高等级新增权益；
  * - MEMBER_NOT_INITIALIZED → needsRelogin，引导重新登录建档。
@@ -79,7 +77,7 @@ export function useMemberPage(gradeId?: string): {
   });
   const info = infoQuery.data ?? null;
 
-  // 默认选中等级（同 PC 端 loadInfo 的选中初始化）：当前为首级白银时选中下一级，否则选中当前等级
+  // 默认选中等级（同 PC 端 loadInfo 的选中初始化）：默认选中当前等级
   const currentGradeKey = info ? String(info.currentGrade.id) : "";
   const [selection, setSelection] = useState({ currentKey: "", selectedId: "" });
   // 选中等级随「当前等级」重置：把当前等级键与选中 id 放在同一份 state，
@@ -90,8 +88,8 @@ export function useMemberPage(gradeId?: string): {
   const selectedId = gradeId ?? selection.selectedId;
 
   const grades = useMemo(() => info?.grades ?? [], [info]);
-  // 白银不展示：可见等级 = 目录去掉首级（同 PC 端 visibleGrades）
-  const visibleGrades = useMemo(() => grades.slice(1), [grades]);
+  // 白银和其他等级均可浏览。
+  const visibleGrades = useMemo(() => grades, [grades]);
 
   const currentIndex = useMemo(() => {
     if (!info) {
@@ -158,7 +156,7 @@ export function useMemberPage(gradeId?: string): {
     if (gradeId || !hasAuth || selectedIndex < 0 || currentIndex < 0) {
       return;
     }
-    for (let index = Math.max(1, selectedIndex - 2); index <= Math.min(grades.length - 1, selectedIndex + 2); index += 1) {
+    for (let index = Math.max(0, selectedIndex - 2); index <= Math.min(grades.length - 1, selectedIndex + 2); index += 1) {
       if (index === selectedIndex) {
         continue;
       }

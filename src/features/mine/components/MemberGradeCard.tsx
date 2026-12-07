@@ -29,7 +29,7 @@ const decoBlack = require("../../../../assets/svgs/member-deco-black.svg");
 type GradientPoint = { x: number; y: number };
 
 type MemberCardTheme = {
-  key: "gold" | "platinum" | "blue" | "purple" | "black";
+  key: "silver" | "gold" | "platinum" | "blue" | "purple" | "black";
   gradeName: string;
   gradeCode: string;
   bgColors: [string, string];
@@ -65,8 +65,9 @@ const DIAGONAL_98: { bgStart: GradientPoint; bgEnd: GradientPoint } = {
 };
 
 // 优先按稳定的 gradeCode 选择主题，缺少可识别编码时回退等级名称。
-// 白银用户使用黄金卡片作为入口；未知等级暂不展示。
+// 未知等级暂不展示。
 const THEMES: MemberCardTheme[] = [
+  { key: "silver", gradeName: "白银会员", gradeCode: "L1", bgColors: ["#EBF6FF", "#CEE2F2"], ...DIAGONAL_98, medal: require("../../../../assets/mine/member/medal-silver.png"), deco: require("../../../../assets/mine/member/card-deco-silver.svg"), medalLayout: { left: 16, top: 4, width: 90, height: 90 }, title: require("../../../../assets/mine/member/card-title-silver.png"), subTop: 64, subGap: 4, textColor: "#616A80", textColorDim: "rgba(97, 106, 128, 0.6)", progress: { track: "rgba(255, 255, 255, 0.6)", fill: ["#7AA2CB", "#4A7199"], height: 4, width: 197 } },
   {
     key: "gold",
     gradeName: "黄金会员",
@@ -199,7 +200,7 @@ export function MemberGradeCard() {
   }
   const isBaseGrade = String(info.currentGrade.id) === String(info.grades[0]?.id);
   const goldGrade = info.grades.find((grade) => grade.gradeCode === "L2" || grade.gradeName === "黄金会员");
-  const theme = isBaseGrade ? THEMES[0] : resolveTheme(info.currentGrade);
+  const theme = resolveTheme(info.currentGrade);
   // 服务端新增等级且设计未出图时暂不展示，待补充切图
   if (!theme) {
     return null;
@@ -207,7 +208,6 @@ export function MemberGradeCard() {
 
   const total = Number(isBaseGrade ? progress?.totalWealth ?? info.totalWealth ?? "0" : progress?.totalWealth ?? "0");
   const required = Number(isBaseGrade ? progress?.requiredWealth ?? goldGrade?.minWealth ?? "0" : progress?.requiredWealth ?? "0");
-  const remaining = Math.max(0, Number(progress?.remainingWealth ?? required - total));
   const fillRatio =
     required > 0 ? Math.min(Math.max(total / required, 0), 1) : 0;
 
@@ -262,12 +262,7 @@ export function MemberGradeCard() {
         {/* 标题 + 已解锁权益行 */}
         <View style={[styles.textBlock, { left: TEXT_LEFT, top: TEXT_TOP }]}>
           <Image key={`${theme.key}-title`} source={theme.title} cachePolicy="none" contentFit="fill" style={styles.title} />
-          {isBaseGrade ? (
-            <View style={styles.unlockRow}>
-              <Text style={[styles.unlockText, { color: theme.textColor }]}>{`还差 ${formatWealth(String(remaining))} 元可解锁该等级`}</Text>
-              <ChevronRight16Regular color={theme.textColor} width={16} height={16} />
-            </View>
-          ) : theme.key === "black" ? (
+          {theme.key === "black" ? (
             <View style={styles.unlockRow}>
               <Image source={unlockedAllImage} contentFit="fill" style={styles.unlockedAll} />
               <ChevronRight16Regular color="#F8DFBA" width={16} height={16} />
@@ -276,11 +271,8 @@ export function MemberGradeCard() {
             <View style={styles.unlockRow}>
               <View style={styles.unlockTexts}>
                 <Text style={[styles.unlockText, { color: theme.textColor }]}>已解锁</Text>
-                <Text style={[styles.unlockNumber, { color: theme.textColor }]}>
-                  {isBaseGrade ? 0 : unlockedCount}
-                </Text>
-                <Text style={[styles.unlockNumber, { color: theme.textColorDim }]}>
-                  /{totalCount}
+                <Text style={[styles.unlockNumber, getDDinProStyle(500), { color: theme.textColor }]}>
+                  {isBaseGrade ? 0 : unlockedCount}<Text style={{ color: theme.key === "silver" ? theme.textColor : theme.textColorDim }}>/{totalCount}</Text>
                 </Text>
                 <Text style={[styles.unlockText, { color: theme.textColor }]}>项专属权益</Text>
               </View>
@@ -377,7 +369,7 @@ const styles = StyleSheet.create({
   unlockedAll: { width: 106.33, height: 11.33 },
   subBlock: { position: "absolute" },
   barTrack: { overflow: "hidden" },
-  progressLabel: { fontSize: 10, lineHeight: 14, includeFontPadding: false },
+  progressLabel: { fontSize: 11, lineHeight: 14, includeFontPadding: false },
   maxGradeText: { fontSize: 10, lineHeight: 14, includeFontPadding: false },
   maxGradeNumber: { fontSize: 10, lineHeight: 14, includeFontPadding: false },
 });

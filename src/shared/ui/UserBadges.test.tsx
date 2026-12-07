@@ -35,6 +35,20 @@ it("按接口顺序展示最多四枚，并按原图比例调整宽度", async (
   expect(images[0].props.style).toEqual({ width: 37, height: 14 });
 });
 
+it("同一张静态徽章重复报告图片尺寸时保持首次测得的宽度", async () => {
+  await act(async () => {
+    renderer = create(<UserBadges badges={[{ coverUrl: "cover" }]} />);
+  });
+  const badge = renderer!.root.find((node) => String(node.type) === "Image");
+  const load = badge.props.onLoad;
+  await act(async () => {
+    load({ source: { width: 74, height: 28 } });
+    load({ source: { width: 35, height: 14 } });
+  });
+  expect(badge.props.style).toEqual({ width: 37, height: 14 });
+  expect(badge.props.onLoad).toBeUndefined();
+});
+
 it("动态徽章固定高度并根据封面比例确定宽度", async () => {
   await act(async () => { renderer = create(<UserBadges badges={[{ propId: "1", coverUrl: "cover", animationUrl: "badge.svga", animationType: "SVGA" }]} height={14} />); });
   const cover = renderer!.root.find((node) => String(node.type) === "Image");
@@ -47,7 +61,6 @@ it("动态徽章固定高度并根据封面比例确定宽度", async () => {
 it("背包预览保持方形并在素材失败时展示兜底", async () => {
   await act(async () => { renderer = create(<UserBadges badges={[{ coverUrl: "cover", animationUrl: "badge.svga", animationType: "SVGA" }]} height={72} square fallback={<View testID="fallback" />} />); });
   const cover = renderer!.root.find((node) => String(node.type) === "Image");
-  await act(async () => { cover.props.onLoad({ source: { width: 120, height: 60 } }); });
   const player = renderer!.root.find((node) => String(node.type) === "Svga");
   expect(player.parent?.props.style).toEqual({ width: 72, height: 72 });
   await act(async () => { player.props.onError(); cover.props.onError(); });

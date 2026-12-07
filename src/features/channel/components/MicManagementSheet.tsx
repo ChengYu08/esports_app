@@ -250,6 +250,7 @@ export function MicManagementSheet({ visible, mic, members, canApprove, operate,
               const approveDisabled = processing || !canReview || !hasAvailableChannelSeat(mic, item.requestedSeatNo);
               return (
                 <ChannelQueueRow
+                  badgesBelowName
                   userId={String(item.userId)}
                   rank={index + 1}
                   nickname={member?.nickname || `用户${item.userId}`}

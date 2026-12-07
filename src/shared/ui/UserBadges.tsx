@@ -1,5 +1,5 @@
 import { Image, type ImageLoadEventData } from "expo-image";
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useMemo, useState, type ReactNode } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 
 import type { UserBadge } from "@/types/user-badge";
@@ -23,9 +23,10 @@ function BadgeImage({ badge, height, square, animated, fallback }: { badge: User
   const animationsEnabled = useContext(ListRowAnimationsEnabled);
   const { coverUrl: uri, svgaUrl, vapUrl } = resolvePropMaterial(badge);
   const coverSource = usePropResource(uri);
+  const imageSource = useMemo(() => coverSource ? { uri: coverSource } : undefined, [coverSource]);
   const animationUrl = vapUrl ?? svgaUrl;
   const animationSource = usePropResource(animationsEnabled && animated ? svgaUrl : undefined) ?? vapUrl;
-  const [ratio, setRatio] = useState(1);
+  const [ratio, setRatio] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const [failedAnimation, setFailedAnimation] = useState<string | null>(null);
   const [loadedAnimation, setLoadedAnimation] = useState<string | null>(null);
@@ -33,7 +34,8 @@ function BadgeImage({ badge, height, square, animated, fallback }: { badge: User
   function handleLoad(event: ImageLoadEventData) {
     const { width, height: sourceHeight } = event.source;
     if (Number.isFinite(width) && Number.isFinite(sourceHeight) && width > 0 && sourceHeight > 0) {
-      setRatio(width / sourceHeight);
+      // Android 可能在视图改宽后重新解码，同一张封面只采纳第一次有效尺寸。
+      setRatio((previous) => previous ?? width / sourceHeight);
     }
   }
 
@@ -44,20 +46,21 @@ function BadgeImage({ badge, height, square, animated, fallback }: { badge: User
   const showAnimation = animationsEnabled && hasAnimation;
   const playingAnimation = showAnimation && Boolean(animationSource) && loadedAnimation === animationSource;
   const failCover = () => { if (uri) { invalidatePropResource(uri).catch(() => {}); } setFailed(true); };
-  const width = square ? height : height * ratio;
+  const width = square ? height : height * (ratio ?? 1);
+  const onCoverLoad = square || ratio !== null ? undefined : handleLoad;
   if (!hasAnimation && (!uri || failed)) {
     return fallback ?? null;
   }
   if (!hasAnimation && uri) {
-    return coverSource ? <Image source={{ uri: coverSource }} cachePolicy="memory-disk" contentFit="contain" onLoad={handleLoad} onError={failCover} style={{ width, height }} /> : null;
+    return imageSource ? <Image source={imageSource} cachePolicy="memory-disk" contentFit="contain" onLoad={onCoverLoad} onError={failCover} style={{ width, height }} /> : null;
   }
   return (
     <View style={{ width, height }}>
-      {coverSource && !failed ? <Image
-        source={{ uri: coverSource }}
+      {imageSource && !failed ? <Image
+        source={imageSource}
         cachePolicy="memory-disk"
         contentFit="contain"
-        onLoad={handleLoad}
+        onLoad={onCoverLoad}
         onError={failCover}
         style={[StyleSheet.absoluteFill, playingAnimation && { opacity: 0 }]}
       /> : null}

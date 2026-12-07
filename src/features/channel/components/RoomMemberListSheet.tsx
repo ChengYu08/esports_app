@@ -88,7 +88,9 @@ export function RoomMemberListSheet({ visible, roomId, onlineCount, members, onM
                 }}
                 style={styles.row}
               >
-                <UserAvatar userId={item.userId} frame={item.avatarFrame} source={item.headImage ? { uri: item.headImage } : defaultAvatar} size={42} imageStyle={styles.avatar} />
+                <View style={styles.avatarSlot}>
+                  <UserAvatar userId={item.userId} frame={item.avatarFrame} source={item.headImage ? { uri: item.headImage } : defaultAvatar} size={42} style={styles.avatarPosition} imageStyle={styles.avatar} />
+                </View>
                 <View style={styles.info}>
                   <View style={styles.nameRow}>
                     <UserNickname userId={item.userId} numberOfLines={1} style={styles.nickname}>{item.nickname || `用户${item.userId}`}</UserNickname>
@@ -127,6 +129,8 @@ const styles = StyleSheet.create({
   list: { flexGrow: 0 },
   row: { flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 16, paddingVertical: 12 },
   avatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: "#F2F2F2" },
+  avatarSlot: { width: 42, height: 42, flexShrink: 0, flexGrow: 0, overflow: "visible" },
+  avatarPosition: { position: "absolute", left: 0, top: 0 },
   info: { flex: 1, minWidth: 0, gap: 2 },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   nickname: { color: "#0D0D0F", fontSize: 14, lineHeight: 22, fontWeight: "600", flexShrink: 1 },

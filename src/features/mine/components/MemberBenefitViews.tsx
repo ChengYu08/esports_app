@@ -23,6 +23,7 @@ import type { MemberPageTheme } from "./member-page-theme";
 const GRID_COLUMNS = 4;
 
 const ICON_HIGHLIGHTS = {
+  silver: "#7CB7F2",
   gold: "#F2C27C",
   platinum: "#7CB7F2",
   blue: "#7CA3F2",
@@ -116,7 +117,7 @@ function BenefitIconBox({
 }) {
   const conf = lit ? theme.iconLit : (theme.iconUnlit ?? theme.iconLit);
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const light = theme.key === "gold" || theme.key === "platinum";
+  const light = theme.key === "silver" || theme.key === "gold" || theme.key === "platinum";
   const blackLit = theme.key === "black" && lit;
   const highlight = blackLit ? "#FFF8E3" : "#FFFFFF";
   return (
@@ -165,6 +166,7 @@ export function MemberBenefitGrid({
   litCount,
   theme,
   showHeader,
+  settingsLabel = "权益设置",
   onPressItem,
   onPressSettings,
 }: {
@@ -172,6 +174,7 @@ export function MemberBenefitGrid({
   litCount: number;
   theme: MemberPageTheme;
   showHeader?: boolean;
+  settingsLabel?: string;
   onPressSettings?: () => void;
   onPressItem?: (benefit: MemberBenefitItem) => void;
 }) {
@@ -187,7 +190,7 @@ export function MemberBenefitGrid({
             {`等级权益 ${litCount}/${items.length}`}
           </Text>
           <Pressable accessibilityRole="button" onPress={onPressSettings} style={styles.sectionExtra}>
-            <Text style={[styles.settingsText, { color: theme.settingsColor }]}>权益设置</Text>
+            <Text style={[styles.settingsText, { color: theme.settingsColor }]}>{settingsLabel}</Text>
             <ChevronRight16Regular color={theme.settingsColor} width={16} height={16} />
           </Pressable>
         </View>
@@ -288,7 +291,6 @@ export function MemberBenefitPreview({
                 end={{ x: 0.5, y: 1 }}
                 style={StyleSheet.absoluteFill}
               />
-              <View style={[styles.cardHairline, { backgroundColor: theme.previewBorderTop }]} />
               {/* 设计稿预览卡内为裸图标 32x32（无圆角容器） */}
               <BenefitIcon benefit={benefit} lit theme={theme} size={32} />
               <View style={styles.previewCopy}>
@@ -337,13 +339,6 @@ const styles = StyleSheet.create({
   settingsText: { fontSize: 12, lineHeight: 18, fontWeight: "500" },
   gridCard: { borderRadius: 8, overflow: "hidden", rowGap: 8 },
   cardShadow: { borderRadius: 8 },
-  cardHairline: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: StyleSheet.hairlineWidth,
-  },
   gridRow: { flexDirection: "row", gap: 8 },
   gridItem: { flex: 1, alignItems: "center", paddingVertical: 8, paddingHorizontal: 4, gap: 8 },
   gridCopy: { alignSelf: "stretch", alignItems: "center" },

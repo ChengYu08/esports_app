@@ -1,4 +1,4 @@
-import { Dismiss24Regular, Phone24Regular, Scan24Regular } from "@fluentui/react-native-icons";
+import { Dismiss24Regular } from "@fluentui/react-native-icons";
 import { useEffect, useRef, useState } from "react";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -13,6 +13,8 @@ import type { MemberPrivilegeCode } from "../api/member.api";
 type ContactKind = "number" | "service";
 const contactArrow = require("../../../../assets/mine/member/contact-step-arrow.svg");
 const contactClose = require("../../../../assets/mine/member/contact-close.svg");
+const screenshotIcon = require("../../../../assets/mine/member/contact-screenshot.svg");
+const scanIcon = require("../../../../assets/mine/member/contact-scan.svg");
 
 const CONTACT_THEMES = {
   gold: { colors: ["#F2CE9A", "#FAF6ED"], panel: "#FFF7E7", text: "#401F17", hint: "#89746B", pattern: require("../../../../assets/mine/member/contact-pattern-gold.png"), logo: require("../../../../assets/mine/member/contact-logo-gold.png") },
@@ -28,7 +30,7 @@ export function MemberSettingsSheet({ visible, onClose, themeKey }: {
   themeKey: MemberPageTheme["key"];
 }) {
   const insets = useSafeAreaInsets();
-  const contactTheme = CONTACT_THEMES[themeKey];
+  const contactTheme = CONTACT_THEMES[themeKey === "silver" ? "platinum" : themeKey];
   const { query, services, mutation } = useMemberPrivileges(visible);
   const [contact, setContact] = useState<{ kind: ContactKind; qrUrl: string } | null>(null);
   const [qrFailed, setQrFailed] = useState(false);
@@ -134,9 +136,9 @@ export function MemberSettingsSheet({ visible, onClose, themeKey }: {
             </View>
           </View>
           <View style={styles.steps}>
-            <View style={styles.step}><Phone24Regular color={contactTheme.hint} width={24} height={24} /><Text style={[styles.stepText, { color: contactTheme.hint }]}>手机截屏{"\n"}保存到相册</Text></View>
+            <View style={styles.step}><Image source={screenshotIcon} contentFit="contain" tintColor={themeKey === "black" ? "#FAEFE4" : contactTheme.hint} style={styles.stepIcon} /><Text style={[styles.stepText, { color: contactTheme.hint }]}>手机截屏{"\n"}保存到相册</Text></View>
             <Image source={contactArrow} contentFit="contain" tintColor={contactTheme.hint} style={styles.stepArrow} />
-            <View style={styles.step}><Scan24Regular color={contactTheme.hint} width={24} height={24} /><Text style={[styles.stepText, { color: contactTheme.hint }]}>微信扫一扫{"\n"}添加客服</Text></View>
+            <View style={styles.step}><Image source={scanIcon} contentFit="contain" tintColor={themeKey === "black" ? "#FAEFE4" : contactTheme.hint} style={styles.stepIcon} /><Text style={[styles.stepText, { color: contactTheme.hint }]}>微信扫一扫{"\n"}添加客服</Text></View>
           </View>
         </LinearGradient>
         <Pressable onPress={() => setContact(null)} accessibilityRole="button" accessibilityLabel="关闭二维码" style={styles.closeCircle}><Image source={contactClose} style={styles.closeIcon} /></Pressable>
@@ -186,6 +188,7 @@ const styles = StyleSheet.create({
   qrLoading: { position: "absolute", color: "#979799", fontSize: 12 },
   steps: { position: "absolute", top: 375, left: 54, right: 54, flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" },
   step: { alignItems: "center", gap: 4 },
+  stepIcon: { width: 24, height: 24 },
   stepText: { fontSize: 9, lineHeight: 14, fontWeight: "600", textAlign: "center" },
   stepArrow: { width: 36, height: 5.7735, marginBottom: 10.1 },
   closeCircle: { marginTop: 16, width: 40, height: 40 },

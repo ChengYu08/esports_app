@@ -24,7 +24,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { RootSiblingParent } from "react-native-root-siblings";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Chat20Regular, Heart24Regular, Heart24Filled, ChevronLeft16Regular, ChevronRight16Regular } from "@fluentui/react-native-icons";
+import { Chat20Regular, Heart24Regular, Heart24Filled } from "@fluentui/react-native-icons";
 
 import { fetchClubDetail } from "@/features/home/api/home.api";
 import { getDDinProStyle } from "@/shared/theme/typography";
@@ -277,10 +277,8 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   }, [active, targetUserId, isSelf, token]);
 
   const [busy, setBusy] = useState(false);
-  // 服务卡横滑轨道宽度：用于计算两列卡宽（单卡时铺满单列）
+  // 服务卡横滑区域宽度，用于限制窄屏上的卡片尺寸。
   const [servicesTrackWidth, setServicesTrackWidth] = useState(0);
-  const [servicesOffset, setServicesOffset] = useState(0);
-  const servicesRef = useRef<ScrollView>(null);
 
   function toggleFollow() {
     if (followBusy || !token) {
@@ -494,7 +492,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                 <View style={styles.giftWallRow}>
                   <GiftWallEntry expanded userId={targetUserId} active={active} onPress={goGiftWall} dark={useDarkMemberCard} />
                 </View>
-                {/* 服务卡区：全部游戏的技能卡按价格升序，默认两列、可右滑查看更多；单卡时单列铺满；自己/语聊接待/外部陪玩视角不展示 */}
+                {/* 服务卡区：游戏技能卡按价格升序排列，横向滑动查看更多。 */}
                 {!selfView && !isReceptionist && !isExternalCompanion && serviceCards.length > 0 ? (
                   <View style={styles.servicesRow}>
                     <View style={styles.clubRow}>
@@ -503,14 +501,11 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                     </View>
                     <ScrollView
                       key={targetUserId}
-                      ref={servicesRef}
                       horizontal
                       style={styles.servicesViewport}
                       nestedScrollEnabled
                       showsHorizontalScrollIndicator={false}
                       onLayout={(event) => setServicesTrackWidth(event.nativeEvent.layout.width)}
-                      onScroll={(event) => setServicesOffset(event.nativeEvent.contentOffset.x)}
-                      scrollEventThrottle={32}
                       contentContainerStyle={styles.servicesTrack}
                     >
                       {serviceCards.map((card) => {
@@ -521,7 +516,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                             accessibilityRole="button"
                             accessibilityLabel={`下单${card.gameName}${label}`}
                             onPress={() => goOrder(card)}
-                            style={[styles.serviceCard, { width: servicesTrackWidth > 0 ? Math.min(260, servicesTrackWidth) : undefined, minWidth: servicesTrackWidth > 0 ? undefined : 140 }]}
+                            style={[styles.serviceCard, { width: servicesTrackWidth > 32 ? Math.min(260, servicesTrackWidth - 32) : undefined, minWidth: servicesTrackWidth > 32 ? undefined : 140 }]}
                           >
                             {card.iconUrl ? <Image source={{ uri: card.iconUrl }} style={styles.serviceLogo} contentFit="cover" /> : null}
                             <View style={styles.serviceInfo}>
@@ -533,8 +528,6 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
                         );
                       })}
                     </ScrollView>
-                    {serviceCards.length > 1 && servicesTrackWidth > 0 && servicesOffset > 2 ? <Pressable accessibilityRole="button" accessibilityLabel="查看上一个服务" onPress={() => servicesRef.current?.scrollTo({ x: Math.max(0, servicesOffset - 268), animated: true })} style={[styles.serviceArrow, styles.serviceArrowLeft]}><ChevronLeft16Regular color="#656566" /></Pressable> : null}
-                    {serviceCards.length > 1 && servicesTrackWidth > 0 && servicesOffset < Math.max(0, serviceCards.length * 268 - 8 - servicesTrackWidth) - 2 ? <Pressable accessibilityRole="button" accessibilityLabel="查看更多服务" onPress={() => servicesRef.current?.scrollTo({ x: Math.min(Math.max(0, serviceCards.length * 268 - 8 - servicesTrackWidth), servicesOffset + 268), animated: true })} style={[styles.serviceArrow, styles.serviceArrowRight]}><ChevronRight16Regular color="#656566" /></Pressable> : null}
                   </View>
                 ) : null}
               </View>
@@ -564,7 +557,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
             </Animated.View>
               {/* 管理操作区：踢出/强下麦按房间管理权，移动按移动权，均以后端实时权限为准 */}
               {showAdminRow ? (
-                <View style={[styles.adminRow, cardFrame && { width: cardFrame.width - 2 * cardFrame.inset, maxWidth: "100%" }]}>
+                <View style={[styles.adminRow, cardFrame && { width: cardFrame.width - 2 * cardFrame.inset, maxWidth: "100%" }, cardFrame && permissions?.canDispatchOrder && { marginTop: 0 }]}>
                   {blurAvailable ? <View pointerEvents="none" style={styles.blurClip}><BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" intensity={80} tint={useDarkMemberCard ? "dark" : "light"} style={StyleSheet.absoluteFill} /></View> : null}
                   <View pointerEvents="none" style={[styles.cardBorder, useDarkMemberCard && styles.darkCardBorder]} />
                   {isAdmin ? <AdminActionButton label="踢出" onPress={kickOutMember} /> : null}
@@ -714,10 +707,8 @@ const lightStyles = StyleSheet.create({
   giftWallRow: {
     paddingHorizontal: 16,
   },
-  servicesRow: {
-    paddingHorizontal: 16,
-  },
-  clubRow: { height: 38, paddingHorizontal: 6, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  servicesRow: {},
+  clubRow: { height: 38, paddingHorizontal: 22, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   clubNameRow: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
   clubName: { color: "#0D0D0F", fontSize: 14, lineHeight: 22, fontWeight: "500", flexShrink: 1 },
   clubTag: { color: "#FFFFFF", backgroundColor: "#D19643", fontSize: 10, lineHeight: 14, paddingHorizontal: 2, borderRadius: 2, overflow: "hidden" },
@@ -725,12 +716,10 @@ const lightStyles = StyleSheet.create({
   clubStats: { color: "#656566", fontSize: 12, lineHeight: 18 },
   clubStatValue: { color: "#0D0D0F" },
   servicesViewport: { width: "100%", flexGrow: 0, flexShrink: 1 },
-  serviceArrow: { position: "absolute", top: 54, width: 16, height: 32, alignItems: "center", justifyContent: "center" },
-  serviceArrowLeft: { left: 0 },
-  serviceArrowRight: { right: 0 },
   servicesTrack: {
     flexDirection: "row",
     gap: 8,
+    paddingHorizontal: 16,
   },
   serviceCard: {
     backgroundColor: "rgba(0,0,0,0.05)",

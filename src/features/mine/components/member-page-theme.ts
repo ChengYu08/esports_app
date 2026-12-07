@@ -39,7 +39,7 @@ export type MemberArtwork = {
 };
 
 export type MemberPageTheme = {
-  key: "gold" | "platinum" | "blue" | "purple" | "black";
+  key: "silver" | "gold" | "platinum" | "blue" | "purple" | "black";
   gradeName: string;
   gradeCode: string;
   /** 页面底色（黑钻为整页渐变，配合 pageBgGradient） */
@@ -317,6 +317,25 @@ export const MEMBER_PAGE_THEMES: MemberPageTheme[] = [
     previewShadow: "rgba(9, 17, 31, 0.15)",
   },
 ];
+
+MEMBER_PAGE_THEMES.push({
+  ...MEMBER_PAGE_THEMES[1],
+  key: "silver", gradeName: "白银会员", gradeCode: "L1",
+  pageBg: "#EDF1F5",
+  bgImage: require("../../../../assets/mine/member/page-bg-silver.png"),
+  glowImage: require("../../../../assets/mine/member/page-glow-silver.png"),
+  title: { source: require("../../../../assets/mine/member/page-title-silver.png"), left: 32, top: 112, width: 114, height: 40 },
+  medal: { source: require("../../../../assets/mine/member/page-medal-silver.png"), left: 193, top: 78, width: 150, height: 150 },
+  reflection: undefined, reflectionAboveMedal: false,
+  navTickColor: "#0A0A0A", navTextColor: "#0A0A0A", navTitleColor: "#0A0A0A", navRuleColor: "rgba(10, 10, 10, 0.5)", arrowColor: "rgba(0, 0, 0, 0.4)",
+  heroLabelColor: "#616A80", heroAccumulateColor: "#616A80", sectionTitleColor: "#1E203B", iconNameColor: "#1E203B", iconSubColor: "#616A80",
+  progressTrack: "rgba(243, 247, 253, 0.6)", progressFill: ["#81B1E3", "#406B97"],
+  settingsColor: "#7F7F80",
+  iconLitColor: "#5D89B3",
+  gridBg: ["rgba(255, 255, 255, 0.3)", "rgba(255, 255, 255, 0.5)"],
+  previewBg: ["rgba(255, 255, 255, 0.5)", "rgba(255, 255, 255, 0.3)"],
+  previewShadow: "rgba(162, 183, 203, 0.15)",
+});
 
 export function resolveMemberPageTheme(grade: {
   gradeName: string;

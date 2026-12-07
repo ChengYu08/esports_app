@@ -35,7 +35,7 @@ function GradeTick({ color, height, opacity }: { color: string; height: number; 
 
 /**
  * 会员等级导航（V1-Vn）：选中刻度居中，两端渐隐。
- * 序号按可见等级（去掉白银）编号，V1 即目录第二级（同 PC 端 OverviewCard 刻度）。
+ * 序号按完整等级目录编号，V1 为白银。
  */
 export function MemberGradeNav({
   visibleGrades,
@@ -48,7 +48,7 @@ export function MemberGradeNav({
   visibleGrades: MemberGrade[];
   /** 选中等级在可见等级中的下标 */
   selectedIndex: number;
-  /** 当前等级在可见等级中的下标，白银时为 -1 */
+  /** 当前等级在可见等级中的下标 */
   currentIndex: number;
   theme: MemberPageTheme;
   width: number;

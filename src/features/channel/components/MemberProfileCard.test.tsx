@@ -221,6 +221,26 @@ describe("大厅账号卡片礼物墙", () => {
 });
 
 describe("频道大厅名片外框", () => {
+  it.each([
+    [true, true, 0],
+    [false, true, 8],
+    [true, false, 8],
+  ])("仅接待查看已装备名片的成员时贴合管理栏：接待=%s，名片=%s", async (receptionist, equipped, expectedMargin) => {
+    mocks.fetchProfile.mockResolvedValue({
+      userId: 71, nickname: "小菲", games: [],
+      appearance: equipped ? { card: { coverUrl: "https://example.com/card.png" } } : null,
+    });
+    await render({ permissions: { canManageRoom: true, canMoveMembers: true, canDispatchOrder: receptionist, canApproveMic: true } });
+    await settle(() => expect(button("踢出")).toBeTruthy());
+    await settle(() => {
+      const row = renderer!.root.findAllByType("View" as ElementType).find((view) =>
+        Array.isArray(view.props.style) && view.props.style.some((style: { marginTop?: number } | null) => style?.marginTop === 8),
+      );
+      expect(row).toBeTruthy();
+      expect(Object.assign({}, ...row!.props.style.filter(Boolean)).marginTop).toBe(expectedMargin);
+    });
+  });
+
   it("没有装备名片时沿用原卡片的宽度、内边距和背景", async () => {
     await render();
     await settle(() => expect(textValues()).toContain("这是签名"));
