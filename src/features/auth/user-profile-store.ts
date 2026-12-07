@@ -3,8 +3,8 @@ import { create } from 'zustand';
 import { clientAuthApi, type ClientUserProfile } from './client-auth.api';
 import type { UserAppearance } from '@/types/user-appearance';
 
-/** 缓存有效期：到期视为缺失重拉（不做主动失效，改名/换头像的陈旧窗口以 5 分钟为限） */
-const PROFILE_TTL_MS = 5 * 60 * 1000;
+/** 缓存过期后在下次请求时重新拉取。 */
+const PROFILE_TTL_MS = 60 * 1000;
 /** 批量接口分片上限，对齐融云/后端单次查询容量 */
 const BATCH_CHUNK = 50;
 

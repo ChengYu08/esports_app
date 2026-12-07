@@ -41,6 +41,7 @@ export function useBackpackList(): {
       return entries.map(toBackpackItem);
     },
     enabled: hasAuth,
+    staleTime: 10_000,
   });
 
   let status: BackpackListStatus = "loading";

@@ -64,7 +64,7 @@ const DIAGONAL_98: { bgStart: GradientPoint; bgEnd: GradientPoint } = {
   bgEnd: { x: 0.9154, y: -0.467 },
 };
 
-// 主题表口径同 PC 端 membership.vue：按 gradeName 匹配，另兜底 gradeCode；
+// 优先按稳定的 gradeCode 选择主题，缺少可识别编码时回退等级名称。
 // 白银用户使用黄金卡片作为入口；未知等级暂不展示。
 const THEMES: MemberCardTheme[] = [
   {
@@ -174,9 +174,9 @@ const THEMES: MemberCardTheme[] = [
 
 function resolveTheme(grade: MemberGrade): MemberCardTheme | null {
   return (
-    THEMES.find(
-      (theme) => theme.gradeName === grade.gradeName || theme.gradeCode === grade.gradeCode,
-    ) ?? null
+    THEMES.find((theme) => theme.gradeCode === grade.gradeCode)
+    ?? THEMES.find((theme) => theme.gradeName === grade.gradeName)
+    ?? null
   );
 }
 
@@ -229,7 +229,9 @@ export function MemberGradeCard() {
             style={StyleSheet.absoluteFill}
           />
           <Image
+            key={`${theme.key}-decoration`}
             source={theme.deco}
+            cachePolicy="none"
             contentFit="fill"
             style={[
               styles.deco,
@@ -242,7 +244,9 @@ export function MemberGradeCard() {
             ]}
           />
           <Image
+            key={`${theme.key}-medal`}
             source={theme.medal}
+            cachePolicy="none"
             contentFit="fill"
             style={[
               styles.medal,
@@ -257,7 +261,7 @@ export function MemberGradeCard() {
         </View>
         {/* 标题 + 已解锁权益行 */}
         <View style={[styles.textBlock, { left: TEXT_LEFT, top: TEXT_TOP }]}>
-          <Image source={theme.title} contentFit="fill" style={styles.title} />
+          <Image key={`${theme.key}-title`} source={theme.title} cachePolicy="none" contentFit="fill" style={styles.title} />
           {isBaseGrade ? (
             <View style={styles.unlockRow}>
               <Text style={[styles.unlockText, { color: theme.textColor }]}>{`还差 ${formatWealth(String(remaining))} 元可解锁该等级`}</Text>

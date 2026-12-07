@@ -85,7 +85,7 @@ describe('user profile store', () => {
     await useUserProfileStore.getState().hydrateProfiles(['1'], 'token');
     getUserProfiles.mockClear();
 
-    vi.setSystemTime(Date.now() + 5 * 60 * 1000 + 1000);
+    vi.setSystemTime(Date.now() + 60 * 1000 + 1000);
     getUserProfiles.mockResolvedValue([profile('1', '新昵称1')]);
     const fetched = await useUserProfileStore.getState().hydrateProfiles(['1'], 'token');
 

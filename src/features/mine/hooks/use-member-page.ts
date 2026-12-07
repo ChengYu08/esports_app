@@ -14,12 +14,11 @@ import {
   type MemberInfo,
   type MemberProgress,
 } from "../api/member.api";
-import { groupLockedBenefits, memberBenefitsQueryKey, memberId } from "../member-benefits";
+import { groupLockedBenefits, MEMBER_CACHE_STALE_TIME, memberBenefitsQueryKey, memberId } from "../member-benefits";
 
 export type MemberPageStatus = "loading" | "error" | "relogin" | "ready";
 
-// 与会员卡片同源缓存：等级短期内在订单结算后才会变化
-const STALE_TIME = 5 * 60_000;
+const STALE_TIME = MEMBER_CACHE_STALE_TIME;
 
 /** 默认选中等级：当前为首级白银时选中下一级，否则选中当前等级；等级标识非法时返回空串 */
 function defaultSelectedId(info: MemberInfo): string {

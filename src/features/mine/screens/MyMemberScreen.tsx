@@ -255,6 +255,7 @@ function MemberHero({
     <View style={{ height: HERO_HEIGHT * scale, marginTop: shift }}>
       <Image
         source={theme.glowImage}
+        cachePolicy="none"
         contentFit="fill"
         style={{
           ...at(0, GLOW_TOP),
@@ -263,15 +264,15 @@ function MemberHero({
         }}
       />
       {reflection && !theme.reflectionAboveMedal ? (
-        <Image source={reflection.source} contentFit="fill" style={art(reflection)} />
+        <Image source={reflection.source} cachePolicy="none" contentFit="fill" style={art(reflection)} />
       ) : null}
-      <Image source={theme.medal.source} contentFit="fill" style={art(theme.medal)} />
+      <Image source={theme.medal.source} cachePolicy="none" contentFit="fill" style={art(theme.medal)} />
       {reflection && theme.reflectionAboveMedal ? (
-        <Image source={reflection.source} contentFit="fill" style={art(reflection)} />
+        <Image source={reflection.source} cachePolicy="none" contentFit="fill" style={art(reflection)} />
       ) : null}
       {label ? <Text allowFontScaling={false} style={[styles.heroText, copyAt(96), { color: theme.heroLabelColor }]}>{label}</Text> : null}
       {hasTitleArt ? (
-        <Image source={theme.title.source} contentFit="fill" style={art(theme.title)} />
+        <Image source={theme.title.source} cachePolicy="none" contentFit="fill" style={art(theme.title)} />
       ) : (
         <Text
           allowFontScaling={false}
@@ -473,12 +474,13 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
         <View style={styles.canvas}>
           {/* 主题背景：设计尺寸 375x475，铺满屏宽并保持比例 */}
           {themeReady ? (
-            <Image source={theme.bgImage} contentFit="fill" transition={reducedMotion ? 0 : 250} style={styles.bgImage} />
+            <Image key={theme.key} source={theme.bgImage} cachePolicy="none" contentFit="fill" transition={reducedMotion ? 0 : 250} style={styles.bgImage} />
           ) : null}
           {pageReady ? (
             <>
               <View>
                 <MemberHero
+                  key={theme.key}
                   theme={theme}
                   scale={scale}
                   shift={heroShift}
@@ -520,7 +522,7 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
       {/* 导航区域保留当前等级背景，遮挡向上滚动的内容 */}
       <View pointerEvents="box-none" style={[styles.headerOverlay, { backgroundColor: themeReady ? theme.pageBg : NEUTRAL_BG }]}>
         {themeReady ? (
-          <Image pointerEvents="none" source={theme.bgImage} contentFit="fill" style={styles.bgImage} />
+          <Image key={theme.key} pointerEvents="none" source={theme.bgImage} cachePolicy="none" contentFit="fill" style={styles.bgImage} />
         ) : null}
         <ScreenHeader
           title="我的会员"

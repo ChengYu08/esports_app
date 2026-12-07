@@ -18,6 +18,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -30,7 +31,8 @@ import { getDDinProStyle } from "@/shared/theme/typography";
 import { GiftWallEntry } from "@/features/gift/components/GiftWallEntry";
 import { fetchProfileDetail, fetchProfileGameDetail } from "@/features/mine/api/profile.api";
 import { getCardImageUrl } from "@/features/auth/card-image-url";
-import { PropMaterialBackground } from "@/shared/ui/PropMaterialBackground";
+import { getRoomMemberCardFrame, RoomMemberCardArtwork } from "@/shared/ui/RoomMemberCardArtwork";
+import { resolvePropMaterial } from "@/shared/prop-material";
 import { useCardDarkTheme } from "@/features/auth/use-card-theme";
 import type { ProfileDetail } from "@/features/mine/api/profile.types";
 import {
@@ -145,6 +147,7 @@ function AdminActionButton({ label, onPress, disabled }: { label: string; onPres
  */
 export function MemberProfileCard({ member, clubId, roomId, roomVersion, permissions, micState, operate, onMove, onSendGift, onExited, onClose, blurTarget }: MemberProfileCardProps) {
   const insets = useSafeAreaInsets();
+  const window = useWindowDimensions();
   const [cardEntrance] = useState(() => new Animated.Value(0));
   const [adminConfirm, setAdminConfirm] = useState<{ type: "kick" | "down"; userId: string; nickname: string; micId?: string } | null>(null);
   const [orderData, setOrderData] = useState<RoomCompanionOrderData | null>(null);
@@ -202,7 +205,13 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
   const detail: ProfileDetail | undefined = detailQuery.data;
   const [cardSize, setCardSize] = useState({ width: 0, height: 0 });
   const [failedCardUri, setFailedCardUri] = useState<string | null>(null);
-  const originalCardUri = detail?.appearance?.card?.coverUrl?.trim();
+  const equippedCard = detail?.appearance?.card;
+  const cardMaterialKey = resolvePropMaterial(equippedCard).key;
+  const cardFrame = cardMaterialKey ? getRoomMemberCardFrame(
+    window.width,
+    Math.max(0, window.height - insets.top - insets.bottom - 48 - (showAdminRow ? 60 : 0)),
+  ) : null;
+  const originalCardUri = equippedCard?.coverUrl?.trim();
   const optimizedCardUri = cardSize.width > 0 && cardSize.height > 0 ? getCardImageUrl(originalCardUri, cardSize) : undefined;
   const cardUri = failedCardUri === optimizedCardUri ? originalCardUri : optimizedCardUri;
   const useDarkMemberCard = useCardDarkTheme(cardUri, active);
@@ -412,11 +421,41 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
         <View style={styles.backdrop}>
           <Pressable accessibilityLabel="关闭成员信息" style={StyleSheet.absoluteFill} onPress={onClose} />
           {/* 底部对齐（设计稿 3308-142922：卡片底边贴房间底部操作栏上方）：bottom 间距 = 安全区 + 操作栏高（12 顶距 + 36 按钮） */}
-          <View style={[styles.centerWrap, { paddingBottom: insets.bottom + 48 }]} pointerEvents="box-none">
-            <Animated.View onLayout={({ nativeEvent }) => { const { width, height } = nativeEvent.layout; setCardSize((previous) => previous.width === width && previous.height === height ? previous : { width, height }); }} style={[styles.card, styles.cardWidth, detail?.appearance?.card && { backgroundColor: "transparent" }, { opacity: cardEntrance, transform: [{ translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
-              {blurAvailable && !detail?.appearance?.card ? <View pointerEvents="none" style={styles.blurClip}><BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" intensity={80} tint={useDarkMemberCard ? "dark" : "light"} style={StyleSheet.absoluteFill} /><View style={[StyleSheet.absoluteFill, { backgroundColor: useDarkMemberCard ? "rgba(37,37,37,0.5)" : "rgba(255,255,255,0.7)" }]} /></View> : null}
-              <PropMaterialBackground fill key={`${detail?.appearance?.card?.animationUrl ?? ""}:${cardUri ?? ""}`} material={detail?.appearance?.card ? { ...detail.appearance.card, coverUrl: cardUri } : undefined} onError={() => { if (optimizedCardUri && optimizedCardUri !== originalCardUri) { setFailedCardUri(optimizedCardUri); } }} style={{ borderRadius: useDarkMemberCard ? 32 : 12 }} />
-              {!detail?.appearance?.card ? <View pointerEvents="none" style={[styles.cardBorder, useDarkMemberCard && styles.darkCardBorder]} /> : null}
+          <View style={[styles.centerWrap, { paddingBottom: insets.bottom + 48 }, cardFrame && { paddingHorizontal: 0 }]} pointerEvents="box-none">
+            <Animated.View
+              onLayout={cardFrame ? ({ nativeEvent }) => {
+                const { width, height } = nativeEvent.layout;
+                setCardSize((previous) => previous.width === width && previous.height === height ? previous : { width, height });
+              } : undefined}
+              style={[
+                styles.card,
+                styles.cardWidth,
+                cardFrame && {
+                  width: cardFrame.width,
+                  maxWidth: "100%",
+                  minHeight: cardFrame.minHeight,
+                  paddingHorizontal: cardFrame.inset,
+                  paddingTop: styles.card.paddingTop + cardFrame.inset,
+                  paddingBottom: styles.card.paddingBottom + cardFrame.inset,
+                  backgroundColor: "transparent",
+                },
+                { opacity: cardEntrance, transform: [{ translateY: cardEntrance.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] },
+              ]}
+            >
+              {blurAvailable && !cardFrame ? <View pointerEvents="none" style={styles.blurClip}><BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" intensity={80} tint={useDarkMemberCard ? "dark" : "light"} style={StyleSheet.absoluteFill} /><View style={[StyleSheet.absoluteFill, { backgroundColor: useDarkMemberCard ? "rgba(37,37,37,0.5)" : "rgba(255,255,255,0.7)" }]} /></View> : null}
+              {cardFrame && equippedCard ? (
+                <RoomMemberCardArtwork
+                  key={JSON.stringify([targetUserId, cardMaterialKey, cardUri])}
+                  frame={cardFrame}
+                  material={{ ...equippedCard, coverUrl: cardUri }}
+                  fallbackColor={styles.card.backgroundColor}
+                  onError={() => {
+                    if (optimizedCardUri && optimizedCardUri !== originalCardUri) {
+                      setFailedCardUri(optimizedCardUri);
+                    }
+                  }}
+                />
+              ) : <View pointerEvents="none" style={[styles.cardBorder, useDarkMemberCard && styles.darkCardBorder]} />}
               {/* 头部：头像/昵称/性别年龄/ID/签名，右上角悬浮聊天+关注 */}
               <View style={styles.header}>
                 <View style={styles.hoverRow}>
@@ -501,7 +540,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
               </View>
 
               {/* 主操作区：有在售服务（陪玩师/普通陪玩）显示主页+下单；自己/语聊接待/其他仅主页 */}
-              <View style={styles.actionRow}>
+              <View style={[styles.actionRow, cardFrame && { marginTop: "auto" }]}>
                 <Pressable accessibilityRole="button" accessibilityLabel="主页" onPress={goProfile} style={[styles.actionButton, styles.homeButton]}>
                   <Text style={styles.homeButtonText}>主页</Text>
                 </Pressable>
@@ -525,7 +564,7 @@ export function MemberProfileCard({ member, clubId, roomId, roomVersion, permiss
             </Animated.View>
               {/* 管理操作区：踢出/强下麦按房间管理权，移动按移动权，均以后端实时权限为准 */}
               {showAdminRow ? (
-                <View style={styles.adminRow}>
+                <View style={[styles.adminRow, cardFrame && { width: cardFrame.width - 2 * cardFrame.inset, maxWidth: "100%" }]}>
                   {blurAvailable ? <View pointerEvents="none" style={styles.blurClip}><BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" intensity={80} tint={useDarkMemberCard ? "dark" : "light"} style={StyleSheet.absoluteFill} /></View> : null}
                   <View pointerEvents="none" style={[styles.cardBorder, useDarkMemberCard && styles.darkCardBorder]} />
                   {isAdmin ? <AdminActionButton label="踢出" onPress={kickOutMember} /> : null}

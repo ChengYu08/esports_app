@@ -116,7 +116,7 @@ const CARD_DARK = {
   },
 };
 
-// 主题口径同 PC 端 membership.vue：按 gradeName 匹配，兜底 gradeCode
+// 优先按稳定的 gradeCode 选择主题，缺少可识别编码时回退等级名称。
 export const MEMBER_PAGE_THEMES: MemberPageTheme[] = [
   {
     key: "gold",
@@ -323,8 +323,8 @@ export function resolveMemberPageTheme(grade: {
   gradeCode: string;
 }): MemberPageTheme | null {
   return (
-    MEMBER_PAGE_THEMES.find(
-      (theme) => theme.gradeName === grade.gradeName || theme.gradeCode === grade.gradeCode,
-    ) ?? null
+    MEMBER_PAGE_THEMES.find((theme) => theme.gradeCode === grade.gradeCode)
+    ?? MEMBER_PAGE_THEMES.find((theme) => theme.gradeName === grade.gradeName)
+    ?? null
   );
 }

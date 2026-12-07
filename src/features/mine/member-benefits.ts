@@ -1,5 +1,8 @@
 import type { MemberBenefit, MemberBenefits } from "./api/member.api";
 
+/** 会员档案、进度和权益在短时间内复用，超过一分钟后重新获取。 */
+export const MEMBER_CACHE_STALE_TIME = 60_000;
+
 /** 带解锁等级标记的权益（分组计算后补充，值为全量目录索引，恰好等于 V 序号） */
 export type MemberBenefitItem = MemberBenefit & { unlockLevel?: number };
 

@@ -110,7 +110,7 @@ type ProfileSnapshot = {
 // 用户资料内存缓存：会话快照同步与每条收到的消息都要补拉昵称/头像，
 // 缓存 + 在途去重避免同一用户被反复请求（离线补偿一批同 peer 消息只发一次请求）；
 // TTL 兜底昵称/头像变更的展示时效，登出断开时整体清空
-const PROFILE_CACHE_TTL_MS = 5 * 60 * 1000;
+const PROFILE_CACHE_TTL_MS = 60 * 1000;
 const APPEARANCE_CACHE_TTL_MS = 30 * 1000;
 const profileCache = new Map<string, { profile: ProfileSnapshot; expiresAt: number }>();
 const appearanceCache = new Map<string, { appearance: NonNullable<ProfileSnapshot['appearance']> | null; expiresAt: number }>();
@@ -152,7 +152,7 @@ async function fetchProfileSnapshot(userId: string, includeAppearance = false): 
               : profile.customerService === '1',
         };
         // 昵称为空时只回退不落缓存：该用户资料可能未完善，落缓存会把
-        // 原始 ID 当标题钉住 5 分钟，完善后再收到消息也拿不到真名
+        // 原始 ID 当标题钉住缓存时长，完善后再收到消息也拿不到真名
         if (profile.nickname) {
           profileCache.set(userId, { profile: { title: snapshot.title, avatar: snapshot.avatar, isCustomerService: snapshot.isCustomerService }, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS });
         }

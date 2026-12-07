@@ -39,6 +39,7 @@ export function BackpackCoverImage({ uri, fallbackName, style, avatar = false }:
     }}>
       {!showFallback && loadedUri !== sourceUri ? <View pointerEvents="none" style={styles.loading}><Text style={styles.loadingText}>加载中</Text></View> : null}
       {showFallback || cachedSource ? <Image
+        key={showFallback ? `fallback:${fallbackName}:${avatar}` : cachedSource}
         source={showFallback ? (avatar ? defaultAvatar : resolveBenefitIcon(fallbackName)) : { uri: cachedSource }}
         contentFit={avatar ? "cover" : "contain"}
         cachePolicy="memory-disk"

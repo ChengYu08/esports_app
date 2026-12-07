@@ -30,7 +30,7 @@ import { StarPaymentSheet } from "@/features/mine/components/StarPaymentSheet";
 import { useProfileDetail } from "@/features/mine/hooks/use-profile-data";
 import { GiftWallEntry } from "@/features/gift/components/GiftWallEntry";
 import { getCardImageUrl } from "@/features/auth/card-image-url";
-import { PropMaterialBackground } from "@/shared/ui/PropMaterialBackground";
+import { getRoomMemberCardFrame, RoomMemberCardArtwork } from "@/shared/ui/RoomMemberCardArtwork";
 import { resolvePropMaterial } from "@/shared/prop-material";
 import { useCardDarkTheme } from "@/features/auth/use-card-theme";
 import {
@@ -98,7 +98,7 @@ export function VoiceRoomMemberSheet({
   onMemberKicked,
 }: Props) {
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const token = useAuthStore((state) => state.accessToken);
   const viewer = useAuthStore((state) => state.user);
   const viewerId = viewer?.id == null ? undefined : String(viewer.id);
@@ -109,10 +109,11 @@ export function VoiceRoomMemberSheet({
   );
   const profile = profileQuery.data;
   const [failedCardUri, setFailedCardUri] = useState<string | null>(null);
-  const originalCardUri = profile?.appearance?.card?.coverUrl?.trim();
+  const equippedCard = profile?.appearance?.card;
+  const originalCardUri = equippedCard?.coverUrl?.trim();
   const optimizedCardUri = getCardImageUrl(originalCardUri);
   const cardUri = failedCardUri === optimizedCardUri ? originalCardUri : optimizedCardUri;
-  const cardMaterialKey = resolvePropMaterial(profile?.appearance?.card).key;
+  const cardMaterialKey = resolvePropMaterial(equippedCard).key;
   const useDarkMemberCard = useCardDarkTheme(cardUri, visible);
   const styles = useDarkMemberCard ? darkStyles : lightStyles;
   const games = profile?.games ?? [];
@@ -274,13 +275,14 @@ export function VoiceRoomMemberSheet({
 
   // 弹层最高占屏 85%；关闭 / 头像资料 / 底栏固定，仅服务列表滚动
   const sheetMaxHeight = height * 0.85;
+  const cardFrame = cardMaterialKey ? getRoomMemberCardFrame(width, sheetMaxHeight) : null;
   const serviceListGap = 16;
   // 无列表时资料区与底栏间距 24；有列表时列表与底栏间距 16
   const actionsTopGap = serviceItems.length > 0 ? serviceListGap : 24;
   const actionsBlockHeight = actionsTopGap + 44 + insets.bottom + 16;
   const scrollMaxHeight = Math.max(
     80,
-    sheetMaxHeight - profileBlockHeight - serviceListGap - actionsBlockHeight,
+    sheetMaxHeight - profileBlockHeight - serviceListGap - actionsBlockHeight - (cardFrame ? 2 * cardFrame.inset : 0),
   );
 
   return (
@@ -295,7 +297,13 @@ export function VoiceRoomMemberSheet({
           pendingOrderTargetRef.current = null;
           setOrderTarget(pending);
         }}
-        contentStyle={[styles.sheet, profile?.appearance?.card ? { backgroundColor: "transparent" } : undefined]}
+        contentStyle={[styles.sheet, cardFrame && {
+          width: cardFrame.width,
+          alignSelf: "center",
+          backgroundColor: "transparent",
+          borderRadius: 0,
+          overflow: "visible",
+        }]}
         backdropStyle={styles.backdrop}
         overlay={
           <AppPrompt
@@ -330,14 +338,30 @@ export function VoiceRoomMemberSheet({
           />
         }
       >
-        <View style={[styles.sheetInner, { maxHeight: sheetMaxHeight }]}>
-          <PropMaterialBackground fill key={cardMaterialKey} material={profile?.appearance?.card ? { ...profile.appearance.card, coverUrl: cardUri } : undefined} onError={() => { if (optimizedCardUri && optimizedCardUri !== originalCardUri) { setFailedCardUri(optimizedCardUri); } }} />
+        <View style={[
+          styles.sheetInner,
+          { maxHeight: sheetMaxHeight },
+          cardFrame && { minHeight: cardFrame.minHeight, padding: cardFrame.inset },
+        ]}>
+          {cardFrame && equippedCard ? (
+            <RoomMemberCardArtwork
+              key={JSON.stringify([memberUserId, cardMaterialKey, cardUri])}
+              frame={cardFrame}
+              material={{ ...equippedCard, coverUrl: cardUri }}
+              fallbackColor={styles.sheet.backgroundColor}
+              onError={() => {
+                if (optimizedCardUri && optimizedCardUri !== originalCardUri) {
+                  setFailedCardUri(optimizedCardUri);
+                }
+              }}
+            />
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="关闭用户资料"
             onPress={onClose}
             hitSlop={8}
-            style={styles.close}
+            style={[styles.close, cardFrame && { top: styles.close.top + cardFrame.inset, right: styles.close.right + cardFrame.inset }]}
           >
             <View style={styles.closeIcon}>
               <Dismiss16Regular color={useDarkMemberCard ? "#FFFFFF" : "#161823"} width={16} height={16} />
@@ -358,7 +382,7 @@ export function VoiceRoomMemberSheet({
                 <Pressable accessibilityRole="button" accessibilityLabel="聊天" style={styles.headerAction} onPress={() => { onClose(); router.push({ pathname: "/chat/[id]", params: { id: member.userId, title: nickname } }); }}><Chat20Regular color={useDarkMemberCard ? "#FFFFFF" : "#161823"} /></Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel={followed ? "取消关注" : "关注用户"} disabled={!token || busy || followQuery.isFetching} style={styles.headerAction} onPress={handleFollow}>{toggleFollow.isPending || followQuery.isFetching ? <ActivityIndicator size="small" /> : followed ? <Person20Regular color={useDarkMemberCard ? "#FFFFFF" : "#161823"} /> : <PersonAdd20Regular color={useDarkMemberCard ? "#FFFFFF" : "#161823"} />}</Pressable>
               </View> : null}
-              {!useDarkMemberCard && !profile?.appearance?.card ? <><LinearGradient
+              {!useDarkMemberCard && !cardFrame ? <><LinearGradient
                 colors={["#FFEFF0", "#F5F4FF"]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0.17 }}
@@ -444,6 +468,7 @@ export function VoiceRoomMemberSheet({
           <View
             style={[
               styles.actions,
+              cardFrame && { marginTop: "auto", backgroundColor: "transparent" },
               {
                 paddingTop: actionsTopGap,
                 paddingBottom: insets.bottom + 16,

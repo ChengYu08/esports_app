@@ -11,12 +11,11 @@ import {
   type MemberInfo,
   type MemberProgress,
 } from "../api/member.api";
-import { memberBenefitsQueryKey } from "../member-benefits";
+import { MEMBER_CACHE_STALE_TIME, memberBenefitsQueryKey } from "../member-benefits";
 
 export type MemberCardStatus = "ready" | "hidden";
 
-// 等级短期内在订单结算后才会变化，5 分钟缓存足够新鲜。
-const STALE_TIME = 5 * 60_000;
+const STALE_TIME = MEMBER_CACHE_STALE_TIME;
 
 /**
  * 从会员目录推导卡片所需的等级目标。

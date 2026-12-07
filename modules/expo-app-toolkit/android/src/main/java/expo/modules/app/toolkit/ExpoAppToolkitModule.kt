@@ -112,6 +112,7 @@ class ExpoAppToolkitModule : Module() {
           "versionCode" to versionCode,
           "versionName" to (packageInfo.versionName ?: ""),
           "firstInstallTime" to packageInfo.firstInstallTime,
+          "lastUpdateTime" to packageInfo.lastUpdateTime,
         )
       }
     }
