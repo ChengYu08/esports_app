@@ -376,9 +376,9 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
     };
   })();
 
-  const renderFeedback = (message: string, action?: { label: string; onPress: () => void }) => (
+  const renderFeedback = (message: string, action?: { label: string; onPress: () => void }, loading = false) => (
     <View style={styles.feedback}>
-      {action ? null : <ActivityIndicator color="#999999" />}
+      {loading ? <ActivityIndicator color="#999999" /> : null}
       <Text style={styles.feedbackText}>{message}</Text>
       {action ? (
         <Pressable accessibilityRole="button" onPress={action.onPress} style={styles.feedbackButton}>
@@ -391,7 +391,7 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
   const renderBenefits = () => {
     const benefits = page.benefits;
     if (page.benefitsLoading) {
-      return renderFeedback("正在加载会员权益…");
+      return renderFeedback("正在加载会员权益…", undefined, true);
     }
     if (page.benefitsError) {
       return renderFeedback(page.benefitsError, { label: "重新加载", onPress: page.reloadSelection });
@@ -516,7 +516,7 @@ function MemberGradePage({ gradeId, onSelectGrade }: { gradeId?: string; onSelec
           ) : (
             <View style={styles.stage}>
               {page.status === "loading"
-                ? renderFeedback("正在加载会员信息…")
+                ? renderFeedback("正在加载会员信息…", undefined, true)
                 : renderFeedback(
                     page.infoError || "登录后查看您的会员等级与专享权益",
                     page.status === "relogin"
