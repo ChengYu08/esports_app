@@ -127,7 +127,6 @@ const post = {
   cover: { uri: "https://example.com/cover.png" },
   author: "作者",
   avatar: { uri: "https://example.com/avatar.png" },
-  orderEnabled: false,
   tags: [],
   content: "",
   publishedAt: "刚刚",

@@ -63,6 +63,7 @@ describe("fetchCircleFeedPage", () => {
           coverUrl: "https://example.com/cover.jpg",
           content: "@xx 视频",
           mentions,
+          followed: true,
         }],
       },
     });
@@ -75,6 +76,7 @@ describe("fetchCircleFeedPage", () => {
     });
 
     expect(post.mentions).toEqual(mentions);
+    expect(post.followed).toBe(true);
   });
 });
 

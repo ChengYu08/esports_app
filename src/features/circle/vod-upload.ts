@@ -118,11 +118,13 @@ async function volcApiRequest({
   params,
   method,
   body,
+  signal,
 }: {
   sign: VodUploadSign;
   params: Record<string, string>;
   method: "GET" | "POST";
   body?: Record<string, unknown>;
+  signal?: AbortSignal;
 }): Promise<Record<string, unknown>> {
   const bodyText = body !== undefined
     ? Object.entries(body)
@@ -137,6 +139,7 @@ async function volcApiRequest({
     const response = await fetch(`${VOD_API_HOST}/?${canonicalQuery(params)}`, {
       method,
       headers,
+      signal,
       ...(bodyText !== undefined ? { body: bodyText } : {}),
     });
     const payload = await response.json().catch(() => null);
@@ -177,9 +180,11 @@ type ApplyResult = {
 async function applyUploadInfo({
   sign,
   fileSize,
+  signal,
 }: {
   sign: VodUploadSign;
   fileSize: number;
+  signal?: AbortSignal;
 }): Promise<VodAddress> {
   const params: Record<string, string> = {
     Action: "ApplyUploadInfo",
@@ -192,7 +197,7 @@ async function applyUploadInfo({
     // 原始文件名（可能含中文）传给火山 ApplyUploadInfo 会被拒绝。
     FileName: sign.filename,
   };
-  const result = (await volcApiRequest({ sign, params, method: "GET" })) as unknown as ApplyResult;
+  const result = (await volcApiRequest({ sign, params, method: "GET", signal })) as unknown as ApplyResult;
   return buildAddress(result);
 }
 
@@ -215,9 +220,11 @@ function buildAddress(result: ApplyResult): VodAddress {
 async function commitUploadInfo({
   sign,
   address,
+  signal,
 }: {
   sign: VodUploadSign;
   address: VodAddress;
+  signal?: AbortSignal;
 }): Promise<string> {
   const body: Record<string, unknown> = { SessionKey: address.sessionKey };
   if (sign.handlerTemplateId) {
@@ -230,7 +237,7 @@ async function commitUploadInfo({
     Version: "2022-01-01",
     SpaceName: sign.spaceName,
   };
-  const result = await volcApiRequest({ sign, params, method: "POST", body });
+  const result = await volcApiRequest({ sign, params, method: "POST", body, signal });
   if (!result.Vid) {
     throw new Error("视频提交失败");
   }
@@ -244,15 +251,30 @@ function tosRequest({
   headers,
   body,
   onProgress,
+  signal,
 }: {
   method: "PUT" | "POST";
   url: string;
   headers: Record<string, string>;
   body: Uint8Array | { uri: string } | string;
   onProgress?: (loaded: number) => void;
+  signal?: AbortSignal;
 }): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    const cleanup = () => {
+      signal?.removeEventListener("abort", abort);
+    };
+    const abort = () => {
+      cleanup();
+      xhr.abort();
+      reject(new Error("已取消上传"));
+    };
+    if (signal?.aborted) {
+      reject(new Error("已取消上传"));
+      return;
+    }
+    signal?.addEventListener("abort", abort, { once: true });
     xhr.open(method, url);
     for (const [name, value] of Object.entries(headers)) {
       xhr.setRequestHeader(name, value);
@@ -262,10 +284,17 @@ function tosRequest({
         onProgress(event.loaded);
       };
     }
-    xhr.onerror = () => reject(new Error("网络错误，上传失败"));
-    xhr.ontimeout = () => reject(new Error("上传超时，请重试"));
+    xhr.onerror = () => {
+      cleanup();
+      reject(new Error("网络错误，上传失败"));
+    };
+    xhr.ontimeout = () => {
+      cleanup();
+      reject(new Error("上传超时，请重试"));
+    };
     xhr.onload = () => {
       if (xhr.status < 200 || xhr.status >= 300) {
+        cleanup();
         reject(new Error(`上传失败(${xhr.status})`));
         return;
       }
@@ -273,12 +302,14 @@ function tosRequest({
       try {
         const payload = JSON.parse(xhr.responseText || "{}");
         if (payload.success !== undefined && payload.success !== 0) {
+          cleanup();
           reject(new Error(payload.error?.message || "上传失败"));
           return;
         }
       } catch {
         // 空/非 JSON body 忽略
       }
+      cleanup();
       resolve();
     };
     xhr.send(body);
@@ -290,13 +321,21 @@ async function directUpload({
   uri,
   fileSize,
   onProgress,
+  signal,
 }: {
   address: VodAddress;
   uri: string;
   fileSize: number;
   onProgress?: (percent: number) => void;
+  signal?: AbortSignal;
 }): Promise<void> {
+  if (signal?.aborted) {
+    throw new Error("已取消上传");
+  }
   const bytes = await new File(uri).bytes();
+  if (signal?.aborted) {
+    throw new Error("已取消上传");
+  }
   await tosRequest({
     method: "PUT",
     url: `${address.host}/${address.oid}`,
@@ -310,6 +349,7 @@ async function directUpload({
     onProgress: (loaded) => {
       onProgress?.(Math.min(99, Math.floor((loaded / fileSize) * 100)));
     },
+    signal,
   });
 }
 
@@ -347,17 +387,23 @@ async function multipartUpload({
   fileSize,
   onProgress,
   cancelled,
+  signal,
 }: {
   address: VodAddress;
   uri: string;
   fileSize: number;
   onProgress?: (percent: number) => void;
   cancelled?: () => boolean;
+  signal?: AbortSignal;
 }): Promise<void> {
+  if (signal?.aborted || cancelled?.()) {
+    throw new Error("已取消上传");
+  }
   const init = await tosRequestText({
     method: "POST",
     url: `${address.host}/${address.oid}?uploads`,
     headers: { authorization: address.auth, ...address.uploadHeader },
+    signal,
   });
   const uploadId = init?.payload?.uploadID;
   if (typeof uploadId !== "string" || !uploadId) {
@@ -368,7 +414,7 @@ async function multipartUpload({
   const partCrcs: string[] = [];
   let uploadedBytes = 0;
   for await (const slice of readSlices(file, PART_SIZE)) {
-    if (cancelled?.()) {
+    if (signal?.aborted || cancelled?.()) {
       throw new Error("已取消上传");
     }
     const crc = crc32Hex(slice);
@@ -387,6 +433,7 @@ async function multipartUpload({
           Math.min(99, Math.floor(((uploadedBytes + loaded) / fileSize) * 100)),
         );
       },
+      signal,
     });
     partCrcs.push(crc);
     uploadedBytes += slice.byteLength;
@@ -396,6 +443,9 @@ async function multipartUpload({
   }
 
   // 分片合并正文为 "1:crc,2:crc"；Android 网络层要求有正文时显式声明类型。
+  if (signal?.aborted || cancelled?.()) {
+    throw new Error("已取消上传");
+  }
   await tosRequest({
     method: "POST",
     url: `${address.host}/${address.oid}?uploadID=${encodeURIComponent(uploadId)}`,
@@ -405,6 +455,7 @@ async function multipartUpload({
       ...address.uploadHeader,
     },
     body: partCrcs.map((crc, index) => `${index + 1}:${crc}`).join(","),
+    signal,
   });
 }
 
@@ -413,31 +464,53 @@ function tosRequestText({
   method,
   url,
   headers,
+  signal,
 }: {
   method: "PUT" | "POST";
   url: string;
   headers: Record<string, string>;
+  signal?: AbortSignal;
 }): Promise<{ payload?: { uploadID?: string } } | null> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    const cleanup = () => {
+      signal?.removeEventListener("abort", abort);
+    };
+    const abort = () => {
+      cleanup();
+      xhr.abort();
+      reject(new Error("已取消上传"));
+    };
+    if (signal?.aborted) {
+      reject(new Error("已取消上传"));
+      return;
+    }
+    signal?.addEventListener("abort", abort, { once: true });
     xhr.open(method, url);
     for (const [name, value] of Object.entries(headers)) {
       xhr.setRequestHeader(name, value);
     }
-    xhr.onerror = () => reject(new Error("网络错误，上传失败"));
+    xhr.onerror = () => {
+      cleanup();
+      reject(new Error("网络错误，上传失败"));
+    };
     xhr.onload = () => {
       if (xhr.status < 200 || xhr.status >= 300) {
+        cleanup();
         reject(new Error(`上传失败(${xhr.status})`));
         return;
       }
       try {
         const payload = JSON.parse(xhr.responseText || "{}");
         if (payload.success !== undefined && payload.success !== 0) {
+          cleanup();
           reject(new Error(payload.error?.message || "上传失败"));
           return;
         }
+        cleanup();
         resolve(payload);
       } catch {
+        cleanup();
         resolve(null);
       }
     };
@@ -448,7 +521,8 @@ function tosRequestText({
 /**
  * 视频直传火山 VOD，返回火山媒资 vid。
  *
- * @param cancelled 分片之间的取消检查；直传阶段不可中断（≤10MB）。
+ * @param cancelled 取消检查，兼容没有 AbortSignal 的调用方。
+ * @param signal 用于中止请求和底层 XHR 上传。
  */
 export async function uploadVideoToVod({
   uri,
@@ -456,20 +530,34 @@ export async function uploadVideoToVod({
   sign,
   onProgress,
   cancelled,
+  signal,
 }: {
   uri: string;
   fileSize: number;
   sign: VodUploadSign;
   onProgress?: (percent: number) => void;
   cancelled?: () => boolean;
+  signal?: AbortSignal;
 }): Promise<string> {
-  const address = await applyUploadInfo({ sign, fileSize });
-  if (fileSize < DIRECT_UPLOAD_THRESHOLD) {
-    await directUpload({ address, uri, fileSize, onProgress });
-  } else {
-    await multipartUpload({ address, uri, fileSize, onProgress, cancelled });
+  if (signal?.aborted || cancelled?.()) {
+    throw new Error("已取消上传");
   }
-  const vid = await commitUploadInfo({ sign, address });
+  const address = await applyUploadInfo({ sign, fileSize, signal });
+  if (signal?.aborted || cancelled?.()) {
+    throw new Error("已取消上传");
+  }
+  if (fileSize < DIRECT_UPLOAD_THRESHOLD) {
+    await directUpload({ address, uri, fileSize, onProgress, signal });
+  } else {
+    await multipartUpload({ address, uri, fileSize, onProgress, cancelled, signal });
+  }
+  if (signal?.aborted || cancelled?.()) {
+    throw new Error("已取消上传");
+  }
+  const vid = await commitUploadInfo({ sign, address, signal });
+  if (signal?.aborted || cancelled?.()) {
+    throw new Error("已取消上传");
+  }
   onProgress?.(100);
   return vid;
 }

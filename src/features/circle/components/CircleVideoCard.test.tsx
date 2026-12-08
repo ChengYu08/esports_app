@@ -26,15 +26,20 @@ vi.mock("react-native-reanimated", async () => {
   return {
     default: { View: "AnimatedView" },
     cancelAnimation: () => undefined,
+    Easing: { bezier: () => undefined },
+    ReduceMotion: { System: "system" },
     useSharedValue: (initial: number) => {
-      const ref = useRef<{ value: number; get: () => number; set: (value: number) => void } | null>(null);
+      const ref = useRef<{ value: number; track: boolean; get: () => number; set: (value: number) => void } | null>(null);
       if (ref.current === null) {
         ref.current = {
           value: initial,
+          track: initial === 1,
           get() { return this.value; },
           set(value: number) {
             this.value = value;
-            coverWrites.push(value);
+            if (this.track) {
+              coverWrites.push(value);
+            }
           },
         };
       }
@@ -42,6 +47,7 @@ vi.mock("react-native-reanimated", async () => {
     },
     useAnimatedStyle: (style: () => unknown) => style(),
     withTiming: (value: number) => value,
+    useReducedMotion: () => false,
   };
 });
 vi.mock("@shopify/flash-list", async () => {
@@ -56,8 +62,11 @@ vi.mock("@esports/auth", () => ({
   useAuthStore: (selector: (state: { accessToken: null; user: null }) => unknown) =>
     selector({ accessToken: null, user: null }),
 }));
+vi.mock("@/shared/ui/SessionUserAvatar", () => ({ SessionUserAvatar: () => null }));
+vi.mock("@/features/auth/SessionUserBadges", () => ({ SessionUserBadges: () => null }));
 vi.mock("@fluentui/react-native-icons", () => ({ Add16Filled: () => null }));
 vi.mock("expo-image", () => ({ Image: "Image" }));
+vi.mock("expo-crypto", () => ({ randomUUID: () => "test-uuid" }));
 vi.mock("rn-newarch-svga-player", () => ({ RNSvgaPlayer: "Svga" }));
 vi.mock("expo-linear-gradient", () => ({ LinearGradient: "LinearGradient" }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
@@ -99,7 +108,6 @@ const post: CircleVideoPost = {
   cover: { uri: "https://example.com/first.jpg" },
   avatar: { uri: "https://example.com/avatar.jpg" },
   author: "作者",
-  orderEnabled: false,
   content: "视频",
   tags: [],
   publishedAt: "刚刚",
@@ -108,6 +116,30 @@ const post: CircleVideoPost = {
 };
 
 describe("CircleVideoCard recycled cover", () => {
+  it("不展示已经下线的去下单入口", async () => {
+    let renderer: ReactTestRenderer | undefined;
+    await act(async () => {
+      renderer = create(
+        <CircleVideoCard
+          feedId="circle-home"
+          post={{ ...post, orderEnabled: true } as unknown as CircleVideoPost}
+          bottomInset={0}
+          height={800}
+          active
+          playing
+          shouldPreload={false}
+          shouldRetain={false}
+          onPlaybackChange={() => undefined}
+        />,
+      );
+    });
+
+    expect(
+      renderer!.root.findAllByProps({ accessibilityLabel: "去下单" }),
+    ).toHaveLength(0);
+    await act(async () => renderer?.unmount());
+  });
+
   it("用户未操作时不挂载评论和更多操作弹层", async () => {
     let renderer: ReactTestRenderer | undefined;
     await act(async () => {
@@ -411,6 +443,7 @@ describe("CircleVideoCard recycled cover", () => {
       );
     });
     await act(async () => {
+      renderer?.root.findAllByType("Image" as unknown as ElementType)[0].props.onDisplay();
       renderer?.root.findByType(VideoPlayerHost).props.onFirstFrame();
     });
     expect(coverWrites.at(-1)).toBe(0);
@@ -455,6 +488,7 @@ describe("CircleVideoCard recycled cover", () => {
       renderer = create(renderCard(true, false));
     });
     await act(async () => {
+      renderer?.root.findAllByType("Image" as unknown as ElementType)[0].props.onDisplay();
       renderer?.root.findByType(VideoPlayerHost).props.onFirstFrame();
     });
     expect(coverWrites.at(-1)).toBe(0);
@@ -494,6 +528,46 @@ describe("CircleVideoCard recycled cover", () => {
     )[0];
     expect(cover.props.recyclingKey).toBeUndefined();
 
+    await act(async () => renderer?.unmount());
+  });
+
+  it("快速切换时首帧先到也要等新封面真正显示后再淡出", async () => {
+    coverWrites.length = 0;
+    let renderer: ReactTestRenderer | undefined;
+    const renderCard = (id: string) => (
+      <CircleVideoCard
+        feedId="circle-home"
+        post={{
+          ...post,
+          id,
+          cover: { uri: `https://example.com/${id}.jpg` },
+          videoUrl: `https://example.com/${id}.mp4`,
+        }}
+        bottomInset={0}
+        height={800}
+        active
+        playing
+        shouldPreload={false}
+        shouldRetain={false}
+        onPlaybackChange={() => undefined}
+      />
+    );
+    await act(async () => {
+      renderer = create(renderCard("first"));
+    });
+    const firstCover = renderer!.root.findAllByType("Image" as unknown as ElementType)
+      .find((node) => node.props.source.uri === "https://example.com/first.jpg");
+    await act(async () => firstCover?.props.onDisplay());
+    await act(async () => renderer?.root.findByType(VideoPlayerHost).props.onFirstFrame());
+
+    await act(async () => renderer?.update(renderCard("second")));
+    const secondCover = renderer!.root.findAllByType("Image" as unknown as ElementType)
+      .find((node) => node.props.source.uri === "https://example.com/second.jpg");
+    await act(async () => renderer?.root.findByType(VideoPlayerHost).props.onFirstFrame());
+    expect(coverWrites.at(-1)).not.toBe(0);
+
+    await act(async () => secondCover?.props.onDisplay());
+    expect(coverWrites.at(-1)).toBe(0);
     await act(async () => renderer?.unmount());
   });
 });

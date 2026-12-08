@@ -90,7 +90,6 @@ function toCirclePost(item: CircleFeedItem): CircleVideoPost {
     author: item.authorInfo?.nickname || "盼友",
     authorId: item.authorInfo?.id ? String(item.authorInfo.id) : undefined,
     appearance: item.authorInfo?.appearance,
-    orderEnabled: false,
     headline: content && title ? title : undefined,
     content: content || title,
     mentions: item.mentions?.length ? item.mentions : item.mentionUsers,
@@ -270,6 +269,7 @@ type ApiMyVideoItem = {
   extraDesc?: string;
   likeCount?: number;
   liked?: boolean;
+  followed?: boolean;
   commentCount?: number;
   playCount?: number;
   createTime?: string | null;
@@ -289,6 +289,7 @@ export type ProfileCirclePost = {
   commentCount: number;
   playCount: number;
   liked: boolean;
+  followed?: boolean;
   publishedAt: string;
   status: CircleVideoStatus;
   violationTypes: string[];
@@ -315,6 +316,7 @@ function toProfileCirclePost(item: ApiMyVideoItem): ProfileCirclePost {
     commentCount: item.commentCount ?? 0,
     playCount: item.playCount ?? 0,
     liked: item.liked ?? false,
+    followed: item.followed,
     publishedAt: formatRelativeTime(item.publishTime ?? item.createTime ?? undefined),
     status: item.status ?? "APPROVED",
     violationTypes: item.violationTypes ?? [],
@@ -338,7 +340,6 @@ export function profileCirclePostToFeedPost(
       : require("../../../assets/images/radar-avatar-1.png"),
     author: author.nickname || "盼友",
     authorId: author.userId,
-    orderEnabled: false,
     headline: content && title ? title : undefined,
     content: content || title,
     mentions: post.mentions,
@@ -348,6 +349,7 @@ export function profileCirclePostToFeedPost(
     likeCount: post.likeCount,
     commentCount: post.commentCount,
     liked: post.liked,
+    followed: post.followed,
   };
 }
 

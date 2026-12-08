@@ -82,6 +82,7 @@ export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
   const listRef = useRef<FlashListRef<CircleVideoPost>>(null);
   const queryClient = useQueryClient();
   const accessToken = useAuthStore((state) => state.accessToken);
+  const isCompanion = useAuthStore((state) => state.isCompanion);
   const blockedUserIds = useCircleBlockedUserIds();
   const previousBlockedUserIdsRef = useRef(blockedUserIds);
   const activeRoom = useVoiceRoomSessionStore((state) => state.activeRoom);
@@ -224,6 +225,7 @@ export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
           bottomInset={bottomInset}
           height={feedHeight}
           active={shouldPlay && index === visibleActiveIndex}
+          isCurrent={index === visibleActiveIndex}
           playing={isPlaying}
           mixWithVoiceRoom={voiceRoomActive}
           onPlaybackChange={handlePlaybackChange}
@@ -351,17 +353,19 @@ export function CircleScreen({ active, bottomInset }: CircleScreenProps) {
         pointerEvents="none"
       />
       <View style={[styles.navBar, { top: insets.top }]} pointerEvents="box-none">
-        <Pressable
-          accessibilityLabel="发布视频"
-          onPress={() => {
-            if (requireLogin()) {
+        {accessToken && isCompanion ? (
+          <Pressable
+            accessibilityLabel="发布视频"
+            onPress={() => {
               router.push("/circle/publish");
-            }
-          }}
-          style={styles.navSide}
-        >
-          <Camera24Regular color="#FFFFFF" style={styles.navIcon} />
-        </Pressable>
+            }}
+            style={styles.navSide}
+          >
+            <Camera24Regular color="#FFFFFF" style={styles.navIcon} />
+          </Pressable>
+        ) : (
+          <View style={styles.navSide} />
+        )}
         <View style={styles.navTabs}>
           {FEED_KINDS.map((item) => {
             const selected = feedKind === item.key;

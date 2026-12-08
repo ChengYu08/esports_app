@@ -134,6 +134,7 @@ vi.mock("@/features/circle/components/CircleVideoCard", () => ({ CircleVideoCard
 vi.mock("@/features/circle/components/CircleFeedSkeleton", () => ({ CircleFeedSkeleton: () => null }));
 vi.mock("@/shared/ui/AsyncStates", () => ({ EmptyState: () => null }));
 vi.mock("@/shared/navigation/require-login", () => ({ requireLogin: () => true }));
+vi.mock("@/shared/ui/app-toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/features/circle/circle.api", () => ({ fetchCircleFeedPage: vi.fn() }));
 vi.mock("@/shared/theme/typography", () => ({ SYSTEM_FONT: "System" }));
 
@@ -174,16 +175,19 @@ describe("CircleScreen tab transition", () => {
       return list.props.renderItem({ item: list.props.data[0], index: 0 }).props;
     };
     expect(firstCard().active).toBe(false);
+    expect(firstCard().isCurrent).toBe(true);
     await act(async () => {
       renderer?.update(<CircleScreen active bottomInset={0} />);
     });
     expect(firstCard().active).toBe(true);
+    expect(firstCard().isCurrent).toBe(true);
     expect(firstCard().playing).toBe(true);
 
     await act(async () => { firstCard().onPlaybackChange("hot-video", false); });
     expect(firstCard().playing).toBe(false);
     await act(async () => { renderer?.update(<CircleScreen active={false} bottomInset={0} />); });
     expect(firstCard().active).toBe(false);
+    expect(firstCard().isCurrent).toBe(true);
     await act(async () => { renderer?.update(<CircleScreen active bottomInset={0} />); });
     expect(firstCard().playing).toBe(true);
     await act(async () => renderer?.unmount());

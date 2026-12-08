@@ -22,13 +22,15 @@ export type VodUploadSign = {
 export async function fetchCircleUploadSign({
   filename,
   token,
+  signal,
 }: {
   filename: string;
   token: string;
+  signal?: AbortSignal;
 }): Promise<VodUploadSign> {
   const response = await apiClient<CircleApiResponse<VodUploadSign>>(
     "/client/v1/media/video/uploadSign",
-    { method: "POST", token, body: { filename } },
+    { method: "POST", token, signal, body: { filename } },
   );
   return unwrap(response, "获取上传凭证失败");
 }

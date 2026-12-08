@@ -40,6 +40,8 @@ import {
   type CircleContentRef,
   type CircleTopicOption,
 } from "@/features/circle/circle-publish.api";
+import { getCirclePublishGuardAction } from "@/features/circle/circle-publish-guard";
+import { createCircleRequestSequence } from "@/features/circle/circle-request-sequence";
 import {
   CirclePublishVideoTile,
   type UploadState,
@@ -103,6 +105,7 @@ function formatTopicHeat(heat?: number): string | null {
 export default function CirclePublishScreen() {
   const insets = useSafeAreaInsets();
   const accessToken = useAuthStore((state) => state.accessToken);
+  const isCompanion = useAuthStore((state) => state.isCompanion);
   const viewerUserId = useAuthStore((state) => state.user?.id);
   const conversations = useMessageStore((state) => state.conversations);
   const blacklistedUserIds = useMessageStore(
@@ -134,8 +137,39 @@ export default function CirclePublishScreen() {
   const [topicOptions, setTopicOptions] = useState<CircleTopicOption[]>([]);
   const [topicLoading, setTopicLoading] = useState(false);
   const [sending, setSending] = useState(false);
-  const uploadCancelledRef = useRef(false);
+  const uploadSequenceRef = useRef(createCircleRequestSequence());
+  const videoSelectionSequenceRef = useRef(createCircleRequestSequence());
+  const topicSequenceRef = useRef(createCircleRequestSequence());
+  const uploadAbortControllerRef = useRef<AbortController | null>(null);
   const contentInputRef = useRef<TextInput>(null);
+
+  // 深链/直访兜底：未登录先进入登录页，非陪玩返回上一页。
+  useEffect(() => {
+    const action = getCirclePublishGuardAction({
+      accessToken,
+      userId: viewerUserId,
+      isCompanion,
+    });
+    if (action === "allow") {
+      return;
+    }
+    if (action === "login") {
+      requireLogin();
+      return;
+    }
+    showToast("仅陪玩可发布盼友圈");
+    router.back();
+  }, [accessToken, isCompanion, viewerUserId]);
+
+  useEffect(() => {
+    const uploadSequence = uploadSequenceRef.current;
+    const videoSelectionSequence = videoSelectionSequenceRef.current;
+    return () => {
+      uploadSequence.cancel();
+      uploadAbortControllerRef.current?.abort();
+      videoSelectionSequence.cancel();
+    };
+  }, []);
 
   useEffect(() => {
     if (!accessToken) {
@@ -209,19 +243,30 @@ export default function CirclePublishScreen() {
     if (panel !== "topic" || !accessToken) {
       return;
     }
+    const topicSequence = topicSequenceRef.current;
     const timer = setTimeout(() => {
+      const request = topicSequence.begin();
       setTopicLoading(true);
       fetchCircleTopicOptions({ keyword: topicKeyword, token: accessToken })
-        .then(setTopicOptions)
+        .then((options) => {
+          if (topicSequence.isCurrent(request)) {
+            setTopicOptions(options);
+          }
+        })
         .catch(() => {
-          setTopicOptions([]);
+          if (topicSequence.isCurrent(request)) {
+            setTopicOptions([]);
+          }
         })
         .finally(() => {
-          setTopicLoading(false);
+          if (topicSequence.isCurrent(request)) {
+            setTopicLoading(false);
+          }
         });
     }, 250);
     return () => {
       clearTimeout(timer);
+      topicSequence.cancel();
     };
   }, [panel, topicKeyword, accessToken]);
 
@@ -231,32 +276,50 @@ export default function CirclePublishScreen() {
       if (!token) {
         return;
       }
-      uploadCancelledRef.current = false;
+      const request = uploadSequenceRef.current.begin();
+      uploadAbortControllerRef.current?.abort();
+      const abortController = new AbortController();
+      uploadAbortControllerRef.current = abortController;
       setUpload({ status: "uploading", percent: 0 });
       try {
         const sign = await fetchCircleUploadSign({
           filename: picked.filename,
           token,
+          signal: abortController.signal,
         });
         const vid = await uploadVideoToVod({
           uri: picked.uri,
           fileSize: picked.fileSize,
           sign,
+          signal: abortController.signal,
           onProgress: (percent) => {
+            if (!uploadSequenceRef.current.isCurrent(request)) {
+              return;
+            }
             setUpload((current) =>
               current?.status === "uploading"
                 ? { ...current, percent }
                 : current,
             );
           },
-          cancelled: () => uploadCancelledRef.current,
+          cancelled: () =>
+            abortController.signal.aborted ||
+            !uploadSequenceRef.current.isCurrent(request),
         });
-        setUpload({ status: "success", percent: 100, vid });
+        if (uploadSequenceRef.current.isCurrent(request)) {
+          setUpload({ status: "success", percent: 100, vid });
+        }
       } catch (error) {
-        setUpload({ status: "failed", percent: 0 });
-        showToast(
-          error instanceof Error ? error.message : "视频上传未完成，请重试",
-        );
+        if (uploadSequenceRef.current.isCurrent(request)) {
+          setUpload({ status: "failed", percent: 0 });
+          showToast(
+            error instanceof Error ? error.message : "视频上传未完成，请重试",
+          );
+        }
+      } finally {
+        if (uploadAbortControllerRef.current === abortController) {
+          uploadAbortControllerRef.current = null;
+        }
       }
     },
     [accessToken],
@@ -274,13 +337,16 @@ export default function CirclePublishScreen() {
     if (!picked) {
       return;
     }
+    const selection = videoSelectionSequenceRef.current.begin();
     setVideo(picked);
     setUpload(null);
     setCoverUri(null);
     // 封面弱依赖：取第 1 秒帧，失败沿用深色占位
     VideoThumbnails.getThumbnailAsync(picked.uri, { time: 1000 })
       .then((result) => {
-        setCoverUri(result.uri);
+        if (videoSelectionSequenceRef.current.isCurrent(selection)) {
+          setCoverUri(result.uri);
+        }
       })
       .catch(() => {
         // 忽略封面生成失败
@@ -289,7 +355,10 @@ export default function CirclePublishScreen() {
   }, [startUpload]);
 
   const handleRemoveVideo = () => {
-    uploadCancelledRef.current = true;
+    uploadSequenceRef.current.cancel();
+    uploadAbortControllerRef.current?.abort();
+    uploadAbortControllerRef.current = null;
+    videoSelectionSequenceRef.current.cancel();
     setVideo(null);
     setUpload(null);
     setCoverUri(null);

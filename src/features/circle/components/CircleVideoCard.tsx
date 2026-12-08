@@ -22,8 +22,11 @@ import {
 } from "react-native";
 import Animated, {
   cancelAnimation,
+  Easing,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
+  ReduceMotion,
   withTiming,
 } from "react-native-reanimated";
 
@@ -31,6 +34,14 @@ import {
   formatCircleCount,
   type CircleVideoPost,
 } from "@/features/circle/circle-data";
+import { syncCircleFollowCaches } from "@/features/circle/circle-follow-cache";
+import { getCircleVideoTransition } from "@/features/circle/circle-video-transition";
+import {
+  CIRCLE_FEED_QUERY_PREFIX,
+  CIRCLE_PROFILE_QUERY_PREFIX,
+  CIRCLE_SEARCH_RESULTS_QUERY_PREFIX,
+  CIRCLE_USER_VIDEOS_QUERY_PREFIX,
+} from "@/features/circle/circle-query-keys";
 import { usePooledCirclePlayer } from "@/features/circle/circle-player-pool";
 import {
   normalizeCircleTopicName,
@@ -65,6 +76,15 @@ const BOTTOM_INFO_HEIGHT = 90;
 const TAB_CONTENT_HEIGHT = 58;
 /** 自主声明中表示「无声明」的占位项，正文区不展示。 */
 const NO_DECLARATION = "无需添加自主声明";
+const VIDEO_TRANSITION_DURATION = 180;
+const VIDEO_TRANSITION_EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+
+function getCircleCoverSourceKey(cover: CircleVideoPost["cover"]) {
+  if (typeof cover === "number") {
+    return `asset:${cover}`;
+  }
+  return `uri:${cover.uri}`;
+}
 
 type CircleVideoCardProps = {
   /** 所属 feed 标识，用于全局播放器池的焦点仲裁。 */
@@ -74,6 +94,8 @@ type CircleVideoCardProps = {
   /** 信息流可视高度，翻页依赖整屏高度定位。 */
   height: number;
   active: boolean;
+  /** 当前正在展示的页面，只用于视频之间的过渡动画。 */
+  isCurrent?: boolean;
   playing: boolean;
   mixWithVoiceRoom?: boolean;
   onPlaybackChange: (videoId: string, playing: boolean) => void;
@@ -89,6 +111,7 @@ export const CircleVideoCard = memo(function CircleVideoCard({
   bottomInset,
   height,
   active,
+  isCurrent,
   playing,
   mixWithVoiceRoom = false,
   onPlaybackChange,
@@ -150,15 +173,57 @@ export const CircleVideoCard = memo(function CircleVideoCard({
     preload: shouldPreload,
     forceReload: playerAttempt,
   });
+  const reducedMotion = useReducedMotion();
+  const current = isCurrent ?? active;
+  const transitionProgress = useSharedValue(current ? 0 : 1);
+  useEffect(() => {
+    cancelAnimation(transitionProgress);
+    transitionProgress.set(
+      withTiming(current ? 0 : 1, {
+        duration: VIDEO_TRANSITION_DURATION,
+        easing: VIDEO_TRANSITION_EASE_OUT,
+        reduceMotion: ReduceMotion.System,
+      }),
+    );
+  }, [current, transitionProgress]);
+  const videoTransitionStyle = useAnimatedStyle(() => {
+    const progress = transitionProgress.get();
+    if (reducedMotion || progress === 0) {
+      return { opacity: 1, transform: [] };
+    }
+    const transition = getCircleVideoTransition(progress);
+    return { opacity: transition.opacity };
+  });
   const coverOpacity = useSharedValue(1);
   const frameReadyRef = useRef(false);
+  const coverDisplayedRef = useRef(false);
+  const coverSourceKey = getCircleCoverSourceKey(post.cover);
+  const previousCoverSourceKeyRef = useRef(coverSourceKey);
   const coverAnimatedStyle = useAnimatedStyle(() => ({
     opacity: coverOpacity.get(),
   }));
+  const revealCover = useCallback(() => {
+    cancelAnimation(coverOpacity);
+    coverOpacity.set(
+      withTiming(0, {
+        duration: VIDEO_TRANSITION_DURATION,
+        easing: VIDEO_TRANSITION_EASE_OUT,
+        reduceMotion: ReduceMotion.System,
+      }),
+    );
+  }, [coverOpacity]);
+  const tryRevealCover = useCallback(() => {
+    if (active && frameReadyRef.current && coverDisplayedRef.current) {
+      revealCover();
+    }
+  }, [active, revealCover]);
   const updateFeedPosts = (
     update: (item: CircleVideoPost) => CircleVideoPost,
   ) => {
-    for (const queryKey of [["circle-feed"], ["circle-search"]] as const) {
+    for (const queryKey of [
+      CIRCLE_FEED_QUERY_PREFIX,
+      CIRCLE_SEARCH_RESULTS_QUERY_PREFIX,
+    ] as const) {
       queryClient.setQueriesData<InfiniteData<CircleFeedPage>>(
         { queryKey },
         (data) =>
@@ -180,8 +245,8 @@ export const CircleVideoCard = memo(function CircleVideoCard({
     ) => ProfileCirclePage["list"][number],
   ) => {
     for (const queryKey of [
-      ["profile-circle"],
-      ["circle-user-videos"],
+      CIRCLE_PROFILE_QUERY_PREFIX,
+      CIRCLE_USER_VIDEOS_QUERY_PREFIX,
     ] as const) {
       queryClient.setQueriesData<InfiniteData<ProfileCirclePage>>(
         { queryKey },
@@ -245,9 +310,13 @@ export const CircleVideoCard = memo(function CircleVideoCard({
   // 仅换视频或换播放器时恢复封面，等待当前视频首帧确认后再淡出。
   useLayoutEffect(() => {
     frameReadyRef.current = false;
+    if (previousCoverSourceKeyRef.current !== coverSourceKey) {
+      previousCoverSourceKeyRef.current = coverSourceKey;
+      coverDisplayedRef.current = false;
+    }
     cancelAnimation(coverOpacity);
     coverOpacity.set(1);
-  }, [coverOpacity, playerAttempt, poolSlot, post.id]);
+  }, [coverOpacity, coverSourceKey, playerAttempt, poolSlot, post.id]);
 
   useEffect(() => {
     if (!active && !shouldPreload && !shouldRetain) {
@@ -255,24 +324,29 @@ export const CircleVideoCard = memo(function CircleVideoCard({
       cancelAnimation(coverOpacity);
       coverOpacity.set(1);
     } else if (active && frameReadyRef.current) {
-      coverOpacity.set(withTiming(0, { duration: 180 }));
+      tryRevealCover();
     }
   }, [
     active,
     coverOpacity,
     playerAttempt,
     post.id,
+    revealCover,
     shouldPreload,
     shouldRetain,
+    tryRevealCover,
   ]);
+
+  const handleCoverDisplayed = useCallback(() => {
+    coverDisplayedRef.current = true;
+    tryRevealCover();
+  }, [tryRevealCover]);
 
   const handlePlayerReady = useCallback(() => {
     frameReadyRef.current = true;
     setPlayError(false);
-    if (active) {
-      coverOpacity.set(withTiming(0, { duration: 180 }));
-    }
-  }, [active, coverOpacity, setPlayError]);
+    tryRevealCover();
+  }, [setPlayError, tryRevealCover]);
   const handlePlayerError = useCallback(() => {
     frameReadyRef.current = false;
     setPlayError(true);
@@ -396,6 +470,11 @@ export const CircleVideoCard = memo(function CircleVideoCard({
       {
         onSuccess: (state) => {
           setFollowed(state.followed);
+          syncCircleFollowCaches({
+            queryClient,
+            postId: post.id,
+            followed: state.followed,
+          });
           showToast(state.followed ? "关注成功" : "已取消关注");
         },
         onError: (error) => {
@@ -404,12 +483,8 @@ export const CircleVideoCard = memo(function CircleVideoCard({
       },
     );
   };
-  const handleOrder = () => {
-    showToast("下单功能开发中");
-  };
-
   return (
-    <View style={[styles.card, { height }]}>
+    <Animated.View style={[styles.card, { height }, videoTransitionStyle]}>
       {poolPlayer && poolSlot !== null && (active || shouldPreload) ? (
         <CircleVideoPlayer
           key={`${post.id}:${poolSlot}:${playerAttempt}`}
@@ -436,6 +511,7 @@ export const CircleVideoCard = memo(function CircleVideoCard({
         <Image
           source={post.cover}
           transition={0}
+          onDisplay={handleCoverDisplayed}
           style={StyleSheet.absoluteFill}
           contentFit="contain"
         />
@@ -539,18 +615,6 @@ export const CircleVideoCard = memo(function CircleVideoCard({
       {!scrubbing ? (
         <View style={[styles.bottomInfo, { paddingBottom: bottomPadding }]}>
           <View style={styles.contentGroup}>
-            {post.orderEnabled ? (
-              <Pressable accessibilityLabel="去下单" onPress={handleOrder}>
-                <LinearGradient
-                  colors={["#FF8C6C", "#F92E7F"]}
-                  start={{ x: 0, y: 0.5 }}
-                  end={{ x: 1, y: 0.5 }}
-                  style={styles.orderTag}
-                >
-                  <Text style={styles.orderTagText}>去下单</Text>
-                </LinearGradient>
-              </Pressable>
-            ) : null}
             <Text style={styles.title}>{post.author}</Text>
             <SessionUserBadges userId={post.authorId} badges={post.appearance?.badges} />
             {post.headline ? (
@@ -673,7 +737,7 @@ export const CircleVideoCard = memo(function CircleVideoCard({
           onConfirm={handleConfirmBlock}
         />
       ) : null}
-    </View>
+    </Animated.View>
   );
 });
 
@@ -749,19 +813,6 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   contentGroup: { gap: 4 },
-  orderTag: {
-    height: 18,
-    paddingHorizontal: 4,
-    borderRadius: 3,
-    justifyContent: "center",
-  },
-  orderTagText: {
-    fontFamily: SYSTEM_FONT,
-    color: "#FFFFFF",
-    fontSize: 11,
-    lineHeight: 16,
-    fontWeight: "500",
-  },
   title: {
     fontFamily: SYSTEM_FONT,
     color: "#FFFFFF",

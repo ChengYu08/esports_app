@@ -180,6 +180,7 @@ export default function CircleUserVideosScreen() {
           bottomInset={0}
           height={feedHeight}
           active={feedActive && index === visibleActiveIndex}
+          isCurrent={index === visibleActiveIndex}
           playing={isPlaying}
           mixWithVoiceRoom={voiceRoomActive}
           onPlaybackChange={handlePlaybackChange}

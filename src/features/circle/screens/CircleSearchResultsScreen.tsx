@@ -172,6 +172,7 @@ export default function CircleSearchResultsScreen() {
           bottomInset={0}
           height={feedHeight}
           active={feedActive && positionReady && index === visibleActiveIndex}
+          isCurrent={index === visibleActiveIndex}
           playing={isPlaying}
           mixWithVoiceRoom={voiceRoomActive}
           onPlaybackChange={handlePlaybackChange}

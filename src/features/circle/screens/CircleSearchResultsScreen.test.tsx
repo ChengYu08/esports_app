@@ -115,8 +115,10 @@ describe("CircleSearchResultsScreen", () => {
     expect(list.props.initialScrollIndex).toBe(1);
     const firstCardBeforePosition = list.props.renderItem({ item: list.props.data[0], index: 0 }).props;
     expect(firstCardBeforePosition.active).toBe(false);
+    expect(firstCardBeforePosition.isCurrent).toBe(false);
     const targetCardBeforePosition = list.props.renderItem({ item: list.props.data[1], index: 1 }).props;
     expect(targetCardBeforePosition.active).toBe(true);
+    expect(targetCardBeforePosition.isCurrent).toBe(true);
     expect(targetCardBeforePosition.playing).toBe(true);
 
     await act(async () => {
@@ -124,6 +126,7 @@ describe("CircleSearchResultsScreen", () => {
     });
     const targetCardAfterPosition = list.props.renderItem({ item: list.props.data[1], index: 1 }).props;
     expect(targetCardAfterPosition.active).toBe(true);
+    expect(targetCardAfterPosition.isCurrent).toBe(true);
 
     await act(async () => renderer?.unmount());
     searchParams.videoId = undefined;

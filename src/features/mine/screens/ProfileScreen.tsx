@@ -63,6 +63,12 @@ import { deleteMyCircleVideo } from "@/features/circle/circle.api";
 import { CircleCommentHeartIcon } from "@/features/circle/components/CircleActionIcons";
 import { useCircleBlockedUserIds } from "@/features/circle/use-circle-blocked-users";
 import { SYSTEM_FONT } from "@/shared/theme/typography";
+import {
+  getProfileTabs,
+  PROFILE_TABS,
+  resolveProfileTab,
+  type ProfileTab,
+} from "@/features/mine/profile-tabs";
 
 import {
   getFirstProfileGameId,
@@ -126,8 +132,6 @@ const NAV_BAR_CONTENT_HEIGHT = 44;
 const PROFILE_IDENTITY_TOP_GAP = 12;
 // 共享头部的标签行高度（styles.tabsBar），用于头部塌陷位移与列表内容 padding 的计算
 const PROFILE_TABS_BAR_HEIGHT = 48;
-type ProfileTab = "技能" | "评价" | "礼物墙" | "盼友圈";
-const PROFILE_TABS: ProfileTab[] = ["技能", "评价", "礼物墙", "盼友圈"];
 const PROFILE_PAGE_POSITIONS = PROFILE_TABS.map((_, index) => index);
 type ProfileListItem = { key: string; content: ReactElement };
 
@@ -201,6 +205,7 @@ export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
   const user = useAuthStore((state) => state.user);
+  const isCompanionSelf = useAuthStore((state) => state.isCompanion);
   const route = useLocalSearchParams<{
     clubId?: string | string[];
     userId?: string | string[];
@@ -222,6 +227,10 @@ export default function ProfileScreen() {
   // 订单/支付弹层的 token：正规 selector 订阅；JSX 里直接写 useAuthStore.getState() 会被 React Compiler
   // 视为「hook 被当普通值引用」而放弃优化整个组件
   const accessToken = useAuthStore((state) => state.accessToken);
+  const profileTabs = useMemo(
+    () => getProfileTabs({ isMine, isCompanion: isCompanionSelf }),
+    [isCompanionSelf, isMine],
+  );
   const blockedUserIds = useCircleBlockedUserIds();
   const isProfileBlocked =
     !isMine && blockedUserIds?.has(routeParams?.userId ?? "") === true;
@@ -229,8 +238,9 @@ export default function ProfileScreen() {
     const requested = Array.isArray(route.initialTab) ? route.initialTab[0] : route.initialTab;
     return requested === "gift" ? "礼物墙" : "技能";
   });
-  const initialPage = PROFILE_TABS.indexOf(initialTab);
+  const initialPage = profileTabs.indexOf(initialTab);
   const [tab, setTab] = useState<ProfileTab>(initialTab);
+  const activeTab = resolveProfileTab(tab, profileTabs);
   const [coverHeight, setCoverHeight] = useState(0);
   // 各内容页独立记录滚动位置与紧凑头部状态。
   const [skillCompactActive, setSkillCompactActive] = useState(false);
@@ -239,11 +249,11 @@ export default function ProfileScreen() {
   const [circleCompactActive, setCircleCompactActive] = useState(false);
   const [navBgShown, setNavBgShown] = useState(false);
   const compactActive =
-    tab === "技能"
+    activeTab === "技能"
       ? skillCompactActive
-      : tab === "评价"
+      : activeTab === "评价"
         ? reviewCompactActive
-        : tab === "礼物墙"
+        : activeTab === "礼物墙"
           ? giftCompactActive
           : circleCompactActive;
   // 滚动偏移与「上次阈值翻转结果」放 UI 线程共享值：每帧只在工作线程比对，
@@ -352,7 +362,7 @@ export default function ProfileScreen() {
     },
     [setPagerEnabled, swipeLock],
   );
-  const activeTabIndex = PROFILE_TABS.indexOf(tab);
+  const activeTabIndex = profileTabs.indexOf(activeTab);
   useEffect(() => {
     if (pagerIndexRef.current === activeTabIndex) {
       return;
@@ -368,9 +378,9 @@ export default function ProfileScreen() {
         return;
       }
       pagerIndexRef.current = index;
-      setTab(PROFILE_TABS[index] ?? "技能");
+      setTab(profileTabs[index] ?? "技能");
     },
-    [pagerSelection],
+    [pagerSelection, profileTabs],
   );
   const [selectedGameId, setSelectedGameId] = useState("");
   const [orderCard, setOrderCard] = useState<ProfileSkillCard | null>(null);
@@ -427,7 +437,8 @@ export default function ProfileScreen() {
   );
   // 盼友圈仅在选中 tab 时拉取，避免无谓请求
   const circleQuery = useProfileCirclePosts(
-    tab === "盼友圈" &&
+    profileTabs.includes("盼友圈") &&
+      activeTab === "盼友圈" &&
       routeParams &&
       blockedUserIds !== null &&
       !isProfileBlocked
@@ -535,7 +546,7 @@ export default function ProfileScreen() {
   );
   const measureCover = useCallback((height: number) => {
     setCoverHeight((prev) => (Math.abs(height - prev) > 1 ? height : prev));
-  }, []);
+  }, [setCoverHeight]);
 
   useEffect(() => {
     if (!focused || isMine || profile.userId <= 0) {
@@ -584,10 +595,10 @@ export default function ProfileScreen() {
   const playingVoiceUrl = voicePlayer.playingUrl;
 
   useEffect(() => {
-    if (tab !== "技能" || !focused) {
+    if (activeTab !== "技能" || !focused) {
       stopVoice();
     }
-  }, [focused, tab, stopVoice]);
+  }, [activeTab, focused, stopVoice]);
   const openProfileRelation = useCallback(
     (type: "following" | "fans") => {
       if (profile.userId <= 0) return;
@@ -1170,25 +1181,27 @@ export default function ProfileScreen() {
               }}
             />
           </View>
-          <View style={styles.pane} collapsable={false}>
-            <Animated.FlatList
-              style={styles.scrollView}
-              data={circlePageItems}
-              keyExtractor={profileKeyExtractor}
-              renderItem={profileRenderItem}
-              initialNumToRender={6}
-              maxToRenderPerBatch={5}
-              windowSize={5}
-              onScroll={handleCircleScroll}
-              scrollEventThrottle={16}
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={{
-                flexGrow: 1,
-                paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
-                paddingBottom: 88 + insets.bottom,
-              }}
-            />
-          </View>
+          {profileTabs.includes("盼友圈") ? (
+            <View style={styles.pane} collapsable={false}>
+              <Animated.FlatList
+                style={styles.scrollView}
+                data={circlePageItems}
+                keyExtractor={profileKeyExtractor}
+                renderItem={profileRenderItem}
+                initialNumToRender={6}
+                maxToRenderPerBatch={5}
+                windowSize={5}
+                onScroll={handleCircleScroll}
+                scrollEventThrottle={16}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{
+                  flexGrow: 1,
+                  paddingTop: coverHeight + PROFILE_TABS_BAR_HEIGHT,
+                  paddingBottom: 88 + insets.bottom,
+                }}
+              />
+            </View>
+          ) : null}
         </AnimatedPagerView>
       </HorizontalSwipePriorityContext.Provider>
       {/* 共享头部：封面 + 技能/评价标签行，悬浮在 pager 之上；
@@ -1215,7 +1228,7 @@ export default function ProfileScreen() {
             pointerEvents={compactActive ? "none" : "box-none"}
             style={[styles.tabsBar, listTabsInverseFadeStyle]}
           >
-            <ProfileTabs tab={tab} onSelect={setTab} />
+            <ProfileTabs tabs={profileTabs} tab={activeTab} onSelect={setTab} />
           </Animated.View>
         </View>
       </Animated.View>
@@ -1292,7 +1305,7 @@ export default function ProfileScreen() {
           pointerEvents={compactActive ? "box-none" : "none"}
           style={[styles.tabsBar, navTabsFadeStyle]}
         >
-          <ProfileTabs tab={tab} onSelect={setTab} />
+          <ProfileTabs tabs={profileTabs} tab={activeTab} onSelect={setTab} />
         </Animated.View>
       </Animated.View>
       <View
@@ -1508,15 +1521,17 @@ export default function ProfileScreen() {
 
 // 头部标签栏独立组件：滚动阈值切换等无关重渲染时保持元素引用稳定
 const ProfileTabs = memo(function ProfileTabs({
+  tabs,
   tab,
   onSelect,
 }: {
+  tabs: readonly ProfileTab[];
   tab: ProfileTab;
   onSelect: (tab: ProfileTab) => void;
 }) {
   return (
     <View style={styles.tabs}>
-      {PROFILE_TABS.map((item) => (
+      {tabs.map((item) => (
         <Pressable
           key={item}
           accessibilityRole="tab"

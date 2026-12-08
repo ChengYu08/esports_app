@@ -18,8 +18,6 @@ export type CircleVideoPost = {
   avatar: number | { uri: string };
   /** 作者昵称，如“@小非-认证野王”。 */
   author: string;
-  /** 是否展示“去下单”入口。 */
-  orderEnabled: boolean;
   /** 短文案行，展示为中等字重；与正文同时存在时才渲染。 */
   headline?: string;
   content: string;
@@ -46,7 +44,6 @@ const posts: CircleVideoPost[] = [
     cover: coverImage,
     avatar: require("../../../assets/images/radar-avatar-1.png"),
     author: "@小非-认证野王",
-    orderEnabled: true,
     content: "聚光灯、欢呼声、极限反转，每一次操作都值得沸腾，保持热爱，为选手加油！",
     tags: ["#电竞赛事", "#高光时刻", "#电竞陪玩"],
     publishedAt: "5小时前",
@@ -58,7 +55,6 @@ const posts: CircleVideoPost[] = [
     cover: coverImage,
     avatar: require("../../../assets/images/radar-avatar-2.png"),
     author: "@阿哲-巅峰赛大神",
-    orderEnabled: true,
     content: "五杀名场面，逆风翻盘只差一个开团时机，这波配合直接拉满！",
     tags: ["#巅峰赛", "#五杀时刻"],
     publishedAt: "8小时前",
@@ -70,7 +66,6 @@ const posts: CircleVideoPost[] = [
     cover: coverImage,
     avatar: require("../../../assets/images/radar-avatar-3.png"),
     author: "@月月-国服辅助",
-    orderEnabled: false,
     content: "今天带老板上分七连胜，视野、节奏、开团一个都不能少。",
     tags: ["#上分日记", "#双排日常"],
     publishedAt: "昨天",
@@ -82,7 +77,6 @@ const posts: CircleVideoPost[] = [
     cover: coverImage,
     avatar: require("../../../assets/images/radar-avatar-4.png"),
     author: "@大熊-全能打野",
-    orderEnabled: true,
     content: "野区资源全掌控，小龙坑前一波完美先手，比赛节奏就是指挥的艺术。",
     tags: ["#打野教学", "#赛事解说"],
     publishedAt: "2天前",
